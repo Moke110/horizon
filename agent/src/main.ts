@@ -265,12 +265,16 @@ Use read_file and write_file for task JSON and artifacts. Do not claim delivery 
   };
   if (historyInput) ensureInputReader();
 
+  const instanceArgument = Type.Union([
+    Type.Object({type: Type.String(), value: Type.Unknown()}, {additionalProperties:false}),
+    Type.Object({type: Type.String(), fromIndex: Type.Integer(), path: Type.Array(Type.Union([Type.String(),Type.Integer()]))}, {additionalProperties:false})
+  ]);
+  const resolveInstances = (items: {type:string, value?:unknown, fromIndex?:number, path?:(string|number)[]}[]) =>
+    items.map(item => item.fromIndex === undefined ? item :
+      {type:item.type, value:originalValue(item.fromIndex,item.path ?? [],item.type)});
   const delegate = defineTool({ name: "delegate", label: "Delegate task", executionMode: "parallel", description: "Assign a prompt and optional typed instances to a child role. Require structured return using requiredTypes. Available production roles: " + Object.keys(communication.roles).filter(name => name !== "char-main").join(", "),
     parameters: Type.Object({ role: Type.String(), input: Type.String({ maxLength: 12000 }),
-      instances: Type.Optional(Type.Array(Type.Union([
-        Type.Object({type: Type.String(), value: Type.Unknown()}, {additionalProperties:false}),
-        Type.Object({type: Type.String(), fromIndex: Type.Integer(), path: Type.Array(Type.Union([Type.String(),Type.Integer()]))}, {additionalProperties:false})
-      ]))),
+      instances: Type.Optional(Type.Array(instanceArgument)),
       requiredTypes: Type.Optional(Type.Array(Type.String())) }),
     execute: async (_id, p, signal) => {
       if (!values["session-id"]) throw new Error("Delegation requires a persistent parent session");
@@ -285,9 +289,7 @@ Use read_file and write_file for task JSON and artifacts. Do not claim delivery 
       const businessRole = Object.hasOwn(communication.roles, p.role) && p.role !== "char-main";
       if (!businessRole && !["voyager","development_reader","development_summarizer"].includes(p.role)) throw Error("Unsupported child role");
       if (!businessRole && (p.instances || p.requiredTypes)) throw Error("Role does not support instances");
-      const outbound = (p.instances ?? []).map(item => "fromIndex" in item
-        ? {type:item.type, value:originalValue(item.fromIndex,item.path,item.type)}
-        : item);
+      const outbound = resolveInstances(p.instances ?? []);
       if (businessRole) communication.delivery(p.role, outbound);
       if (p.requiredTypes?.some(type => !communication.roles["char-main"].accept.includes(type))) throw Error("Invalid required type");
       const assignmentInput = businessRole ? JSON.stringify({prompt:p.input, instances:outbound, requiredTypes:p.requiredTypes ?? []}) : p.input;
@@ -478,11 +480,12 @@ Use read_file and write_file for task JSON and artifacts. Do not claim delivery 
     tools.push(defineTool({ name: keeper ? "keeper_context" : editor ? "editor_context" : "voyager_context", label: "Saved source evidence", description: "Read the bound evidence and limitations.", parameters: Type.Object({}), execute: async () => result(context) }));
   } else if (childRole && profile) {
     tools.push(defineTool({name:"deliver", label:"Deliver instances", description:"Return ordered typed instances to the parent.",
-      parameters:Type.Object({instances:Type.Array(Type.Object({type:Type.String(),value:Type.Unknown()}))}),
+      parameters:Type.Object({instances:Type.Array(instanceArgument)}),
       execute:async (_id,p) => {
-        communication.delivery("char-main",p.instances);
-        if (assignment.requiredTypes.some((type:string) => !p.instances.some(item => item.type === type))) throw Error("Required instance missing");
-        delivered = p.instances;
+        const outbound = resolveInstances(p.instances);
+        communication.delivery("char-main",outbound);
+        if (assignment.requiredTypes.some((type:string) => !outbound.some(item => item.type === type))) throw Error("Required instance missing");
+        delivered = outbound;
         return result("Delivered");
       }}));
   } else if (childRole) tools.push(defineTool({ name: "developer_context", label: "Development task context", description: "Read the bounded input and role assigned to this development test session. This is read-only and does not access business storage.", parameters: Type.Object({}), execute: async () => result(JSON.stringify({ role: childRole, input: values.task, schema_version: 1 })) }));
