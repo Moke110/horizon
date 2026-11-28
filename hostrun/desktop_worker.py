@@ -5,11 +5,39 @@ import subprocess
 import sys
 import threading
 import uuid
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from hostrun import console, console_events, embedded_agent
 from hostrun.diagnostics import record_event
 
 class DesktopWorker:
+    def __init__(self):
+        self._children = set()
+        self._children_cancelled = threading.Event()
+        self._child_lock = threading.Lock()
+        self._reply_lock = threading.Lock()
+
+    def _reply(self, request_id, result):
+        with self._reply_lock:
+            self.process.stdin.write(json.dumps({'requestId': request_id, 'result': result}) + '\n')
+            self.process.stdin.flush()
+
+    def _delegate_reply(self, event):
+        try:
+            result = self.delegate(event)
+        except Exception:
+            result = {'status': 'failed', 'error': 'Delegation rejected by the Agent service'}
+        try:
+            self._reply(event['requestId'], result)
+        except (BrokenPipeError, OSError, ValueError):
+            pass
+
+    def _stop_children(self):
+        with self._child_lock:
+            for process in self._children:
+                if process.poll() is None:
+                    process.terminate()
+
     def record_diagnostic(self, event, **metadata):
         metadata.update(task_id=getattr(self, 'task_id', ''),
                         turn_id=(getattr(self, 'turn', None) or {}).get('turn_id', ''))
@@ -210,6 +238,8 @@ class DesktopWorker:
         completed_text = None
         failure = None
         turn = getattr(self, 'turn', None)
+        self._children_cancelled.clear()
+        pool = ThreadPoolExecutor(max_workers=32)
         committed = False
         try:
             if turn and turn.get('late_editor_input'):
@@ -254,17 +284,10 @@ class DesktopWorker:
                         if event['type'] != 'retriever_search_request':
                             raise
                         result = {"error_code": "source_failed", "message": "检索来源暂时不可用。"}
-                    self.process.stdin.write(json.dumps({"requestId": event["requestId"],
-                                                        "result": result}) + "\n")
-                    self.process.stdin.flush()
+                    self._reply(event['requestId'], result)
                     continue
                 if event.get('type') == 'delegate_request':
-                    try:
-                        result = self.delegate(event)
-                    except Exception:
-                        result = {'status': 'failed', 'error': 'Delegation rejected by the Agent service'}
-                    self.process.stdin.write(json.dumps({'requestId': event['requestId'], 'result': result}) + '\n')
-                    self.process.stdin.flush()
+                    pool.submit(self._delegate_reply, event)
                     continue
                 if event.get('type') in ('retry','error'):
                     self.record_diagnostic(event['type'], **{k:v for k,v in event.items() if k != 'type'})
@@ -298,14 +321,17 @@ class DesktopWorker:
                 self.events.put(('agent', {'type':'error','message':'Could not persist execution state; recovery will consult the committed ledger'}))
             finally:
                 try:
-                    for process in (getattr(self, 'child_process', None), self.process):
-                        if process and hasattr(process, 'poll') and process.poll() is None:
-                            try:
-                                process.terminate()
-                                process.wait(timeout=10)
-                            except Exception:
-                                process.kill()
-                                process.wait(timeout=10)
+                    self._children_cancelled.set()
+                    self._stop_children()
+                    pool.shutdown(wait=True, cancel_futures=True)
+                    process = self.process
+                    if process and hasattr(process, 'poll') and process.poll() is None:
+                        try:
+                            process.terminate()
+                            process.wait(timeout=10)
+                        except Exception:
+                            process.kill()
+                            process.wait(timeout=10)
                 finally:
                     self.process = None
                     self.events.put(('done', {'durable': True} if turn else None))
@@ -326,7 +352,7 @@ class DesktopWorker:
 
     def delegate(self, event):
         from hostrun.agent_capacity import child_slot
-        with child_slot(self.service, self.service_token, self.cancelled):
+        with child_slot(self.service, self.service_token, self._children_cancelled):
             return self._delegate(event)
 
     def _delegate(self, event):
@@ -415,8 +441,10 @@ class DesktopWorker:
         child_failure = None
         saw_voyager_context = False
         saw_editor_context = False
+        child_process = None
+        instances = None
         try:
-            if self.cancelled.is_set():
+            if self.cancelled.is_set() or self._children_cancelled.is_set():
                 raise RuntimeError('Task cancelled')
             if saved_report is not None:
                 output = json.dumps({'report_id': saved_report['report_id'],
@@ -425,23 +453,28 @@ class DesktopWorker:
                 task = ('Use voyager_context to return an evidence package for this retrieval.'
                         if voyager_context is not None else 'Read editor_context and return the report JSON.'
                         if editor_context is not None else child['input_text'])
+                if child['role'].startswith('char-'):
+                    from hostrun.role_communication import assignment
+                    task = json.dumps(assignment(task), ensure_ascii=False)
                 argv = embedded_agent.argv(self.home, task, kind='agent',
                     code=Path(self.resolved['code']), session_id=child['session_id'])
                 argv.extend(['--child-role', child['role']])
                 context_pipe = subprocess.PIPE if child_context is not None else subprocess.DEVNULL
-                self.child_process = subprocess.Popen(argv, cwd=self.resolved['code'],
+                child_process = subprocess.Popen(argv, cwd=self.resolved['code'],
                     env=dict(os.environ, HORIZON_PYTHON=sys.executable), stdin=context_pipe,
                     stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding='utf-8',
                     creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
+                with self._child_lock:
+                    self._children.add(child_process)
                 self.record_diagnostic('child_started', child_id=child['child_id'], session_id=child['session_id'],
-                                       pid=getattr(self.child_process, 'pid', None), parent_pid=os.getpid())
-                threading.Thread(target=lambda p=self.child_process: p.stderr.read(), daemon=True).start()
+                                       pid=getattr(child_process, 'pid', None), parent_pid=os.getpid())
+                threading.Thread(target=lambda p=child_process: p.stderr.read(), daemon=True).start()
                 if child_context is not None:
-                    self.child_process.stdin.write(json.dumps(child_context, ensure_ascii=False) + '\n')
-                    self.child_process.stdin.close()
-                if self.cancelled.is_set():
-                    self.child_process.terminate()
-                for line in self.child_process.stdout:
+                    child_process.stdin.write(json.dumps(child_context, ensure_ascii=False) + '\n')
+                    child_process.stdin.close()
+                if self.cancelled.is_set() or self._children_cancelled.is_set():
+                    child_process.terminate()
+                for line in child_process.stdout:
                     try: item = json.loads(line)
                     except ValueError: continue
                     if item.get('type') in ('retry', 'error'):
@@ -449,15 +482,17 @@ class DesktopWorker:
                                                **{k:v for k,v in item.items() if k != 'type'})
                     if item.get('type') == 'error':
                         child_failure = {key:item.get(key) for key in ('category','retryable','attempts','message')}
-                    if item.get('type') == 'final': output = str(item.get('text', ''))[:100000]
+                    if item.get('type') == 'final':
+                        output = str(item.get('text', ''))[:100000]
+                        instances = item.get('instances')
                     if item.get('type') == 'tool_result':
                         if item.get('name') == 'voyager_context' and not item.get('isError'):
                             saw_voyager_context = True
                         if item.get('name') == 'editor_context' and not item.get('isError'):
                             saw_editor_context = True
                         self.events.put(('agent', {'type': 'tool_result', 'name': child['role'] + ': ' + str(item.get('name')), 'isError': item.get('isError', False)}))
-                exit_code = self.child_process.wait()
-                if exit_code or self.cancelled.is_set() or not output.strip():
+                exit_code = child_process.wait()
+                if exit_code or self.cancelled.is_set() or self._children_cancelled.is_set() or not (output.strip() or instances):
                     raise RuntimeError('Child failed or cancelled')
                 if voyager_context is not None:
                     if not saw_voyager_context:
@@ -482,23 +517,26 @@ class DesktopWorker:
         except Exception:
             error = 'Child execution failed or was cancelled; completed sibling results are retained.'
         finally:
-            child_process = getattr(self, 'child_process', None)
             if child_process and child_process.poll() is None:
                 child_process.terminate()
-                child_process.wait(timeout=10)
-            self.child_process = None
+                try:
+                    child_process.wait(timeout=10)
+                except subprocess.TimeoutExpired:
+                    child_process.kill()
+                    child_process.wait(timeout=10)
+            with self._child_lock:
+                self._children.discard(child_process)
         completed = self.service.finish_child({'schema_version': 1,
             'operation_id': str(uuid.uuid5(uuid.UUID(operation), 'finish:'+str(child['version']))),
-            'child_id': child['child_id'], 'expected_version': child['version'], 'status': status, 'result': output, 'error': error, 'failure': child_failure}, token=self.service_token)
+            'child_id': child['child_id'], 'expected_version': child['version'], 'status': status, 'result': output, **({'instances': instances} if instances is not None else {}), 'error': error, 'failure': child_failure}, token=self.service_token)
         self.record_diagnostic('child_finished', child_id=child['child_id'], status=status)
         self.events.put(('children', None))
         return completed
 
     def stop(self):
         self.cancelled.set()
-        child = getattr(self, 'child_process', None)
-        if child and child.poll() is None:
-            child.terminate()
+        self._children_cancelled.set()
+        self._stop_children()
         if self.process and self.process.poll() is None:
             self.process.terminate()
 

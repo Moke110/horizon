@@ -241,6 +241,18 @@ def test_child_role_exposes_only_bounded_tools(tmp_path):
             assert {t['function']['name'] for t in requests[-1]['tools']} == {'read_file','developer_context'}
             assert role in json.dumps(requests[-1]['messages'])
         assert len(list((tmp_path/'agent/pi/sessions').rglob('*.jsonl'))) == 2
+        for required, expect_success in [([], True), (['evidence-gap'], False)]:
+            assignment = json.dumps({'prompt':'Return a result', 'instances':[], 'requiredTypes':required})
+            args = embedded_agent.argv(tmp_path, assignment, kind='agent', code=ROOT, session_id=str(uuid.uuid4()))
+            proc = subprocess.run([*args, '--child-role', 'char-retriever'], cwd=ROOT,
+                                  env={**os.environ, 'HORIZON_PYTHON':sys.executable}, capture_output=True,
+                                  text=True, encoding='utf-8', timeout=45)
+            assert (proc.returncode == 0) == expect_success
+            names = {tool['function']['name'] for tool in requests[-1]['tools']}
+            assert names == {'instance_value', 'deliver', 'communication_types'}
+            if not expect_success:
+                assert 'Required structured delivery missing' in proc.stdout
+
     finally:
         server.shutdown();server.server_close();worker.join()
 

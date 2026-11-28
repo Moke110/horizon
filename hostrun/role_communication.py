@@ -1,0 +1,47 @@
+"""Validate role assignments and returns against the embedded communication contract."""
+import json
+from functools import lru_cache
+from pathlib import Path
+
+
+@lru_cache
+def contract():
+    path = Path(__file__).resolve().parents[1] / 'skills/horizon-run/communication.json'
+    return json.loads(path.read_text(encoding='utf-8'))
+
+
+def assignment(text):
+    if not text.lstrip().startswith('{'):
+        return {'prompt': text, 'instances': [], 'requiredTypes': []}
+    envelope = json.loads(text)
+    if not isinstance(envelope, dict) or not isinstance(envelope.get('prompt'), str):
+        raise ValueError('Invalid assignment prompt')
+    required = envelope.get('requiredTypes', [])
+    if not isinstance(required, list) or any(t not in contract()['roles']['char-main']['accept'] for t in required):
+        raise ValueError('Unsupported required delivery type')
+    return envelope
+
+
+def matches(value, schema):
+    if isinstance(schema, str):
+        return schema == 'string' and isinstance(value, str)
+    if isinstance(schema, list):
+        return isinstance(value, list) and all(matches(item, schema[0]) for item in value)
+    return isinstance(value, dict) and value.keys() == schema.keys() and all(
+        matches(value[key], child) for key, child in schema.items())
+
+
+def validate_delivery(role, instances, required=()):
+    if not isinstance(instances, list) or len(json.dumps(instances)) > 100000:
+        raise ValueError('Invalid or oversized delivery')
+    accepted = contract()['roles'][role]['accept']
+    present = set()
+    for item in instances:
+        if not isinstance(item, dict) or item.keys() != {'type', 'value'}:
+            raise ValueError('Invalid instance')
+        name = item['type']
+        if name not in accepted or not matches(item['value'], contract()['types'][name]):
+            raise ValueError('Invalid instance for recipient')
+        present.add(name)
+    if not present.issuperset(required):
+        raise ValueError('Required structured delivery missing')
