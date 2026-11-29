@@ -809,3 +809,6 @@ An isolated Windows Electron session used the embedded Pi runtime with a scripte
 ## Spec 14 reviewed publication (#303)
 
 On 2026-11-29, isolated Windows Electron task `340ab173-11d9-4558-aa68-8706a5294c72` ran the embedded Pi with a scripted loopback provider. Reviewer child `4d231b14-da7b-4728-bcf7-5480c82fb909` returned quoted fact, wording and style findings, one explained term and a paired encyclopedia definition. Librarian requested registration with the successful review receipt. Explorer confirmed through the renderer and Archive wrote `r-012537417c26522c9213e346d510f22d` with the reviewed HTML and its single covered document. Regression checks also cover importing an existing report and rejecting an unreviewed new draft.
+## Voyager retirement, 2026-11-29
+
+A previous checkout populated an isolated Windows workspace with an Archive original, an immutable report covering it, a Pedia entry and a private Voyager material. The new Electron application returned the same document, report, coverage and term IDs. It displayed the Retriever without legacy search navigation. A SQLite authorizer observed zero attempts to access any Voyager table during startup, rendering, scheduling and exit. Post-exit inspection found the private material still on disk and the registered original byte-for-byte intact.

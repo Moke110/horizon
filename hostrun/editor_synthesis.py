@@ -7,7 +7,6 @@ from hostrun.editor_reports import (DEFAULT_PREFERENCE_VERSION, SYNTHESIS_SOURCE
                                     build_editor_context, evidence_provenance, report_evidence)
 from hostrun.knowledge_cards import KnowledgeCardService
 from hostrun.librarian import Librarian
-from hostrun.voyager_service import VoyagerService
 
 
 def synthesis_input(value):
@@ -59,43 +58,7 @@ def prepare_synthesis(reports, home, task_id, command, *, token):
                     unavailable_origins.extend(evidence_provenance(package))
     if not evidence:
         raise CommandError("report_source_unavailable", "没有可用于综合的资料")
-    reposted = set()
-    retrieval_id = command.get("retrieval_id")
-    retrievals = {row["request_id"] for item in evidence for row in item["provenance"]}
-    retrievals.update(row["request_id"] for row in unavailable_origins)
-    coverage = []
-    if retrieval_id:
-        retrievals.add(retrieval_id)
-    if retrievals:
-        voyager = VoyagerService(home, token=token)
-    for identity in sorted(retrievals):
-        try:
-            request = voyager.get(identity, token=token)
-        except CommandError as error:
-            if identity == retrieval_id or error.code != "not_found":
-                raise
-            continue
-        if request.get("task_id") != task_id:
-            if identity == retrieval_id:
-                raise CommandError("invalid_task", "本会话没有该检索的使用权限")
-            continue
-        reposted.update((row["source"], row["source_id"]) for row in request["candidates"]
-                        if (row.get("selection_reason") or {}).get("reposted"))
-        if request["status"] in ("planned", "running", "cancelled"):
-            coverage.append({"reason": "retrieval_incomplete", "retrieval_id": identity,
-                             "detail": request["status"]})
-        else:
-            coverage.extend({"reason": "retrieval_gap", "retrieval_id": identity,
-                             "source": gap.get("source"), "detail": gap.get("reason")}
-                            for gap in request["gaps"])
-            if request["status"] != "complete" and not request["gaps"]:
-                coverage.append({"reason": "retrieval_incomplete", "retrieval_id": identity,
-                                 "detail": request.get("stop_reason") or request["status"]})
-    gaps.extend(coverage[:12])
-    if len(coverage) > 12:
-        gaps.append({"reason": "more_gaps", "count": len(coverage) - 12})
-    reposts = [item["material_id"] for item in evidence
-               if any((row["source"], row["source_id"]) in reposted for row in item["provenance"])]
+    reposts = []
     known = confirmed_knowledge(home, token=token)
     versions = {"knowledge": [{key: item[key] for key in ("kind", "id", "version")} for item in known],
                 "preferences": [DEFAULT_PREFERENCE_VERSION]}

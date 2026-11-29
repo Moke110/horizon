@@ -2,7 +2,7 @@ from io import BytesIO
 import json
 from urllib.parse import parse_qs, urlsplit
 
-from hostrun.voyager_doi_sources import OpenAlexProvider
+from retriever.doi_providers import OpenAlexProvider
 from retriever.registry import configure_source, list_sources, search_source, set_connection, toggle_source
 
 

@@ -1,5 +1,5 @@
 """Active Crossref search source."""
-from hostrun.voyager_doi_sources import CrossrefProvider
+from retriever.doi_providers import CrossrefProvider
 from retriever.academic import public_configuration as configuration, search_existing
 
 NAME = "Crossref"

@@ -4,7 +4,6 @@ import {Checkbox, FilePicker, NativeFilePicker} from './gui/elements/ChoiceEleme
 import {createPortal} from 'react-dom';
 import {PdfReader,type PdfInfo} from './PdfReader';
 import React,{useState} from 'react';
-import {PendingMaterialActions} from './PendingMaterialActions';
 
 export type Material={material_id:string;title:string;source:{source_id:string;kind:string;label:string;received_at:string};snapshot:{snapshot_id:string;content_hash:string;extraction_version:string;byte_length:number};summary:string|null};
 export type MaterialSummary=Pick<Material,'material_id'|'title'>&{source:{label:string}};
@@ -69,13 +68,6 @@ export function MaterialsPanel({jobs,materials,selectedPackage,taskId,onCommand,
  <button onClick={()=>setImpact(null)}>取消</button></section>}</>:<button onClick={()=>onCommand({action:'materials_archive',material_id:materialId})}>归档资料</button>}
  <section aria-label="来源身份"><h4>来源</h4><p>{selectedPackage.web?'网页来源':'用户输入'} · {selectedPackage.source.label}</p>{selectedPackage.source.received_at&&<p>登记时间：{selectedPackage.source.received_at}</p>}<p>来源 ID：{selectedPackage.source.source_id}</p>{selectedPackage.snapshot.snapshot_id&&<p>快照 ID：{selectedPackage.snapshot.snapshot_id}</p>}<p>SHA-256：{selectedPackage.snapshot.content_hash}</p><p>提取版本：{selectedPackage.snapshot.extraction_version}</p></section>
  {selectedPackage.web?<section><h4>网页正文快照</h4><p>{selectedPackage.web.url}</p>{selectedPackage.web.metadata.author&&<p>作者：{selectedPackage.web.metadata.author}</p>}{selectedPackage.web.metadata.date&&<p>发表日期：{selectedPackage.web.metadata.date}</p>}{selectedPackage.web.status==='unavailable'?<p role="alert">未取得正文：{webReasons[selectedPackage.web.reason||""]||selectedPackage.web.reason}</p>:selectedPackage.web.anchors.map(a=><p key={a.id} id={a.id}><strong>{a.id}</strong> {webText.slice(a.start,a.end).join('')}</p>)}</section>:selectedPackage.pdf?<PdfReader key={'pdf:'+selectedPackage.material_id} id={selectedPackage.material_id} info={selectedPackage.pdf} text={selectedPackage.original_text} version={selectedPackage.version} send={onCommand}/>:<section aria-label="资料原文"><h4>原文</h4><pre style={{whiteSpace:'pre-wrap',overflowWrap:'anywhere'}}>{selectedPackage.original_text}</pre></section>}
- {selectedPackage.academic&&<section aria-label="学术全文获取"><h4>{({'pending_fulltext':'待全文','available':'已取得学术全文','abandoned':'已放弃','supplemented':'已补充全文'} as Record<string,string>)[selectedPackage.academic.status]}</h4>
- <p>{selectedPackage.academic.identity} · 版本 {selectedPackage.version} · {selectedPackage.academic.url}</p>
- {selectedPackage.academic.notice_type&&<p role="status">出版方通知：{({'correction':'更正','retraction':'撤稿','expression-of-concern':'关注声明'} as Record<string,string>)[selectedPackage.academic.notice_type]||selectedPackage.academic.notice_type}</p>}
- <Collapsible title="获取记录"><ul>{selectedPackage.academic.attempts.map((attempt,i)=><li key={i}>{academicStage[attempt.stage]||attempt.stage} · {academicOutcome[attempt.outcome]||attempt.outcome}{attempt.http_status? ` · HTTP ${attempt.http_status}`:''}{attempt.url? ` · ${attempt.url}`:''}</li>)}</ul></Collapsible>
- <Collapsible title="来源与引用覆盖"><ul>{selectedPackage.academic.provenance.map((origin,i)=><li key={i}>{origin.source} · {origin.source_id} · 检索 {origin.request_id} · 已列出参考文献 {origin.reference_ids.length} / 来源报告 {origin.reference_count??'未知'} 条 · 被引用 {origin.cited_by_count??'未知'} 次{Boolean(origin.related_dois?.length)&&<p>来源提供的关联 DOI：{origin.related_dois?.join('、')}</p>}</li>)}</ul></Collapsible>
- </section>}
- {!selectedPackage.archived&&<PendingMaterialActions key={'pending:'+selectedPackage.material_id} material={selectedPackage} taskId={taskId} send={onCommand}/>}
  <section aria-label="生成摘要"><h4>生成摘要</h4><p>{selectedPackage.summary===null?'尚未生成摘要':selectedPackage.summary}</p></section></article>,detailHost)}
  </>;
 }

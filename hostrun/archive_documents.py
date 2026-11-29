@@ -14,8 +14,7 @@ from hostrun.cleanup import InstanceBusy, InstanceInvalid
 from hostrun.layout import archive_for_runtime
 from hostrun.library_tags import new_test_tags
 from hostrun.managed_import import managed_paths, store, _blocks
-from hostrun.voyager_subscriptions import fetch_public
-from hostrun.voyager_web import public_address
+from retriever.public_fetch import fetch_public, public_address
 
 MAX_SOURCE_BYTES = 10 * 1024 * 1024
 EXTENSIONS = {

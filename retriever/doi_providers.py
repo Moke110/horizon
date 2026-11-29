@@ -1,4 +1,5 @@
-"""Voyager discovery of DOI records."""
+"""Registered DOI discovery providers."""
+from hostrun.agent_service import CommandError
 import os
 import threading
 import math
@@ -7,8 +8,8 @@ from email.utils import parsedate_to_datetime
 import json
 import time
 from datetime import datetime, timezone
-from urllib.parse import quote, urlencode
-from hostrun.voyager_sources import AcademicTransport, page
+from urllib.parse import quote, urlencode, urlsplit
+from retriever.academic_providers import AcademicTransport, page
 
 
 class CrossrefProvider(AcademicTransport):
@@ -167,10 +168,9 @@ class OpenAlexProvider(AcademicTransport):
             cursor = payload['meta'].get('next_cursor') if rows else None
             result = page(rows, cursor, body)
             result['source_query'] = self.endpoint + path
-            from hostrun.voyager_service import VoyagerService
             from hostrun.agent_service import CommandError
             try:
-                VoyagerService._bounded_page(result)
+                validate_page(result)
             except CommandError:
                 return {'error_code': 'provider_failed'}
             return result
@@ -191,3 +191,41 @@ class OpenAlexProvider(AcademicTransport):
             return {'error_code': 'timeout'}
         except (KeyError, TypeError, ValueError):
             return {'error_code': 'budget_unknown' if checking_account else 'provider_failed'}
+
+
+def validate_page(page):
+    if not isinstance(page,dict) or set(page)-{'candidates','exhausted','next_cursor','receipt','source_query','error_code'}:raise CommandError('invalid_provider_response','Invalid page fields')
+    if 'error_code' in page:
+        if set(page)!={'error_code'} or page['error_code'] not in ('unconfigured','provider_failed','timeout','authentication','budget_unknown','rate_limited'):raise CommandError('invalid_provider_response','Invalid provider error shape')
+        return
+    rows=page.get('candidates')
+    if not isinstance(rows,list) or len(rows)>10000:raise CommandError('invalid_provider_response','Candidate page is too large')
+    sizes={'source':80,'source_id':512,'title':2048,'abstract':32768,'url':4096,'doi':512,'journal':512,'source_type':64,'peer_review_status':64,'pmcid':40}
+    allowed=set(sizes)|{'published_at','discovered_at','authors','is_preprint','is_retracted','missing_fields',
+                        'reference_ids','reference_count','cited_by_count','native_fulltext_urls','related_dois'}
+    total=0
+    for row in rows:
+        if not isinstance(row,dict) or set(row)-allowed:raise CommandError('invalid_provider_response','Invalid candidate fields')
+        for key,limit in sizes.items():
+            if key in row:
+                if not isinstance(row[key],str) or len(row[key].encode('utf-8'))>limit:raise CommandError('invalid_provider_response','Candidate text exceeds its bound')
+                total+=len(row[key].encode('utf-8'))
+        for key in ('reference_count', 'cited_by_count'):
+            if row.get(key) is not None and (type(row[key]) is not int or not 0 <= row[key] <= 2**53-1):
+                raise CommandError('invalid_provider_response','Invalid citation count')
+        for key,count,limit in (('authors',100,256),('missing_fields',16,64),('reference_ids',100,512),('native_fulltext_urls',10,4096),('related_dois',10,512)):
+            values=row.get(key,[])
+            if not isinstance(values,list) or len(values)>count or any(not isinstance(v,str) or len(v.encode('utf-8'))>limit for v in values):raise CommandError('invalid_provider_response','Candidate list exceeds its bound')
+            total+=sum(len(v.encode('utf-8')) for v in values)
+        if row.get('is_preprint') is not None and type(row['is_preprint']) is not bool:raise CommandError('invalid_provider_response','Invalid preprint state')
+        if row.get('is_retracted') is not None and type(row['is_retracted']) is not bool:
+            raise CommandError('invalid_provider_response','Invalid retraction state')
+        try:
+            address=urlsplit(row.get('url',''))
+        except ValueError:
+            raise CommandError('invalid_provider_response','Candidate URL must be a credential-free HTTP address') from None
+        if address.scheme not in ('https','http') or not address.hostname or address.username or address.password:raise CommandError('invalid_provider_response','Candidate URL must be a credential-free HTTP address')
+        total+=512
+        if total>2*1024*1024:raise CommandError('invalid_provider_response','Candidate page exceeds its byte budget')
+    for key,limit in (('receipt',512),('next_cursor',4096),('source_query',16384)):
+        if page.get(key) is not None and (not isinstance(page[key],str) or len(page[key].encode('utf-8'))>limit):raise CommandError('invalid_provider_response','Page metadata exceeds its bound')

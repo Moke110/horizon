@@ -99,14 +99,14 @@ def _change(preview, field):
 
 
 def captured_source(materials, monkeypatch):
-    from hostrun import voyager_web
+    from hostrun import library_web
 
     excerpt = "Calibrated optical sensors measure received radiation every day."
     body = (f"<html><head><title>Observatory report</title></head><body><article>"
             f"<h1>Observatory report</h1><p>{(excerpt + ' ') * 6}</p>"
             f"</article></body></html>").encode()
     monkeypatch.setattr(
-        voyager_web, "fetch_public",
+        library_web, "fetch_public",
         lambda url, headers: (200, {"Content-Type": "text/html; charset=utf-8"}, body))
     material = materials.register_web({
         "schema_version": 1, "operation_id": "public-source",

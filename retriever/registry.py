@@ -185,3 +185,11 @@ def trust_source(home, source, trusted):
         settings = _settings(home)
         settings.setdefault(source, {})["trusted"] = trusted
         write_json(Path(home) / "retriever-settings.json", settings)
+
+def configure_tavily_budget(home, paygo_disabled, monthly_limit):
+    from hostrun.embedded_agent import save_tavily_budget
+    enabled = paygo_disabled is True and type(monthly_limit) is int and 0 < monthly_limit <= 2**53 - 1
+    if not enabled and not (paygo_disabled is False and monthly_limit is None):
+        raise CommandError("invalid_budget", "请确认已关闭按量付费，并填写正整数月度上限")
+    if not save_tavily_budget(home, monthly_limit):
+        raise CommandError("unconfigured", "请先在 App 中保存 Tavily API Key")

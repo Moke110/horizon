@@ -4,7 +4,7 @@ from hostrun.agent_service import AgentService
 
 
 def service(home, **kwargs):
-    from hostrun.voyager_materials import MaterialsService
+    from hostrun.library_materials import MaterialsService
     return MaterialsService(home,token='s',**kwargs)
 
 
@@ -49,7 +49,7 @@ def test_replay_conflict_authorization_and_snapshot_tampering_are_refused(tmp_pa
     value=s.register_text(c,token='s')
     with pytest.raises(PermissionError):s.get_package(value['material_id'],token='wrong')
     with pytest.raises(CommandError):s.register_text({**c,'text':'changed'},token='s')
-    blob=next((tmp_path/'snapshots/voyager-text').glob('*.txt'));blob.write_text('tampered')
+    blob=next((tmp_path/'snapshots/library-text').glob('*.txt'));blob.write_text('tampered')
     with pytest.raises(CommandError,match='Snapshot changed'):s.get_package(value['material_id'],token='s')
 
 
@@ -64,7 +64,7 @@ def test_concurrent_same_operation_and_distinct_sources_share_content(tmp_path):
         results=list(pool.map(lambda n:s.register_text({**c,'operation_id':str(n),'source_label':'source '+str(n)},token='s'),range(4)))
     assert len({r['material_id'] for r in results})==4
     assert len({r['snapshot']['content_hash'] for r in results})==1
-    assert len(list((tmp_path/'snapshots/voyager-text').glob('*.txt')))==1
+    assert len(list((tmp_path/'snapshots/library-text').glob('*.txt')))==1
 
 
 def test_managed_material_snapshot_is_identity_owned_and_cleanup_preserves_original(tmp_path,monkeypatch):
@@ -78,7 +78,7 @@ def test_managed_material_snapshot_is_identity_owned_and_cleanup_preserves_origi
     s=service(instance['home'])
     value=s.register_text(dict(schema_version=1,operation_id='paste',title='source',text='private original',source_label='offline'),token='s')
     assert s.get_package(value['material_id'],token='s')['original_text']=='private original'
-    blobs=list((instance['archive']/'originals/voyager-text').glob('*.txt'))
+    blobs=list((instance['archive']/'originals/library-text').glob('*.txt'))
     assert len(blobs)==1
     kept=cleanup_instance(control,instance['instance_id'],tmp_path/'kept',mode='keep-data',confirmation=instance['instance_id'])
     assert kept['status']=='uninstalled' and blobs[0].exists()
@@ -90,7 +90,7 @@ def test_managed_material_snapshot_is_identity_owned_and_cleanup_preserves_origi
 def test_unknown_same_name_and_missing_snapshot_are_refused(tmp_path):
     from hostrun.agent_service import CommandError
     text='known original';digest=hashlib.sha256(text.encode()).hexdigest()
-    folder=tmp_path/'snapshots/voyager-text';folder.mkdir(parents=True)
+    folder=tmp_path/'snapshots/library-text';folder.mkdir(parents=True)
     blob=folder/(digest+'.txt');blob.write_text('unknown foreign data')
     command=dict(schema_version=1,operation_id='paste',title='source',text=text,source_label='offline')
     with pytest.raises(CommandError):service(tmp_path).register_text(command,token='s')
@@ -103,7 +103,7 @@ def test_unknown_same_name_and_missing_snapshot_are_refused(tmp_path):
 def test_concurrent_foreign_snapshot_publication_is_not_overwritten(tmp_path):
     from hostrun.agent_service import CommandError
     text='original';digest=hashlib.sha256(text.encode()).hexdigest()
-    target=tmp_path/'snapshots/voyager-text'/(digest+'.txt')
+    target=tmp_path/'snapshots/library-text'/(digest+'.txt')
     def insert(phase):
         if phase=='before_publish':target.write_text('foreign concurrent bytes')
     with pytest.raises(CommandError):
@@ -116,7 +116,7 @@ def test_concurrent_foreign_snapshot_publication_is_not_overwritten(tmp_path):
 def test_linked_snapshot_names_are_never_adopted_or_replaced(tmp_path,kind):
     from hostrun.agent_service import CommandError
     text='original';digest=hashlib.sha256(text.encode()).hexdigest()
-    folder=tmp_path/'snapshots/voyager-text';folder.mkdir(parents=True)
+    folder=tmp_path/'snapshots/library-text';folder.mkdir(parents=True)
     external=tmp_path/'external.txt'
     if kind!='dangling':external.write_text(text)
     blob=folder/(digest+'.txt')
@@ -140,7 +140,7 @@ def test_real_pi_cannot_write_published_material_snapshot(tmp_path):
     if not shutil.which('node') or not (ROOT/'agent/dist/main.js').exists():pytest.skip('requires built Pi')
     s=service(tmp_path)
     value=s.register_text(dict(schema_version=1,operation_id='paste',title='source',text='immutable original',source_label='offline'),token='s')
-    path=next((tmp_path/'snapshots/voyager-text').glob('*.txt'));requests=[]
+    path=next((tmp_path/'snapshots/library-text').glob('*.txt'));requests=[]
     class Handler(BaseHTTPRequestHandler):
         def log_message(self,*args):pass
         def do_POST(self):
@@ -173,7 +173,7 @@ def test_native_process_exit_does_not_publish_partial_material_reference(tmp_pat
     from pathlib import Path
     code='''
 import os,sys
-from hostrun.voyager_materials import MaterialsService
+from hostrun.library_materials import MaterialsService
 def crash(phase):
  if phase==sys.argv[2]:os._exit(73)
 s=MaterialsService(sys.argv[1],token='s',fault_observer=crash)
@@ -205,7 +205,7 @@ def test_native_directory_junction_cannot_redirect_material_publication(tmp_path
     from hostrun.agent_service import CommandError
     outside=tmp_path/'outside';outside.mkdir()
     snapshots=tmp_path/'snapshots';snapshots.mkdir()
-    link=snapshots/'voyager-text'
+    link=snapshots/'library-text'
     made=subprocess.run(['cmd','/c','mklink','/J',str(link),str(outside)],capture_output=True,text=True)
     assert made.returncode==0,made.stdout+made.stderr
     with pytest.raises(CommandError,match='Linked snapshot directory'):

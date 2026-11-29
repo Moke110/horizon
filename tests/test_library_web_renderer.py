@@ -3,8 +3,8 @@ import json
 from types import SimpleNamespace
 
 import pytest
-from hostrun import voyager_web_renderer
-from hostrun.voyager_web_renderer import browser_executable, render_public
+from hostrun import library_web_renderer
+from hostrun.library_web_renderer import browser_executable, render_public
 
 
 def test_browser_cannot_escape_package(tmp_path):
@@ -60,9 +60,9 @@ def test_rendered_text_wait_observes_delayed_content_and_respects_deadline(
         assert selector == 'body'
         return SimpleNamespace(inner_text=inner_text)
 
-    monkeypatch.setattr(voyager_web_renderer, 'time', SimpleNamespace(monotonic=lambda: now))
-    monkeypatch.setattr(voyager_web_renderer, 'asyncio', SimpleNamespace(sleep=sleep))
-    asyncio.run(voyager_web_renderer.wait_for_rendered_text(SimpleNamespace(locator=locator), deadline))
+    monkeypatch.setattr(library_web_renderer, 'time', SimpleNamespace(monotonic=lambda: now))
+    monkeypatch.setattr(library_web_renderer, 'asyncio', SimpleNamespace(sleep=sleep))
+    asyncio.run(library_web_renderer.wait_for_rendered_text(SimpleNamespace(locator=locator), deadline))
 
     assert samples[0] == 'Loading...'
     assert samples[-1] == ('Loading...' if updates == 'never' else 'Rendered article')

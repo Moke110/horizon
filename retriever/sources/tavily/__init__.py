@@ -1,7 +1,7 @@
 import os
 
 from hostrun.embedded_agent import load_source_configuration
-from hostrun.voyager_tavily import TavilyProvider
+from retriever.tavily_provider import TavilyProvider
 from retriever import source_http
 
 

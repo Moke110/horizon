@@ -8,7 +8,6 @@ Import can preserve the identity, SHA-256 and correction provenance of a report 
 
 Credibility records carry the report ID, decision, reason and supporting evidence. The current decision is displayed separately from the immutable original. Changing report content requires a separate correction task and a new ID. Only confirmed publication of the replacement retires the old original and entry. The new record identifies its predecessor. A retired ID resolves to a deletion notice and is never redirected or reused.
 
-When a scheduled task receives supplemental full text, the existing plan queue binds the source to a follow-up turn. Embedded Pi reads its bounded text through `archive_source late_fulltext` and can request registration of the original PDF. Newsroom then follows the same confirmed Archive publication flow. These actions preserve the plan's coverage and delivery history.
 
 ## Historical Editor records
 

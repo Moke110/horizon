@@ -1,6 +1,6 @@
 import React from 'react';
 
-export type FeedbackHandoff = {owner:'voyager'|'knowledge'|'frontier'; task_id:string;
+export type FeedbackHandoff = {owner:'knowledge'|'frontier'; task_id:string;
   report_id:string; report_version:number; claim_index:number|null; claim_text:string|null;
   note:string; report_frontier_id:string|null; frontier_scope?:{frontier_id:string; version:number; question:string}};
 
