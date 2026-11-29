@@ -19,3 +19,10 @@ test("an article assignment can request either Writer outcome, never both", asyn
   }
   assert.throws(() => validateAssignment("char-writer", article, ["article-draft","evidence-gap"]), /article-draft or evidence-gap/);
 });
+test("a reserved result requires its declared assignment input before dispatch", async () => {
+  const { validateAssignment } = await import("../skills/horizon-run/communication.mjs");
+  assert.throws(() => validateAssignment("char-writer", [], ["article-draft"]), /article-selection/);
+  assert.throws(() => validateAssignment("char-editor", [], ["article-review"]), /char-reviewer.*article-draft/);
+  assert.doesNotThrow(() => validateAssignment("char-writer", [], []));
+  assert.doesNotThrow(() => validateAssignment("char-retriever", [], ["evidence-gap"]));
+});

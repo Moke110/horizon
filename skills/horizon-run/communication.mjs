@@ -40,6 +40,14 @@ export function assignmentProfile(role, instances) {
 
 export function validateAssignment(role, instances, requiredTypes) {
   const profile = assignmentProfile(role, instances);
+  const permitted = profile?.reservedTypes ?? profile?.requiredTypes ?? [];
+  for (const [recipient, declaration] of Object.entries(roles)) {
+    for (const [input, context] of Object.entries(declaration.assignments ?? {})) {
+      const missing = requiredTypes.find(type => !permitted.includes(type)
+        && (context.reservedTypes ?? context.requiredTypes).includes(type));
+      if (missing) throw Error("To request " + missing + ", assign " + recipient + " with a " + input + " instance.");
+    }
+  }
   const alternatives = profile?.alternativeTypes;
   if (alternatives && (new Set(requiredTypes).size > 1 || requiredTypes.some(name => !alternatives.includes(name)))) {
     throw Error("Choose one of " + alternatives.join(" or ") + ", or omit requiredTypes to let the child decide.");
