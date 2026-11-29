@@ -13,7 +13,7 @@ from contextlib import ExitStack
 from hostrun.diagnostics import record_event, export_report
 from hostrun.agent_delivery import DeliveryService
 from library.archive.library_materials import MaterialsService
-from hostrun.frontier import FrontierService
+from library.pedia.frontier import FrontierService
 from hostrun.knowledge_cards import KnowledgeCardService
 from hostrun.librarian import Librarian
 from hostrun.knowledge_history import KnowledgeHistoryService

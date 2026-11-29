@@ -1,20 +1,8 @@
-"""Local Frontier (关注问题/方向) knowledge, independent of Feishu.
-
-A Frontier is the Explorer's focus question and retrieval scope with hard
-constraints and a following/paused/resolved/deleted status. It lives in the
-stable data home (the same ``horizon.sqlite3`` as AgentService), not
-in any cloud Base. K1 keeps relations empty; later slices add cards and themes.
-
-``FrontierService`` owns Frontier persistence beneath the Library. A following
-Frontier resolves to a durable ``frontier:`` scope identity. Pausing,
-resolving or deleting it stops future retrieval while retaining existing
-retrieval records and materials. The Librarian reviews desktop and Agent writes.
-"""
+"""Persist Pedia Frontiers, tracking choices and resolution history."""
 
 from __future__ import annotations
 
 import json
-import re
 import time
 from library.pedia.hpedia_identity import allocate, import_version, mark_deleted
 from contextlib import contextmanager
@@ -29,30 +17,7 @@ from hostrun.managed_database import database_connection
 FRONTIER_STATUSES = ("following", "paused", "resolved", "deleted")
 ACTIVE_STATUS = "following"
 
-# Bounds on persisted Frontier scope fields.
 _QUESTION_BYTES = 1000
-_TEXT_BYTES = 4096
-_ALTERNATIVE_BYTES = 512
-_TERM_BYTES = 256
-_SOURCE_BYTES = 80
-_CONSTRAINT_BYTES = 4096
-_MAX_ITEMS = 16
-_SOURCE_RE = re.compile(r"[A-Za-z0-9_.-]+")
-
-
-def _bounded_list(value, *, name, byte_limit, allow_empty):
-    if value is None:
-        value = []
-    if not isinstance(value, list) or len(value) > _MAX_ITEMS:
-        raise CommandError("invalid_scope", f"{name} must be a bounded list")
-    cleaned = []
-    for item in value:
-        if not isinstance(item, str) or not item.strip() or len(item.encode("utf-8")) > byte_limit:
-            raise CommandError("invalid_scope", f"{name} items must be bounded nonempty strings")
-        cleaned.append(item)
-    if not allow_empty and not cleaned:
-        raise CommandError("invalid_scope", f"{name} must not be empty")
-    return list(dict.fromkeys(cleaned))
 
 
 def _validate_question(question):
@@ -61,35 +26,28 @@ def _validate_question(question):
     return question
 
 
-def _validate_scope(scope):
-    if not isinstance(scope, dict):
-        raise CommandError("invalid_scope", "Frontier scope must be an object")
-    text = scope.get("text")
-    if not isinstance(text, str) or not text.strip() or len(text.encode("utf-8")) > _TEXT_BYTES:
-        raise CommandError("invalid_scope", "A bounded explicit scope is required")
-    result = {
-        "text": text,
-        "alternatives": _bounded_list(scope.get("alternatives"), name="alternatives",
-                                       byte_limit=_ALTERNATIVE_BYTES, allow_empty=True),
-        "sources": _bounded_list(scope.get("sources"), name="sources",
-                                  byte_limit=_SOURCE_BYTES, allow_empty=False),
-    }
-    for source in result["sources"]:
-        if not _SOURCE_RE.fullmatch(source):
-            raise CommandError("invalid_scope", "Source identifiers are invalid")
-    return result
-
-
-def _validate_constraints(constraints):
-    if not isinstance(constraints, dict):
-        raise CommandError("invalid_scope", "Hard constraints must be an object")
-    must_include = _bounded_list(constraints.get("must_include"), name="must_include",
-                                  byte_limit=_TERM_BYTES, allow_empty=True)
-    exclude = _bounded_list(constraints.get("exclude"), name="exclude",
-                             byte_limit=_TERM_BYTES, allow_empty=True)
-    if sum(len(term.encode("utf-8")) for term in (*must_include, *exclude)) > _CONSTRAINT_BYTES:
-        raise CommandError("invalid_scope", "Hard constraints exceed their byte budget")
-    return {"must_include": must_include, "exclude": exclude}
+def frontier_description(record):
+    """Carry text from older Frontiers forward as notes, without executing it."""
+    if "description" in record:
+        value = record["description"]
+        if not isinstance(value, str) or len(value.encode("utf-8")) > 65536:
+            raise CommandError("invalid_command", "Invalid Frontier description")
+        return value
+    historical = record.get("scope", {})
+    constraints = record.get("hard_constraints", {})
+    if not isinstance(historical, dict) or not isinstance(constraints, dict):
+        raise CommandError("invalid_command", "Invalid historical Frontier")
+    text = historical.get("text", "")
+    if not isinstance(text, str):
+        raise CommandError("invalid_command", "Invalid historical Frontier text")
+    parts = [text] if text else []
+    for group, key in ((historical, "alternatives"), (constraints, "must_include"),
+                       (constraints, "exclude"), (historical, "sources")):
+        values = group.get(key, [])
+        if not isinstance(values, list) or not all(isinstance(value, str) for value in values):
+            raise CommandError("invalid_command", "Invalid historical Frontier notes")
+        parts.extend(values)
+    return "\n".join(parts)
 
 
 def _validate_status(status):
@@ -109,6 +67,9 @@ def _tracking_status(command, fallback):
 
 
 def _project(frontier):
+    frontier["description"] = frontier_description(frontier)
+    frontier.pop("scope", None)
+    frontier.pop("hard_constraints", None)
     frontier["tracked"] = frontier["status"] == ACTIVE_STATUS
     if frontier["status"] == "resolved":
         frontier["was_resolved"] = True
@@ -121,36 +82,9 @@ def _validate_relations(relations):
     return []
 
 
-def resolve_frontier_scope(frontier, *, expected_version=None):
-    """Map a persisted Frontier to a bounded retrieval scope.
-
-    This is the single mapping the "real knowledge provider" and
-    ``FrontierService.resolve_scope`` share, so an edited scope changes actual
-    queries while a pause/resolve/delete stops them without destroying the
-    Frontier or any already-produced materials.
-    """
-    if frontier.get("status") != ACTIVE_STATUS:
-        raise CommandError("frontier_inactive", "Frontier 已暂停/已解决/已删除，不能发起新检索")
-    if expected_version is not None:
-        if type(expected_version) is not int or expected_version != frontier["version"]:
-            raise CommandError("version_conflict", "Frontier 已被修改，请刷新后重试")
-    return {
-        "kind": "frontier",
-        "frontier_id": frontier["frontier_id"],
-        "frontier_version": frontier["version"],
-        "text": frontier["scope"]["text"],
-        "alternatives": list(frontier["scope"]["alternatives"]),
-        "must_include": list(frontier["hard_constraints"]["must_include"]),
-        "exclude": list(frontier["hard_constraints"]["exclude"]),
-        "sources": list(frontier["scope"]["sources"]),
-    }
-
-
 class FrontierService:
     """Authenticated public CRUD for local Frontiers in the stable data home."""
 
-    # Scope and hard constraints are patched leaf by leaf so a later edit to a
-    # disjoint leaf survives an undo. Deleted is terminal and never undoable.
     HISTORY = {
         "kind": "frontier",
         "table": "frontiers",
@@ -158,11 +92,7 @@ class FrontierService:
         "events": "frontier_events",
         "id_field": "frontier_id",
         "event_type": "frontier.undo",
-        "editable": (("question",), ("scope", "text"),
-                     ("scope", "alternatives"), ("scope", "sources"),
-                     ("hard_constraints", "must_include"),
-                     ("hard_constraints", "exclude"), ("status",),
-                     ("relations",)),
+        "editable": (("question",), ("description",), ("status",), ("relations",)),
     }
 
     def __init__(self, home, *, token, clock=time.time, on_change=None):
@@ -257,13 +187,12 @@ class FrontierService:
             raise CommandError("frontier_locked", "前沿正在等待确认")
 
     def apply_history_undo(self, db, record, fields):
-        """Restore historical leaves and validate their combined Frontier scope."""
+        """Restore historical leaves and validate their updated Frontier record."""
         self.check_write_lock(db, record["frontier_id"])
         updated = json.loads(json.dumps(record))
         for path, value in fields.items():
             set_path(updated, path, value)
-        updated["scope"] = _validate_scope(updated["scope"])
-        updated["hard_constraints"] = _validate_constraints(updated["hard_constraints"])
+        updated["description"] = frontier_description(updated)
         return _project(updated)
 
     def create(self, command, *, token):
@@ -303,8 +232,7 @@ class FrontierService:
                 "version": import_version(db, import_id),
                 "question": _validate_question(command.get("question")),
                 "status": _tracking_status(command, ACTIVE_STATUS),
-                "scope": _validate_scope(command.get("scope")),
-                "hard_constraints": _validate_constraints(command.get("hard_constraints")),
+                "description": frontier_description(command),
                 "relations": _validate_relations(command.get("relations", [])),
                 **new_test_tags(command),
                 "created_at": now,
@@ -336,10 +264,8 @@ class FrontierService:
         if action == "update":
             if "question" in command:
                 updated["question"] = _validate_question(command["question"])
-            if "scope" in command:
-                updated["scope"] = _validate_scope(command["scope"])
-            if "hard_constraints" in command:
-                updated["hard_constraints"] = _validate_constraints(command["hard_constraints"])
+            if "description" in command:
+                updated["description"] = frontier_description(command)
             if "status" in command or "tracked" in command:
                 updated["status"] = _tracking_status(command, frontier["status"])
             if "relations" in command:
@@ -383,8 +309,8 @@ class FrontierService:
         return {"frontier_id": frontier["frontier_id"], "version": frontier["version"],
                 "question": frontier["question"], "status": frontier["status"],
                 "tracked": frontier["tracked"],
-                "scope_text": frontier["scope"]["text"][:256],
-                "term_ids": referenced_terms(frontier["question"], frontier["scope"]["text"]), "updated_at": frontier["updated_at"],
+                "description": frontier["description"][:256],
+                "term_ids": referenced_terms(frontier["question"], frontier["description"]), "updated_at": frontier["updated_at"],
                 **visible_tags(frontier)}
 
     def view(self, frontier_id, *, token):
@@ -405,16 +331,6 @@ class FrontierService:
     def read_in_transaction(cls, db, frontier_id):
         """Read one committed Frontier on the caller's open transaction."""
         return cls._read(db, frontier_id)
-
-    @classmethod
-    def resolve_in_transaction(cls, db, frontier_id, *, expected_version=None):
-        """Read owned data on the authenticated caller's open transaction."""
-        return resolve_frontier_scope(cls._read(db, frontier_id), expected_version=expected_version)
-
-    def resolve_scope(self, frontier_id, *, token, expected_version=None):
-        self._authorize(token)
-        with self._connect() as db:
-            return self.resolve_in_transaction(db, frontier_id, expected_version=expected_version)
 
     def update(self, command, *, token):
         self._authorize(token)

@@ -101,7 +101,7 @@ class PreferenceService:
         with database_connection(self.home) as db, db:
             db.execute("BEGIN")
             if frontier_id is not None:
-                Librarian.resolve_frontier_in_transaction(db, frontier_id)
+                Librarian.read_frontier_in_transaction(db, frontier_id)
             scopes = ["", frontier_id] if frontier_id else [""]
             for scope in scopes:
                 rows = db.execute("SELECT name,result FROM editor_writing_preferences WHERE scope=?", (scope,))
@@ -134,10 +134,7 @@ class PreferenceService:
                     raise CommandError("operation_conflict", "写作偏好操作标识冲突")
                 return json.loads(prior[1])
             if scope is not None:
-                if action == "save" or action == "adopt" or action == "enable":
-                    Librarian.resolve_frontier_in_transaction(db, scope)
-                else:
-                    Librarian.read_frontier_in_transaction(db, scope)
+                Librarian.read_frontier_in_transaction(db, scope)
             result = self._change(db, command, action, scope, task_id)
             db.execute("INSERT INTO editor_writing_operations VALUES(?,?,?)",
                        (operation, digest, json.dumps(result)))

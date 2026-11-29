@@ -13,7 +13,7 @@ import json
 import pytest
 
 from hostrun.agent_service import CommandError
-from hostrun.frontier import FrontierService
+from library.pedia.frontier import FrontierService
 from hostrun.knowledge_cards import KnowledgeCardService
 from hostrun.knowledge_themes import KnowledgeThemeService
 from hostrun.knowledge_workbench import KnowledgeWorkbenchService

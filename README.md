@@ -230,13 +230,9 @@ Open **知识库** in the desktop app. The left pane searches local knowledge an
 
 Select a record and open **版本历史** to see what changed, who changed it, when, and any reason supplied. To undo an edit, open its preview and check the proposed changes against the current version before confirming. An undo creates a new version, preserves earlier versions and leaves later changes to unrelated fields in place. If a later edit changed the same field, the preview shows the conflict and Horizon leaves the record as it is. History remains readable for archived or deleted records. The workbench uses local data and requires no Feishu account.
 
-### Knowledge Base Frontiers
+### Pedia Frontiers
 
-Open **知识库** to create a Frontier: a focus question, original research scope, bilingual alternative queries, required and excluded terms, source identifiers, and an initial status of **关注中** (following), **已暂停** (paused) or **已解决** (resolved). Relations stay empty in this stage; an empty list is valid.
-
-**编辑（读取完整版本）** loads the full committed Frontier, not the truncated list summary. The form stays pinned to the version it loaded: if the Frontier changes elsewhere, saving reports a version conflict and keeps the draft for review. A draft is cleared only after the matching committed save succeeds; errors keep it. Deleted Frontiers cannot be edited. Use the status field or the explicit list controls to pause, resolve, re-follow or delete. Pausing, resolving and deleting stop future retrieval without destroying earlier retrieval records or materials.
-
-In **百科 → 前沿**, open a following Frontier and select **在会话中检索**. Review the prepared question, scope and constraints, then send it in the conversation. Agent searches without creating a plan. Saving materials still follows the Librarian’s confirmation flow. Use **查看检索记录** on the Frontier to open linked legacy plans with their saved scope and source references.
+Open **百科 → 前沿** to create a question, record progress and link its supporting documents or reports. Tracked Frontiers appear on **白板**. Opening a board entry returns to the same permanent Pedia record. Stop tracking or mark it resolved to remove it from the board. Its progress, original references and resolution history stay accessible in Pedia.
 
 ### Knowledge Cards
 
