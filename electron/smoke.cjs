@@ -186,6 +186,8 @@ app.on('browser-window-created', (_, win) => win.webContents.once('did-finish-lo
           const field = mode === 'light' ? 'rgb(245, 242, 238)' : 'rgb(25, 25, 34)';
           const action = mode === 'light' ? 'rgb(238, 234, 229)' : 'rgb(37, 37, 48)';
           const text = mode === 'light' ? 'rgb(84, 84, 89)' : 'rgb(198, 197, 206)';
+          const primary = getComputedStyle(navigation.querySelector('button.new'));
+          if(primary.backgroundColor !== 'rgb(38, 198, 218)' || primary.color !== 'rgb(36, 36, 44)') throw Error('Primary navigation action needs a dark label on cyan in both themes');
           const background = selector => getComputedStyle(document.querySelector(selector)).backgroundColor;
           if (background('.composer') !== field || background('.gui-collapsible > summary') !== action) throw Error('History or composer retained an incorrect control fill');
           if (getComputedStyle(document.querySelector('.composer textarea'),'::placeholder').color !== text ||
@@ -432,6 +434,10 @@ app.on('browser-window-created', (_, win) => win.webContents.once('did-finish-lo
       const checkbox = Array.from(document.querySelectorAll("label")).find(label => label.textContent.includes("使用浏览器渲染公开动态页"));
       checkbox.click();
       if (!checkbox.querySelector("input").checked) throw Error("Checkbox label did not toggle");
+      const archiveScope = await wait(()=>Array.from(document.querySelectorAll('select')).find(el=>el.labels?.[0]?.textContent.startsWith('资料范围')));
+      setField(archiveScope,'archived');
+      await wait(()=>document.querySelector('section[aria-label="已归档资料"]') && !document.querySelector('section[aria-label="资料列表"]'));
+      setField(archiveScope,'active');
       const material = await wait(() => Array.from(document.querySelectorAll('[aria-label="资料列表"] button'))
         .find(button => button.textContent.includes('Test source')));
       const main = document.querySelector('main');
@@ -499,10 +505,7 @@ app.on('browser-window-created', (_, win) => win.webContents.once('did-finish-lo
         throw Error('The report rating did not preserve select validity and form submission');
       }
       const page = score.closest('article');
-      const handoff = Array.from(page.querySelectorAll('summary'))
-        .find(summary => summary.textContent === '交给其他流程的反馈');
-      handoff.click();
-      await wait(() => page.querySelector('textarea[name="note"]')?.getBoundingClientRect().height > 0);
+      if (!page.querySelector('textarea[name="note"]') || page.querySelector('textarea[name="note"]').closest('details:not([open])')) throw Error('Feedback requires a fifth disclosure from conversation history');
       if (!main.contains(report)) throw Error('The report launcher did not stay in the main panel');
       return 'Desktop smoke passed: appearance choices, native background and workspace palette, dictionary input sizing, alias and source editing, related Terms, modal cancellation, Library navigation, question review, caption overlay, HTML snapshot, PDF rendering, report disclosure and form controls, panel resize and close'; } catch(error) {console.error(String(error)); throw error;}
     })()`);

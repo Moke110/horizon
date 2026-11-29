@@ -646,7 +646,7 @@ body, .shell main {background:var(--surface-0);color:var(--text-1)}
 .shell aside input,.shell aside select {background:var(--surface-0);color:var(--text-2)}
 .shell :is(button,input,select,textarea):focus-visible {outline:2px solid var(--theme);outline-offset:1px;box-shadow:0 0 0 1px var(--on-theme)}
 
-.shell button.gui-button-primary,.shell .new {background:var(--theme);color:var(--text-2);border-color:var(--theme)}
+.shell button.gui-button-primary,.shell .new {background:var(--theme);color:var(--on-theme);border-color:var(--theme)}
 .shell button.gui-button-primary:hover:enabled {background:var(--action-active)}
 .shell button.gui-button-primary:active:enabled {background:var(--action-active)}
 .shell button.gui-button-primary:disabled {background:var(--surface-1);color:var(--text-1);opacity:.65}

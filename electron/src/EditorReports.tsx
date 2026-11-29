@@ -80,7 +80,7 @@ export function EditorReports({taskId, children, frontiers, handoff, send, detai
           operation_id:crypto.randomUUID(), expected_revision:report.feedback?.revision,
         })}>撤回评分</Button>}
       </form>
-      <Collapsible title="交给其他流程的反馈">
+      <section aria-label="交给其他流程的反馈"><h3>交给其他流程的反馈</h3>
         <form key={`${report.report_id}:${report.version}`} onSubmit={event=>{
           event.preventDefault();
           const values=new FormData(event.currentTarget);
@@ -102,7 +102,7 @@ export function EditorReports({taskId, children, frontiers, handoff, send, detai
           </FixedSelect></label>}
           <Button type="submit">交给对应流程</Button>
         </form>
-      </Collapsible>
+      </section>
       {report.limitation && <p>{report.limitation}</p>}
       {report.sources && <ul aria-label="资料范围">{report.sources.map(source=>
         <li key={source.material_id}>{source.title}{source.repost && '（转载，不计独立证据）'} {source.limitation}</li>)}</ul>}
