@@ -636,3 +636,25 @@ def test_librarian_requires_the_issued_local_original(tmp_path, case):
     assert owner.confirmations(token="desktop", origin="agent:handoff-test") == []
     assert owner.list_sources(token="desktop") == []
     assert not list((tmp_path / "archive" / "originals").rglob("*.*"))
+
+@pytest.mark.parametrize("choice", ["confirm", "reject"])
+def test_agent_file_handoff_replays_its_original_receipt_after_cache_clear(tmp_path, choice):
+    from hostrun.agent_service import CommandError
+    from hostrun.librarian import Librarian
+    from library.pedia.knowledge_cards import KnowledgeCardService
+
+    app = worker(tmp_path)
+    app.service_token, app.task_id = "token", "task"
+    file = app._role_request("char-retriever", {"type":"task_cache_request", "action":"write",
+                             "mediaType":"text/html", "text":"<p>source</p>", "requestId":"cache"})
+    fields = {"title":"Original", "summary":"Evidence", "file_path":file["file_path"]}
+    cmd = {"type":"source_request", "action":"create", "requestId":"add", "fields":fields}
+    assert app._role_request("char-librarian", cmd)["status"] == "pending"
+    service = Librarian(KnowledgeCardService(tmp_path, token="token"), token="token")
+    receipt = service.decide("add", choice, token="token", origin="agent:task")
+    app._role_request("char-librarian", {"type":"task_cache_request", "action":"clear", "requestId":"clear"})
+    assert app._role_request("char-librarian", cmd) == receipt
+    for changed in ({"file_path":str(tmp_path/"different.html")}, {"summary":"Different metadata"}):
+        with pytest.raises(CommandError) as error:
+            app._role_request("char-librarian", {**cmd, "fields":{**fields, **changed}})
+        assert error.value.code == "operation_conflict"

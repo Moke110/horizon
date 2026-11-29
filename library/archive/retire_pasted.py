@@ -53,9 +53,17 @@ def _candidates(db, tables):
     required = {"library_materials", "library_material_operations", "library_material_events"}
     if not required <= tables:
         return []
+    cited_sources = set()
+    for table, column, field in (("frontier_progress", "result", "source_ids"),
+                                 ("library_archive_reports", "record", "covered_docs")):
+        if table in tables:
+            cited_sources.update(row[0] for row in db.execute(
+                f"SELECT item.value FROM {table}, json_each({column}, ?) AS item", ("$." + field,)))
     result = []
     for identity, payload in db.execute("""SELECT material_id, result FROM library_materials
             WHERE json_extract(result, '$.snapshot.extraction_version') = 'pasted_text.v1' ORDER BY material_id"""):
+        if identity in cited_sources:
+            continue
         try:
             operations = [(op, json.loads(req), json.loads(res)) for op, req, res in db.execute(
                 "SELECT operation_id, request, result FROM library_material_operations WHERE json_extract(result,'$.material_id')=?",

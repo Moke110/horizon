@@ -112,18 +112,31 @@ class TaskCache:
             db.execute("BEGIN IMMEDIATE")
             self.initialize(db)
             db.execute("CREATE TABLE IF NOT EXISTS role_cache_clears(operation_id TEXT PRIMARY KEY, removed INTEGER NOT NULL)")
+            db.execute("CREATE TABLE IF NOT EXISTS role_cache_pending_unlinks(ref TEXT PRIMARY KEY, media_type TEXT NOT NULL)")
             previous = db.execute("SELECT removed FROM role_cache_clears WHERE operation_id=?", (operation_id,)).fetchone()
             if previous:
-                return {"cleared":previous[0]}
-            for ref, media_type in db.execute("""SELECT ref, media_type FROM role_task_cache
-                    JOIN role_cache_originals USING(ref)"""):
-                self._original_path(ref, media_type).unlink(missing_ok=True)
-            db.execute("DELETE FROM role_cache_originals")
-            removed = db.execute("DELETE FROM role_task_cache").rowcount
-            # Originals are published independently before their Archive records commit.
-            for table in ("library_source_cache", "library_report_drafts"):
-                if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (table,)).fetchone():
-                    removed += db.execute(f"DELETE FROM {table}").rowcount
-            if operation_id is not None:
-                db.execute("INSERT INTO role_cache_clears VALUES(?,?)", (operation_id, removed))
-            return {"cleared":removed}
+                removed = previous[0]
+            else:
+                db.execute("""INSERT INTO role_cache_pending_unlinks
+                    SELECT ref, media_type FROM role_task_cache JOIN role_cache_originals USING(ref)""")
+                db.execute("DELETE FROM role_cache_originals")
+                removed = db.execute("DELETE FROM role_task_cache").rowcount
+                # Published documents and reports have their own durable originals.
+                for table in ("library_source_cache", "library_report_drafts"):
+                    if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (table,)).fetchone():
+                        removed += db.execute(f"DELETE FROM {table}").rowcount
+                if operation_id is not None:
+                    db.execute("INSERT INTO role_cache_clears VALUES(?,?)", (operation_id, removed))
+
+        # Invalidate all capabilities before unlinking files. A retry resumes this queue
+        # even if the clear receipt already committed or a file was held open on Windows.
+        with database_connection(self.home) as db, db:
+            db.execute("BEGIN IMMEDIATE")
+            pending = db.execute("SELECT ref, media_type FROM role_cache_pending_unlinks").fetchall()
+            for ref, media_type in pending:
+                try:
+                    self._original_path(ref, media_type).unlink(missing_ok=True)
+                except (OSError, CommandError):
+                    continue
+                db.execute("DELETE FROM role_cache_pending_unlinks WHERE ref=?", (ref,))
+        return {"cleared": removed}

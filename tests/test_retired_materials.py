@@ -39,3 +39,24 @@ def test_retire_only_proven_pastes_and_their_generated_aliases(tmp_path):
     assert retire_pasted(tmp_path, apply=True) == {"candidates": [], "removed": []}
     assert {s["source_id"] for s in library.list_sources(token="fixture")} == {ids[k] for k in ("unknown","once-file","cited")}
     assert materials.resolve_reference(ids["cited"], "report:citation", token="fixture")["original_text"] == "shared snapshot"
+
+def test_retirement_preserves_direct_frontier_progress_reference(tmp_path):
+    from legacy_materials import seed_pasted
+    from hostrun.librarian import Librarian
+    from library.archive.library_materials import MaterialsService
+    from library.archive.retire_pasted import retire_pasted
+    from library.pedia.knowledge_cards import KnowledgeCardService
+
+    materials = MaterialsService(tmp_path, token="s")
+    pasted = seed_pasted(materials, dict(schema_version=1, operation_id="paste", title="Cited",
+                          source_label="historical", text="Evidence"), token="s")
+    service = Librarian(KnowledgeCardService(tmp_path, token="s", materials=materials), token="s")
+    identity = service.list_sources(token="s")[0]["source_id"]
+    assert identity == pasted["material_id"]
+    service.request_frontier("create", {"operation_id":"new", "question":"Research?"}, token="s", origin="gui")
+    frontier = service.decide("new", "confirm", token="s", origin="gui")["results"][0]["frontier_id"]
+    service.request_progress("create", {"operation_id":"record", "frontier_id":frontier,
+                             "content":"Finding", "source_ids":[identity]}, token="s", origin="gui")
+    service.decide("record", "confirm", token="s", origin="gui")
+    assert retire_pasted(tmp_path, apply=True)["removed"] == []
+    assert service.open_source(identity, token="s")["original_text"] == "Evidence"

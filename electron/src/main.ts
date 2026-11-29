@@ -62,7 +62,7 @@ ipcMain.on('command',async(event,value)=>{
  }
  if(value?.action==='review_selected_document'){
   const selection=selectedDocument;
-  if(!selection || selection.id!==value.selectionId){send({kind:'notice',data:'请重新选择本地原件。'});return;}
+  if(!selection || selection.id!==value.selectionId){send({kind:'document_intake_error',data:'请重新选择本地原件。'});return;}
   selectedDocument=null;
   bridge.write(JSON.stringify({action:'source_register_file',operation_id:randomUUID(),
     path:selection.path,sha256:selection.sha256,title:value.title,summary:value.summary,citation:value.citation})+'\n');
@@ -96,7 +96,7 @@ ipcMain.on('command',async(event,value)=>{
      send({kind:'document_selected',data:{selectionId:selectedDocument.id,fileName:basename(filePath)}});
     }
    }finally{await source.close();}
-  }catch{send({kind:'notice',data:'请选择可读取且不超过 10 MiB 的源文档。'});}
+  }catch{send({kind:value.action==='choose_archive_source'?'document_intake_error':'notice',data:'请选择可读取且不超过 10 MiB 的源文档。'});}
   return;
  }
  if(value?.action==='open_source_url'){

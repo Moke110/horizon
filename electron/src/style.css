@@ -270,7 +270,9 @@ select{font:inherit;background:var(--field-rest);color:var(--text-2);border:1px 
 .hpedia-term-link { color: var(--text-2); text-decoration: underline; padding: 0 2px; }
 .library-panel { min-height: 0; overflow: auto; }
 .library-search { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 18px; }
-.library-search label { display: inline-flex; align-items: center; gap: 8px; }
+.library-search label { display: inline-flex; flex: none; align-items: center; gap: 8px; white-space: nowrap; }
+.library-search select.gui-select { display: flex; align-items: center; width: auto; gap: 8px; }
+.confirmation-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .library-search input { flex: 1 1 12rem; min-width: 0; }
 .library-intake { display: grid; gap: 8px; max-width: 36rem; padding: 12px 18px; }
 .library-intake label { display: grid; gap: 4px; }
