@@ -57,8 +57,6 @@
 | [test_lark_utf8_decoding.py](test_lark_utf8_decoding.py) | Behavioral checks for lark utf8 decoding. |
 | [test_lark_adapter.py](test_lark_adapter.py) | Pinned Feishu installation, isolation and diagnostic checks. |
 | [test_library.py](test_library.py) | Behavioral checks for library. |
-| [test_managed_artifact.py](test_managed_artifact.py) | Behavioral checks for managed artifact. |
-| [test_managed_import.py](test_managed_import.py) | Behavioral checks for managed import. |
 | [test_model_catalog.py](test_model_catalog.py) | Behavioral checks for model catalog. |
 | [test_pdf_ingest.py](test_pdf_ingest.py) | Behavioral checks for pdf ingest. |
 | [test_pdf_pypdf.py](test_pdf_pypdf.py) | Behavioral checks for pdf pypdf. |
@@ -67,7 +65,6 @@
 | [test_publisher.py](test_publisher.py) | Behavioral checks for publisher. |
 | [test_publisher_feishu.py](test_publisher_feishu.py) | Behavioral checks for publisher feishu. |
 | [test_queue.py](test_queue.py) | Behavioral checks for queue. |
-| [test_registration_io.py](test_registration_io.py) | Behavioral checks for registration io. |
 | [test_retriever.py](test_retriever.py) | Behavioral checks for retriever. |
 | [test_review.py](test_review.py) | Behavioral checks for review. |
 | [test_theme_inventory.py](test_theme_inventory.py) | Behavioral checks for theme inventory. |

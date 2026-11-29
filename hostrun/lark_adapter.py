@@ -10,6 +10,7 @@ import json
 import os
 from pathlib import Path
 import re
+import shutil
 import subprocess
 import sysconfig
 import tarfile
@@ -22,7 +23,7 @@ import zipfile
 
 from common import json_bytes
 from hostrun.agent_service import CommandError
-from hostrun.cleanup import lock_native_file
+from hostrun.windows_cleanup import lock_native_file
 from hostrun.windows_cleanup import PinnedEntry, io_path, pin_ancestors, publish_registration_snapshot
 from hostrun.windows_protection import protect
 
@@ -152,18 +153,19 @@ class LarkAdapter:
     def _node(self):
 
         path = self.code / 'runtime' / 'node.exe'
-        manifest_path = self.code / 'manifest.json'
-        lock_path = self.code / '.horizon' / 'dist.lock.json'
+        if not path.is_file():
+            installed = shutil.which('node')
+            if not installed:
+                raise CommandError('lark_runtime_missing', '找不到 Node.js 运行时')
+            path = Path(installed)
         with ExitStack() as pins:
             try:
                 pins.enter_context(pin_ancestors(path.parent))
                 pins.enter_context(closing(PinnedEntry(path, read_only_share=True)))
                 if _digest(path) != _NODE_SHA256:
                     raise ValueError
-                if manifest_path.exists() or lock_path.exists():
-                    raise ValueError('The source adapter requires a source checkout')
             except (KeyError, OSError, TypeError, ValueError):
-                raise CommandError('lark_runtime_missing', '需要通过 Horizon 发行包使用内置 Node.js') from None
+                raise CommandError('lark_runtime_missing', '飞书适配器需要通过完整性校验的 Node.js 运行时') from None
             yield path
 
     def status(self):

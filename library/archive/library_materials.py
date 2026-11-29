@@ -14,6 +14,7 @@ from http.client import HTTPException
 from pathlib import Path
 
 from common import file_lock
+from hostrun.workspace_home import source_home
 from hostrun.agent_service import CommandError
 from hostrun.managed_database import database_connection
 from library.archive.library_material_lifecycle import MaterialLifecycle, SCHEMA, _record, material_write_lock, serialized_material_write
@@ -22,7 +23,7 @@ from library.archive.library_material_lifecycle import MaterialLifecycle, SCHEMA
 class MaterialsService(MaterialLifecycle):
     def __init__(self, home, *, token, fault_observer=None):
         if not isinstance(token,str) or not token: raise ValueError('Launch token required')
-        self.home=Path(home);self._token=token
+        self.home=source_home(home);self._token=token
         self._fault=fault_observer or (lambda phase:None)
         with self._connect() as db:
             db.executescript('''
@@ -41,9 +42,7 @@ class MaterialsService(MaterialLifecycle):
         if not isinstance(token,str) or not hmac.compare_digest(token,self._token):raise PermissionError('Unauthorized materials command')
 
     def _blob(self,digest):
-        from hostrun.managed_import import managed_paths
-        managed=managed_paths(self.home)
-        return (managed[1]/'originals/library-text' if managed else self.home/'snapshots/library-text')/(digest+'.txt')
+        return (self.home/'snapshots/library-text')/(digest+'.txt')
 
     @contextmanager
     def _publication_lock(self,folder):
@@ -60,52 +59,34 @@ class MaterialsService(MaterialLifecycle):
         with file_lock(lock):yield
 
     def _publish(self,data,digest):
-        from hostrun.managed_import import managed_paths,store,_blocks
         target=self._blob(digest)
-        if managed_paths(self.home):
-            with store(self.home) as material:
-                name=target.relative_to(material.root).as_posix()
-                pin=material.existing(name)
-                if pin:
-                    if hashlib.sha256(b''.join(_blocks(pin))).hexdigest()!=digest:raise CommandError('snapshot_corrupt','Snapshot changed')
-                else:
+        target.parent.mkdir(parents=True,exist_ok=True)
+        if target.parent.resolve()!=target.parent.absolute():raise CommandError('snapshot_corrupt','Linked snapshot directory')
+        with self._publication_lock(target.parent):
+            if target.is_symlink() or target.is_junction():raise CommandError('snapshot_corrupt','Linked snapshot entry')
+            if target.exists():
+                self._read_blob(digest)
+            else:
+                descriptor,temporary=tempfile.mkstemp(prefix='.pending-',dir=target.parent)
+                try:
+                    with os.fdopen(descriptor,'wb') as stream:
+                        stream.write(data);stream.flush();os.fsync(stream.fileno())
                     self._fault('before_publish')
-                    material.publish(name,[data],hashlib.md5(data).hexdigest())
-        else:
-            target.parent.mkdir(parents=True,exist_ok=True)
-            if target.parent.resolve()!=target.parent.absolute():raise CommandError('snapshot_corrupt','Linked snapshot directory')
-            with self._publication_lock(target.parent):
-                if target.is_symlink() or target.is_junction():raise CommandError('snapshot_corrupt','Linked snapshot entry')
-                if target.exists():
-                    self._read_blob(digest)
-                else:
-                    descriptor,temporary=tempfile.mkstemp(prefix='.pending-',dir=target.parent)
-                    try:
-                        with os.fdopen(descriptor,'wb') as stream:
-                            stream.write(data);stream.flush();os.fsync(stream.fileno())
-                        self._fault('before_publish')
-                        # Linking a complete same-directory temporary publishes
-                        # atomically without replacing a concurrently added name.
-                        try:os.link(temporary,target,follow_symlinks=False)
-                        except FileExistsError as error:raise CommandError('snapshot_conflict','Snapshot appeared during publication') from error
-                    finally:
-                        if os.path.exists(temporary):os.unlink(temporary)
-                    self._read_blob(digest)
+                    # Linking a complete same-directory temporary publishes
+                    # atomically without replacing a concurrently added name.
+                    try:os.link(temporary,target,follow_symlinks=False)
+                    except FileExistsError as error:raise CommandError('snapshot_conflict','Snapshot appeared during publication') from error
+                finally:
+                    if os.path.exists(temporary):os.unlink(temporary)
+                self._read_blob(digest)
         self._fault('after_publish')
 
     def _read_blob(self,digest):
-        from hostrun.managed_import import managed_paths,store,_blocks
         target=self._blob(digest)
-        if managed_paths(self.home):
-            with store(self.home) as material:
-                pin=material.existing(target.relative_to(material.root).as_posix())
-                if pin is None:raise CommandError('snapshot_corrupt','Missing snapshot')
-                data=b''.join(_blocks(pin))
-        else:
-            try:
-                if target.is_symlink() or target.is_junction() or target.resolve()!=target.absolute() or target.stat().st_nlink!=1:raise CommandError('snapshot_corrupt','Snapshot identity changed')
-                data=target.read_bytes()
-            except FileNotFoundError as error:raise CommandError('snapshot_corrupt','Missing snapshot') from error
+        try:
+            if target.is_symlink() or target.is_junction() or target.resolve()!=target.absolute() or target.stat().st_nlink!=1:raise CommandError('snapshot_corrupt','Snapshot identity changed')
+            data=target.read_bytes()
+        except FileNotFoundError as error:raise CommandError('snapshot_corrupt','Missing snapshot') from error
         if hashlib.sha256(data).hexdigest()!=digest:raise CommandError('snapshot_corrupt','Snapshot changed')
         return data
 

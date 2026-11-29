@@ -70,7 +70,7 @@ In **Materials**, enter a public HTTPS URL and select **获取网页正文**. Th
 
 Use **归档资料** to move a material into **已归档资料** while retaining its snapshots and citations. Before permanent deletion, review the references and retrievals listed under **查看永久删除影响**, then confirm. **回收无引用快照** reclaims blobs that are no longer used by any surviving version or citation.
 
-For a page that renders its public article with JavaScript, select **使用浏览器渲染公开动态页** before capture. Dynamic capture uses the Chromium bundled in the Windows package.
+For a page that renders its public article with JavaScript, select **使用浏览器渲染公开动态页** before capture. Prepare its verified Chromium runtime once with `.\.venv\Scripts\python.exe -m scripts.prepare_browser --out runtime/browser`.
 
 ### Desktop development
 

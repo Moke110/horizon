@@ -15,14 +15,8 @@ def main():
     parser.add_argument('--code', required=True)
     parser.add_argument('--archive', required=True)
     args = parser.parse_args()
-    from hostrun.cleanup import InstanceBusy, InstanceInvalid, instance_lock, control_directory
-    home = desktop_home()
-    if os.name == 'nt' and home.parent.parent == control_directory():
-        raise InstanceInvalid('Select a regular source workspace')
-    with instance_lock(home) as acquired:
-        if not acquired:
-            raise InstanceBusy('instance_busy')
-        _run(args, home)
+    from hostrun.workspace_home import source_home
+    _run(args, source_home(desktop_home()))
 
 
 def _run(args, home):
@@ -45,9 +39,6 @@ if __name__ == '__main__':
     try:
         main()
     except Exception as exc:
-        from hostrun.cleanup import InstanceBusy, InstanceInvalid
-        if isinstance(exc, (InstanceBusy, InstanceInvalid)):
-            raise SystemExit(2)
         record_event(desktop_home(),'error',code=type(exc).__name__,pid=os.getpid())
         import traceback
         path = Path(__file__).resolve().parents[1] / '.horizon/desktop-error.log'

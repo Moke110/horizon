@@ -10,7 +10,6 @@
 | [article_work.py](article_work.py) | Bind Editor selections and Writer drafts to assigned source materials. |
 | [audit.py](audit.py) | Existing-data audit: compare the cloud libraries with the migration baseline. |
 | [base.py](base.py) | Config, Base-client factory and executable resolution for host runs. |
-| [cleanup.py](cleanup.py) | Preparation of isolated test instances; existing installations are never adopted. |
 | [cli.py](cli.py) | Horizon CLI entry points used by the launchers and internal runtime. |
 | [console.py](console.py) | Console shell: the single resident foreground program (ADR 0009 §1/§3). |
 | [console_events.py](console_events.py) | The Console's Feishu event surface (ADR 0009 §1/§4). |
@@ -21,7 +20,7 @@
 | [desktop.py](desktop.py) | Single Electron desktop entry point; Python owns the process job. |
 | [desktop_bridge.py](desktop_bridge.py) | Authenticated loopback bridge; Python owns the Windows job and GUI lifetime. |
 | [desktop_processes.py](desktop_processes.py) | Windows desktop process boundary. Install before starting any worker. |
-| [desktop_runtime.py](desktop_runtime.py) | Verify installed Electron files for managed launch and cache ordinary launch runtimes. |
+| [desktop_runtime.py](desktop_runtime.py) | Cache the source checkout’s Electron runtime for launch. |
 | [desktop_worker.py](desktop_worker.py) | Headless console and agent worker for the TypeScript desktop. |
 | [diagnostics.py](diagnostics.py) | Local, allowlisted diagnostics. Never copies configuration or conversation files. |
 | [editor_keeper.py](editor_keeper.py) | Evidence-linked Editor proposals and production Keeper request pins. |
@@ -48,26 +47,18 @@
 | [lark.py](lark.py) | Lark CLI: discover or privately install it, then check identity and access. |
 | [launcher.py](launcher.py) | Pure generators for the launchers an installation runs. |
 | [layout.py](layout.py) | One resolution of the two top-level locations: code directory and archive. |
-| [managed_artifact.py](managed_artifact.py) | Creation receipts for existing write_file outputs; updates are not atomic. |
-| [managed_database.py](managed_database.py) | SQLite connections with creation-time identities for managed test instances. |
-| [managed_desktop.py](managed_desktop.py) | Owned desktop lock and one-shot activation signals for managed instances. |
-| [managed_diagnostics.py](managed_diagnostics.py) | Creation-time identities for the two fixed managed diagnostic log files. |
-| [managed_import.py](managed_import.py) | Identity receipts for local material copies and their business ledger. |
-| [managed_shortcut.py](managed_shortcut.py) | One creation-enrolled shortcut inside a committed test application. |
-| [managed_upgrade_scope.py](managed_upgrade_scope.py) | Private same-thread nesting of one managed upgrade's exclusive native lease. |
+| [managed_database.py](managed_database.py) | SQLite connections for the source workspace. |
+| [managed_desktop.py](managed_desktop.py) | Desktop ownership lock and one-shot activation signals. |
 | [migration.py](migration.py) | One-time migration from the legacy single data root to code + archive. |
 | [model_catalog.py](model_catalog.py) | Authenticated provider model discovery; credentials never leave backend state. |
 | [model_config.py](model_config.py) | Private pipe endpoint for the bundled Node agent's configuration reader. |
 | [operations.py](operations.py) | The two whitelists: the operation registry and the instruction whitelist. |
 | [pdf_worker.py](pdf_worker.py) | Bounded PDF extraction child; never returns executable PDF content. |
-| [pi_session.py](pi_session.py) | Bounded pipe guardian for one managed Pi session; EOF releases all handles. |
 | [role_communication.py](role_communication.py) | Validate role assignments, typed deliveries and bound contexts. |
 | [update_kb.py](update_kb.py) | ``/horizon-update-kb`` read side: copy, shard, read and report (ADR 0009 §8). |
 | [update_kb_review.py](update_kb_review.py) | ``/horizon-update-kb`` review side: one key per candidate, then write (ADR 0009 §8). |
 | [windows_cleanup.py](windows_cleanup.py) | Delete through pinned Windows handles, never a re-resolved pathname. |
-| [windows_process_cleanup.py](windows_process_cleanup.py) | Exact Windows process handles for stopping an enrolled desktop owner. |
 | [windows_protection.py](windows_protection.py) | Current-user Windows DPAPI integrity protection; never enables machine scope. |
-| [windows_shortcut.py](windows_shortcut.py) | Serialize a native ShellLink to memory without creating a pathname. |
 | [workspace.py](workspace.py) | Installation workspace: code, data root, private uv/Python and the run skill. |
 | [report_reconciliation.py](report_reconciliation.py) | Compare an assigned published report with encyclopedia questions and frontiers. |
 | [report_review.py](report_review.py) | Validate Reviewer findings and bind publication to the reviewed original. |

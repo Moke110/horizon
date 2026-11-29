@@ -71,7 +71,7 @@ npm --prefix electron run build
 
 选择“归档资料”可将资料移至“已归档资料”，保留快照和引用。永久删除前，先在“查看永久删除影响”核对关联引用和检索，再确认删除。“回收无引用快照”只会处理仍存版本和引用均未使用的文件。
 
-对于使用 JavaScript 显示公开正文的网页，获取前勾选“使用浏览器渲染公开动态页”。动态获取使用 Windows 安装包内置的 Chromium。
+对于使用 JavaScript 显示公开正文的网页，获取前勾选“使用浏览器渲染公开动态页”。首次使用时运行 `.\.venv\Scripts\python.exe -m scripts.prepare_browser --out runtime/browser` 准备并校验 Chromium。
 
 ### 桌面界面开发
 

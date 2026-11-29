@@ -9,11 +9,10 @@ from http.client import HTTPException
 from pathlib import Path
 from urllib.parse import urljoin
 
+from hostrun.workspace_home import source_home
 from hostrun.agent_service import CommandError
-from hostrun.cleanup import InstanceBusy, InstanceInvalid
 from hostrun.layout import archive_for_runtime
 from hostrun.library_tags import new_test_tags
-from hostrun.managed_import import managed_paths, store, _blocks
 from information_sources.public_fetch import fetch_public, public_address
 
 MAX_SOURCE_BYTES = 10 * 1024 * 1024
@@ -50,7 +49,7 @@ def fetch_original(url):
 
 class ArchiveDocuments:
     def __init__(self, home, connect):
-        self.home = Path(home)
+        self.home = source_home(home)
         self.connect = connect
 
     @staticmethod
@@ -81,8 +80,7 @@ class ArchiveDocuments:
         return value.strip()
 
     def original_directory(self, kind):
-        managed = managed_paths(self.home)
-        archive = managed[1] if managed else archive_for_runtime(self.home)
+        archive = archive_for_runtime(self.home)
         return (archive or self.home / "archive") / "originals" / kind
 
     def prepare(self, db, command, *, publish):
@@ -151,19 +149,7 @@ class ArchiveDocuments:
         return self.original_directory("documents") / f"{source_id}.{EXTENSIONS[media_type]}"
 
     def publish(self, path, data, digest):
-        if managed_paths(self.home) is None:
-            self._publish(path, data, digest)
-            return
-        try:
-            with store(self.home) as material:
-                name = path.relative_to(material.root).as_posix()
-                current = material.existing(name)
-                if current is None:
-                    material.publish(name, [data], hashlib.md5(data).hexdigest())
-                else:
-                    self._read_managed(current, digest)
-        except (InstanceInvalid, InstanceBusy, OSError) as error:
-            raise CommandError("source_unavailable", "无法保存源文档") from error
+        self._publish(path, data, digest)
 
     def read(self, record):
         if record["file_path"] is None:
@@ -172,26 +158,7 @@ class ArchiveDocuments:
         return self.read_file(path, record["sha256"])
 
     def read_file(self, path, digest):
-        if managed_paths(self.home) is None:
-            return self._read(path, digest)
-        try:
-            with store(self.home) as material:
-                pin = material.existing(path.relative_to(material.root).as_posix())
-                return self._read_managed(pin, digest)
-        except (InstanceInvalid, InstanceBusy, OSError) as error:
-            raise CommandError("source_unavailable", "原文不可用或已更改") from error
-
-    @staticmethod
-    def _read_managed(pin, digest):
-        original = bytearray()
-        if pin is not None:
-            for block in _blocks(pin):
-                original.extend(block)
-                if len(original) > MAX_SOURCE_BYTES:
-                    break
-            if len(original) <= MAX_SOURCE_BYTES and hashlib.sha256(original).hexdigest() == digest:
-                return bytes(original)
-        raise CommandError("source_unavailable", "原文不可用或已更改")
+        return self._read(path, digest)
 
     @staticmethod
     def _read(path, digest):

@@ -87,12 +87,11 @@ def _read_legacy_credentials(path, *, repair=False):
 
 
 def _model_snapshot(home, *, repair_legacy=False):
-    from hostrun.cleanup import load_managed_model_config
-    managed, data, identity = load_managed_model_config(home)
-    data = (data or {}) if managed else _read_legacy_credentials(config_path(home), repair=repair_legacy)
+    from hostrun.workspace_home import source_home
+    data = _read_legacy_credentials(config_path(source_home(home)), repair=repair_legacy)
     if not isinstance(data, dict):
         raise ValueError("model configuration must be an object")
-    return data, identity
+    return data, None
 
 
 def configure(home: Path, *, provider: str, model: str, api_key: str, base_url: str = "") -> dict:
@@ -156,9 +155,8 @@ def discover_and_configure(home, *, provider, api_key, base_url='', expected=Non
     return models
 
 def _save_model_config(home, data, *, expected=None, repair_legacy=False):
-    from hostrun.cleanup import save_managed_model_config
-    if save_managed_model_config(home, data, expected=expected):
-        return
+    from hostrun.workspace_home import source_home
+    home = source_home(home)
     import tempfile
     path = config_path(home)
     ensure_dir(path.parent)
