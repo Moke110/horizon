@@ -31,6 +31,9 @@ The desktop roles read the Archive, encyclopedia and writing reference. Libraria
 
 ### pedia
 
+- [frontier.py](pedia/frontier.py) — Frontier identity, tracking and resolution history.
+- [frontier_progress.py](pedia/frontier_progress.py) — Progress and Archive evidence references.
+
 - [hpedia.py](pedia/hpedia.py)
 - [hpedia_identity.py](pedia/hpedia_identity.py)
 - [hpedia_migration.py](pedia/hpedia_migration.py)

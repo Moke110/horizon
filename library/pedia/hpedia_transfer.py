@@ -10,7 +10,7 @@ from hostrun.agent_service import CommandError
 KINDS = {
     "term": ("t", "card_id", ("title", "content", "aliases", "relations", "sources", "validity", "tracked", "status")),
     "question": ("q", "question_id", ("prompt", "answer", "validity", "tracked")),
-    "frontier": ("f", "frontier_id", ("question", "scope", "relations", "hard_constraints", "status")),
+    "frontier": ("f", "frontier_id", ("question", "description", "relations", "status")),
 }
 IDENTITY = re.compile(r"[tqf]-[0-9a-f]{32}")
 
@@ -73,6 +73,13 @@ def review(db, librarian, package):
         kind, identity = entry.get("kind"), entry.get("id")
         if kind not in KINDS or not isinstance(identity, str) or not IDENTITY.fullmatch(identity):
             raise invalid("百科导入记录的类型或 ID 无效")
+        if kind == "frontier" and ("scope" in entry["content"] or "hard_constraints" in entry["content"]):
+            from library.pedia.frontier import frontier_description
+            content = dict(entry["content"])
+            content["description"] = frontier_description(content)
+            content.pop("scope", None)
+            content.pop("hard_constraints", None)
+            entry = {**entry, "content": content}
         local = current.get(identity)
         item = {**entry, "status": "skip" if local == entry else "create"}
         if identity in deleted:
@@ -121,9 +128,7 @@ def dependencies(item):
     for key in ("prompt", "answer", "content", "question"):
         if isinstance(data.get(key), str):
             references.update(hpedia.referenced_terms(data[key]))
-    scope = data.get("scope")
-    if isinstance(scope, dict) and isinstance(scope.get("text"), str):
-        references.update(hpedia.referenced_terms(scope["text"]))
+    references.update(hpedia.referenced_terms(data.get("description", "")))
     return references
 
 

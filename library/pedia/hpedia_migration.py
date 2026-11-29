@@ -41,7 +41,7 @@ def _visit(value, resolve, field=None):
     if isinstance(value, str):
         if field in FIELDS:
             return resolve(FIELDS[field], value)
-        if field in ("prompt", "answer", "question", "text", "content", "scope_text"):
+        if field in ("prompt", "answer", "question", "text", "content", "description", "scope_text"):
             return LINK.sub(lambda m: "[[term:" + resolve("t", m[1]) + "]]", value)
     return value
 

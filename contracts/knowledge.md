@@ -27,11 +27,10 @@ History reads the same immutable operation receipts as before an upgrade. Undo p
 
 ## Entity and validation
 
-A committed Frontier carries `schema_version: 1`, the `operation_id` that produced the current committed version, `frontier_id`, integer `version`, `question`, `status`, `scope`, `hard_constraints`, `relations`, `created_at` and `updated_at`.
+A committed Frontier carries `schema_version: 1`, the `operation_id` that produced the current committed version, `frontier_id`, integer `version`, `question`, `status`, `description`, `relations`, `created_at` and `updated_at`.
 
 - `question` is nonempty and at most 1000 UTF-8 bytes.
-- `scope.text` is nonempty and at most 4096 bytes. `scope.alternatives` holds at most 16 bounded strings; `scope.sources` is a nonempty bounded list of source identifiers matching `[A-Za-z0-9_.-]+`.
-- `hard_constraints.must_include` and `exclude` are bounded lists of terms.
+- `description` contains optional notes, limited to 65,536 UTF-8 bytes. Existing user-entered search text remains readable as notes.
 - `status` is `following`, `paused`, `resolved` or `deleted`. Creation defaults to `following`. `deleted` is terminal and is reached through `delete`, not through an edit.
 - `relations` must be a list; K1 accepts the empty list. Later slices may add typed relations.
 
@@ -39,12 +38,12 @@ A committed Frontier carries `schema_version: 1`, the `operation_id` that produc
 
 Every mutation requires `schema_version: 1` and a nonempty `operation_id`; after creation it also requires `frontier_id` and integer `expected_version`.
 
-- `frontier_create` accepts a question alone. The default is following, with a query derived from the title and arXiv as the initial source. A caller may also supply status, scope, hard constraints and relations. Confirmation commits version 1.
-- The Bulletin Board link projection includes the source definition or answer in `summary` and the linked term IDs in `term_ids`. Frontier list entries expose explicit term references from the full question and scope for the board filter.
-- `frontier_open` reads the full committed Frontier. The list projection truncates `scope_text` for display; it is never an edit source.
-- `frontier_list` returns bounded summaries: id, version, question, status, truncated scope text and update time.
+- `frontier_create` accepts a question and optional notes, tracking choice or status. Confirmation commits version 1.
+- The Bulletin Board link projection includes the source definition or answer in `summary` and the linked term IDs in `term_ids`. Frontier list entries expose explicit term references from the full question and notes for the board filter.
+- `frontier_open` reads the full committed Frontier. The list projection truncates `description` for display; it is never an edit source.
+- `frontier_list` returns bounded summaries: id, version, question, status, truncated notes and update time.
 - `frontier_update` changes supplied fields, increments `version` exactly once and rejects stale `expected_version` with `version_conflict`. A deleted Frontier rejects edits with `invalid_transition`.
-- `frontier_delete` marks the Frontier `deleted`, increments the version and keeps the row, earlier retrieval records and materials intact.
+- `frontier_delete` marks the Frontier `deleted`, increments the version and keeps the row, its earlier progress and evidence references intact.
 
 An identical operation replay returns its original committed result before version checks. Reusing an operation ID with different content fails with `operation_conflict`. Other stable errors include `invalid_scope`, `invalid_status` and `not_found`. Mutations commit the Frontier, its operation receipt and its event together.
 

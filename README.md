@@ -104,12 +104,9 @@ Select a record and open **版本历史** to see what changed, who changed it, w
 
 For a proposed Card merge, check the Card that will remain active, the content and sources it will retain, and the relationship changes before approving the group. A Theme proposal can keep both supporting and opposing evidence and explain where the judgement applies. To reverse an approved proposal, open it under **已批准** and choose **预览整组撤销**. Check the current versions and the proposed restoration before confirming. If anyone has since edited a target, the preview shows the differences and the group stays unchanged.
 
-### Knowledge Base Frontiers
+### Pedia Frontiers
 
-
-**编辑（读取完整版本）** loads the full committed Frontier, not the truncated list summary. The form stays pinned to the version it loaded: if the Frontier changes elsewhere, saving reports a version conflict and keeps the draft for review. A draft is cleared only after the matching committed save succeeds; errors keep it. Deleted Frontiers cannot be edited. Use the status field or the explicit list controls to pause, resolve, re-follow or delete. Pausing, resolving and deleting stop future retrieval without destroying earlier retrieval records or materials.
-
-In **百科 → 前沿**, open a following Frontier and select **在会话中检索**. Review the prepared question, scope and constraints, then send it in the conversation. Agent searches without creating a plan. Saving materials still follows the Librarian’s confirmation flow. Use **查看检索记录** on the Frontier to open linked legacy plans with their saved scope and source references.
+Open **百科 → 前沿** to create a question, record progress and link its supporting documents or reports. Tracked Frontiers appear on **白板**. Opening a board entry returns to the same permanent Pedia record. Stop tracking or mark it resolved to remove it from the board. Its progress, original references and resolution history stay accessible in Pedia.
 
 ### Knowledge Cards
 

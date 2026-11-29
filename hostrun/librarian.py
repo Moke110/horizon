@@ -3,7 +3,8 @@
 import json
 import time
 
-from hostrun import frontier_progress, library_cleanup
+from library.pedia import frontier_progress
+from hostrun import library_cleanup
 from library.pedia import hpedia_identity, hpedia_migration
 from hostrun.agent_service import CommandError
 from hostrun.library import Library
@@ -66,10 +67,6 @@ class Librarian:
 
     def notify_frontier(self, frontier):
         self.library.notify_frontier(frontier)
-
-    @staticmethod
-    def resolve_frontier_in_transaction(db, frontier_id, *, expected_version=None):
-        return Library.resolve_frontier_in_transaction(db, frontier_id, expected_version=expected_version)
 
     def request_frontier(self, action, command, *, token, origin):
         return self._request_tracking("frontier", action, command, token=token, origin=origin)
