@@ -812,3 +812,20 @@ On 2026-11-29, isolated Windows Electron task `43afe33f-3085-4e0b-a685-ba8cd7295
 ## Voyager retirement, 2026-11-29
 
 A previous checkout populated an isolated Windows workspace with an Archive original, an immutable report covering it, a Pedia entry and a private Voyager material. The new Electron application returned the same document, report, coverage and term IDs. It displayed the Retriever without legacy search navigation. A SQLite authorizer observed zero attempts to access any Voyager table during startup, rendering, scheduling and exit. Post-exit inspection found the private material still on disk and the registered original byte-for-byte intact.
+
+## Spec 14 scheduled desktop research (#306)
+
+On 2026-11-29, Windows Electron created an isolated scheduled task about JWST galaxy observations. Plan `d9a36e1e-3a2a-46f0-a860-45add8c7b19c` started task `9481dd52-0f43-5a3a-a2fa-ee2be31987d0` and turn `a7aeb6a4-fb82-5893-91de-163b34734f3a` with the configured model and embedded Pi. Crossref and arXiv returned six files. Four Crossref downloads failed and five downloaded files were off-topic. Retriever returned the file references and an evidence gap. A source-less search was rejected. After confirmation in Electron, Librarian registered the relevant original as `d-ca7520122ead57189479157e4aea2527`.
+
+Editor split the source into two article assignments. Writer produced distinct 22,252- and 23,304-byte HTML originals; both covered the registered document. Reviewers issued 11 and 13 comments. Writers returned revisions of 19,408 and 16,541 bytes. Reopening the scheduled task retained the registered source, completed children and cached files. The navigation and the isolated database showed no Voyager entry or tables. The earlier retirement run above independently verifies preservation of pre-existing Archive and Pedia records, original bytes and private storage.
+
+The acceptance harness used the product's configuration pipe with the configured provider and isolated the business data, sessions, source trust, cache and Archive. Windows regression at `5665f8f` passed 1,765 tests. The follow-up assignment validation at `22afa3b` passed 33 Python and three Node tests. [Live retrieval and initial drafts](https://github.com/Moke110/horizon/issues/306#issuecomment-7250907576)
+
+The final live run used a fresh desktop with the fixes for bound output types at `df94e27` (36 Python and four Node tests). Plan `ef57a724-b86d-4a43-aca2-f9afb556e734` triggered task `031f3523-def6-590a-956a-554f4f5f3710`, turn `e42643b7-b582-515f-89a9-03a37a49ca01`. Retriever downloaded real arXiv sources. Electron confirmations registered two originals, then approved the two independently written and reviewed articles.
+
+| Published report | Covered original | HTML bytes | SHA-256 prefix |
+| --- | --- | ---: | --- |
+| `r-355f693f4ec4571183b9de478fd23401` | `d-65e618f680455f089c9f27bba04d6729` | 280 | `81f7179bb1195e13` |
+| `r-045ad0960bdd5495b495cb1811cdb4b7` | `d-b183699499f351838e040d6065548f04` | 310 | `2f3561e443e9582a` |
+
+After the task completed, both Archive originals were byte-identical to the files referenced by the Writer and Reviewer. An independent check also verified each full digest and covered document ID. Assigned Librarian child `bf68684a-ca97-4589-b12a-6f1223b8290c` reconciled the second published report against the empty fixture Hpedia and returned `no_match` with zero matches. Scheduled coverage advanced. [Final live audit](https://github.com/Moke110/horizon/issues/306#issuecomment-7251288260)
