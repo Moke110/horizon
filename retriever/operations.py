@@ -1,0 +1,61 @@
+"""Role operations for locally registered information-source adapters."""
+from hostrun.agent_service import CommandError
+from hostrun.archive_documents import fetch_original
+from hostrun.role_communication import contract
+from retriever.registry import echoes_source_key, list_sources, search_source, toggle_source
+
+
+def role_request(home, role, request):
+    action = request.get("action")
+    if role not in contract()["roles"]:
+        raise CommandError("forbidden", "此角色不能操作信息源。")
+    sources = list_sources(home)
+    if action == "list":
+        return {"sources": [{key: row[key] for key in ("id", "name", "trusted", "enabled")} for row in sources]}
+    source = request.get("source")
+    if not any(row["id"] == source and row["trusted"] for row in sources):
+        raise CommandError("untrusted_source", "请在检索器中信任此信息源。")
+    if role == "char-main" and action == "set_enabled":
+        toggle_source(home, source, request.get("enabled"))
+        return {"enabled": request["enabled"]}
+    if role == "char-retriever" and action == "test":
+        result = search_source(home, source, "graph theory")
+        return {"connected": not bool(result.get("error_code"))}
+    if role == "char-retriever" and action == "search":
+        queries = request.get("queries")
+        if not isinstance(queries, list) or not 1 <= len(queries) <= 5 or not all(
+            isinstance(query, str) and 0 < len(query.strip()) <= 512 for query in queries
+        ):
+            raise CommandError("invalid_query", "请输入一至五个有效检索式。")
+        from hostrun.task_cache import TaskCache
+        cache = TaskCache(home)
+        outcomes = []
+        for query in queries:
+            outcomes.extend(_retrieve(home, source, query, cache))
+        return {"source": source, "outcomes": outcomes}
+    raise CommandError("forbidden", "当前角色不能执行此操作。")
+
+
+def _retrieve(home, source, query, cache):
+    try:
+        result = search_source(home, source, query)
+    except Exception:
+        return [{"query": query, "status": "search_failed"}]
+    if result.get("error_code"):
+        return [{"query": query, "status": "search_failed"}]
+    rows = result.get("results", [])
+    if not rows:
+        return [{"query": query, "status": "not_found"}]
+    outcomes = []
+    for row in rows:
+        item = {"query": query, "title": row.get("title", ""), "url": row.get("url")}
+        try:
+            data, media_type = fetch_original(item["url"])
+            if echoes_source_key(home, source, data):
+                raise ValueError("private_source_response")
+            item["cache_ref"] = cache.put(data, media_type)["cache_ref"]
+            item["status"] = "downloaded"
+        except Exception:
+            item["status"] = "download_failed"
+        outcomes.append(item)
+    return outcomes

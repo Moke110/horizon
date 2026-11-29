@@ -9,6 +9,7 @@ type Source = {
   key_label:string|null;
   monthly_limit?:number|null;
   enabled:boolean;
+  trusted:boolean;
   connection:string;
 };
 
@@ -98,6 +99,8 @@ export function RetrieverPanel({send,onOpenHistory}:{send:typeof window.horizon.
       </form>}
       {source.id==='tavily'&&source.configuration==='saved'&&
         <TavilyBudget key={source.monthly_limit??'unset'} limit={source.monthly_limit} disabled={!!testing} send={send}/>}
+      <label><input type="checkbox" checked={source.trusted} disabled={!!testing}
+        onChange={event=>send({action:'retriever_trust',source:source.id,trusted:event.target.checked})}/>允许 Retriever 运行此信息源</label>
       <label><input type="checkbox" checked={source.enabled} disabled={!!testing}
         onChange={event=>send({action:'retriever_toggle',source:source.id,enabled:event.target.checked})}/>启用</label>
       <button type="button" disabled={!!testing} onClick={()=>{

@@ -1065,10 +1065,10 @@ def _serve(resolved, executable, managed):
                             threading.Thread(target=update_subscription,args=(identity,),daemon=True).start()
                             state()
                     elif action in ('retriever_sources', 'retriever_configure', 'retriever_toggle',
-                                    'retriever_test', 'retriever_refresh', 'retriever_tavily_budget'):
+                                    'retriever_test', 'retriever_refresh', 'retriever_tavily_budget', 'retriever_trust'):
                         from retriever.connection import refresh_sources, test_connection
                         from retriever.registry import (
-                            configure_source, discover_sources, invalidate_connection, list_sources, toggle_source,
+                            configure_source, discover_sources, invalidate_connection, list_sources, toggle_source, trust_source,
                         )
                         source = cmd.get('source')
                         added = []
@@ -1077,6 +1077,8 @@ def _serve(resolved, executable, managed):
                                 _, added = discover_sources(service.home)
                             elif action == 'retriever_configure':
                                 configure_source(service.home, source, cmd.get('key'))
+                            elif action == 'retriever_trust':
+                                trust_source(service.home, source, cmd.get('trusted'))
                             elif action == 'retriever_toggle':
                                 toggle_source(service.home, source, cmd.get('enabled'))
                             elif action == 'retriever_tavily_budget':

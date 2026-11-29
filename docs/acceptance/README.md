@@ -786,6 +786,10 @@ The Pi integration checks also exercised text-only completion, refusal of text w
 
 Service checks exercised all six roles, rejected role impersonation, checked invalid Librarian inputs and verified successful Librarian writes to each library module. Replaying an acknowledged cache clear preserved later artifacts.
 
+## Trusted information sources, 2026-11-29
+
+The candidate Electron Retriever panel saved a synthetic Brave API key and granted trust in an isolated Windows desktop profile. After exit the trust setting persisted and exactly one profile file contained the key. A real Pi runtime exercised manual and scheduled desktop-owner turns with a scripted model and provider. Model requests, tool replies and failure messages excluded the synthetic source key. Downloaded originals returned readable temporary cache references. The same retrieval reported an unavailable original, an empty query and a failed source separately. The Retriever probe left source selection unchanged. The final cross-module live-source run is tracked in #306.
+
 ## Independent writing references, 2026-11-29
 
 An isolated Windows Electron session used the embedded Pi runtime with a scripted model. Librarian saved a writing example and a length preference. After modifying the Archive original and clearing the task cache, Writer and Reviewer each listed the same example ID and preference and opened the original example text. The renderer finished the task and all three child sessions succeeded. Desktop-owner tests also verified registration replay after cache cleanup and rejected a reference ID used as report coverage.
