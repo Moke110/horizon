@@ -556,6 +556,7 @@ def test_desktop_turn_exposes_retriever_catalog_without_configuration(tmp_path, 
     app = worker(tmp_path)
     app.turn = {"turn_id": "test-turn"}
     app._attempt = lambda turn: None
+    monkeypatch.setenv("BRAVE_API_KEY", "environment-test-secret")
     configure_source(tmp_path, "openalex", "test-secret")
     toggle_source(tmp_path, "openalex", True)
     monkeypatch.setattr(module.embedded_agent, "argv", lambda *a, **kw: ["node", "agent"])
@@ -575,6 +576,8 @@ def test_desktop_turn_exposes_retriever_catalog_without_configuration(tmp_path, 
 
     monkeypatch.setattr(module.subprocess, "Popen", launch)
     app.run_agent("Search graph theory")
+    received_source_key = "BRAVE_API_KEY" in environments[0]
+    assert not received_source_key
     raw = environments[0]["HORIZON_RETRIEVER_SOURCES"]
     assert "test-secret" not in raw
     sources = {source["id"]: source for source in json.loads(raw)}

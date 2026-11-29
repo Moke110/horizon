@@ -10,6 +10,16 @@ from pathlib import Path
 from hostrun import console, console_events, embedded_agent
 from hostrun.diagnostics import record_event
 
+def _agent_environment():
+    # Adapters execute in this owner. Pi and its descendants only need the configured model.
+    source_credentials = {
+        "BRAVE_API_KEY", "EXA_API_KEY", "NCBI_API_KEY", "OPENALEX_API_KEY",
+        "SEMANTIC_SCHOLAR_API_KEY", "SERPAPI_API_KEY", "TAVILY_API_KEY",
+    }
+    return {**{key: value for key, value in os.environ.items() if key not in source_credentials},
+            "HORIZON_PYTHON": sys.executable}
+
+
 class DesktopWorker:
     def __init__(self):
         self._children = set()
@@ -253,7 +263,7 @@ class DesktopWorker:
                 self._attempt(turn)
             if session_id is not None and history:
                 argv.append('--history-stdin')
-            env = dict(os.environ, HORIZON_PYTHON=sys.executable)
+            env = _agent_environment()
             if turn:
                 from retriever.registry import list_sources
                 env['HORIZON_RETRIEVER_SOURCES'] = json.dumps([
@@ -461,7 +471,7 @@ class DesktopWorker:
                 argv.extend(['--child-role', child['role']])
                 context_pipe = subprocess.PIPE if child_context is not None else subprocess.DEVNULL
                 child_process = subprocess.Popen(argv, cwd=self.resolved['code'],
-                    env=dict(os.environ, HORIZON_PYTHON=sys.executable), stdin=context_pipe,
+                    env=_agent_environment(), stdin=context_pipe,
                     stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding='utf-8',
                     creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
                 with self._child_lock:

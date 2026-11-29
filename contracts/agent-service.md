@@ -92,3 +92,9 @@ The role and type manifest is shared between the desktop owner and the embedded 
 An assignment carries a prompt, ordered typed instances, and optional required return types. The receiving role validates the instances against its declared types. A child submits typed results through its delivery tool. Successful completion requires the declared return types. The parent can select an original value by inbox index and path when forming another assignment. The receiving tool checks the selected value against its destination type.
 
 See the [role manifest](../skills/horizon-run/communication.json) and [communication tool guide](../skills/horizon-run/references/communication.md).
+
+### Information sources
+
+The desktop owner binds `retriever_operation` to the caller's role. Every role may list source IDs, display names, trust and enabled settings. Explorer sets adapter trust and credentials in the Retriever panel. Main may set a trusted source's enabled state. Retriever may probe or search a trusted, registered adapter by ID. Probing from a role leaves the enabled state unchanged.
+
+A search accepts up to five queries. Outcomes retain query order and associate each candidate with its title and URL. A downloaded original includes a temporary `cache_ref`. An unavailable original yields `download_failed`, an empty result yields `not_found`, and a failed adapter yields `search_failed`. Other queries and candidates can still succeed.
