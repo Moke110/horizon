@@ -11,8 +11,9 @@ import Markdown from 'react-markdown';
 import './style.css';
 import './window-caption.css';
 import {SchedulePanel,type Schedule} from './SchedulePanel';
-import {ArchiveDocumentView,ArchiveSourcesPanel,type ArchiveDocument,type ArchiveSource} from './ArchiveSourcesPanel';
-import {ArchiveReportsPanel,ArchiveReportView,assessmentBases,assessmentDecisions,type ArchiveReport,type ArchiveReportOriginal} from './ArchiveReportsPanel';
+import {LibraryPanel} from './LibraryPanel';
+import {ArchiveDocumentView,type ArchiveDocument,type ArchiveSource} from './ArchiveSourcesPanel';
+import {ArchiveReportView,assessmentBases,assessmentDecisions,type ArchiveReport,type ArchiveReportOriginal} from './ArchiveReportsPanel';
 import {MaterialsPanel,type MaterialSummary,type MaterialPackage} from './MaterialsPanel';
 import {KnowledgePanel,type FrontierSummary,type Frontier,type FrontierViewEvent,type FrontierCommandError} from './KnowledgePanel';
 import {KnowledgeCardPanel,type CardSummary,type KnowledgeCard,type CardViewEvent,type CardCommandError} from './KnowledgeCardPanel';
@@ -23,7 +24,6 @@ import {convergenceLabel,type Convergence} from './ConvergenceSelect';
 import {HpediaPanel,type Question} from './HpediaPanel';
 import {KnowledgeWorkbench} from './KnowledgeWorkbench';
 import {EditorReports} from './EditorReports';
-import {readLocalHtml} from './LocalHtml';
 import {CleanupEntries,TestCleanupPanel,TestTag,type CleanupPlan} from './TestCleanupPanel';
 import {FeishuSetup} from './FeishuSetup';
 import type {FeedbackHandoff} from './EditorFeedbackPreview';
@@ -84,7 +84,7 @@ type Chat={task_id:string;version:number;title:string;messages:{role:string;text
 declare global {interface Window {horizon:{send:(c:unknown)=>void;subscribe:(f:(e:any)=>void)=>()=>void}}}
 const childRoleLabel=(role:string)=>role;
 function App(){
-const [state,setState]=useState<{hpedia_deleted?:Record<string,string>;migration_reviews?:MigrationReview[];web_jobs?:string[];archive_sources?:ArchiveSource[];archive_reports?:ArchiveReport[];materials?:(MaterialSummary&{version?:number})[];frontiers?:FrontierSummary[];cards?:CardSummary[];questions?:Question[];bulletin_links?:BulletinLink[];term_confirmations?:TermConfirmation[];gui_term_confirmations?:TermConfirmation[];themes?:ThemeSummary[];deliveries?:{delivery_id:string;version:number;status:string;attempts:unknown[];receipts:unknown[];checked?:boolean}[];delivery_enabled?:boolean;schedules?:Schedule[];schedule_limits?:{main:number;children:number};chats:Chat[];current:number;busy:boolean;model:string;provider:string;turns:{turn_id:string;status:string;version:number;error?:string;failure?:{category:string;retryable:boolean;attempts:number;message:string}}[];children:Child[];configured:boolean;configuring:boolean;providers:{id:string;label:string}[];models:string[]}>({chats:[],current:0,busy:false,model:'',provider:'',turns:[],children:[],configured:false,configuring:false,providers:[],models:[]});
+const [state,setState]=useState<{hpedia_deleted?:Record<string,string>;migration_reviews?:MigrationReview[];archive_sources?:ArchiveSource[];archive_reports?:ArchiveReport[];materials?:(MaterialSummary&{version?:number})[];frontiers?:FrontierSummary[];cards?:CardSummary[];questions?:Question[];bulletin_links?:BulletinLink[];term_confirmations?:TermConfirmation[];gui_term_confirmations?:TermConfirmation[];themes?:ThemeSummary[];deliveries?:{delivery_id:string;version:number;status:string;attempts:unknown[];receipts:unknown[];checked?:boolean}[];delivery_enabled?:boolean;schedules?:Schedule[];schedule_limits?:{main:number;children:number};chats:Chat[];current:number;busy:boolean;model:string;provider:string;turns:{turn_id:string;status:string;version:number;error?:string;failure?:{category:string;retryable:boolean;attempts:number;message:string}}[];children:Child[];configured:boolean;configuring:boolean;providers:{id:string;label:string}[];models:string[]}>({chats:[],current:0,busy:false,model:'',provider:'',turns:[],children:[],configured:false,configuring:false,providers:[],models:[]});
 const [text,setText]=useState(''),[stream,setStream]=useState(''),[tab,setTab]=useState('chat'),[tools,setTools]=useState<string[]>([]),[settings,setSettings]=useState(false),[notice,setNotice]=useState('');
 const [boardLink,setBoardLink]=useState<BulletinLink|null>(null);
 const [boardKind,setBoardKind]=useState<BoardKind>('frontier');
@@ -104,9 +104,7 @@ const [sourceUrl,setSourceUrl]=useState<string|null>(null);
 const [archiveDocument,setArchiveDocument]=useState<ArchiveDocument|null>(null);
 const [selectedMaterial,setSelectedMaterial]=useState<MaterialPackage|null>(null);
 const [detailHost,setDetailHost]=useState<HTMLDivElement|null>(null);
-const [detail,setDetail]=useState<'material'|'report'|'html'|'term'|'hpedia'|'bulletin'|'archive-document'|'archive-report'|'source-url'|'frontier'|null>(null);
-const [localHtml,setLocalHtml]=useState<{name:string;content:React.ReactNode}|null>(null);
-const htmlRequest=useRef(0);
+const [detail,setDetail]=useState<'material'|'report'|'term'|'hpedia'|'bulletin'|'archive-document'|'archive-report'|'source-url'|'frontier'|null>(null);
 const [detailWidth,setDetailWidth]=useState(440);
 const workzone=useRef<HTMLDivElement>(null);
 const dragStart=useRef<{x:number;width:number}|null>(null);
@@ -119,7 +117,7 @@ const closeDetail=()=>{
   if(active instanceof HTMLElement && active.matches('button,a,[role=button]') && !active.closest('.workspace-detail')){
     detailLauncher.current=active;
   }
-  setBoardLink(null);htmlRequest.current++;requestedMaterial.current=null;requestedSource.current=null;requestedReport.current=null;setArchiveReport(null);setDetail(null);setLocalHtml(null);setSourceUrl(null);setArchiveDocument(null);};
+  setBoardLink(null);requestedMaterial.current=null;requestedSource.current=null;requestedReport.current=null;setArchiveReport(null);setDetail(null);setSourceUrl(null);setArchiveDocument(null);};
 const [feedbackHandoff,setFeedbackHandoff]=useState<FeedbackHandoff|null>(null);
 const [provider,setProvider]=useState(''),[configuring,setConfiguring]=useState(false),[configError,setConfigError]=useState('');
 const [frontierView,setFrontierView]=useState<Frontier|null>(null),[frontierViewEvent,setFrontierViewEvent]=useState<FrontierViewEvent|null>(null),[frontierError,setFrontierError]=useState<FrontierCommandError|null>(null);
@@ -163,23 +161,6 @@ const closeOwnerFeedback=()=>setFeedbackHandoff(null);
 const conversationOpen=Boolean(chat) && ['chat','trace'].includes(tab);
 const submit=()=>{if(!text.trim()||state.busy||state.configuring)return;setTools([]);const operation_id=crypto.randomUUID();pending.current[operation_id]=text;send({action:'send',text,operation_id,expected_version:state.chats[state.current]?.version||1});setText('');};
 const navigate=(next:string)=>{closeDetail();setTab(next);};
-const materialsCommand=(value:unknown)=>{
-  const command=value as {action:string;material_id?:string};
-  if(command.action==='materials_open'){closeDetail();requestedMaterial.current=command.material_id||null;}
-  send(value);
-};
-const openHtml=async(file:File)=>{
-  closeDetail();
-  const request=htmlRequest.current;
-  try {
-    const content=await readLocalHtml(file);
-    if(request!==htmlRequest.current)return;
-    setLocalHtml({name:file.name,content});
-    setDetail('html');
-  } catch {
-    if(request===htmlRequest.current)setNotice('请选择可读取且不超过 10 MiB 的 HTML 文件。');
-  }
-};
 const openArchiveSource=(source:ArchiveSource)=>{
   closeDetail();
   requestedSource.current=source.source_id;
@@ -274,11 +255,11 @@ return <div className={'shell'+(navCollapsed?' navigation-collapsed':'')}>
   </section>:<><div className="messages">{reports}
 {!chat?.messages.length&&!state.busy?<div className="welcome"><div className="hero">◈</div><h1>从一个问题，开始研究</h1><p>与 Horizon 一起阅读文献、整理知识、探索新的发现。</p><div className="suggestions">{['总结当前知识库的研究进展','帮我梳理一个研究问题','查看可用的研究工作流'].map(t=><Button key={t} onClick={()=>setText(t)}>{t} ↗</Button>)}</div></div>:chat?.messages.map((m,i)=><article key={i} className={m.role==='You'?'user':'assistant'}>{m.role!=='You'&&<div className="author">◈ Horizon</div>}<Markdown>{m.text}</Markdown></article>)}{chat&&state.term_confirmations?.map(card=><TermConfirmationCard key={card.operation_id} card={card} terms={state.cards||[]} sources={state.archive_sources||[]}
   decide={choice=>send({action:'agent_term_confirm',task_id:chat.task_id,operation_id:card.operation_id,choice})}/>)}{state.busy&&<article className="assistant"><div className="author">◈ Horizon <span className="pulse">●</span></div><Markdown>{stream||'正在思考…'}</Markdown></article>}<div ref={bottom}/></div><div className="compose-wrap">{tools.length>0&&<div className="activity">⌁ {tools[tools.length-1]}</div>}<div className="composer"><MultilineInput aria-label="发送消息" placeholder="发送消息，开始你的研究…" value={text} onChange={e=>setText(e.target.value)} onKeyDown={e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.nativeEvent.isComposing){e.preventDefault();submit();}}}/><div className="compose-footer">{state.configured?<FixedSelect aria-label="选择模型" value={state.model} disabled={state.busy||state.configuring||configuring} onChange={e=>send({action:'select_model',model:e.target.value})}>{Array.from(new Set([state.model,...(state.models||[])])).filter(Boolean).map(m=><option key={m} value={m}>{m}</option>)}</FixedSelect>:<Button onClick={()=>openSettings()}>配置模型 <span aria-hidden="true" className="disclosure-indicator"/></Button>}{state.busy?<Button className="send" aria-label="停止" onClick={()=>send({action:'stop'})}>■</Button>:<Button className="send" aria-label="发送" disabled={!text.trim()||state.configuring} onClick={submit}><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 20V4m-7 7 7-7 7 7"/></svg></Button>}</div></div><footer>{state.busy?'Agent 正在运行':'就绪'} · Enter 发送 · Shift + Enter 换行</footer></div></>}
-{tab==='materials'&&<>
-  <ArchiveSourcesPanel sources={state.archive_sources||[]} send={send} onOpen={openArchiveSource}/>
-  <ArchiveReportsPanel reports={state.archive_reports||[]} onOpen={openArchiveReport}/>
-</>}
-<MaterialsPanel showList={tab==='materials'} onOpenHtml={openHtml} jobs={state.web_jobs||[]} materials={state.materials||[]} selectedPackage={detail==='material'?selectedMaterial:null} detailHost={detailHost} taskId={chat?.task_id} onCommand={materialsCommand}/></main>
+{tab==='materials'&&<LibraryPanel sources={state.archive_sources||[]} reports={state.archive_reports||[]}
+  selectedDocument={detail==='archive-document'?archiveDocument?.document.source_id:undefined}
+  selectedReport={detail==='archive-report'?archiveReport?.report.report_id:undefined}
+  openDocument={openArchiveSource} openReport={openArchiveReport}/>}
+<MaterialsPanel selectedPackage={detail==='material'?selectedMaterial:null} detailHost={detailHost} onCommand={send}/></main>
   {detail && <>
     <div className="detail-resize" role="separator" tabIndex={0} aria-label="调整详情宽度" aria-orientation="vertical"
       onPointerDown={event=>{dragStart.current={x:event.clientX,width:event.currentTarget.nextElementSibling!.getBoundingClientRect().width};event.currentTarget.setPointerCapture(event.pointerId);}}
@@ -305,7 +286,6 @@ return <div className={'shell'+(navCollapsed?' navigation-collapsed':'')}>
           <p>{sourceUrl}</p>
           <Button type="button" onClick={()=>send({action:'open_source_url',url:sourceUrl})}>在浏览器打开原文</Button>
         </section>}
-        {detail==='html'&&localHtml&&<article className="local-html" aria-label={localHtml.name}>{localHtml.content}</article>}
       </div>
     </section>
   </>}

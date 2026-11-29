@@ -268,11 +268,11 @@ select{font:inherit;background:var(--field-rest);color:var(--text-2);border:1px 
 .hpedia-reference-picker select { margin-left: 6px; max-width: 100%; }
 .hpedia-text { white-space: pre-wrap; overflow-wrap: anywhere; }
 .hpedia-term-link { color: var(--text-2); text-decoration: underline; padding: 0 2px; }
-.archive-sources { padding: 20px 30px; border-bottom: 1px solid var(--border-visible); }
-.archive-sources ul { list-style: none; padding: 0; }
-.archive-sources li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; }
-.archive-sources form { display: grid; gap: 8px; max-width: 620px; }
-.archive-sources, .materials-file-list { flex: 0 0 auto; }
+.library-panel { min-height: 0; overflow: auto; }
+.library-search { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 18px; }
+.library-search label { display: inline-flex; align-items: center; gap: 8px; }
+.library-search input { flex: 1 1 12rem; min-width: 0; }
+.library-empty { margin: 8px 18px; }
 
 .bulletin-icon { position: relative; display: inline-block; width: 18px; height: 16px; }
 .bulletin-icon::before { content: ""; position: absolute; inset: 5px 2px 2px 1px; border: 1px solid currentColor; border-radius: 1px; }

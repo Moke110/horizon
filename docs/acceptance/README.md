@@ -904,3 +904,7 @@ Final review verification used the installed Electron runtime and isolated real 
 ### Desktop controls ([#326](https://github.com/Moke110/horizon/issues/326)) — 2026-11-29
 
 The Windows Electron renderer passed the desktop smoke at normal and narrow widths using isolated fixture data. Mouse and Tab input in light and dark themes verified the composer outline transfers to the model selector, and the related-term input draws its outline on the containing field. The encyclopedia type, status, tracking, search, submit and empty related-term controls each measured 36 CSS pixels. The search box and adjacent button had an 8-pixel gap. The navigation hover and selected fills matched in both themes. Eight screenshots of the conversation and encyclopedia and the measured colors and sizes are in the checkout's local `tmp/tests/s17-326/`.
+
+### Library search and detail cards — 2026-11-29 ([#327](https://github.com/Moke110/horizon/issues/327))
+
+The source-built Windows Electron app connected to the normal desktop bridge with an isolated Library containing a document and report both titled “Source” plus a legacy URL record. The default list showed exactly two cards. Filtering by type opened the document's HTML evidence and the report's distinct HTML original. With the report filter active, searching its title retained the report and an unmatched keyword showed the empty state. The same check on the pre-change build found the old separate lists and no type filter.
