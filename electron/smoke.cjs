@@ -49,7 +49,7 @@ for(const [prompt,validity] of [['q2','valid'],['q3','questionable']]) {
   libraryState.questions.push({question_id:prompt,prompt,answer:'',term_ids:[],validity,tracked:true});
 }
 let unexpectedDraftPlans = 0;
-let submittedFrontierSearch = false;
+
 const pdfFileName = 'chooser-fixture.pdf';
 const pdfFixture = path.join(path.dirname(process.env.HORIZON_SMOKE_RESULT), pdfFileName);
 fs.writeFileSync(pdfFixture, Buffer.from(blankPdf(), 'base64'));
@@ -58,10 +58,6 @@ let registeredPdf = false;
 const server = net.createServer(socket => socket.on('data', chunk => {
   for (const line of chunk.toString().trim().split('\n')) {
     if(line.includes('"action":"voyager_create"'))unexpectedDraftPlans++;
-    if(line.includes('"action":"send"')&&JSON.parse(line).text.includes('Current frontier scope')){
-      submittedFrontierSearch = true;
-      socket.write(JSON.stringify({kind:'agent',data:{type:'tool_call',name:'arxiv_search'}})+'\n');
-    }
     if(line.includes('"action":"frontier_tracking"')){
       socket.write(JSON.stringify({kind:'frontier_tracking',data:{frontier_id:JSON.parse(line).frontier_id,
         progress:[]}})+'\n');
@@ -69,8 +65,7 @@ const server = net.createServer(socket => socket.on('data', chunk => {
     if(line.includes('"action":"frontier_open"')){
       socket.write(JSON.stringify({kind:'frontier_view',data:{...libraryState.frontiers[0],
         operation_id:'seed',read_operation_id:JSON.parse(line).operation_id,
-        scope:{text:'Current frontier scope',alternatives:['alternative phrase'],sources:['arxiv']},
-        hard_constraints:{must_include:['keep marker'],exclude:['exclude marker']},relations:[]}})+'\n');
+        description:'Board notes',relations:[]}})+'\n');
     }
     if (!line.includes('"action":"question_open"') && !line.includes('"action":"card_open"')) continue;
     const command = JSON.parse(line);
@@ -455,32 +450,9 @@ app.on('browser-window-created', (_, win) => win.webContents.once('did-finish-lo
     }
     await chooseType('frontier');
     await renderer("document.querySelector('.bulletin-panel [data-result]').click()");
-    await renderer(`(async()=>{
-      const findButton=text=>[...document.querySelectorAll('.detail-body button')].find(button=>button.textContent.includes(text));
-      for(let n=0;n<100;n++){
-        const launch=findButton('在会话中检索');
-        if(launch){launch.click();break;}
-        await new Promise(r=>setTimeout(r,25));
-      }
-      for(let n=0;n<100;n++){
-        const draft=document.querySelector('textarea[aria-label="发送消息"]')?.value||'';
-        if(['following','Current frontier scope','alternative phrase','keep marker','exclude marker']
-          .every(marker=>draft.includes(marker))){
-          document.querySelector('button[aria-label="发送"]').click();
-          for(let attempt=0;attempt<100;attempt++){
-            if(document.querySelector('.activity')?.textContent.includes('arxiv_search'))return;
-            await new Promise(r=>setTimeout(r,25));
-          }
-          throw Error('Frontier search did not reach the Agent session');
-        }
-        await new Promise(r=>setTimeout(r,25));
-      }
-      throw Error('Frontier retrieval did not open a session with the committed scope');
-    })()`);
-    await renderer("document.querySelector('button[aria-label=白板]').click()");
-    await renderer("document.querySelector('.bulletin-panel [data-result]').click()");
+    await renderer(`(()=>{if([...document.querySelectorAll('.detail-body button')].some(b=>b.textContent.includes('在会话中检索')))throw Error('Retired Frontier retrieval action exposed');})()`);
     await renderer(`(()=>{if(document.querySelector('main')?.textContent.includes('最近 50 条检索记录'))throw Error('Retired history visible');})()`);
-    if(!submittedFrontierSearch||unexpectedDraftPlans)throw Error('Frontier Agent submission used the wrong command');
+    if(unexpectedDraftPlans)throw Error('Opening a board entry started a retrieval plan');
     await renderer("document.querySelector('button[aria-label=白板]').click()");
     await chooseType('term');
     await renderer("document.querySelector('button[aria-label=百科]').click()");

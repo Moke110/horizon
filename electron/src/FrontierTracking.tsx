@@ -18,7 +18,7 @@ type Tracking={frontier_id:string;progress:Progress[]};
 const statusText:Record<string,string>={following:'关注中',paused:'已暂停',resolved:'已解决',deleted:'已删除'};
 
 export function FrontierTracking({frontiers,terms,deleted={},matches,createRequest,sources,reports,frontier,viewEvent,error,detailHost,openDetail,
-  send,openSource,openReport,onRetrieve,lookup,boardFrontier}:{
+  send,openSource,openReport,lookup,boardFrontier}:{
   lookup?:{id:string;version:number;nonce:string};
   boardFrontier?:FrontierSummary;
   frontiers:FrontierSummary[];
@@ -36,7 +36,6 @@ export function FrontierTracking({frontiers,terms,deleted={},matches,createReque
   send:(command:Record<string,unknown>)=>void;
   openSource:(source:ArchiveSource)=>void;
   openReport:(reportId:string)=>void;
-  onRetrieve:(frontier:Frontier)=>void;
 }){
   const [selection,setSelection]=useState<Selection|null>(()=>boardFrontier?{kind:'open',id:boardFrontier.frontier_id,version:boardFrontier.version,nonce:crypto.randomUUID()}:null);
   const [tracking,setTracking]=useState<Tracking|null>(null);
@@ -74,19 +73,19 @@ export function FrontierTracking({frontiers,terms,deleted={},matches,createReque
   const selected=selection?.kind==='create'||frontier?.frontier_id===selectedId?frontier:null;
   const progress=tracking?.frontier_id===selectedId?tracking.progress:[];
   const visibleFrontiers=frontiers.filter(item=>{
-    const text=termLinkLabels(item.question+' '+item.scope_text,terms,deleted);
+    const text=termLinkLabels(item.question+' '+item.description,terms,deleted);
     return item.status!=='deleted' && matches(text,item.status,item.term_ids||[],item.tracked??(item.status==='following'));
   });
   return <section hidden={!!boardFrontier} className="frontier-tracking" aria-label="前沿">
     <h2>前沿</h2>
     <ResultCards label="前沿结果">{visibleFrontiers.map(item=><ResultCard key={item.frontier_id}
-      title={<>{termLinkLabels(item.question,terms,deleted)} <TestTag tags={item.tags}/></>} summary={termLinkLabels(item.scope_text||'',terms,deleted)}
+      title={<>{termLinkLabels(item.question,terms,deleted)} <TestTag tags={item.tags}/></>} summary={termLinkLabels(item.description||'',terms,deleted)}
       entry={{tracked:item.tracked??(item.status==='following')}} status={statusText[item.status]} selected={!!detailHost && selectedId===item.frontier_id}
       onOpen={()=>show({kind:'open',nonce:crypto.randomUUID(),id:item.frontier_id,version:item.version})}/>)}</ResultCards>
     {detailHost&&selection&&createPortal(<div aria-label="前沿详情" className="frontier-detail">
       {selectedId&&<CopyEntryId id={selectedId}/>}
       <KnowledgePanel frontiers={frontiers} selected={selected} viewEvent={viewEvent} commandError={error}
-        onCommand={send} onRetrieve={onRetrieve} embedded showList={false} openRequest={selection} titleOnly
+        onCommand={send} embedded showList={false} openRequest={selection} titleOnly
         onCommitted={(id,version)=>setSelection(current=>current?{kind:'open',id,version,nonce:current.nonce}:current)}/>
       {selectedId&&tracking?.frontier_id===selectedId&&<section aria-label="前沿进展">
         <h3>进展</h3>

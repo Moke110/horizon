@@ -49,14 +49,6 @@ function TermConfirmationCard({card,decide,terms=[],sources=[]}:{card:TermConfir
     if(field==='basis'&&typeof value==='string')return assessmentBases[value]??value;
     if(typeof value==='object'&&value){
       const row=value as Record<string,unknown>;
-      if(field==='scope')return [
-        row.text,Array.isArray(row.alternatives)&&row.alternatives.length?`替代查询 ${row.alternatives.join('、')}`:null,
-        Array.isArray(row.sources)?`来源 ${row.sources.join('、')}`:null,
-      ].filter(Boolean).join(' · ');
-      if(field==='hard_constraints')return [
-        `必须包含 ${Array.isArray(row.must_include)&&row.must_include.length?row.must_include.join('、'):'无'}`,
-        `排除 ${Array.isArray(row.exclude)&&row.exclude.length?row.exclude.join('、'):'无'}`,
-      ].join(' · ');
     }
     return typeof value==='string'?value:JSON.stringify(value);
   };
@@ -170,28 +162,10 @@ const openArchiveSource=(source:ArchiveSource)=>{
   send({action:'source_open',source_id:source.source_id,task_id:chat?.task_id});
 };
 const openArchiveReport=(id:string)=>{closeDetail();requestedReport.current=id;send({action:'archive_report_open',report_id:id});};
-const previousFrontierDraft=useRef("");
-const prepareFrontierSearch=(frontier:Frontier)=>{
-  const context={
-    前沿:frontier.question,前沿标识:frontier.frontier_id,版本:frontier.version,研究范围:frontier.scope.text,
-    替代查询:frontier.scope.alternatives,必须包含:frontier.hard_constraints.must_include,排除:frontier.hard_constraints.exclude,
-  };
-  const draft='请直接使用检索器检索这个前沿，给出可追溯来源并说明覆盖缺口。需要保存资料时，先通过图书管理员征求我的确认。\n'+
-    JSON.stringify(context,null,2);
-  const previous=previousFrontierDraft.current;
-  previousFrontierDraft.current=draft;
-  setText(current=>{
-    if(current.startsWith(draft))return current;
-    const additional=previous&&current.startsWith(previous)
-      ? current.slice(previous.length).replace(/^\n\n补充说明：\n/,'') : current;
-    return draft+(additional.trim()?'\n\n补充说明：\n'+additional:'');
-  });
-  navigate('chat');
-};
 const renderFrontiers=(matches:React.ComponentProps<typeof FrontierTracking>['matches'],createRequest:number,lookup?:React.ComponentProps<typeof FrontierTracking>['lookup'],boardFrontier?:FrontierSummary)=><FrontierTracking deleted={state.hpedia_deleted} lookup={lookup} boardFrontier={boardFrontier} terms={state.cards||[]} matches={matches} createRequest={createRequest} frontiers={state.frontiers||[]} sources={state.archive_sources||[]} reports={state.archive_reports||[]} frontier={frontierView}
     viewEvent={frontierViewEvent} error={frontierError} detailHost={detail==='frontier'?detailHost:null}
     openDetail={()=>{closeDetail();setDetail('frontier');}} send={send} openSource={openArchiveSource} openReport={openArchiveReport}
-    onRetrieve={prepareFrontierSearch}/>;
+    />;
 const navigation:[string,React.ReactNode,string][]=[
   ['materials','▱','资料库'],['hpedia',<HpediaIcon/>,'百科'],['bulletin',<span className="bulletin-icon"/>,'白板'],
   ['retriever','⌕','检索器'],['schedules','◷','自动任务'],
@@ -252,7 +226,7 @@ return <div className={'shell'+(navCollapsed?' navigation-collapsed':'')}>
   {boardLink?.kind==='frontier'?<div key={boardLink.id}>{renderFrontiers(()=>false,0,undefined,state.frontiers?.find(item=>item.frontier_id===boardLink.id))}</div>:
     boardLink?<HpediaPanel deleted={state.hpedia_deleted} key={boardLink.kind+boardLink.id} boardLink={boardLink} renderFrontiers={renderFrontiers} frontierRows={state.frontiers} questions={state.questions||[]} terms={state.cards||[]} send={send} closeDetail={closeDetail} cardEditor={{materials:state.materials||[],selected:cardView,viewEvent:cardViewEvent,commandError:cardError}}
   detailHost={detail==='hpedia'?detailHost:null} openDetail={()=>setDetail('hpedia')}/>:null}</>:tab==='hpedia'?<HpediaPanel deleted={state.hpedia_deleted} renderFrontiers={renderFrontiers} frontierRows={state.frontiers} questions={state.questions||[]} terms={state.cards||[]} send={send} closeDetail={closeDetail} cardEditor={{materials:state.materials||[],selected:cardView,viewEvent:cardViewEvent,commandError:cardError}}
-  detailHost={detail==='hpedia'?detailHost:null} openDetail={()=>{closeDetail();setDetail('hpedia');}}/>:tab==='feishu'?<FeishuSetup send={send} close={()=>setTab('chat')}/>:tab==='retriever'?<RetrieverPanel send={send}/>:['knowledge','themes'].includes(tab)?<KnowledgeWorkbench key="knowledge" editorFeedback={ownerFeedback} closeEditorFeedback={closeOwnerFeedback} initialType={tab==='themes'?'theme':'all'} frontiers={state.frontiers||[]} cards={state.cards||[]} themes={state.themes||[]} materials={state.materials||[]} cardSelected={cardView} cardViewEvent={cardViewEvent} cardError={cardError} frontierSelected={frontierView} frontierViewEvent={frontierViewEvent} frontierError={frontierError} themeSelected={themeView} themeViewEvent={themeViewEvent} themeError={themeError} onRetrieve={prepareFrontierSearch} onCommand={send}/>:tab==='materials'?null:tab==='schedules'?<SchedulePanel schedules={state.schedules||[]} limits={state.schedule_limits||{main:2,children:4}} onCommand={send}/>:tab==='trace'?<section aria-label="轨迹" />:<><div className="messages">{chat && <EditorReports key={chat.task_id} taskId={chat.task_id} detailHost={detail==='report'?detailHost:null} onOpenDetail={()=>{closeDetail();setDetail('report');}}
+  detailHost={detail==='hpedia'?detailHost:null} openDetail={()=>{closeDetail();setDetail('hpedia');}}/>:tab==='feishu'?<FeishuSetup send={send} close={()=>setTab('chat')}/>:tab==='retriever'?<RetrieverPanel send={send}/>:['knowledge','themes'].includes(tab)?<KnowledgeWorkbench key="knowledge" editorFeedback={ownerFeedback} closeEditorFeedback={closeOwnerFeedback} initialType={tab==='themes'?'theme':'all'} frontiers={state.frontiers||[]} cards={state.cards||[]} themes={state.themes||[]} materials={state.materials||[]} cardSelected={cardView} cardViewEvent={cardViewEvent} cardError={cardError} frontierSelected={frontierView} frontierViewEvent={frontierViewEvent} frontierError={frontierError} themeSelected={themeView} themeViewEvent={themeViewEvent} themeError={themeError}  onCommand={send}/>:tab==='materials'?null:tab==='schedules'?<SchedulePanel schedules={state.schedules||[]} limits={state.schedule_limits||{main:2,children:4}} onCommand={send}/>:tab==='trace'?<section aria-label="轨迹" />:<><div className="messages">{chat && <EditorReports key={chat.task_id} taskId={chat.task_id} detailHost={detail==='report'?detailHost:null} onOpenDetail={()=>{closeDetail();setDetail('report');}}
   children={state.children}
   frontiers={state.frontiers || []} handoff={(draft:FeedbackHandoff)=>{
     setFeedbackHandoff(draft);

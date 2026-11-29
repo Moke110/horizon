@@ -11,7 +11,7 @@ import json
 
 import pytest
 
-from hostrun.frontier import FrontierService
+from library.pedia.frontier import FrontierService
 from hostrun.knowledge_cards import KnowledgeCardService
 from hostrun.knowledge_themes import KnowledgeThemeService
 from hostrun.managed_database import database_connection

@@ -32,7 +32,7 @@ import unicodedata
 from pathlib import Path
 
 from hostrun.agent_service import CommandError
-from hostrun.frontier import FrontierService
+from library.pedia.frontier import FrontierService
 from hostrun.librarian import Librarian
 from hostrun.knowledge_cards import KnowledgeCardService
 from hostrun.knowledge_themes import KnowledgeThemeService
@@ -87,7 +87,7 @@ def _summary_text(kind, row):
         return row.get("content", "")
     if kind == "theme":
         return "；".join(row.get("conditions", []))
-    return row["scope"].get("text", "")
+    return row.get("description", "")
 
 
 def _haystack(kind, row):
@@ -98,12 +98,7 @@ def _haystack(kind, row):
     elif kind == "theme":
         fields = [row.get("judgement", ""), *row.get("conditions", [])]
     else:
-        scope = row.get("scope", {})
-        constraints = row.get("hard_constraints", {})
-        fields = [row.get("question", ""), scope.get("text", ""),
-                  *scope.get("alternatives", []),
-                  *constraints.get("must_include", []),
-                  *constraints.get("exclude", [])]
+        fields = [row.get("question", ""), row.get("description", "")]
     return _normalize(" ".join(field for field in fields if field))
 
 

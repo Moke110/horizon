@@ -5,9 +5,10 @@ from functools import cached_property
 from library.archive.archive_reports import ArchiveReports, REPORT_ID
 from library.archive.archive_sources import ArchiveSources
 
-from hostrun import convergence, frontier_progress
+from library.pedia import frontier_progress
+from hostrun import convergence
 from library.pedia import hpedia
-from hostrun.frontier import FrontierService
+from library.pedia.frontier import FrontierService
 from hostrun.library_tags import visible_tags
 from hostrun.agent_service import CommandError
 
@@ -87,10 +88,6 @@ class Library:
     def query_frontiers_in_transaction(db):
         return FrontierService.query_all_in_transaction(db)
 
-    @staticmethod
-    def resolve_frontier_in_transaction(db, frontier_id, *, expected_version=None):
-        return FrontierService.resolve_in_transaction(db, frontier_id, expected_version=expected_version)
-
     def list_progress(self, frontier_id, *, token):
         self.authorize(token)
         with self.connect() as db:
@@ -102,10 +99,7 @@ class Library:
         self._frontiers.check_write_lock(db, frontier_id, now=now)
 
     def apply_frontier(self, db, action, command, *, token, now, origin="manual", import_id=None):
-        if action == "create":
-            command = {"schema_version": 1, "hard_constraints": {},
-                       "scope": {"text": command.get("question"), "alternatives": [], "sources": ["arxiv"]},
-                       **command}
+        command = {"schema_version": 1, **command}
         return self._frontiers.apply_in_transaction(
             db, action, command, token=token, lock_clock=now, origin=origin, import_id=import_id)
 
@@ -155,7 +149,7 @@ class Library:
             if row.get("status", "active") == "active" and row["tracked"]
         ] + [
             {"kind": "frontier", "id": row["frontier_id"], "title": row["question"],
-             "summary": row["scope"]["text"], "term_ids": hpedia.referenced_terms(row["question"], row["scope"]["text"]),
+             "summary": row["description"], "term_ids": hpedia.referenced_terms(row["question"], row["description"]),
              "tracked": True, **visible_tags(row)}
             for row in frontiers if row["status"] != "deleted" and row["tracked"]
         ]

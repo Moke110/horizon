@@ -36,8 +36,6 @@
 | [feedback.py](feedback.py) | Persistent feedback in Feishu: questions, submissions, results, corrections. |
 | [library_cleanup.py](library_cleanup.py) | Previews removal of marked Library records and affected references. |
 | [library_tags.py](library_tags.py) | Defines the marker stored on Agent-generated development records. |
-| [frontier_progress.py](frontier_progress.py) | Stores versioned Frontier progress and Archive source references. |
-| [frontier.py](frontier.py) | Local Frontier (关注问题/方向) knowledge, independent of Feishu. |
 | [initialize.py](initialize.py) | Formal knowledge initialization from literature, requirements and a draft. |
 | [install.py](install.py) | Installation: capability probes, resumable progress, honest report. |
 | [intent_judgement.py](intent_judgement.py) | Intent judgement and the one-time confirmation card (ADR 0009 §4, #83). |
