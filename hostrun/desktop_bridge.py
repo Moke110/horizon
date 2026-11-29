@@ -17,7 +17,6 @@ from hostrun.frontier import FrontierService
 from hostrun.knowledge_cards import KnowledgeCardService
 from hostrun.librarian import Librarian
 from hostrun.knowledge_history import KnowledgeHistoryService
-from hostrun.keeper_group_undo import KeeperGroupUndo
 from hostrun.knowledge_themes import KnowledgeThemeService
 from hostrun.knowledge_workbench import KnowledgeWorkbenchService
 from hostrun.model_catalog import providers
@@ -25,462 +24,10 @@ from hostrun.agent_service import AgentService, CommandError, desktop_home
 from hostrun.editor_reports import ReportService
 from library.writer_reference.editor_preferences import PreferenceService
 from hostrun.lark_adapter import LarkAdapter
-from hostrun.keeper_runtime import KeeperRuntime, review_event, test_principal
 from pathlib import Path
 from hostrun import embedded_agent, console, desktop_runtime, desktop_processes
 
 _AUTHORITY_FIELDS = ('role', 'principal', 'actor', 'output', 'provenance', 'report_kind')
-
-
-def keeper_test_requests_enabled():
-    """Launch-environment gate; renderer commands cannot enable this mode."""
-    return os.environ.get('HORIZON_KEEPER_TEST_REQUESTS') == '1'
-
-
-def _reject_caller_authority(command, request=None):
-    for source in (command, request):
-        if isinstance(source, dict):
-            for field in _AUTHORITY_FIELDS:
-                if field in source:
-                    raise CommandError('invalid_command', 'Caller cannot supply ' + field)
-
-
-def keeper_bridge_command(commands, command, *, test_enabled):
-    """Route reads, Explorer decisions and the explicitly gated test request."""
-    action = command.get('action')
-    if action in ('keeper_list', 'keeper_open'):
-        return commands.read(command)
-    if action == 'keeper_decide':
-        return commands.decide(command)
-    if action == 'keeper_undo_preview':
-        return commands.undo_preview(command)
-    if action == 'keeper_undo':
-        return commands.undo(command)
-    if action in ('keeper_retryable_reviews', 'keeper_retry_review'):
-        return commands.retry_review(command)
-    if action == 'keeper_revise':
-        return commands.revise(command)
-    if action == 'keeper_audit':
-        return commands.audit(command)
-    if action == 'keeper_test_request':
-        if not test_enabled:
-            raise CommandError('invalid_command', 'Keeper test requests are disabled')
-        commands.test_request(dict(command))
-        return None
-    if action == 'keeper_request':
-        raise CommandError('invalid_command',
-                           'keeper_request is unavailable; use the explicit test request')
-    raise CommandError('invalid_command', 'Unknown Keeper action')
-
-
-class KeeperCommands:
-    """Keeper reads, trusted Explorer decisions and explicit test review."""
-
-    def __init__(self, service, runtime, *, token, emit):
-        self._service = service
-        self.runtime = runtime
-        self.token = token
-        self.emit = emit
-        self._lock = threading.Lock()
-        self._jobs = set()
-
-    def read(self, command):
-        action = command.get('action')
-        keeper = self._service()
-        if action == 'keeper_list':
-            status = command.get('status')
-            if status is not None and (not isinstance(status, str) or not status.strip()):
-                raise CommandError('invalid_command', 'status must be text')
-            proposals = keeper.list(token=self.token, **({'status': status} if status else {}))
-            return 'keeper_list', {'operation_id': command.get('operation_id'),
-                                   'proposals': proposals}
-        if action == 'keeper_open':
-            proposal_id = command.get('proposal_id')
-            if not isinstance(proposal_id, str) or not proposal_id.strip():
-                raise CommandError('invalid_command', 'proposal_id is required')
-            proposal = keeper.view(proposal_id, token=self.token)
-            return 'keeper_open', {'operation_id': command.get('operation_id'),
-                                   'proposal': proposal}
-        raise CommandError('invalid_command', 'Unknown Keeper action')
-
-    @staticmethod
-    def _undo_payload(command, *, commit):
-        """Normalize group-undo input; the principal is never caller-supplied."""
-        _reject_caller_authority(command)
-        if not isinstance(command, dict):
-            raise CommandError('invalid_command', 'Undo command must be an object')
-        allowed = {'action', 'schema_version', 'operation_id', 'proposal_id',
-                   'revision'}
-        if commit:
-            allowed |= {'expected_versions', 'preview_token', 'reason'}
-        if set(command) - allowed:
-            raise CommandError('invalid_command', 'Undo contains unsupported fields')
-        if type(command.get('schema_version')) is not int \
-                or command['schema_version'] != 1:
-            raise CommandError('unsupported_schema', 'Unsupported schema_version')
-        operation_id = command.get('operation_id')
-        if not isinstance(operation_id, str) or not operation_id.strip():
-            raise CommandError('invalid_command', 'operation_id is required')
-        proposal_id = command.get('proposal_id')
-        if not isinstance(proposal_id, str) or not proposal_id.strip():
-            raise CommandError('invalid_command', 'proposal_id is required')
-        revision = command.get('revision')
-        if type(revision) is not int or revision < 1:
-            raise CommandError('invalid_command', 'revision must be a positive integer')
-        payload = {'schema_version': 1, 'operation_id': operation_id,
-                   'proposal_id': proposal_id, 'revision': revision}
-        if commit:
-            expected = command.get('expected_versions')
-            if not isinstance(expected, list) or not expected:
-                raise CommandError('invalid_command',
-                                   'expected_versions must be a nonempty list')
-            for version in expected:
-                if type(version) is not int or version < 1:
-                    raise CommandError(
-                        'invalid_command',
-                        'expected_versions entries must be positive integers')
-            token = command.get('preview_token')
-            if not isinstance(token, str) or not token or not token.isascii():
-                raise CommandError('invalid_command', 'preview_token is required')
-            payload['expected_versions'] = list(expected)
-            payload['preview_token'] = token
-            if 'reason' in command:
-                payload['reason'] = command['reason']
-        return payload
-
-    def undo_preview(self, command):
-        """Review a whole-group reversal under the trusted Explorer principal."""
-        payload = self._undo_payload(command, commit=False)
-        from hostrun.keeper import KeeperPrincipal
-        try:
-            result = KeeperGroupUndo(self._service()).preview(
-                payload, token=self.token,
-                principal=KeeperPrincipal('explorer', False))
-        except CommandError:
-            raise
-        except PermissionError as error:
-            raise CommandError('unauthorized',
-                               'Keeper undo preview was not authorized') from error
-        except Exception as error:
-            raise CommandError('keeper_failed',
-                               'Keeper undo preview could not be completed') from error
-        if not isinstance(result, dict):
-            raise CommandError('invalid_response',
-                               'Keeper undo preview returned no plan')
-        for field in ('operation_id', 'proposal_id', 'revision'):
-            if result.get(field) != payload[field]:
-                raise CommandError('invalid_response',
-                                   'Keeper undo preview does not match the request')
-        return 'keeper_undo_preview', result
-
-    def undo(self, command):
-        """Commit one whole-group reversal under the trusted Explorer principal."""
-        payload = self._undo_payload(command, commit=True)
-        from hostrun.keeper import KeeperPrincipal
-        try:
-            result = KeeperGroupUndo(self._service()).commit(
-                payload, token=self.token,
-                principal=KeeperPrincipal('explorer', False))
-        except CommandError:
-            raise
-        except PermissionError as error:
-            raise CommandError('unauthorized',
-                               'Keeper undo was not authorized') from error
-        except Exception as error:
-            raise CommandError('keeper_failed',
-                               'Keeper undo could not be completed') from error
-        if not isinstance(result, dict):
-            raise CommandError('invalid_response',
-                               'Keeper undo returned no receipt')
-        for field in ('operation_id', 'proposal_id', 'revision'):
-            if result.get(field) != payload[field]:
-                raise CommandError('invalid_response',
-                                   'Keeper undo receipt does not match the request')
-        if result.get('status') != 'undone' or not isinstance(result.get('applied'), list):
-            raise CommandError('invalid_response',
-                               'Keeper undo receipt has an unexpected status')
-        return 'keeper_undo', result
-
-    @staticmethod
-    def _decide_command(command):
-        """Normalize the Explorer payload; the principal is never caller-supplied."""
-        _reject_caller_authority(command)
-        if type(command.get('schema_version')) is not int \
-                or command['schema_version'] != 1:
-            raise CommandError('unsupported_schema', 'Unsupported schema_version')
-        operation_id = command.get('operation_id')
-        if not isinstance(operation_id, str) or not operation_id.strip():
-            raise CommandError('invalid_command', 'operation_id is required')
-        proposal_id = command.get('proposal_id')
-        if not isinstance(proposal_id, str) or not proposal_id.strip():
-            raise CommandError('invalid_command', 'proposal_id is required')
-        revision = command.get('revision')
-        if type(revision) is not int or revision < 1:
-            raise CommandError('invalid_command', 'revision must be a positive integer')
-        decision = command.get('decision')
-        if decision not in ('approve', 'reject'):
-            raise CommandError('invalid_command', 'decision must be approve or reject')
-        expected_versions = command.get('expected_versions')
-        if not isinstance(expected_versions, list) or not expected_versions:
-            raise CommandError('invalid_command',
-                               'expected_versions must be a nonempty list')
-        for version in expected_versions:
-            if version is None:
-                continue
-            if type(version) is not int or version < 1:
-                raise CommandError('invalid_command',
-                                   'expected_versions entries must be positive integers or null')
-        payload = {
-            'schema_version': 1, 'operation_id': operation_id,
-            'proposal_id': proposal_id, 'revision': revision,
-            'expected_versions': list(expected_versions), 'decision': decision,
-        }
-        if 'reason' in command:
-            reason = command['reason']
-            if reason is not None and not isinstance(reason, str):
-                raise CommandError('invalid_command', 'reason must be text')
-            if reason is not None:
-                payload['reason'] = reason
-        return payload
-
-    def decide(self, command, *, origin_task=None):
-        """Apply one whole-group Explorer decision under a trusted Explorer principal."""
-        payload = self._decide_command(command)
-        from hostrun.keeper import KeeperPrincipal
-        service = self._service()
-        try:
-            result = service.decide(
-                payload, token=self.token,
-                principal=KeeperPrincipal('explorer', False))
-        except CommandError:
-            raise
-        except PermissionError as error:
-            raise CommandError('unauthorized',
-                               'Keeper decision was not authorized') from error
-        except Exception as error:
-            raise CommandError('keeper_failed',
-                               'Keeper decision could not be completed') from error
-        if not isinstance(result, dict):
-            raise CommandError('invalid_response', 'Keeper decision returned no receipt')
-        if any(result.get(field) != payload[field] for field in ('proposal_id', 'revision')):
-            raise CommandError('invalid_response', 'Keeper decision receipt does not match the request')
-        if any(result.get(field) != payload[field] for field in ('operation_id', 'decision')):
-            proposal = service.view(payload['proposal_id'], token=self.token) if origin_task is not None else {}
-            if not proposal.get('term_expires_at') or proposal.get('task_id') != origin_task or proposal.get('decision') != result:
-                raise CommandError('invalid_response', 'Keeper decision receipt does not match the request')
-        expected_status = 'approved' if result['decision'] == 'approve' else 'rejected'
-        if result.get('status') == 'revising':
-            review_id = result.get('review_id')
-            if payload['decision'] != 'approve' or not isinstance(review_id, str) \
-                    or not review_id.strip() or result.get('applied') != []:
-                raise CommandError('invalid_response',
-                                   'Keeper decision receipt has an unexpected status')
-        elif result.get('status') == 'expired' and result.get('applied') == []:
-            pass
-        elif result.get('status') == 'returned':
-            error = result.get('error')
-            if result['decision'] != 'approve' or result.get('applied') != [] or not isinstance(error, dict) \
-                    or not all(isinstance(error.get(field), str) and error[field] for field in ('code', 'message')):
-                raise CommandError('invalid_response', 'Keeper returned an invalid failure receipt')
-        elif result.get('status') != expected_status:
-            raise CommandError('invalid_response',
-                               'Keeper decision receipt has an unexpected status')
-        if not isinstance(result.get('applied'), list):
-            raise CommandError('invalid_response',
-                               'Keeper decision receipt has no applied list')
-        return 'keeper_decide', result
-
-    def revise(self, command):
-        """Adjust or cancel one revision under a trusted Explorer principal."""
-        _reject_caller_authority(command)
-        payload = {key: value for key, value in command.items() if key != 'action'}
-        from hostrun.keeper import KeeperPrincipal
-        try:
-            result = self._service().revise(
-                payload, token=self.token,
-                principal=KeeperPrincipal('explorer', False))
-        except CommandError:
-            raise
-        except PermissionError as error:
-            raise CommandError('unauthorized',
-                               'Keeper revision was not authorized') from error
-        except Exception as error:
-            raise CommandError('keeper_failed',
-                               'Keeper revision could not be completed') from error
-        if not isinstance(result, dict):
-            raise CommandError('invalid_response', 'Keeper revision returned no receipt')
-        for field in ('operation_id', 'proposal_id', 'revision', 'decision'):
-            if result.get(field) != payload.get(field):
-                raise CommandError('invalid_response',
-                                   'Keeper revision receipt does not match the request')
-        expected_status = 'revising' if payload['decision'] == 'adjust' else 'cancelled'
-        if result.get('status') != expected_status or result.get('applied') != []:
-            raise CommandError('invalid_response', 'Keeper revision receipt has an unexpected status')
-        if expected_status == 'revising' and not result.get('review_id'):
-            raise CommandError('invalid_response', 'Keeper revision receipt is missing its review ID')
-        return 'keeper_revise', result
-
-    @staticmethod
-    def _audit_command(command):
-        _reject_caller_authority(command)
-        operation_id = command.get('operation_id')
-        if not isinstance(operation_id, str) or not operation_id.strip():
-            raise CommandError('invalid_command', 'operation_id is required')
-        proposal_id = command.get('proposal_id')
-        if not isinstance(proposal_id, str) or not proposal_id.strip():
-            raise CommandError('invalid_command', 'proposal_id is required')
-        return operation_id, proposal_id
-
-    def audit(self, command):
-        """Read the persisted decision audit events for one proposal."""
-        operation_id, proposal_id = self._audit_command(command)
-        events = self._service().audit(proposal_id, token=self.token)
-        return 'keeper_audit', {'operation_id': operation_id,
-                                'proposal_id': proposal_id,
-                                'events': events}
-
-    def test_request(self, command):
-        request = command.get('request')
-        if not isinstance(request, dict):
-            raise CommandError('invalid_command', 'request is required')
-        request = dict(request)
-        _reject_caller_authority(command, request)
-        if 'schema_version' not in request:
-            request['schema_version'] = 1
-        operation = request.get('operation_id') or command.get('operation_id')
-        if not isinstance(operation, str) or not operation.strip():
-            raise CommandError('invalid_command', 'operation_id is required')
-        request['operation_id'] = operation
-        saved = self._service().request(request, token=self.token,
-                                        principal=test_principal())
-        request_id = saved['request_id']
-        self.emit('keeper_test_request', {'operation_id': command.get('operation_id') or operation,
-                                          'request': saved})
-        self._queue_review(request_id)
-
-    def resume_editor_requests(self, reports):
-        key = ('editor_outbox',)
-        with self._lock:
-            if key in self._jobs:
-                return
-            self._jobs.add(key)
-        threading.Thread(target=self._drain_editor_requests, args=(reports, key), daemon=True).start()
-
-    def _drain_editor_requests(self, reports, key):
-        from hostrun.keeper import KeeperPrincipal
-        try:
-            while commands := reports.pending_keeper_requests(token=self.token):
-                for command in commands:
-                    try:
-                        saved = self._service().request(
-                            command, token=self.token, principal=KeeperPrincipal("editor", False))
-                    except (CommandError, PermissionError) as exc:
-                        reports.settle_keeper_request(command["operation_id"], {"status": "returned"}, token=self.token)
-                        self.emit("keeper_review_error", {"message": str(exc)[:1000]})
-                    else:
-                        reports.settle_keeper_request(command["operation_id"], saved, token=self.token)
-                        if saved["status"] == "queued":
-                            self._queue_review(saved["request_id"])
-        except Exception as exc:
-            self.emit("keeper_review_error", {"message": str(exc)[:1000]})
-            restart = False
-        else:
-            restart = True
-        finally:
-            with self._lock:
-                self._jobs.discard(key)
-        if restart and reports.pending_keeper_requests(token=self.token):
-            self.resume_editor_requests(reports)
-
-    def resume_queued(self, *, production_only=False):
-        for request_id in self._service().queued(token=self.token, production_only=production_only):
-            self._queue_review(request_id)
-
-    def resume_queued_revisions(self, *, production_only=False):
-        for review_id in self._service().queued_revisions(token=self.token, production_only=production_only):
-            self.queue_revision(review_id)
-
-    def retry_review(self, command):
-        from hostrun.keeper import KeeperPrincipal
-        if command.get('action') == 'keeper_retryable_reviews':
-            return 'keeper_retryable_reviews', self._service().retryable_reviews(token=self.token)
-        clean = {key: value for key, value in command.items() if key != 'action'}
-        work = clean.get('request_id') if 'request_id' in clean else ('revision', clean.get('review_id'))
-        if not isinstance(work, (str, tuple)) or isinstance(work, tuple) and not isinstance(work[1], str):
-            raise CommandError('invalid_command', '请选择一个可重试的 Keeper 审核')
-        with self._lock:
-            if work in self._jobs:
-                raise CommandError('review_running', 'Keeper 正在结束上次审核，请稍后重试')
-        result = self._service().retry_review(clean, token=self.token, principal=KeeperPrincipal('explorer', False))
-        if 'request_id' in result:
-            self._queue_review(result['request_id'])
-        else:
-            self.queue_revision(result['review_id'])
-        return 'keeper_retry_review', result
-
-    def _queue_review(self, request_id):
-        with self._lock:
-            if request_id in self._jobs:
-                return
-            self._jobs.add(request_id)
-        threading.Thread(target=self._review, args=(request_id,), daemon=True).start()
-
-    def _review(self, request_id):
-        payload = None
-        error = ''
-        try:
-            value = self._service().review(request_id, token=self.token,
-                                           dispatch=self.runtime.dispatch)
-            payload = review_event(request_id, value)
-        except Exception as exc:
-            error = str(exc) or type(exc).__name__
-        with self._lock:
-            self._jobs.discard(request_id)
-        if payload is not None:
-            self.emit('keeper_review', payload)
-        else:
-            self.emit('keeper_review_error', {'request_id': request_id,
-                                              'message': error[:1000]})
-
-    def queue_revision(self, review_id):
-        """Queue one durable revision job behind the existing job lock."""
-        if not isinstance(review_id, str) or not review_id.strip():
-            return
-        key = ('revision', review_id)
-        with self._lock:
-            if key in self._jobs:
-                return
-            self._jobs.add(key)
-        threading.Thread(target=self._review_revision, args=(review_id,),
-                         daemon=True).start()
-
-    def _review_revision(self, review_id):
-        payload, error = None, ''
-        try:
-            service = self._service()
-            value = None
-            for _attempt in range(3):
-                value = service.review_revision(
-                    review_id, token=self.token, dispatch=self.runtime.dispatch)
-                if not isinstance(value, dict):
-                    raise CommandError('invalid_response',
-                                       'Keeper revision returned no receipt')
-                if value.get('review_id') != review_id:
-                    raise CommandError('invalid_response',
-                                       'Keeper revision receipt belongs to another job')
-                if value.get('status') != 'queued' \
-                        or value.get('reason') != 'snapshot_changed':
-                    break
-            payload = value
-        except Exception:
-            error = 'Keeper revision could not be completed'
-        with self._lock:
-            self._jobs.discard(('revision', review_id))
-        if payload is not None:
-            self.emit('keeper_revision', payload)
-        else:
-            self.emit('keeper_revision_error', {'review_id': review_id,
-                                                'message': error[:1000]})
 
 
 def authenticate(incoming, token):
@@ -764,17 +311,6 @@ def _serve(resolved, executable, managed):
     librarian = Librarian(knowledge_cards, token=token, frontiers=frontier)
     knowledge_themes = KnowledgeThemeService(service.home,token=token,cards=librarian,materials=materials,on_change=lambda event:app.events.put(('theme_changed',event['theme_id'])))
     knowledge_workbench = KnowledgeWorkbenchService(service.home,token=token,cards=librarian,themes=knowledge_themes,frontiers=frontier)
-    keeper_runtime = KeeperRuntime(service, token=token, code_root=code)
-    keeper_service = None
-    keeper_test_enabled = keeper_test_requests_enabled()
-
-    def keeper_service_factory():
-        nonlocal keeper_service
-        if keeper_service is None:
-            from hostrun.keeper import KeeperService
-            keeper_service = KeeperService(service, materials, knowledge_cards,
-                                           knowledge_themes, frontier, token=token)
-        return keeper_service
     web_jobs = {}
     from hostrun.context_versions import query_versions
     app.version_provider = query_versions
@@ -820,13 +356,6 @@ def _serve(resolved, executable, managed):
             event[1]['state'] = lark_adapter.status()
         emit(*event)
 
-    def emit_keeper(kind, data):
-        emit(kind, data)
-        if kind in ("keeper_review", "keeper_revision"):
-            app.events.put(("term_confirmation_changed", None))
-
-    keeper_commands = KeeperCommands(keeper_service_factory, keeper_runtime, token=token,
-                                     emit=emit_keeper)
     def refresh_chats():
         nonlocal current
         with dispatch_lock:
@@ -864,7 +393,6 @@ def _serve(resolved, executable, managed):
                             'term_confirmations':librarian.confirmations(token=token,origin='agent:'+chats[current]['task_id']) if chats else [],
                             'migration_reviews':librarian.migration_reviews(token=token),
                             'hpedia_deleted':librarian.deleted_entries(token=token),
-                            'editor_term_proposals':keeper_service_factory().session_term_proposals(chats[current]['task_id'],token=token) if chats else [],
                            'archive_sources':librarian.list_sources(token=token),
                            'archive_reports':librarian.list_reports(token=token),
                            'gui_term_confirmations':[card for origin in ('gui', 'gui:hpedia')
@@ -1179,20 +707,6 @@ def _serve(resolved, executable, managed):
                         show_librarian_return(card)
                         invalidate_cleaned_progress(card)
                         state()
-                    elif action == 'editor_library_confirm':
-                        if exiting.is_set():raise CommandError('exiting','Desktop is exiting')
-                        task_id = cmd.get('task_id')
-                        if not chats or task_id != chats[current]['task_id']:
-                            raise CommandError('not_found', '本会话没有该确认请求')
-                        proposal = keeper_service_factory().view(cmd.get('proposal_id'), token=token)
-                        if proposal.get('task_id') != task_id or not proposal.get('term_expires_at'):
-                            raise CommandError('not_found', '本会话没有该确认请求')
-                        payload = {k:v for k,v in cmd.items() if k!='task_id'}
-                        kind, receipt = keeper_commands.decide({**payload, 'action':'keeper_decide'}, origin_task=task_id)
-                        emit(kind, receipt)
-                        state()
-                        if receipt['status'] == 'revising':
-                            keeper_commands.queue_revision(receipt.get('review_id'))
                     elif action in ('theme_create','theme_update','theme_archive'):
                         raise CommandError('retired_theme', '请在百科中新增或编辑问题。')
                     elif action in ('theme_open','theme_list','theme_query','theme_source'):
@@ -1236,29 +750,9 @@ def _serve(resolved, executable, managed):
                         emit('material_package', package)
                         if action == 'materials_archive':
                             emit('material_archive_list', materials.list_summaries(archived=True, token=token))
-                    elif action in ('keeper_list', 'keeper_open', 'keeper_decide',
-                                    'keeper_undo_preview', 'keeper_undo',
-                                    'keeper_revise', 'keeper_audit', 'keeper_retryable_reviews', 'keeper_retry_review',
-                                    'keeper_test_request', 'keeper_request'):
-                        if exiting.is_set(): raise CommandError('exiting','Desktop is exiting')
-                        result = keeper_bridge_command(keeper_commands, cmd,
-                                                       test_enabled=keeper_test_enabled)
-                        if result is not None:
-                            emit(*result)
-                            receipt = result[1]
-                            if action in ('keeper_decide', 'keeper_revise'):
-                                state()
-                            if action in ('keeper_decide', 'keeper_revise') \
-                                    and isinstance(receipt, dict) \
-                                    and receipt.get('status') == 'revising':
-                                keeper_commands.queue_revision(receipt.get('review_id'))
                     elif action == 'schedule_command': service.schedule_command(cmd['command'],token=token)
                     elif action == 'schedule_limits': agent_scheduling.set_limits(service,main=cmd['main'],children=cmd['children'],token=token)
                     elif action == 'ready':
-                        if not ui_ready.is_set():
-                            keeper_commands.resume_editor_requests(reports)
-                            keeper_commands.resume_queued(production_only=True)
-                            keeper_commands.resume_queued_revisions(production_only=True)
                         ui_ready.set()
                     elif action == 'export_diagnostics':
                         report = export_report(service.home, code=code, tasks=service.list_turns(token=token))
@@ -1266,7 +760,6 @@ def _serve(resolved, executable, managed):
                     elif action == 'exit':
                         for cancel in web_jobs.values():cancel.set()
                         exiting.set()
-                        keeper_runtime.stop()
                         lark_adapter.stop()
                         scheduler.stopped=True
                         for turn in service.recoverable_turns(token=token):
@@ -1339,7 +832,6 @@ def _serve(resolved, executable, managed):
                     if pending_turns and len(scheduler.workers)<agent_scheduling.get_limits(service,token=token)['main']:
                         start_turn(pending_turns[0]); state()
                 if ui_ready.is_set() and scheduler.step(foreground_busy=app.busy):
-                    keeper_commands.resume_editor_requests(reports)
                     refresh_chats();state()
             if consume_activation(app.home):
                 emit('activate')
@@ -1358,8 +850,6 @@ def _serve(resolved, executable, managed):
                     state()
                 continue
             if kind == 'children':
-                if not exiting.is_set():
-                    keeper_commands.resume_editor_requests(reports)
                 state()
             if kind == 'agent':
                 if data['type'] == 'text': response += data['text']
@@ -1380,7 +870,6 @@ def _serve(resolved, executable, managed):
         outgoing.close()
         incoming.close()
         connection.close()
-        keeper_runtime.stop()
         lark_adapter.stop()
         scheduler.stop()
         app.closed = True; app.stop(); app.answers.put(None)

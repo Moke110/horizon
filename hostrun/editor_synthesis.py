@@ -82,5 +82,5 @@ def commit_synthesis(reports, operation, task_id, command, context, evidence, ve
         result.get("claims"), gaps=context["gaps"], reposts=reposts,
         selected_material_ids=command["material_ids"], token=token,
         report_id=command.get("report_id"), base_version=command.get("base_version"),
-        synthesis_options=options, keeper_proposals=result.get("keeper_proposals"), task_version=task_version)
+        synthesis_options=options, task_version=task_version)
     return {"report_id": report["report_id"], "version": report["version"]}

@@ -182,10 +182,6 @@ class KnowledgeCardService:
     @staticmethod
     def _replay(db, command, action, origin="manual"):
         request = {"action": action, "command": command}
-        if origin == "keeper":
-            # Trusted attribution is recorded beside, not inside, the command,
-            # so a caller-supplied command field can never claim it.
-            request["origin"] = "keeper"
         encoded = json.dumps(request, sort_keys=True)
         row = db.execute("SELECT request,result FROM knowledge_card_operations WHERE operation_id=?",
                          (command["operation_id"],)).fetchone()
@@ -208,9 +204,6 @@ class KnowledgeCardService:
 
     @staticmethod
     def _event_json(event, origin):
-        # Keeper attribution is trusted caller metadata, not command input.
-        if origin == "keeper":
-            event["origin"] = "keeper"
         return json.dumps(event)
 
     def history_removed(self, db):
@@ -326,7 +319,7 @@ class KnowledgeCardService:
         self._authorize(token)
         self._validate_command(command)
         validate_reason(command.get("reason"), code="invalid_card")
-        if origin not in ("manual", "keeper"):
+        if origin != "manual":
             raise ValueError("Unknown Knowledge Card origin")
         if action == "delete":
             action = "archive"
@@ -357,7 +350,7 @@ class KnowledgeCardService:
                 "source_pending": source_pending,
                 "questionable": fields.get("questionable", False),
                 "known": True,
-                "origin": "keeper" if origin == "keeper" else "manual",
+                "origin": "manual",
                 "status": "active",
                 **new_test_tags(command),
                 "created_at": now,

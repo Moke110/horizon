@@ -210,10 +210,6 @@ class FrontierService:
     @staticmethod
     def _replay(db, command, action, origin="manual"):
         request = {"action": action, "command": command}
-        if origin == "keeper":
-            # Trusted attribution is recorded beside, not inside, the command,
-            # so a caller-supplied command field can never claim it.
-            request["origin"] = "keeper"
         encoded = json.dumps(request, sort_keys=True)
         row = db.execute("SELECT request,result FROM frontier_operations WHERE operation_id=?",
                          (command["operation_id"],)).fetchone()
@@ -236,9 +232,6 @@ class FrontierService:
 
     @staticmethod
     def _event_json(event, origin):
-        # Keeper attribution is trusted caller metadata, not command input.
-        if origin == "keeper":
-            event["origin"] = "keeper"
         return json.dumps(event)
 
     @staticmethod
@@ -293,7 +286,7 @@ class FrontierService:
         self._authorize(token)
         self._validate_command(command)
         validate_reason(command.get("reason"), code="invalid_scope")
-        if origin not in ("manual", "keeper"):
+        if origin != "manual":
             raise ValueError("Unknown Frontier origin")
         if action not in ("create", "update", "delete"):
             raise CommandError("invalid_command", "Unknown Frontier action")

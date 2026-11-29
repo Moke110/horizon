@@ -7,7 +7,6 @@ import re
 import uuid
 
 from hostrun.agent_service import CommandError
-from hostrun.editor_keeper import enqueue_editor_request
 from library.writer_reference.editor_preferences import record_feedback_candidate
 from hostrun.knowledge_cards import KnowledgeCardService
 from hostrun.librarian import Librarian
@@ -115,20 +114,6 @@ class ReportService:
                 report_id TEXT NOT NULL, version INTEGER NOT NULL, revision INTEGER NOT NULL,
                 operation_id TEXT UNIQUE NOT NULL, result TEXT NOT NULL,
                 PRIMARY KEY(report_id, version, revision))""")
-            db.execute("""CREATE TABLE IF NOT EXISTS editor_keeper_outbox(
-                operation_id TEXT PRIMARY KEY, request TEXT NOT NULL, receipt TEXT)""")
-
-    def pending_keeper_requests(self, *, token):
-        self._authorize(token)
-        with database_connection(self.home) as db, db:
-            return [json.loads(row[0]) for row in db.execute(
-                "SELECT request FROM editor_keeper_outbox WHERE receipt IS NULL ORDER BY rowid LIMIT 8")]
-
-    def settle_keeper_request(self, operation, receipt, *, token):
-        self._authorize(token)
-        with database_connection(self.home) as db, db:
-            db.execute("UPDATE editor_keeper_outbox SET receipt=? WHERE operation_id=? AND receipt IS NULL",
-                       (json.dumps(receipt), operation))
 
     def prepare_feedback_handoff(self, report_id, task_id, version, *, owner, note,
                                  claim_index=None, frontier_id=None, token):
@@ -196,14 +181,14 @@ class ReportService:
         if not isinstance(token, str) or not hmac.compare_digest(token, self._token):
             raise PermissionError("Unauthorized Editor command")
 
-    def save(self, operation_id, task_id, evidence, context_versions, claims, *, token, report_id=None, base_version=None, keeper_proposals=None, task_version=None):
+    def save(self, operation_id, task_id, evidence, context_versions, claims, *, token, report_id=None, base_version=None, task_version=None):
         return self._save(operation_id, task_id, evidence["title"], [evidence], context_versions, claims,
                           token=token, report_id=report_id, base_version=base_version,
-                          keeper_proposals=keeper_proposals, task_version=task_version)
+                          task_version=task_version)
 
     def save_synthesis(self, operation_id, task_id, question, evidence, context_versions, claims,
                        *, token, gaps=(), reposts=(), selected_material_ids=None,
-                       report_id=None, base_version=None, synthesis_options=None, keeper_proposals=None, task_version=None):
+                       report_id=None, base_version=None, synthesis_options=None, task_version=None):
         if not isinstance(question, str) or not question.strip() or len(question) > 500:
             raise CommandError("invalid_report", "综合报道需要明确的问题")
         if (not 1 <= len(evidence) <= 4 or (len(evidence) == 1 and not gaps)
@@ -212,11 +197,11 @@ class ReportService:
         return self._save(operation_id, task_id, question.strip(), evidence, context_versions, claims,
                           token=token, synthesis=True, gaps=list(gaps), reposts=set(reposts),
                           selected_material_ids=selected_material_ids, report_id=report_id, base_version=base_version,
-                          synthesis_options=synthesis_options, keeper_proposals=keeper_proposals, task_version=task_version)
+                          synthesis_options=synthesis_options, task_version=task_version)
 
     def _save(self, operation_id, task_id, title, evidence, context_versions, claims, *, token,
               synthesis=False, gaps=None, reposts=None, selected_material_ids=None,
-              report_id=None, base_version=None, synthesis_options=None, keeper_proposals=None, task_version=None):
+              report_id=None, base_version=None, synthesis_options=None, task_version=None):
         self._authorize(token)
         if report_id is not None or base_version is not None:
             raise CommandError("immutable_report", "请另起任务在资料库发布更正报道")
@@ -232,8 +217,6 @@ class ReportService:
         if synthesis_options:
             request.append(synthesis_options)
         sources = {item["material_id"]: item for item in evidence}
-        if keeper_proposals:
-            request.extend([keeper_proposals, task_version])
         digest = hashlib.sha256(json.dumps(request, sort_keys=True).encode()).hexdigest()
         with database_connection(self.home) as db, db:
             db.execute("BEGIN IMMEDIATE")
@@ -280,7 +263,6 @@ class ReportService:
             encoded = json.dumps(result, ensure_ascii=False)
             db.execute("INSERT INTO editor_reports VALUES(?,?,?,?,?)",
                        (report_id, operation_id, task_id, digest, encoded))
-            enqueue_editor_request(db, result, task_version, keeper_proposals)
             return result
 
     def _claim(self, db, claim, sources, projections, report_id, version, task_id, token, *, synthesis, reposts, known):

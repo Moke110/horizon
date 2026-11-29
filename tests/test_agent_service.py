@@ -382,3 +382,23 @@ def test_bound_context_rejects_incompatible_extra_requirement(tmp_path, role, in
     assert not service.list_children(parent["task_id"],token="s")
     envelope["requiredTypes"] = [output]
     assert service.start_child({**cmd, "input_text":json.dumps(envelope)},token="s")["status"] == "running"
+
+
+def test_historical_editor_stays_readable_but_cannot_deliver_as_current_editor(tmp_path):
+    import json
+    import sqlite3
+    from hostrun.agent_service import CommandError
+
+    service = AgentService(tmp_path, token='s')
+    task = service.create_task({'schema_version': 1, 'operation_id': 'parent', 'title': 'History'}, token='s')
+    historical = {'child_id': 'old-editor', 'task_id': task['task_id'], 'role': 'editor',
+                  'version': 1, 'input_version': 1, 'status': 'running'}
+    with sqlite3.connect(tmp_path / 'horizon.sqlite3') as db:
+        db.execute('INSERT INTO agent_children VALUES(?,?,?)',
+                   (historical['child_id'], task['task_id'], json.dumps(historical)))
+    reopened = AgentService(tmp_path, token='s')
+    assert reopened.list_children(task['task_id'], token='s') == [historical]
+    with pytest.raises(CommandError, match='Retired role'):
+        reopened.finish_child({'schema_version': 1, 'operation_id': 'forge', 'child_id': 'old-editor',
+                               'expected_version': 1, 'status': 'succeeded', 'result': 'review'}, token='s')
+    assert reopened.list_children(task['task_id'], token='s') == [historical]
