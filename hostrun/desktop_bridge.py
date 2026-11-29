@@ -778,8 +778,8 @@ def _serve(resolved, executable, managed):
     web_jobs = {}
     from hostrun.context_versions import query_versions
     app.version_provider = query_versions
-    from hostrun.schedule_runtime import ScheduleRuntime
-    from hostrun import agent_scheduling
+    from automation.schedule_runtime import ScheduleRuntime
+    from automation import agent_scheduling
     scheduler = ScheduleRuntime(service, token, resolved, app.version_provider)
     chats = service.list_tasks(token=token)
     current, response = 0, ''

@@ -86,6 +86,7 @@ Desktop process changes must follow [desktop process ownership](contracts/deskto
 
 - [.github](.github/AGENTS.md) — GitHub Actions configuration.
 - [agent](agent/AGENTS.md) — Embedded Pi runtime and Node build configuration.
+- [automation](automation/AGENTS.md) — Persistent schedules and admission of scheduled desktop tasks.
 - [archive](archive/AGENTS.md) — Read and migrate the local research archive.
 - [contracts](contracts/AGENTS.md) — Versioned behavior and data contracts for public boundaries.
 - [deploy](deploy/AGENTS.md) — Systemd service and timer templates for historical Linux deployment.
