@@ -124,6 +124,8 @@ def test_frontier_progress_references_archive_documents_and_reports_without_owni
     document, = librarian.decide("finding-source", "confirm", token="s", origin=origin)["results"]
     document_id = document["source_id"]
     html = "<!doctype html><p>Report interpretation.</p>"
+    from reviewed_draft import review_draft
+    review_draft(tmp_path, html, [document_id])
     draft = librarian.stage_report(html, token="s", origin=origin)
     librarian.request_report("create", {"operation_id": "finding-report", "title": "Report interpretation",
         "summary": "The finding", "draft_id": draft["draft_id"], "covered_docs": [document_id]},

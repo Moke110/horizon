@@ -805,3 +805,7 @@ An isolated Windows Electron session used the embedded Pi runtime with a scripte
 ## Per-article drafting — 2026-11-29
 
 [Ticket 14-6](https://github.com/Moke110/horizon/issues/302) passed in Windows Electron with the embedded Pi and an isolated loopback model. Task `14817431-038e-48be-ace6-011472ad23c0` returned two selections with distinct topics, reasons and summaries, sharing one original. The first Writer opened that original, the saved preference, a writing example and a prior published report. The independent Retriever was still awaiting a result when the Writer staged the HTML. Cache reference `cache:b33bb601b6854b429df0a16eaaafc79f` reopened with the expected content and the recorded coverage contained only the selected source. The other Writer returned an evidence gap to the main role. The library still contained only the original reference report.
+
+## Spec 14 reviewed publication (#303)
+
+On 2026-11-29, isolated Windows Electron task `340ab173-11d9-4558-aa68-8706a5294c72` ran the embedded Pi with a scripted loopback provider. Reviewer child `4d231b14-da7b-4728-bcf7-5480c82fb909` returned quoted fact, wording and style findings, one explained term and a paired encyclopedia definition. Librarian requested registration with the successful review receipt. Explorer confirmed through the renderer and Archive wrote `r-012537417c26522c9213e346d510f22d` with the reviewed HTML and its single covered document. Regression checks also cover importing an existing report and rejecting an unreviewed new draft.

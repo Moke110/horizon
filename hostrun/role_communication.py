@@ -73,3 +73,11 @@ def bind_context(home, token, role, envelope):
         return None
     module, name = profile["handler"].rsplit(".", 1)
     return getattr(import_module(module), name)(home, token, envelope["instances"])
+
+
+def record_child_delivery(db, role, envelope, instances, child_id):
+    from importlib import import_module
+    target = assignment_profile(role, envelope).get("recordDelivery")
+    if target:
+        module, name = target.rsplit(".", 1)
+        getattr(import_module(module), name)(db, envelope, instances, child_id)
