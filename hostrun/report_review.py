@@ -52,6 +52,16 @@ def record_review(db, envelope, instances, child_id):
     draft = next(item["value"] for item in envelope["instances"] if item["type"] == "article-draft")
     if len(instances) != 1 or instances[0]["type"] != "article-review" or instances[0]["value"]["draft_ref"] != draft["cache_ref"]:
         raise CommandError("invalid_review", "审稿结果必须对应本次指派的稿件")
+    writer_rows = db.execute("""
+        SELECT instance.value FROM agent_children AS child,
+               json_each(child.result, '$.instances') AS instance
+        WHERE json_extract(child.result, '$.role') = 'char-writer'
+          AND json_extract(child.result, '$.status') = 'succeeded'
+          AND json_extract(instance.value, '$.type') = 'article-draft'
+          AND json_extract(instance.value, '$.value.cache_ref') = ?
+        """, (draft["cache_ref"],))
+    if any(json.loads(encoded)["value"] != draft for encoded, in writer_rows):
+        raise CommandError("invalid_review", "审稿材料必须与 Writer 交付的原稿一致")
     TaskCache.initialize(db)
     row = db.execute("SELECT data FROM role_task_cache WHERE ref=? AND media_type='text/html'", (draft["cache_ref"],)).fetchone()
     if not row:
