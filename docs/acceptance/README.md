@@ -829,3 +829,7 @@ The final live run used a fresh desktop with the fixes for bound output types at
 | `r-045ad0960bdd5495b495cb1811cdb4b7` | `d-b183699499f351838e040d6065548f04` | 310 | `2f3561e443e9582a` |
 
 After the task completed, both Archive originals were byte-identical to the files referenced by the Writer and Reviewer. An independent check also verified each full digest and covered document ID. Assigned Librarian child `bf68684a-ca97-4589-b12a-6f1223b8290c` reconciled the second published report against the empty fixture Hpedia and returned `no_match` with zero matches. Scheduled coverage advanced. [Final live audit](https://github.com/Moke110/horizon/issues/306#issuecomment-7251288260)
+
+## Source checkout and desktop startup (#315)
+
+On 2026-11-29 a separate Windows desktop clone at 6d648ab created a new CPython 3.13 virtual environment with uv, installed requirements.txt, and ran npm ci and build in both harness/base and electron. Electron used a local copy of its official ZIP verified against the package SHA-256. Horizon.cmd opened the real desktop with isolated data. Windows UI Automation opened the Library and found the sources, document registration and reports sections. The desktop exited through its own menu. The full Windows regression had 1115 passes, 5 skips and 3 warnings. On this host, nested temporary worktrees built successfully but their newly created interpreters failed to start the renderer. The separate desktop clone used its own interpreter successfully.
