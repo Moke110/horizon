@@ -375,7 +375,8 @@ def test_assigned_report_reconciliation_checks_original_quotes_and_keeps_hpedia_
     service.request_report("create", {"operation_id":"publish","draft_id":draft["draft_id"],"title":"Finding",
                            "summary":"Overview","covered_docs":[covered]}, token=TOKEN, origin=ORIGIN)
     report = service.decide("publish","confirm",token=TOKEN,origin=ORIGIN)["results"][0]
-    service.request_frontier("create", {"schema_version":1,"operation_id":"focus","question":"Research progress?"},
+    service.request_frontier("create", {"schema_version":1,"operation_id":"focus","question":"Research progress?",
+                                        "description":"Compare confirmed results."},
                              token=TOKEN, origin=ORIGIN)
     frontier = service.decide("focus","confirm",token=TOKEN,origin=ORIGIN)["results"][0]
     before = service.list_frontiers(token=TOKEN)
@@ -383,7 +384,8 @@ def test_assigned_report_reconciliation_checks_original_quotes_and_keeps_hpedia_
     review = Reconciliation(tmp_path, TOKEN, request)
     context = review.context({})
     assert "Confirmed research." in context["text"]
-    assert any(row["id"] == frontier["frontier_id"] for row in context["candidates"])
+    assert any(row["id"] == frontier["frontier_id"] and row["context"] == "Compare confirmed results."
+               for row in context["candidates"])
     value = {"report_id":report["report_id"],"outcome":"matched","matches":[{
         "kind":"frontier","id":frontier["frontier_id"],"quote":"Confirmed research.","finding":"Research confirmed."}]}
     review.validate([{"type":"report-reconciliation","value":value}])
