@@ -1,8 +1,8 @@
-# Newsroom reports and historical Editor reads
+# Archive reports and historical Editor reads
 
-## Newsroom and Archive
+## Writing, review and publication
 
-Newsroom starts writing after retrieval ends. Draft HTML is private to the current task cache. Report publication uses the Librarian and requires Explorer confirmation in that conversation. The Archive stores the immutable entry and HTML together. Interrupted writes are recovered before exposure. Reports use `r-` plus 32 lowercase hexadecimal digits. The entry records its title, summary, original SHA-256 and file location, and a nonempty ordered list of document IDs the report actually covers.
+For each selected article, the main agent sends Editor’s selection to Writer and the resulting draft to Reviewer. Writing can begin while retrieval continues for another article. Draft HTML is private to the current task cache. Report publication uses the Librarian and requires Explorer confirmation in that conversation. The Archive stores the immutable entry and HTML together. Interrupted writes are recovered before exposure. Reports use `r-` plus 32 lowercase hexadecimal digits. The entry records its title, summary, original SHA-256 and file location, and a nonempty ordered list of document IDs the report actually covers.
 
 Import can preserve the identity, SHA-256 and correction provenance of a report whose HTML is unavailable. An available original must match its SHA-256. Imported coverage retains position and count. A missing document entry is represented by `d-unknown`. A known document whose file is offline retains its own ID. Neither later document registration nor credibility reassessment changes the immutable coverage list.
 

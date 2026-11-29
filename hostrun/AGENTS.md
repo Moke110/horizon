@@ -23,7 +23,6 @@
 | [desktop_runtime.py](desktop_runtime.py) | Cache the source checkout’s Electron runtime for launch. |
 | [desktop_worker.py](desktop_worker.py) | Headless console and agent worker for the TypeScript desktop. |
 | [diagnostics.py](diagnostics.py) | Local, allowlisted diagnostics. Never copies configuration or conversation files. |
-| [editor_keeper.py](editor_keeper.py) | Evidence-linked Editor proposals and production Keeper request pins. |
 | [editor_reports.py](editor_reports.py) | Editor source context, report persistence and citation reading. |
 | [embedded_agent.py](embedded_agent.py) | Horizon-owned Pi runtime and model configuration (no external agent). |
 | [executor.py](executor.py) | Single-executor lease: one host drives one knowledge base at a time. |

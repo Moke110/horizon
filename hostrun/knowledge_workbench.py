@@ -17,7 +17,7 @@ Scopes are explicit. ``active`` is the current known set: active known Cards
 and Themes, including ``questionable`` and ``source_pending`` ones, plus
 following Frontiers. ``inactive`` is archived Cards and Themes plus paused,
 resolved and deleted Frontiers. Pending confirmation cards are returned by
-Keeper separately from this committed-knowledge query.
+the Librarian separately from this committed-knowledge query.
 
 Relations are direct, typed and bidirectional: Card/Card and Theme/Card only,
 no transitive closure and no Frontier edges. ``related_to`` names one typed
@@ -257,7 +257,7 @@ class KnowledgeWorkbenchService:
         if query.strip() and not terms:
             return {"results": [], "total": 0, "offset": offset, "limit": limit}
         if selected_scope == "pending":
-            # Pending proposals are read through Keeper, outside known search.
+            # Pending proposals are read through Librarian, outside known search.
             return {"results": [], "total": 0, "offset": offset, "limit": limit}
 
         rows = self._rows()

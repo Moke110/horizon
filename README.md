@@ -23,8 +23,10 @@ flowchart LR
     Librarian --> Hpedia[Hpedia · Terms, Questions and Frontiers]
     Librarian --> Archive[Archive · source documents and reports]
     Agent -->|dispatches work| Retriever
-    Agent -->|writes after retrieval| Newsroom[Newsroom · HTML reports]
-    Newsroom -->|requests registration| Librarian
+    Agent --> Editor[Editor · article selection]
+    Agent --> Writer[Writer · HTML draft]
+    Agent --> Reviewer[Reviewer · draft review]
+    Agent -->|routes reviewed draft| Librarian
 ```
 
 The desktop services share a local SQLite database. Within the Library, Hpedia owns knowledge entries and Archive independently keeps original source files and completed reports. The Librarian confirms Library writes.
@@ -53,7 +55,7 @@ On first launch, the bundled Electron runtime is copied to `%LOCALAPPDATA%/Horiz
 
 Open Automatic tasks to create, edit, pause or resume a plan. Supply an explicit task scope and interval; these development scopes are separate from Knowledge Base Frontiers. The default execution limits are two main tasks and four child agents, adjustable in the same panel. Work from one plan runs serially, and paused work blocks that plan until continued or abandoned. Missed triggers merge into one run; declared execution coverage is retained across restarts. It is not proof of source retrieval. Missing or invalid coverage declarations hold the run for review; abandon that run to pause the plan without advancing its covered range.
 
-Ask the Agent in a conversation to research and write a report. Confirm the selected originals through the Librarian. After retrieval finishes, Newsroom drafts the HTML and requests publication with the document IDs the report actually covers. Confirm publication in the originating conversation. Open published reports from **资料库 → 报道** to read the original HTML, covered documents and current assessment.
+Ask the Agent in a conversation to research and write a report. Confirm the selected originals through the Librarian. For each article, Editor selects materials, Writer drafts the HTML and Reviewer checks the draft. The main agent requests publication through Librarian with the document IDs the report covers. Confirm publication in the originating conversation. Open published reports from **资料库 → 报道** to read the original HTML, covered documents and current assessment.
 
 To correct an Archive report, open its detail and start a separate task. Confirm the new report before the old original is retired. The replacement has its own ID and names the old report. Earlier references to the retired ID show **报道已删除**. A credibility reassessment records its evidence and reason separately from the report content.
 
@@ -76,7 +78,7 @@ For a page that renders its public article with JavaScript, select **使用浏�
 
 Choose **Exit Horizon** before updating your source checkout. Follow the setup commands above to refresh dependencies and rebuild, then open `Horizon.cmd` with your existing data home.
 
-Run `npm ci`, `npm run typecheck` and `npm run build` in `electron/`, then open the shortcut or run `python -m hostrun.desktop --code <code> --archive <archive>`. Python owns a token-authenticated loopback bridge and the Windows process job. Startup errors are recorded in `.horizon/desktop-error.log`; Electron logs are in `<data-home>/desktop-electron.log`.
+Run `npm ci`, `npm run typecheck` and `npm run build` in `electron/`, then run `Horizon.cmd` or run `python -m hostrun.desktop --code <code> --archive <archive>`. Python owns a token-authenticated loopback bridge and the Windows process job. Startup errors are recorded in `.horizon/desktop-error.log`; Electron logs are in `<data-home>/desktop-electron.log`.
 
 Desktop conversations retain their model context when you continue a completed task or reopen Horizon. Start a new conversation for separate context. Configure your model in Horizon settings; credentials remain in the backend data home.
 
