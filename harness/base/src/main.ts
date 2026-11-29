@@ -323,10 +323,10 @@ Use read_file and write_file for task JSON and artifacts. Do not claim delivery 
   });
   const archiveSource = defineTool({
     name: "archive_source", label: "Library archive source",
-    description: "List, view or open Archive documents through the Librarian. Cache downloads one original PDF, image or HTML from a public HTTPS URL (JSON fields: url). For create, the providing role first obtains a local file with retriever_operation or task_cache. Hand its file_path, title, summary and optional citation to Librarian as JSON. Only Librarian calls create with those fields and asks the Explorer to confirm. Import takes fields.document containing an existing source_id, sha256, title, summary, and optional citation and media_type; no file is needed. Restore takes sourceId plus expected_version and a cached file_id whose SHA-256 must match. Create, import, restore, legacy metadata updates and deletions require Explorer confirmation.",
+    description: "List, view or open Archive documents through the Librarian. Cache downloads one original PDF, image or HTML from a public HTTPS URL (JSON fields: url). For create, the providing role first obtains a local file with retriever_operation or task_cache. Hand its file_path, title, summary and optional citation to Librarian as JSON. Only Librarian calls create with those fields and asks the Explorer to confirm. Restore takes sourceId plus expected_version and a cached file_id whose SHA-256 must match. Create, restore, legacy metadata updates and deletions require Explorer confirmation.",
     parameters: Type.Object({
       action: Type.Union([Type.Literal("list"), Type.Literal("view"), Type.Literal("open"),
-        Type.Literal("cache"), Type.Literal("create"), Type.Literal("import"), Type.Literal("restore"),
+        Type.Literal("cache"), Type.Literal("create"), Type.Literal("restore"),
         Type.Literal("update"), Type.Literal("delete")]),
       sourceId: Type.Optional(Type.String()),
       fields: Type.Optional(Type.String({maxLength: 24000})),

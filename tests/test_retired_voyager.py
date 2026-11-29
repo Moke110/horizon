@@ -28,9 +28,9 @@ def test_retirement_preserves_registered_document_term_and_links(tmp_path):
     token = 'test'
     owner = Librarian(KnowledgeCardService(tmp_path, token=token), token=token)
     html = b'<h1>Original</h1>'
-    cached = owner.cache_source(html, 'text/html', token=token)
-    owner.request_source('register', {'operation_id':'source','title':'Original','summary':'Summary',
-                         'source_files':[cached['file_id']]}, token=token, origin='agent:test')
+    path = tmp_path / 'source.html'
+    path.write_bytes(html)
+    owner.request_document_file(path, {'operation_id':'source','title':'Original','summary':'Summary'}, token=token, origin='agent:test')
     source = owner.decide('source','confirm',token=token,origin='agent:test')['results'][0]
     term = KnowledgeCardService(tmp_path,token=token).create({'schema_version':1,'operation_id':'term','title':'Terminology',
                                  'content':'Stable definition'},token=token)

@@ -1,3 +1,4 @@
+from legacy_materials import seed_removed
 """Public-behavior tests for K5: knowledge history, preview and non-covering undo.
 
 The seam under test is the authenticated desktop bridge
@@ -629,9 +630,7 @@ def test_removed_source_invalidates_available_citation_preview(tmp_path, monkeyp
     _, preview = bridge(services, "knowledge_undo_preview", "card",
                         first["card_id"], "preview", target_version=2)
     assert preview["can_undo"]
-    cards.materials.archive_material(material["material_id"], token="s")
-    impact = cards.materials.deletion_impact(material["material_id"], token="s")
-    cards.materials.delete_material(material["material_id"], impact["confirmation"], token="s")
+    seed_removed(cards.materials, material["material_id"])
     with pytest.raises(CommandError) as rejected:
         bridge(services, "knowledge_undo", "card", first["card_id"], "undo",
                expected_version=2, target_version=2, preview_token=preview["preview_token"])
@@ -648,10 +647,7 @@ def test_removed_source_is_projected_removed_in_history(tmp_path, monkeypatch):
     material, citation = captured_source(cards.materials, monkeypatch)
     created = create_card(cards, sources=[citation])
     second = update_card(cards, created, "card-update-2", title="修改标题")
-    cards.materials.archive_material(material["material_id"], token="s")
-    impact = cards.materials.deletion_impact(material["material_id"], token="s")
-    cards.materials.delete_material(material["material_id"], impact["confirmation"],
-                                    token="s")
+    seed_removed(cards.materials, material["material_id"])
 
     kind, page = bridge(services, "knowledge_history", "card",
                         created["card_id"], "history-removed")

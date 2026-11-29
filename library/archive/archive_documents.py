@@ -126,20 +126,6 @@ class ArchiveDocuments:
             self.publish(path, original, digest)
         return {**record, **new_test_tags(command)}
 
-    def prepare_import(self, command):
-        fields = command.get("document")
-        if not isinstance(fields, dict) or set(command) - {"operation_id", "document", "test_data"}:
-            raise CommandError("invalid_document", "导入需要已有的文档条目")
-        source_id = fields.get("source_id")
-        digest = fields.get("sha256")
-        if (not isinstance(source_id, str) or not DOCUMENT_ID.fullmatch(source_id)
-                or not isinstance(digest, str) or not SHA256.fullmatch(digest)):
-            raise CommandError("invalid_document", "导入需要既有的文档 ID 和 SHA-256")
-        media_type = fields.get("media_type")
-        if media_type is not None and (not isinstance(media_type, str) or media_type not in EXTENSIONS):
-            raise CommandError("invalid_document", "不支持的源文档格式")
-        return {**self._record(fields, source_id, digest, media_type, None), **new_test_tags(command)}
-
     def restore(self, db, command, record, *, publish):
         if set(command) - {"operation_id", "source_id", "expected_version", "file_id"}:
             raise CommandError("invalid_document", "文档恢复包含未知字段")

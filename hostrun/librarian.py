@@ -110,8 +110,9 @@ class Librarian:
         if not isinstance(metadata, dict) or set(metadata) - {"operation_id", "title", "summary", "citation", "test_data"}:
             raise CommandError("invalid_document", "需要有效的文档信息")
         cached = self.library.archive.documents.cache_local_file(file_path, expected_hash=expected_hash)
-        return self.request_source("register", {**metadata, "source_files": [cached["file_id"]]},
-                                   token=token, origin=origin)
+        command = {**metadata, "source_files": [cached["file_id"]]}
+        return self._request_batch(metadata.get("operation_id"), [("register", command)],
+                                   token=token, origin=origin, entity="source")
 
     def download_source(self, url, *, token):
         self.library.authorize(token)
@@ -120,10 +121,10 @@ class Librarian:
         return self.library.archive.documents.download(url)
 
     def request_source(self, action, command, *, token, origin):
-        if action not in ("create", "register", "import", "restore", "update", "delete") or not isinstance(command, dict):
+        if action not in ("restore", "update", "delete") or not isinstance(command, dict):
             raise CommandError("invalid_command", "需要有效的资料库来源变更")
-        return self.request_batch(command.get("operation_id"), [(action, command)],
-                                  token=token, origin=origin, entity="source")
+        return self._request_batch(command.get("operation_id"), [(action, command)],
+                                   token=token, origin=origin, entity="source")
 
     def stage_report(self, html, *, token, origin):
         self.library.authorize(token)
@@ -321,6 +322,11 @@ class Librarian:
             return hpedia_transfer.decide(db, self, request_id, choices, origin, token)
 
     def request_batch(self, request_id, changes, *, token, origin, entity="term"):
+        if entity == "source":
+            raise CommandError("invalid_command", "请通过文档工具提交来源变更")
+        return self._request_batch(request_id, changes, token=token, origin=origin, entity=entity)
+
+    def _request_batch(self, request_id, changes, *, token, origin, entity):
         self.library.authorize(token)
         if not isinstance(origin, str) or not origin or not isinstance(request_id, str) \
                 or not request_id.strip() or not isinstance(changes, (list, tuple)) \
@@ -328,7 +334,7 @@ class Librarian:
             raise CommandError("invalid_command", "确认请求需要来源、标识和 1 至 100 项变更")
         actions = {"term": ("create", "update", "archive", "delete"),
                    "question": ("create", "update", "delete"),
-                   "source": ("create", "register", "import", "restore", "update", "delete"),
+                   "source": ("register", "restore", "update", "delete"),
                    "report": ("create", "import", "assess", "replace"),
                    "frontier": ("create", "update", "delete"),
                    "progress": ("create", "update", "delete")}.get(entity, ())

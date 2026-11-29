@@ -58,18 +58,16 @@ function TermConfirmationCard({card,decide,terms=[],sources=[]}:{card:TermConfir
     <div className="author">图书管理员</div>
     {card.cleanup&&<CleanupEntries plan={card.cleanup}/>}
     {card.changes.map(([action,change],index)=>{
-      const document=action==='import'&&card.entity==='source' ? change.document as ArchiveSource|undefined : undefined;
       const report=action==='import'&&card.entity==='report' ? change.report as ArchiveReport|undefined : undefined;
-      const fields=document?{document_id:document.source_id,sha256:document.sha256,
-        summary:document.summary,citation:document.citation}:report?{report_id:report.report_id,
+      const fields=report?{report_id:report.report_id,
           sha256:report.sha256,summary:report.summary,covered_docs:report.covered_docs}:change;
-      const actionLabel=action==='import'?(report?'导入报道':'导入离线文档'):
+      const actionLabel=action==='import'?(report?'导入报道':'已停用的来源请求'):
         ({create:'新增',register:'登记文档',restore:'恢复原文',replace:'发布更正报道',assess:'重评可信度',update:'修改',archive:'归档',delete:'删除'} as Record<string,string>)[action];
       return <div key={index}>
       <strong>{actionLabel} {previewText(card.summaries?.[index]??change.prompt??change.title??change.question??change.question_id??change.card_id??sources.find(source=>source.source_id===change.source_id)?.title??change.source_id??change.progress_id??change.frontier_id)}</strong> {change.test_data===true&&<TestTag tags={['测试']}/>}
       {card.entity!=='progress'&&previewText(change.answer??change.content)&&<p>{previewText(change.answer??change.content)}</p>}
       {action==='replace'&&<p>取代的报道 ID {fieldText('report_id',change.replaces_report_id)}</p>}
-      <dl>{Object.entries(fields).filter(([field,value])=>field in labels&&(!document||value!=null)).map(([field,value])=><React.Fragment key={field}>
+      <dl>{Object.entries(fields).filter(([field,value])=>field in labels&&value!=null).map(([field,value])=><React.Fragment key={field}>
         <dt>{labels[field]}</dt><dd>{field==='convergence'?convergenceLabel(value as Convergence,card.entity==='question'?'question':'term'):fieldText(field,value)}</dd>
       </React.Fragment>)}</dl>
     </div>;})}

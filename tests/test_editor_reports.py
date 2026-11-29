@@ -1,3 +1,4 @@
+from legacy_materials import seed_pasted
 from hostrun.editor_reports import report_evidence
 from library.archive.library_materials import MaterialsService
 
@@ -5,7 +6,7 @@ from library.archive.library_materials import MaterialsService
 def test_report_evidence_identifies_the_captured_body(tmp_path):
     materials = MaterialsService(tmp_path, token="editor-test")
     body = "The original source recorded twelve observations."
-    saved = materials.register_text(
+    saved = seed_pasted(materials,
         {"schema_version": 1, "operation_id": "input", "title": "Observations",
          "source_label": "Field notes", "text": body},
         token="editor-test",
@@ -25,7 +26,7 @@ def test_report_commit_preserves_identity_and_opens_the_pinned_excerpt(tmp_path)
     token = "editor-test"
     materials = MaterialsService(tmp_path, token=token)
     body = "The original source recorded twelve observations."
-    saved = materials.register_text(
+    saved = seed_pasted(materials,
         {"schema_version": 1, "operation_id": "input", "title": "Observations",
          "source_label": "Field notes", "text": body}, token=token)
     evidence = report_evidence(materials, saved["material_id"], "task", token=token)
@@ -49,7 +50,7 @@ def test_report_refuses_excerpts_missing_from_the_selected_snapshot(tmp_path):
 
     token = "editor-test"
     materials = MaterialsService(tmp_path, token=token)
-    saved = materials.register_text(
+    saved = seed_pasted(materials,
         {"schema_version": 1, "operation_id": "input", "title": "Observations",
          "source_label": "Field notes", "text": "The original source recorded twelve observations."},
         token=token)
@@ -76,7 +77,7 @@ def test_large_source_limits_report_coverage_but_preserves_original_reading(tmp_
     token = "editor-test"
     materials = MaterialsService(tmp_path, token=token)
     body = "This is the initial observation. " + ("观测" * 32_000) + "\nA later observation."
-    material = materials.register_text(
+    material = seed_pasted(materials,
         {"schema_version": 1, "operation_id": "source", "title": "Observations",
          "source_label": "Field notes", "text": body}, token=token)
     evidence = report_evidence(materials, material["material_id"], "task", token=token)
@@ -105,7 +106,7 @@ def test_report_feedback_is_revisioned_withdrawn_and_scoped_to_version(tmp_path)
 
     token = "editor-test"
     service = ReportService(tmp_path, token=token)
-    material = service.materials.register_text(
+    material = seed_pasted(service.materials,
         {"schema_version": 1, "operation_id": "source", "title": "Observations",
          "source_label": "Field notes", "text": "Twelve observations."}, token=token)
     evidence = report_evidence(service.materials, material["material_id"], "task", token=token)
@@ -132,7 +133,7 @@ def test_legacy_report_refuses_revision_and_preserves_original_and_feedback(tmp_
 
     token = "editor-test"
     service = ReportService(tmp_path, token=token)
-    material = service.materials.register_text(
+    material = seed_pasted(service.materials,
         {"schema_version": 1, "operation_id": "source", "title": "Observations",
          "source_label": "Field notes", "text": "Twelve observations."}, token=token)
     evidence = report_evidence(service.materials, material["material_id"], "task", token=token)
@@ -158,7 +159,7 @@ def test_synthesis_resolves_each_citation_to_its_own_source(tmp_path):
     observed = ["The trial found no effect.", "The follow-up found a small effect."]
     evidence = []
     for i, text in enumerate(observed):
-        material = reports.materials.register_text(
+        material = seed_pasted(reports.materials,
             {"schema_version": 1, "operation_id": str(i), "title": f"Study {i+1}",
              "source_label": f"Study {i+1}", "text": text}, token=token)
         evidence.append(report_evidence(reports.materials, material["material_id"], "task", token=token))
@@ -184,7 +185,7 @@ def test_synthesis_does_not_count_duplicate_or_reposted_sources_as_corroboration
     reports = ReportService(tmp_path, token=token)
     evidence = []
     for i, text in enumerate(["The trial found no effect.", "The trial found no effect.", "It found an effect."]):
-        material = reports.materials.register_text(
+        material = seed_pasted(reports.materials,
             {"schema_version": 1, "operation_id": str(i), "title": f"Copy {i}",
              "source_label": f"Copy {i}", "text": text}, token=token)
         evidence.append(report_evidence(reports.materials, material["material_id"], "task", token=token))
@@ -211,7 +212,7 @@ def test_legacy_synthesis_refuses_revision_and_retains_prior_citation(tmp_path):
     reports = ReportService(tmp_path, token=token)
     ids = []
     for i, passage in enumerate(("First note estimates twelve observations.", "Second note estimates twenty observations.")):
-        material = reports.materials.register_text({"schema_version":1, "operation_id":f"source-{i}",
+        material = seed_pasted(reports.materials,{"schema_version":1, "operation_id":f"source-{i}",
             "title":f"Observations {i}", "source_label":"Field notes", "text":passage}, token=token)
         ids.append(material["material_id"])
     command = {"question":"为什么两个数目不同？", "material_ids":ids}
