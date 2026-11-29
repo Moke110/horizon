@@ -10,7 +10,7 @@
 | [test_agent_service.py](test_agent_service.py) | Behavioral checks for agent service. |
 | [test_agent_tasks.py](test_agent_tasks.py) | Behavioral checks for agent tasks. |
 | [test_archive.py](test_archive.py) | Behavioral checks for archive. |
-| [test_archive_reports.py](test_archive_reports.py) | Behavioral checks for Newsroom drafts, Librarian confirmation and immutable Archive reports. |
+| [test_archive_reports.py](test_archive_reports.py) | Behavioral checks for Writer and Reviewer drafts, Librarian confirmation and immutable Archive reports. |
 | [test_bitable.py](test_bitable.py) | Behavioral checks for bitable. |
 | [test_desktop.py](test_desktop.py) | Behavioral checks for desktop. |
 | [test_desktop_processes.py](test_desktop_processes.py) | Behavioral checks for desktop processes. |
@@ -18,8 +18,6 @@
 | [test_diagnostics.py](test_diagnostics.py) | Behavioral checks for diagnostics. |
 | [test_editor_preferences.py](test_editor_preferences.py) | Writing style precedence and feedback adoption. |
 | [test_editor_reports.py](test_editor_reports.py) | Editor report persistence and original source reading. |
-| [test_dist_source.py](test_dist_source.py) | Behavioral checks for dist source. |
-| [test_distribution_docs.py](test_distribution_docs.py) | Behavioral checks for distribution docs. |
 | [test_embedded_agent.py](test_embedded_agent.py) | Behavioral checks for embedded agent. |
 | [test_frontier.py](test_frontier.py) | Behavioral checks for frontier. |
 | [test_horizon.py](test_horizon.py) | Behavioral checks for horizon. |
@@ -75,4 +73,4 @@
 
 ## Verification
 
-Use the test file for the affected subsystem. For example, `test_voyager_service.py` exercises the Voyager service through its public API.
+Use the test file for the affected subsystem. For example, `test_retriever_registry.py` exercises the source registry through its public API.

@@ -24,8 +24,10 @@ flowchart LR
     Librarian --> Hpedia[百科 · 术语、问题和前沿]
     Librarian --> Archive[资料库 · 源文档和报道]
     Agent -->|分派任务| Retriever
-    Agent -->|检索完成后写作| Newsroom[Newsroom · HTML 报道]
-    Newsroom -->|请求登记| Librarian
+    Agent --> Editor[Editor · 按篇选材]
+    Agent --> Writer[Writer · HTML 草稿]
+    Agent --> Reviewer[Reviewer · 审稿意见]
+    Agent -->|转交审阅后的草稿| Librarian
 ```
 
 桌面服务共用本地 SQLite 数据库。图书馆内，百科管理知识条目，资料库独立保存源文件和已完成的报道。图书管理员负责图书馆写入确认。
@@ -54,7 +56,7 @@ npm --prefix electron run build
 
 打开“自动任务”可创建、修改、暂停或恢复计划。填写明确的任务范围和间隔；这些开发阶段范围独立于知识库 Frontier。默认执行上限为两个主任务、四个子代理，可在同一页面调整。同一计划串行执行，已暂停的任务会阻塞该计划，直到继续或放弃。错过的触发合并为一次运行，已声明的执行覆盖范围在重启后保留；此声明不代表来源检索已获证实。缺少有效覆盖声明时，本次执行保持待复核；放弃该次执行会暂停计划，不推进覆盖范围。
 
-在会话中请 Agent 检索并撰写报道，经图书管理员确认选留的原件。检索完成后，Newsroom 起草 HTML，按实际报道的文档 ID 请求登记。在发起请求的会话中确认入库。打开 **资料库 → 报道** 可阅读 HTML 原文、被报道文档及当前可信度判断。
+在会话中请 Agent 检索并撰写报道，经图书管理员确认选留的原件。Editor 按篇选材，Writer 根据选材单起草 HTML，Reviewer 审阅草稿。主代理将审阅结果和报道实际覆盖的文档 ID 交给 Librarian 请求登记。在发起请求的会话中确认入库。打开 **资料库 → 报道** 可阅读 HTML 原文、被报道文档及当前可信度判断。
 
 更正资料库报道时，从详情另起任务。确认新报道入库后，旧报道原文才会退役。新报道有独立 ID，并注明被取代的报道。旧引用显示 **报道已删除**。重评可信度时，依据和理由与报道内容分开保存。
 
@@ -77,7 +79,7 @@ npm --prefix electron run build
 
 更新源码前，先选择**退出Horizon**。按上文的步骤更新依赖并重新构建，然后用原有数据目录启动 `Horizon.cmd`。
 
-在 `electron/` 运行 `npm ci`、`npm run typecheck` 和 `npm run build`，然后打开快捷方式，或运行 `python -m hostrun.desktop --code <code> --archive <archive>`。Python 管理带随机令牌认证的本机回环通信和 Windows 进程作业。启动错误记录于 `.horizon/desktop-error.log`，Electron 日志位于 `<数据目录>/desktop-electron.log`。
+在 `electron/` 运行 `npm ci`、`npm run typecheck` 和 `npm run build`，然后运行 `Horizon.cmd`，或运行 `python -m hostrun.desktop --code <code> --archive <archive>`。Python 管理带随机令牌认证的本机回环通信和 Windows 进程作业。启动错误记录于 `.horizon/desktop-error.log`，Electron 日志位于 `<数据目录>/desktop-electron.log`。
 
 桌面对话在任务完成后继续提问或重新打开 Horizon 时保留模型上下文。新建会话使用独立上下文。请在 Horizon 设置中配置模型，凭据保存在后端数据目录。
 

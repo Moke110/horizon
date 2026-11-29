@@ -1,4 +1,4 @@
-"""Draft cache and immutable Archive entries for Newsroom reports."""
+"""Draft cache and immutable Archive entries for reports."""
 
 import hashlib
 import json
@@ -42,7 +42,7 @@ class ArchiveReports:
 
     def stage(self, html, origin):
         if not isinstance(html, str) or not html.strip():
-            raise CommandError("invalid_report", "需要 Newsroom 生成的 HTML 原文")
+            raise CommandError("invalid_report", "需要报道的 HTML 原文")
         try:
             original = html.encode("utf-8")
         except UnicodeError as error:

@@ -356,7 +356,7 @@ class MaterialsService(MaterialLifecycle):
     def validate_citation(self, db, citation):
         """Read-only verification of a saved material version, excerpt and locator.
 
-        Keeper previews must never bind a reference, download a source or write
+        Librarian previews must never bind a reference, download a source or write
         any material row. This method only reads the committed material and its
         immutable snapshot, then reports the pinned metadata an owner would use.
         """

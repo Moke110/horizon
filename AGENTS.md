@@ -95,7 +95,7 @@ Desktop process changes must follow [desktop process ownership](contracts/deskto
 - [editor](editor/AGENTS.md) — Editorial selection and review of research items.
 - [fixtures](fixtures/AGENTS.md) — Offline research records and reproducible input examples.
 - [horizon](horizon/AGENTS.md) — Research orchestration CLI and shared domain model.
-- [hostrun](hostrun/AGENTS.md) — Desktop bridge, Agent tasks, trusted source retrieval, local knowledge and Keeper decisions.
+- [hostrun](hostrun/AGENTS.md) — Desktop bridge, Agent tasks, trusted source retrieval, local knowledge and Librarian confirmations.
 - [information_sources](information_sources/AGENTS.md) — Trusted source registry, adapters and role operations.
 - [initial_build](initial_build/AGENTS.md) — Initial local knowledge construction and review.
 - [knowledge](knowledge/AGENTS.md) — Knowledge CLI and Feishu Bitable adapter.

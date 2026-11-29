@@ -25,7 +25,7 @@
 | source-material | 原材料 | An original file supplied by the Explorer or collected by an Agent for research or reporting; previously called source-doc. |
 | reference-material | 参考材料 | An independent copy kept in Writer Reference to guide writing. Its use as a writing example does not itself make it a covered document. |
 | doc-entry | 文档 | The Archive record identifying exactly one source file. Its permanent d- ID never switches to another file. |
-| horizon-report | 报道原文 | The HTML report produced by Horizon Newsroom. Once completed, its text is final; a correction is a separate report. |
+| horizon-report | 报道原文 | The HTML report drafted by Writer and reviewed by Reviewer before publication. Once completed, its text is final; a correction is a separate report. |
 | report-entry | 报道 | The immutable Archive record for one Horizon report, with its own permanent `r-` ID and covered documents. |
 | Report reliability | 报道可信度 | The current assessment associated with a report: 已完成, 存疑 or 失效. It is separate from the report entry. |
 | covered-docs | 被报道文档 | The nonempty list of documents a report actually covers, not all inputs or background citations. Each missing document has its own `d-unknown` placeholder on import. The list is fixed at registration. |
@@ -83,26 +83,6 @@ _Avoid_: category, tag, folder
 
 **Knowledge Base（知识库）**:
 Horizon-managed knowledge representing what the Explorer has mastered, with automatic and manual Knowledge Card and Theme updates. Source collection alone does not establish mastery.
-
-**Legacy Frontier（关注问题）**:
-The Explorer's focus question with an explicit research scope, hard constraints, a version and a following status; it is the durable knowledge scope a Voyager retrieval plan can use. Relations stay empty in K1.
-_Avoid_: topic, saved search, subscription
-
-**Legacy Frontier status（旧关注状态）**:
-The lifecycle state of a Frontier: following, paused, resolved or deleted. Pause, resolve and delete stop future retrieval without destroying the Frontier's history or already-produced materials; deleted is terminal and cannot be edited.
-_Avoid_: enabled flag, archived, closed
-
-**Retrieval plan（检索计划）**:
-A Voyager request created from a temporary explicit scope or a Frontier, recording its scope snapshot, queries, window and budgets. Creating a plan does not contact a source.
-_Avoid_: search, retrieval run, result
-
-**Retrieval run（检索执行）**:
-The explicit Voyager execution that accesses configured sources under a plan's budgets and records candidates, cursors and gaps. It is distinct from creating the plan and independent of model configuration.
-_Avoid_: plan, scheduled job
-
-**Scope snapshot（范围快照）**:
-The scope values a Voyager request keeps from creation, including the Frontier id and version when the plan came from a Frontier. Later Frontier edits do not rewrite it.
-_Avoid_: live scope, current scope
 
 **Personalized explanation（个性化解读）**:
 Writing grounded in new sources, existing knowledge and accumulated Explorer preferences; independent of delivery.

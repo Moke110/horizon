@@ -9,7 +9,7 @@
 | [desktop-processes.md](desktop-processes.md) | Desktop process ownership |
 | [diagnostics.md](diagnostics.md) | Local diagnostic reports |
 | [distribution-manifest.schema.json](distribution-manifest.schema.json) | Stores distribution manifest.schema fields including $schema, title, description, type. |
-| [editor-reports.md](editor-reports.md) | Newsroom publication and historical Editor reads. |
+| [editor-reports.md](editor-reports.md) | Writer and Reviewer publication and historical Editor reads. |
 | [embedded-agent.md](embedded-agent.md) | Embedded Horizon Agent |
 | [knowledge.md](knowledge.md) | Library and Librarian business boundaries |
 | [lark-adapter.md](lark-adapter.md) | Desktop Feishu CLI setup and credential boundary. |
