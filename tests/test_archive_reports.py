@@ -380,3 +380,34 @@ def test_assigned_report_reconciliation_checks_original_quotes_and_keeps_hpedia_
     with pytest.raises(CommandError):
         review.validate([{"type":"report-reconciliation","value":{**value,"matches":[{**value["matches"][0],"quote":"Invented"}]}}])
     assert service.list_frontiers(token=TOKEN) == before
+
+def test_editor_returns_two_article_selections_that_share_one_material(tmp_path):
+    from hostrun.article_work import ArticleSelection
+    from hostrun.task_cache import TaskCache
+    ref = TaskCache(tmp_path).put(b"Material original", "text/plain")["cache_ref"]
+    editor = ArticleSelection(tmp_path, TOKEN, [{"type":"material-list","value":{"ids":[ref]}}])
+    assert editor.context({"action":"read_material","index":0})["text"] == "Material original"
+    item = {"material_ref":ref,"reason":"Direct evidence","summary":"Observed result"}
+    articles = [{"type":"article-selection","value":{"topic":topic,"materials":[item]}} for topic in ("Method","Results")]
+    editor.validate(articles)
+    with pytest.raises(CommandError):
+        editor.validate([{"type":"article-selection","value":{"topic":"Bad","materials":[{**item,"material_ref":"example-else"}]}}])
+
+def test_writer_stages_one_ready_article_and_returns_other_article_gap(tmp_path):
+    from hostrun.article_work import ArticleWriting
+    from hostrun.task_cache import TaskCache
+    cache = TaskCache(tmp_path)
+    ref = cache.put(b"Original data", "text/html")["cache_ref"]
+    material = {"material_ref":ref,"reason":"First-hand evidence","summary":"Original data"}
+    def writer(topic):
+        return ArticleWriting(tmp_path,TOKEN,[{"type":"article-selection","value":{"topic":topic,"materials":[material]}}])
+    ready, waiting = writer("Ready"), writer("Needs evidence")
+    assert ready.context({"action":"read_material","index":0})["text"] == "Original data"
+    stage = ready.context({"action":"stage_draft","html":"<p>Ready report</p>","coveredIndices":[0],"requestId":"stage"})
+    ready.validate(stage["instances"])
+    draft = stage["instances"][0]["value"]
+    assert draft["topic"] == "Ready" and draft["covered_materials"] == [ref]
+    assert cache.read(draft["cache_ref"]) == (b"<p>Ready report</p>","text/html")
+    waiting.validate([{"type":"evidence-gap","value":{"question":"Need replication data"}}])
+    with pytest.raises(CommandError):
+        waiting.validate(stage["instances"])

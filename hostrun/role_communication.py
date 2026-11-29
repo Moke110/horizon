@@ -60,8 +60,9 @@ def validate_child_delivery(role, envelope, instances):
     required = set(profile.get("requiredTypes", []))
     validate_delivery("char-main", instances, required | set(envelope.get("requiredTypes", [])))
     reserved = {name for declaration in contract()["roles"].values()
-                for context in declaration.get("assignments", {}).values() for name in context["requiredTypes"]}
-    if any(item["type"] in reserved - required for item in instances):
+                for context in declaration.get("assignments", {}).values() for name in context.get("reservedTypes", context["requiredTypes"])}
+    permitted = set(profile.get("reservedTypes", required))
+    if any(item["type"] in reserved - permitted for item in instances):
         raise ValueError("Delivery requires an explicitly assigned context")
 
 

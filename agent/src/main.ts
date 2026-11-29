@@ -338,7 +338,7 @@ Use read_file and write_file for task JSON and artifacts. Do not claim delivery 
   });
   const archiveReport = defineTool({
     name: "archive_report", label: "Newsroom and Archive reports",
-    description: "After all retrieval in this task is finished, author the final Newsroom HTML and cache it with stage. Submit create with JSON fields title, summary, draft_id, and covered_docs containing only the document IDs actually reported on. To correct a report, start a separate task and use replace with the same fields plus replaces_report_id. The previous report remains readable until the new report is confirmed and published. Import uses fields.report containing the original report_id, sha256, title, summary, and ordered covered_docs. An optional draft_id must identify cached HTML with the same hash. Assess takes reportId and fields decision, basis, reason and concrete evidence. Use questionable when the impact still needs verification, invalid when the main reading is confirmed unreliable, with basis methodology, integrity or interpretation. Use completed with basis correction to restore after a mistaken assessment. A conflicting opinion alone is insufficient. Create, replace, import and assess require Explorer confirmation. List or view registered reports; their originals and entries cannot be edited.",
+    description: "For a ready article, have its Writer stage a draft in the task cache. Submit create with JSON fields title, summary, draft_id, and covered_docs containing only the document IDs actually reported on. To correct a report, start a separate task and use replace with the same fields plus replaces_report_id. The previous report remains readable until the new report is confirmed and published. Import uses fields.report containing the original report_id, sha256, title, summary, and ordered covered_docs. An optional draft_id must identify cached HTML with the same hash. Assess takes reportId and fields decision, basis, reason and concrete evidence. Use questionable when the impact still needs verification, invalid when the main reading is confirmed unreliable, with basis methodology, integrity or interpretation. Use completed with basis correction to restore after a mistaken assessment. A conflicting opinion alone is insufficient. Create, replace, import and assess require Explorer confirmation. List or view registered reports; their originals and entries cannot be edited.",
     parameters: Type.Object({
       action: Type.Union([Type.Literal("list"), Type.Literal("view"),
         Type.Literal("open"), Type.Literal("stage"), Type.Literal("create"), Type.Literal("import"), Type.Literal("assess"), Type.Literal("replace")]),
@@ -460,7 +460,7 @@ Use read_file and write_file for task JSON and artifacts. Do not claim delivery 
     tools.push(defineTool({ name: keeper ? "keeper_context" : editor ? "editor_context" : "voyager_context", label: "Saved source evidence", description: "Read the bound evidence and limitations.", parameters: Type.Object({}), execute: async () => result(context) }));
   } else if (childRole && profile) {
     if (assignedProfile) tools.push(defineTool({
-      name:"assignment_context", label:"Read assigned context",
+      name:"assignment_context", label:"Assigned task operations",
       description:assignedProfile.prompt,
       parameters:assignedProfile.contextParameters as ReturnType<typeof Type.Object>,
       execute:(id, params, signal) => requestLibrary(id,{type:"assignment_context_request", ...params}, signal),
@@ -666,7 +666,7 @@ Use read_file and write_file for task JSON and artifacts. Do not claim delivery 
       throw new Error(delegateFailure);
     }
     if (failure) throw new Error(failure);
-    if (assignment?.requiredTypes?.length && !delivered) throw Error("Required structured delivery missing");
+    if ((assignedProfile || assignment?.requiredTypes?.length) && !delivered) throw Error("Required structured delivery missing");
     emit({ type: "final", ...(delivered ? {instances:delivered} : {}), text: session.getLastAssistantText() || "" });
     emit({ type: "status", phase: "turn_end", reason: "completed" });
   } finally { streamText("", true); session.dispose(); inputReader?.close(); }
