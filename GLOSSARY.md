@@ -19,7 +19,7 @@
 | Followed (Hpedia entry) | 追踪中 | Whether the Explorer is tracking the entry on the Bulletin Board. Questionable entries are always followed. |
 | Bulletin Board | 白板 | The Electron view of followed Pedia entries, not a separately stored list. |
 | Scheduled task | 定时任务 | A schedule and task instruction. Each trigger starts a task session led by the main agent. |
-| Frontier | 前沿 | An open-ended research question with zero or more Updates, a tracking choice and a record of resolution when solved |
+| Frontier | 前沿 | A Pedia entry for an open-ended research question, with zero or more Updates, a tracking choice and a record of resolution when solved. |
 | Update | 进展 | A distinct development under a Frontier |
 | Archive | 资料库 | The Library collection of source documents, Horizon reports and their entries, independent of Hpedia. |
 | source-material | 原材料 | An original file supplied by the Explorer or collected by an Agent for research or reporting; previously called source-doc. |
