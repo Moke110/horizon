@@ -186,6 +186,8 @@ Ask the Agent in a conversation to research and write a report. Confirm the sele
 
 To correct an Archive report, open its detail and start a separate task. Confirm the new report before the old original is retired. The replacement has its own ID and names the old report. Earlier references to the retired ID show **报道已删除**. A credibility reassessment records its evidence and reason separately from the report content.
 
+For a scheduled research run, name the question and any required sources in the plan scope. Trust those sources in **检索器**. The main agent can assign retrieval, split the selected evidence into separate article drafts, and send each draft for review. In the originating conversation, check the covered document IDs and confirm each final article for Archive. To check a published article later, identify the report and the question to investigate so the main agent can assign reconciliation.
+
 Saved Editor reports remain under **历史报道** in their original conversation, with their pinned citations and feedback. Existing Keeper proposals remain reviewable in the Knowledge Workbench.
 
 The Trace tab is currently empty. A completed response or rewrite does not authorize sending. When a delivery channel is configured, explicitly prepare and send a completed result. Uncertain delivery requires a lookup first; sending again requires acknowledging the risk of duplicate delivery. An unconfigured channel shows its status and does not send.
