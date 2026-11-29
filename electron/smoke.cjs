@@ -57,20 +57,12 @@ const pdfFileName = 'chooser-fixture.pdf';
 const pdfFixture = path.join(path.dirname(process.env.HORIZON_SMOKE_RESULT), pdfFileName);
 fs.writeFileSync(pdfFixture, Buffer.from(blankPdf(), 'base64'));
 dialog.showOpenDialog = async () => ({canceled:false, filePaths:[pdfFixture]});
-const exportedHpedia = path.join(path.dirname(process.env.HORIZON_SMOKE_RESULT),'hpedia-export.json');
-dialog.showSaveDialog=async()=>({canceled:false,filePath:exportedHpedia});
 let registeredPdf = false;
 const server = net.createServer(socket => socket.on('data', chunk => {
   for (const line of chunk.toString().trim().split('\n')) {
     if(line.includes('"action":"schedule_command"')){
       const cmd=JSON.parse(line);
       socket.write(JSON.stringify({kind:'command_error',data:{operation_id:cmd.operation_id,code:'version_conflict',message:'Schedule changed'}})+'\n');
-    }
-    if(line.includes('"action":"hpedia_export"'))socket.write(JSON.stringify({kind:'hpedia_export',data:{items:[],blocked:[]}})+'\n');
-    if(line.includes('"action":"hpedia_import"')||line.includes('"action":"hpedia_import_decide"')){
-      const command=JSON.parse(line);
-      socket.write(JSON.stringify({kind:'hpedia_import_review',data:{operation_id:command.operation_id,
-        status:command.action==='hpedia_import'?'pending':'confirmed',items:[{id:'t1',status:'new',content:{title:'Smoke import'}}]}})+'\n');
     }
     if(line.includes('"action":"voyager_create"'))unexpectedDraftPlans++;
     if(line.includes('"action":"frontier_tracking"')){
@@ -170,6 +162,17 @@ app.on('browser-window-created', (_, win) => win.webContents.once('did-finish-lo
       };
       const toggle = await wait(() => document.querySelector('button[aria-controls="workspace-navigation"]'));
       const navigation = document.getElementById('workspace-navigation');
+      if (navigation.textContent.includes('RESEARCH') || document.querySelector('.compose-footer').textContent.includes('研究助手') ||
+          document.querySelector('[aria-label="刷新模型列表"]')) throw Error('Obsolete conversation chrome is visible');
+      const composer = document.querySelector('.composer');
+      const message = composer.querySelector('textarea');
+      message.focus();
+      if (getComputedStyle(message).outlineStyle !== 'none' || getComputedStyle(composer).outlineStyle !== 'solid')
+        throw Error('Message input should indicate focus only on the composer');
+      const independentAction = composer.querySelector('button:enabled, select:enabled');
+      independentAction.focus();
+      if (getComputedStyle(composer).outlineStyle !== 'none' || getComputedStyle(independentAction).outlineStyle !== 'solid')
+        throw Error('Composer action must show its own keyboard focus');
       const sessionSearchButton = navigation.querySelector('button[aria-label="搜索会话"]');
       sessionSearchButton.click();
       const sessionSearch = await wait(() => navigation.querySelector('input[aria-label="按会话标题搜索"]'));
@@ -190,8 +193,9 @@ app.on('browser-window-created', (_, win) => win.webContents.once('did-finish-lo
           const field = mode === 'light' ? 'rgb(245, 242, 238)' : 'rgb(25, 25, 34)';
           const action = mode === 'light' ? 'rgb(238, 234, 229)' : 'rgb(37, 37, 48)';
           const text = mode === 'light' ? 'rgb(84, 84, 89)' : 'rgb(198, 197, 206)';
-          const primary = getComputedStyle(navigation.querySelector('button.new'));
-          if(primary.backgroundColor !== 'rgb(38, 198, 218)' || primary.color !== 'rgb(36, 36, 44)') throw Error('Primary navigation action needs a dark label on cyan in both themes');
+          const newChat = getComputedStyle(navigation.querySelector('button.new'));
+          if (newChat.borderTopWidth !== '0px' || newChat.backgroundColor !== getComputedStyle(navigation).backgroundColor)
+            throw Error('Resting new chat button must blend into the sidebar');
           const background = selector => getComputedStyle(document.querySelector(selector)).backgroundColor;
           if (background('.composer') !== field || background('.gui-collapsible > summary') !== action) throw Error('History or composer retained an incorrect control fill');
           if (getComputedStyle(document.querySelector('.composer textarea'),'::placeholder').color !== text ||
@@ -243,18 +247,8 @@ app.on('browser-window-created', (_, win) => win.webContents.once('did-finish-lo
       }
       if (navigation.querySelector('button[aria-label="词典"]')) throw Error('Dictionary still has separate navigation');
       navigation.querySelector('button[aria-label="百科"]').click();
-      const transfer=await wait(()=>document.querySelector('section[aria-label="百科导入导出"]'));
-      transfer.querySelector('button').click();
-      await wait(()=>transfer.textContent.includes('百科文件已保存'));
-      const fileInput=transfer.querySelector('input[type=file]');
-      const files=new DataTransfer();
-      files.items.add(new File(['{"items":[]}'],'hpedia.json',{type:'application/json'}));
-      fileInput.files=files.files;
-      fileInput.dispatchEvent(new Event('change',{bubbles:true}));
-      const importReview=await wait(()=>transfer.querySelector('[aria-label="导入确认"]'));
-      Array.from(importReview.querySelectorAll('button')).find(b=>b.textContent==='确认导入').click();
-      await wait(()=>transfer.textContent.includes('导入完成'));
       const entryType = await wait(() => document.querySelector('select[aria-label="条目类型"]'));
+      if (document.querySelector('[aria-label="百科导入导出"]')) throw Error('Encyclopedia still displays file transfer controls');
       if (entryType.value !== 'question') throw Error('Expected questions on entry');
       const switchType = type => {
         entryType.value=type;
@@ -271,6 +265,19 @@ app.on('browser-window-created', (_, win) => win.webContents.once('did-finish-lo
       };
       const results = () => cards()[0];
       const status=search.querySelector('.dictionary-scope'), tracking=search.querySelector('select[aria-label="追踪中"]');
+      const queryBounds = query.getBoundingClientRect();
+      for (const control of [query, entryType, status, tracking, search.querySelector('button[type=submit]')]) {
+        if (Math.abs(control.getBoundingClientRect().height - 36) > 0.5) throw Error('Incorrect height: '+control.outerHTML);
+      }
+      const searchButton = search.querySelector('button[type=submit]').getBoundingClientRect();
+      if (queryBounds.top === searchButton.top && Math.abs(searchButton.left - queryBounds.right - 8) > 1)
+        throw Error('Search input and button require an 8px gap');
+      const relatedTerm = search.querySelector('[role=combobox]');
+      relatedTerm.focus();
+      if (getComputedStyle(relatedTerm).outlineStyle !== 'none' || getComputedStyle(relatedTerm.parentElement).outlineStyle !== 'solid')
+        throw Error('Related term entry must indicate focus only on its container');
+      tracking.focus();
+      if (getComputedStyle(relatedTerm.parentElement).outlineStyle !== 'none') throw Error('Stale related term focus ring');
       if(!tracking||tracking.value!=='all'||status.value!=='all') throw Error('Missing initial encyclopedia filters');
       const choose=async (select,value)=>{
         select.value=value;
@@ -668,7 +675,7 @@ app.on('browser-window-created', (_, win) => win.webContents.once('did-finish-lo
     if (process.env.HORIZON_SMOKE_SCREENSHOT) {
       fs.writeFileSync(process.env.HORIZON_SMOKE_SCREENSHOT, (await win.webContents.capturePage()).toPNG());
     }
-    if(!Array.isArray(JSON.parse(fs.readFileSync(exportedHpedia,'utf8')).items))throw Error('Export missing encyclopedia data');
+
     if (!registeredPdf) throw Error('PDF chooser did not send the selected PDF through the bridge');
     finish(result + '; PDF picker and registration, saved HTML formatting, all board detail links, Frontier tracking without a retrieval action and native minimize/restore threshold', 0);
   } catch (error) {
