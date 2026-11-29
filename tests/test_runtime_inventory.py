@@ -49,8 +49,8 @@ def test_package_contains_verified_runtime_and_license_inventory(tmp_path):
 
 def test_desktop_distribution_requires_prepared_runtime_evidence(tmp_path):
     source, runtime = tmp_path / 'source', tmp_path / 'runtime'
-    (source / 'desktop').mkdir(parents=True)
-    (source / 'desktop/package.json').write_text('{"name":"desktop"}')
+    (source / 'electron').mkdir(parents=True)
+    (source / 'electron/package.json').write_text('{"name":"desktop"}')
     runtime.mkdir()
     (runtime / 'python.exe').write_bytes(b'fixture')
     with pytest.raises(BuildError, match='components.json'):

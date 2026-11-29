@@ -131,7 +131,7 @@ def _write_report(home, folder, *, code, tasks):
     (folder/'tasks.json').write_text(json.dumps(snapshot,indent=2),encoding='utf-8')
     build={'schema_version':1,'components':{}}
     if code:
-        for component in ('agent','desktop'):
+        for component in ('agent','electron'):
             try:
                 package=json.loads((Path(code)/component/'package.json').read_text(encoding='utf-8'))
                 version=package.get('version','unknown')

@@ -11,9 +11,9 @@ from common import file_lock
 
 
 def executable(code, *, local_app_data=None):
-    source = Path(code) / 'desktop/node_modules/electron/dist'
+    source = Path(code) / 'electron/node_modules/electron/dist'
     if not (source / 'electron.exe').is_file():
-        raise RuntimeError('Desktop runtime missing: run npm ci and npm run build in desktop/')
+        raise RuntimeError('Desktop runtime missing: run npm ci and npm run build in electron/')
     # Chromium initializes its Windows sandbox before application JS executes.
     # Running from some workspace volumes fails even with intact binaries.
     # Copy only immutable runtime files; app code and user data stay in place.
@@ -92,7 +92,7 @@ def managed_executable(code, home):
         if (dist._validate_manifest(manifest) or not isinstance(install_lock, dict) or
                 dist._lock_comparisons(manifest, hashlib.sha256(manifest_bytes).hexdigest(), install_lock)):
             raise cleanup.InstanceInvalid('Managed runtime package metadata is invalid')
-        runtime = code / 'desktop/node_modules/electron/dist'
+        runtime = code / 'electron/node_modules/electron/dist'
         prefix = runtime.relative_to(code).as_posix() + '/'
         entries = {code / row['path']: row for row in manifest['files'] if row['path'].startswith(prefix)}
         electron = runtime / 'electron.exe'

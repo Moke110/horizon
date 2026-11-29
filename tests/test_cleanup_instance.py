@@ -2061,7 +2061,7 @@ def test_managed_renderer_raw_stderr_is_not_persisted_and_exit_is_reported(tmp_p
         'import ctypes\nctypes.windll.user32.MessageBoxW = lambda *args: 1\n', encoding='utf-8')
     code = instance['code'] / 'current' if managed else instance['code']
     renderer_source = tmp_path.parent / 'renderer-source' if managed else code
-    desktop = renderer_source / 'desktop'
+    desktop = renderer_source / 'electron'
     runtime = desktop / 'node_modules/electron/dist'
     runtime.mkdir(parents=True)
     shutil.copyfile(shutil.which('node'), runtime / 'electron.exe')

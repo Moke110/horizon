@@ -47,7 +47,7 @@ def write_inventory(package):
     runtime = package / 'runtime'
     prepared = runtime / 'components.json'
     if not prepared.exists():
-        if (package / 'desktop/package.json').exists():
+        if (package / 'electron/package.json').exists():
             raise ValueError('Full desktop runtime requires prepared runtime/components.json')
         return
     data = json.loads(prepared.read_text(encoding='utf-8'))
@@ -75,7 +75,7 @@ def write_inventory(package):
         components.append({'name': component['name'], 'version': component['version'],
                            'location': executable.relative_to(package.resolve()).as_posix(),
                            'license': 'See bundled notices', 'license_files': sorted(licenses)})
-    for root in (package / 'agent/node_modules', package / 'desktop/node_modules'):
+    for root in (package / 'agent/node_modules', package / 'electron/node_modules'):
         if not root.exists():
             continue
         for metadata in sorted(root.rglob('package.json')):
@@ -111,24 +111,24 @@ def write_inventory(package):
                            'location': metadata.relative_to(package).as_posix(),
                            'license': item.get('License-Expression') or (item.get('License') or 'See package metadata')[:200],
                            'license_files': [p.relative_to(package).as_posix() for p in _licenses(metadata.parent)]})
-    if (package / 'desktop/package.json').exists():
+    if (package / 'electron/package.json').exists():
         missing = set(PINNED_VERSIONS) - {item['name'] for item in components}
         if missing:
             raise ValueError('Missing pinned runtime components: ' + ', '.join(sorted(missing)))
-        electron_version = package / 'desktop/node_modules/electron/dist/version'
+        electron_version = package / 'electron/node_modules/electron/dist/version'
         if electron_version.read_text(encoding='utf-8').strip().removeprefix('v') != PINNED_VERSIONS['electron']:
             raise ValueError('Electron binary version differs from pinned package')
-    desktop_meta = package / 'desktop/package.json'
+    desktop_meta = package / 'electron/package.json'
     if desktop_meta.is_file():
         pdf_pin = json.loads(desktop_meta.read_text(encoding='utf-8')).get('devDependencies', {}).get('pdfjs-dist')
         if pdf_pin:
-            dist = package / 'desktop/dist'
+            dist = package / 'electron/dist'
             files = ['pdf.mjs', 'pdf.worker.mjs', 'PDFjs-LICENSE', 'cmaps/LICENSE',
                      'standard_fonts/LICENSE_FOXIT', 'standard_fonts/LICENSE_LIBERATION']
             if not all((dist / filename).is_file() for filename in files):
                 raise ValueError('Missing PDF.js runtime assets or notices')
-            components.append({'name':'pdfjs-dist', 'version':pdf_pin, 'location':'desktop/dist/pdf.mjs',
-                               'license':'Apache-2.0', 'license_files':['desktop/dist/'+f for f in files[2:]]})
+            components.append({'name':'pdfjs-dist', 'version':pdf_pin, 'location':'electron/dist/pdf.mjs',
+                               'license':'Apache-2.0', 'license_files':['electron/dist/'+f for f in files[2:]]})
     components.sort(key=lambda item: (item['name'], item['version'], item['location']))
     write_json_bytes(package / 'runtime-components.json', {'schema_version': 1, 'components': components})
 
