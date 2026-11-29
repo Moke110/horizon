@@ -91,7 +91,7 @@ Closing the window keeps Horizon running in the tray. Choose Exit Horizon to sto
 
 Temporary model failures use bounded retries.
 
-Use **Export diagnostics** in the desktop header to create a local report folder. It contains bounded lifecycle/task/error metadata, versions and task-state summaries. It excludes API keys, configuration files, conversation and document text, databases and Pi transcripts; nothing is uploaded automatically. Reports are stored under the data home’s `diagnostics/reports/` directory. If the GUI cannot start, the installed runtime can export with `runtime/python.exe -m hostrun.diagnostics --code <installation> --output <report-directory>`.
+Use **Export diagnostics** in the desktop header to create a local report folder. It contains bounded lifecycle/task/error metadata, versions and task-state summaries. It excludes API keys, configuration files, conversation and document text, databases and Pi transcripts; nothing is uploaded automatically. Reports are stored under the data home’s `diagnostics/reports/` directory. If the GUI cannot start, the checkout interpreter can export with `.venv/Scripts/python.exe -m hostrun.diagnostics --code . --output <report-directory>`.
 
 ### Knowledge workbench
 

@@ -2,7 +2,6 @@
 
 ## Subdirectories
 
-- [workflows](workflows/AGENTS.md) — Native macOS verification workflows.
 
 ## Verification
 

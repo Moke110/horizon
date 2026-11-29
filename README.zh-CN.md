@@ -92,7 +92,7 @@ npm --prefix electron run build
 
 模型临时故障只有限重试。
 
-点击桌面页眉的“导出诊断”可生成本地报告文件夹，包含有限大小的生命周期、任务和错误元数据、版本及任务状态摘要。默认不导出 API Key、配置文件、对话与文献正文、数据库或 Pi 会话文件，不会自动上传。报告位于数据目录下的 `diagnostics/reports/`。若 GUI 无法启动，可用安装目录内的运行时执行 `runtime/python.exe -m hostrun.diagnostics --code <安装目录> --output <报告目录>`。
+点击桌面页眉的“导出诊断”可生成本地报告文件夹，包含有限大小的生命周期、任务和错误元数据、版本及任务状态摘要。默认不导出 API Key、配置文件、对话与文献正文、数据库或 Pi 会话文件，不会自动上传。报告位于数据目录下的 `diagnostics/reports/`。若 GUI 无法启动，可用安装目录内的运行时执行 `.venv/Scripts/python.exe -m hostrun.diagnostics --code . --output <报告目录>`。
 
 ### 知识工作台
 

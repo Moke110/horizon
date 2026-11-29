@@ -321,18 +321,6 @@ def preview(control_root, identity, *, mode='full'):
             'preserve': [str(p) for p in preserve], 'owned_children': sorted(children)}
 
 
-def create_test_shortcut(control_root, identity):
-    """Create the fixed, instance-owned desktop shortcut."""
-    from hostrun.managed_shortcut import create
-    return create(control_root, identity)
-
-
-def install_test_package(control_root, identity, package, digest):
-    """Install a verified package with creation-time file identity receipts."""
-    from hostrun.managed_install import install
-    return install(control_root, identity, package, digest)
-
-
 def initialize_layout(control_root, identity):
     """Create and enroll fresh child directories; never adopt user contents."""
     preview(control_root, identity)

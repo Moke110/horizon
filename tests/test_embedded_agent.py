@@ -42,21 +42,6 @@ def test_local_model_fixture_port_is_accepted_by_node_fetch():
         server.shutdown();server.server_close();thread.join()
 
 
-def test_distribution_keeps_pi_catalog_but_excludes_private_dotfiles(tmp_path):
-    from hostrun import distribution
-    source = tmp_path / "source"
-    asset = "agent/node_modules/@earendil-works/pi-ai/dist/providers/data/.manifest.json"
-    target = source / asset
-    target.parent.mkdir(parents=True)
-    target.write_text('{}')
-    (source / "agent/.env").write_text("SECRET=private")
-    built = distribution.build(source=source, out=tmp_path / "dist", version="0.1.0", channel="prerelease",
-                               compat={"os": "windows", "arch": "x86_64"})
-    files = json.loads(Path(built["manifest"]).read_text())["files"]
-    assert asset in {entry["path"] for entry in files}
-    assert "agent/.env" not in {entry["path"] for entry in files}
-
-
 def test_model_config_is_not_in_public_facts_or_argv(tmp_path):
     embedded_agent.configure(tmp_path, provider="deepseek", model="deepseek-chat", api_key="private-test-key")
     facts = embedded_agent.runtime(tmp_path, code=ROOT)

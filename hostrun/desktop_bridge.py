@@ -699,11 +699,7 @@ def serve(resolved):
     home = _lexical_home(resolved['runtime'])
     managed = os.name == 'nt' and home.parent.parent == control_directory()
     if managed:
-        if home.name != 'data' or code != home.parent / 'app/current':
-            raise InstanceInvalid('Unexpected managed desktop application')
-        bound = {**resolved, 'code': str(code), 'runtime': str(home)}
-        with desktop_runtime.managed_executable(code, home) as executable:
-            return _serve(bound, executable, managed)
+        raise InstanceInvalid('Use the source desktop with a regular workspace')
     return _serve(resolved, desktop_runtime.executable(resolved['code']), managed)
 
 

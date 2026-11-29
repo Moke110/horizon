@@ -44,7 +44,7 @@ import zipfile
 from pathlib import Path
 
 from common import ensure_dir, now, read_json, write_json
-from hostrun import dist as dist_mod
+from hostrun import source_record
 from hostrun.base import HostRunError, resolve_executable, update_config
 
 SCHEMA_VERSION = 1
@@ -456,10 +456,10 @@ def record_source_install(result: dict) -> dict:
             "ok": False,
             "skipped": True,
             "reason": "not_a_source_checkout",
-            "lock": str(dist_mod.lock_path(repo)),
+            "lock": str(source_record.lock_path(repo)),
         }
     try:
-        return dist_mod.write_source_lock(
+        return source_record.write_source_lock(
             repo,
             commit=str(result.get("commit") or ""),
             dirty=bool(result.get("dirty")),
@@ -471,7 +471,7 @@ def record_source_install(result: dict) -> dict:
             "skipped": False,
             "reason": "source_lock_write_failed",
             "error": f"{type(exc).__name__}: {exc}",
-            "lock": str(dist_mod.lock_path(repo)),
+            "lock": str(source_record.lock_path(repo)),
         }
 
 
@@ -853,103 +853,32 @@ def toolchain(
     return result
 
 
-def _package_workspace_record(root: str | Path) -> dict:
-    """Derive a truthful workspace record from an installed package, or ``{}``.
-
-    A distribution package is installed by ``install package`` and never runs
-    ``install workspace``: its evidence is the install lock plus the package
-    manifest, not a source checkout.  The record points at the code directory
-    itself (which carries ``skills/``), keeps the runtime area as the data root,
-    advertises the package's bundled wrapper as the entry point, and records the
-    real bundled interpreter in ``python`` when the package carries one.  Nothing
-    here invents a git commit or a source lock.
-
-    """
-    root_path = Path(root).expanduser().resolve()
-    lock = dist_mod.read_lock(root_path)
-    if not isinstance(lock, dict) or lock.get("distribution") != "package":
-        return {}
-    wrapper = root_path / "bin" / "horizon.cmd"
-    if not wrapper.is_file():
-        return {
-            "error": "package_wrapper_missing",
-            "root": str(root_path),
-            "wrapper": str(wrapper),
-            "lock": str(dist_mod.lock_path(root_path)),
-        }
-    try:
-        manifest = read_json(root_path / dist_mod.MANIFEST_FILENAME)
-    except (OSError, ValueError):
-        manifest = None
-    manifest = manifest if isinstance(manifest, dict) else {}
-    source_url = str(lock.get("source_url") or "")
-    runtime_python = root_path / "runtime" / "python.exe"
-    return {
-        "root": str(root_path),
-        "repo": str(root_path),
-        "home": str(root_path / ".horizon"),
-        "repo_url": source_url,
-        "origin": source_url,
-        "commit": str(manifest.get("built_from_commit") or ""),
-        "dirty": False,
-        "python": str(runtime_python) if runtime_python.is_file() else "",
-        "entry": str(wrapper),
-        "distribution": "package",
-        "version": str(lock.get("version") or ""),
-        "channel": str(lock.get("channel") or ""),
-        "derived_from": str(dist_mod.lock_path(root_path)),
-    }
-
-
-# --------------------------------------------------------------------- status
 def status(root: str | Path) -> dict:
     """Read-only workspace snapshot for ``install report``."""
     root = Path(root).expanduser().resolve()
     record = load_record(root)
-    if not record or record.get("derived_from"):
-        record = _package_workspace_record(root)
     if not record:
         return {"ok": False, "status": "pending", "note": "工作区尚未安装"}
-    if record.get("error") == "package_wrapper_missing":
-        problem = f"发行包启动包装器不可用：{record['wrapper']}"
-        return {**record, "ok": False, "status": "blocked", "note": problem, "problems": [problem]}
     repo = Path(record.get("repo") or "")
     home = Path(record.get("home") or "")
-    lock = dist_mod.read_lock(repo) if repo.is_dir() else None
-    package = bool(
-        record.get("distribution") == "package"
-        or (isinstance(lock, dict) and lock.get("distribution") == "package")
-    )
     python = Path(record.get("python") or "")
     uv = Path(record.get("uv") or "")
     venv = Path(record.get("venv") or "")
     problems = []
-    if package:
-        wrapper = repo / "bin" / "horizon.cmd"
-        runtime_python = repo / "runtime" / "python.exe"
-        if not repo.is_dir():
-            problems.append(f"代码目录不可用：{repo}")
-        if not home.is_dir():
-            problems.append(f"运行时区不可用：{home}")
-        if not wrapper.is_file():
-            problems.append(f"发行包启动包装器不可用：{wrapper}")
-        if not runtime_python.is_file():
-            problems.append(f"内置运行时解释器不可用：{runtime_python}")
-    else:
-        if not (repo / ".git").exists():
-            problems.append(f"代码目录不可用：{repo}")
-        if not home.is_dir():
-            problems.append(f"运行时区不可用：{home}")
-        if venv and not venv.is_dir():
-            problems.append(f"私有环境不可用：{venv}")
-        if not python.is_file():
-            problems.append(f"解释器不可用：{python}")
-        if not uv.is_file():
-            problems.append(f"uv 不可用：{uv}")
+    if not (repo / ".git").exists():
+        problems.append(f"代码目录不可用：{repo}")
+    if not home.is_dir():
+        problems.append(f"运行时区不可用：{home}")
+    if venv and not venv.is_dir():
+        problems.append(f"私有环境不可用：{venv}")
+    if not python.is_file():
+        problems.append(f"解释器不可用：{python}")
+    if not uv.is_file():
+        problems.append(f"uv 不可用：{uv}")
     return {
         "ok": not problems,
         "status": "ok" if not problems else "blocked",
         **{key: value for key, value in record.items() if key not in {"skill", "skill_target", "skill_digest"}},
-        "distribution": "package" if package else record.get("distribution", "source"),
+        "distribution": "source",
         "problems": problems,
     }

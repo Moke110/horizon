@@ -11,7 +11,6 @@
 | [audit.py](audit.py) | Existing-data audit: compare the cloud libraries with the migration baseline. |
 | [base.py](base.py) | Config, Base-client factory and executable resolution for host runs. |
 | [cleanup.py](cleanup.py) | Preparation of isolated test instances; existing installations are never adopted. |
-| [cleanup_cli.py](cleanup_cli.py) | Independent Windows test-instance tool; complete kit acceptance remains pending. |
 | [cli.py](cli.py) | Horizon CLI entry points used by the launchers and internal runtime. |
 | [console.py](console.py) | Console shell: the single resident foreground program (ADR 0009 §1/§3). |
 | [console_events.py](console_events.py) | The Console's Feishu event surface (ADR 0009 §1/§4). |
@@ -23,11 +22,8 @@
 | [desktop_bridge.py](desktop_bridge.py) | Authenticated loopback bridge; Python owns the Windows job and GUI lifetime. |
 | [desktop_processes.py](desktop_processes.py) | Windows desktop process boundary. Install before starting any worker. |
 | [desktop_runtime.py](desktop_runtime.py) | Verify installed Electron files for managed launch and cache ordinary launch runtimes. |
-| [desktop_upgrade.py](desktop_upgrade.py) | Controlled package upgrade after the desktop releases its data-home lock. |
 | [desktop_worker.py](desktop_worker.py) | Headless console and agent worker for the TypeScript desktop. |
 | [diagnostics.py](diagnostics.py) | Local, allowlisted diagnostics. Never copies configuration or conversation files. |
-| [dist.py](dist.py) | Install a distribution package and keep the installation's lock and evidence. |
-| [distribution.py](distribution.py) | Build the installable distribution package, its manifest and its digest. |
 | [editor_keeper.py](editor_keeper.py) | Evidence-linked Editor proposals and production Keeper request pins. |
 | [editor_reports.py](editor_reports.py) | Editor source context, report persistence and citation reading. |
 | [editor_synthesis.py](editor_synthesis.py) | Question-led Editor context, coverage gaps and confirmed background. |
@@ -65,12 +61,7 @@
 | [managed_desktop.py](managed_desktop.py) | Owned desktop lock and one-shot activation signals for managed instances. |
 | [managed_diagnostics.py](managed_diagnostics.py) | Creation-time identities for the two fixed managed diagnostic log files. |
 | [managed_import.py](managed_import.py) | Identity receipts for local material copies and their business ledger. |
-| [managed_install.py](managed_install.py) | First installation with creation-time receipts; legacy residue is never adopted. |
 | [managed_shortcut.py](managed_shortcut.py) | One creation-enrolled shortcut inside a committed test application. |
-| [managed_upgrade.py](managed_upgrade.py) | Identity-enrolled code upgrades; data migrations require a separate transaction. |
-| [managed_upgrade_data.py](managed_upgrade_data.py) | Enrolled data snapshots used by managed upgrade and recovery. |
-| [managed_upgrade_initialize.py](managed_upgrade_initialize.py) | Run a verified target package's explicit SQL schema entry in the tool runtime. |
-| [managed_upgrade_operation.py](managed_upgrade_operation.py) | Managed upgrade coordination and explicit recovery through enrolled identities. |
 | [managed_upgrade_scope.py](managed_upgrade_scope.py) | Private same-thread nesting of one managed upgrade's exclusive native lease. |
 | [migration.py](migration.py) | One-time migration from the legacy single data root to code + archive. |
 | [model_catalog.py](model_catalog.py) | Authenticated provider model discovery; credentials never leave backend state. |
@@ -78,8 +69,6 @@
 | [operations.py](operations.py) | The two whitelists: the operation registry and the instruction whitelist. |
 | [pdf_worker.py](pdf_worker.py) | Bounded PDF extraction child; never returns executable PDF content. |
 | [pi_session.py](pi_session.py) | Bounded pipe guardian for one managed Pi session; EOF releases all handles. |
-| [release.py](release.py) | Release identity, the release index and artifact checks (spec #92, ticket #98). |
-| [runtime_inventory.py](runtime_inventory.py) | Deterministic inventory of the runtime bytes and dependency metadata shipped. |
 | [role_communication.py](role_communication.py) | Validate role assignments, typed deliveries and bound contexts. |
 | [update_kb.py](update_kb.py) | ``/horizon-update-kb`` read side: copy, shard, read and report (ADR 0009 §8). |
 | [update_kb_review.py](update_kb_review.py) | ``/horizon-update-kb`` review side: one key per candidate, then write (ADR 0009 §8). |

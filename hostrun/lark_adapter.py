@@ -150,7 +150,6 @@ class LarkAdapter:
 
     @contextmanager
     def _node(self):
-        from hostrun import dist
 
         path = self.code / 'runtime' / 'node.exe'
         manifest_path = self.code / 'manifest.json'
@@ -162,21 +161,7 @@ class LarkAdapter:
                 if _digest(path) != _NODE_SHA256:
                     raise ValueError
                 if manifest_path.exists() or lock_path.exists():
-                    pins.enter_context(closing(PinnedEntry(manifest_path, read_only_share=True)))
-                    raw = manifest_path.read_bytes()
-                    manifest = json.loads(raw)
-                    if dist._validate_manifest(manifest):
-                        raise ValueError
-                    node, = [item for item in manifest['files'] if item['path'] == 'runtime/node.exe']
-                    if node['sha256'] != _NODE_SHA256 or node['bytes'] != path.stat().st_size:
-                        raise ValueError
-                    if lock_path.exists():
-                        pins.enter_context(pin_ancestors(lock_path.parent))
-                        pins.enter_context(closing(PinnedEntry(lock_path, read_only_share=True)))
-                        lock = json.loads(lock_path.read_text(encoding='utf8'))
-                        if not isinstance(lock, dict) or dist._lock_comparisons(
-                                manifest, hashlib.sha256(raw).hexdigest(), lock):
-                            raise ValueError
+                    raise ValueError('The source adapter requires a source checkout')
             except (KeyError, OSError, TypeError, ValueError):
                 raise CommandError('lark_runtime_missing', '需要通过 Horizon 发行包使用内置 Node.js') from None
             yield path

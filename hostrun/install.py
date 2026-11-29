@@ -814,59 +814,6 @@ def _public_permissions(permissions: dict) -> dict:
     }
 
 
-def _release_report(home: Path) -> dict:
-    """The ``release`` block: package identity or a truthful source record.
-
-    ``home`` is the runtime area (``<code>/.horizon``); the install lock and
-    the retained releases live beside it.  A source installation never invents
-    package fields: it reports ``version: null`` and ``channel: "source"`` with
-    its commit instead (#97).  An absent lock stays ``recorded: false``.
-    """
-    from hostrun import dist as dist_mod
-
-    code = Path(home).parent
-    lock_path = dist_mod.lock_path(code)
-    lock = dist_mod.read_lock(code)
-    if lock is None:
-        detail = "没有安装锁；此安装按源码安装报告，发行包字段不可用"
-        if lock_path.is_file():
-            detail = "安装锁存在但无法读取；发行包字段不可用"
-        return {"distribution": "source", "recorded": False, "detail": detail}
-    distribution = str(lock.get("distribution") or "source")
-    if distribution == "source":
-        return {
-            "distribution": "source",
-            "version": None,
-            "channel": "source",
-            "source": lock.get("source_url"),
-            "installed_at": lock.get("installed_at"),
-            "commit": lock.get("commit"),
-            "dirty": bool(lock.get("dirty")),
-            "retained": [],
-            "lock_path": str(lock_path),
-        }
-    version = str(lock.get("version") or "")
-    if not version:
-        return {
-            "distribution": "source",
-            "recorded": False,
-            "detail": "安装锁缺少 version 字段，无法报告发行包版本",
-        }
-    return {
-        "distribution": distribution,
-        "version": version,
-        "channel": lock.get("channel"),
-        "source": lock.get("source_url"),
-        "installed_at": lock.get("installed_at"),
-        "previous_version": lock.get("previous_version") or None,
-        "rolled_back_at": lock.get("rolled_back_at") or None,
-        "retained": (
-            dist_mod.retained_releases(code) if distribution == "package" else []
-        ),
-        "lock_path": str(lock_path),
-    }
-
-
 def report(home: Path) -> dict:
     """Install report: working / blocked / untested, paths and timezone."""
     home = Path(home)
@@ -900,7 +847,6 @@ def report(home: Path) -> dict:
         "partial": result["partial"],
         "paths": {key: value for key, value in (config.get("paths") or {}).items() if key not in {"dsh", "skill"}},
         "workspace": workspace,
-        "release": _release_report(home),
         "timezone": config.get("timezone") or default_timezone(),
         "permissions": _public_permissions(config.get("permissions") or {}),
         "working": [s["step"] for s in result["working"]],
