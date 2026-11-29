@@ -793,3 +793,7 @@ The candidate Electron Retriever panel saved a synthetic Brave API key and grant
 ## Scheduled main-agent sessions — 2026-11-29
 
 [Ticket 14-4](https://github.com/Moke110/horizon/issues/300) passed in Windows Electron with an isolated database and a loopback model. The GUI created schedule `aab69786-d5c2-489f-b7a3-7e09cf992136`. Its first session `d79c0f50-bf50-50d4-b6b4-135c9bcd9460` edited the task. Six seconds later, session `5b190090-7f02-54fc-b5e0-7d89bc881bc7` received the updated prompt and paused the schedule. Both turns completed without a chat submission or child-agent start. The renderer displayed the paused state. Service tests checked main-only maintenance, simultaneous sessions up to the configured limit and versioned edits.
+
+## Independent writing references, 2026-11-29
+
+An isolated Windows Electron session used the embedded Pi runtime with a scripted model. Librarian saved a writing example and a length preference. After modifying the Archive original and clearing the task cache, Writer and Reviewer each listed the same example ID and preference and opened the original example text. The renderer finished the task and all three child sessions succeeded. Desktop-owner tests also verified registration replay after cache cleanup and rejected a reference ID used as report coverage.
