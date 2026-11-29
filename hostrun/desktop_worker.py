@@ -10,6 +10,18 @@ from pathlib import Path
 from hostrun import console, console_events, embedded_agent
 from hostrun.diagnostics import record_event
 
+LIBRARY_READS = {
+    "term_request": {"list", "view"},
+    "source_request": {"list", "view", "open"},
+    "report_request": {"list", "view", "open"},
+    "tracking_request": {"list", "view"},
+    "question_request": {"list", "view"},
+    "test_cleanup_request": {"preview"},
+    "writer_reference_request": {"list"},
+}
+MODULE_TOOL_EVENTS = {*LIBRARY_READS, "task_cache_request", "workspace_view_request", "retriever_search_request"}
+
+
 class DesktopWorker:
     def __init__(self):
         self._children = set()
@@ -42,6 +54,93 @@ class DesktopWorker:
         metadata.update(task_id=getattr(self, 'task_id', ''),
                         turn_id=(getattr(self, 'turn', None) or {}).get('turn_id', ''))
         record_event(self.home, event, **metadata)
+
+    def _role_request(self, role, event):
+        from hostrun.agent_service import CommandError
+        from hostrun.role_communication import contract
+        if role not in contract()["roles"]:
+            raise CommandError("role_forbidden", "此角色不能访问业务工具")
+        kind, action = event.get("type"), event.get("action")
+        if kind == "workspace_view_request":
+            return self._workspace_view(event.get("module"))
+        if kind == "task_cache_request":
+            return self._cache_request(event)
+        if kind == "retriever_search_request":
+            if role not in ("char-main", "char-retriever"):
+                raise CommandError("role_forbidden", "此角色不能执行检索")
+            return self._term_request(event)
+        if kind not in LIBRARY_READS:
+            raise CommandError("unknown_tool", "未知业务工具")
+        if action not in LIBRARY_READS[kind] and role != "char-librarian":
+            raise CommandError("role_forbidden", "只有 Librarian 可写入图书馆")
+        if kind == "writer_reference_request":
+            from hostrun.editor_preferences import PreferenceService
+            service = PreferenceService(self.home, token=self.service_token)
+            if action == "list":
+                return service.list(token=self.service_token, task_id=self.task_id)
+            fields = event.get("fields", {})
+            if not isinstance(fields, dict):
+                raise CommandError("invalid_preference", "需要写作偏好字段")
+            return service.change({**fields,"action":action,"operation_id":event.get("requestId")},
+                                  token=self.service_token, task_id=self.task_id)
+        return self._term_request(event)
+
+    def _workspace_view(self, module):
+        if module == "sources":
+            from retriever.registry import list_sources
+            return [{key:row[key] for key in ("id","name","enabled","description")}
+                    for row in list_sources(self.home)]
+        if module == "schedules":
+            from hostrun.agent_scheduling import list_schedules
+            return list_schedules(self.service, token=self.service_token)
+        if module == "board":
+            from hostrun.knowledge_cards import KnowledgeCardService
+            from hostrun.librarian import Librarian
+            token = self.service_token
+            return Librarian(KnowledgeCardService(self.home, token=token), token=token).bulletin_links(token=token)
+        from hostrun.agent_service import CommandError
+        raise CommandError("unknown_module", "未知业务模块")
+
+    def _cache_request(self, event):
+        import base64
+        from hostrun.agent_service import CommandError
+        from hostrun.task_cache import TaskCache
+        cache = TaskCache(self.home)
+        action = event.get("action")
+        if action == "clear":
+            return cache.clear(operation_id=event.get("requestId"))
+        if action == "write" and isinstance(event.get("text"), str):
+            return cache.put(event["text"].encode("utf-8"), event.get("mediaType"),
+                             operation_id=event.get("requestId"))
+        if action == "read":
+            data, media = cache.read(event.get("cacheRef"))
+            offset = event.get("offset", 0)
+            if type(offset) is not int or not 0 <= offset < len(data):
+                raise CommandError("invalid_offset", "缓存读取位置无效")
+            result = {"media_type":media, "byte_length":len(data)}
+            if media.startswith("text/") or media == "application/json":
+                try:
+                    text = data.decode("utf-8")
+                except UnicodeDecodeError as error:
+                    raise CommandError("invalid_encoding", "文本缓存需要有效的 UTF-8 编码") from error
+                if offset >= len(text):
+                    raise CommandError("invalid_offset", "缓存读取位置无效")
+                part = text[offset:offset + 16000]
+                return {**result, "text":part, "next_offset":offset + len(part) if offset + len(part) < len(text) else None}
+            chunk = data[offset:offset + 12000]
+            return {**result, "base64":base64.b64encode(chunk).decode("ascii"),
+                    "next_offset":offset + len(chunk) if offset + len(chunk) < len(data) else None}
+        raise CommandError("invalid_cache_artifact", "缓存操作或字段无效")
+
+    def _role_result(self, role, event):
+        from hostrun.agent_service import CommandError
+        try:
+            return self._role_request(role, event)
+        except CommandError as error:
+            return {"status":"returned", "error_code":error.code, "message":str(error)}
+        except Exception:
+            return {"status":"returned", "error_code":"source_failed" if event["type"] == "retriever_search_request"
+                    else "tool_failed", "message":"业务工具暂时不可用"}
 
     def _term_request(self, event):
         from hostrun.agent_service import CommandError
@@ -103,6 +202,8 @@ class DesktopWorker:
             return librarian.list_reports(token=token)
         if operation == "view":
             return librarian.view_report(event.get("reportId"), token=token)
+        if operation == "open":
+            return librarian.open_report(event.get("reportId"), token=token)
         if operation == "stage":
             return librarian.stage_report(event.get("html"), token=token, origin=origin)
         fields = event.get("fields")
@@ -164,6 +265,10 @@ class DesktopWorker:
             raise CommandError("invalid_command", "需要有效的资料库来源变更")
         development_action = "create" if operation == "import" else operation
         command = {**self._development_fields(event, development_action, fields), "operation_id": request_id}
+        if operation == "create" and "cache_ref" in command:
+            from hostrun.task_cache import TaskCache
+            data, media_type = TaskCache(self.home).read(command.pop("cache_ref"))
+            command["source_files"] = [librarian.cache_source(data, media_type, token=token)["file_id"]]
         if source_id:
             command["source_id"] = source_id
         action = "register" if operation == "create" else operation
@@ -274,17 +379,8 @@ class DesktopWorker:
                     event = json.loads(line)
                 except ValueError:
                     continue
-                if event.get('type') in ('term_request', 'source_request', 'report_request', 'tracking_request', 'question_request', 'test_cleanup_request', 'retriever_search_request'):
-                    from hostrun.agent_service import CommandError
-                    try:
-                        result = self._term_request(event)
-                    except CommandError as exc:
-                        result = {"status": "returned", "message": str(exc)}
-                    except Exception:
-                        if event['type'] != 'retriever_search_request':
-                            raise
-                        result = {"error_code": "source_failed", "message": "检索来源暂时不可用。"}
-                    self._reply(event['requestId'], result)
+                if event.get('type') in MODULE_TOOL_EVENTS:
+                    self._reply(event['requestId'], self._role_result('char-main', event))
                     continue
                 if event.get('type') == 'delegate_request':
                     pool.submit(self._delegate_reply, event)
@@ -459,7 +555,7 @@ class DesktopWorker:
                 argv = embedded_agent.argv(self.home, task, kind='agent',
                     code=Path(self.resolved['code']), session_id=child['session_id'])
                 argv.extend(['--child-role', child['role']])
-                context_pipe = subprocess.PIPE if child_context is not None else subprocess.DEVNULL
+                context_pipe = subprocess.PIPE if child_context is not None or child['role'].startswith('char-') else subprocess.DEVNULL
                 child_process = subprocess.Popen(argv, cwd=self.resolved['code'],
                     env=dict(os.environ, HORIZON_PYTHON=sys.executable), stdin=context_pipe,
                     stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding='utf-8',
@@ -477,6 +573,11 @@ class DesktopWorker:
                 for line in child_process.stdout:
                     try: item = json.loads(line)
                     except ValueError: continue
+                    if item.get('type') in MODULE_TOOL_EVENTS:
+                        reply = self._role_result(child['role'], item)
+                        child_process.stdin.write(json.dumps({'requestId':item['requestId'], 'result':reply}) + '\n')
+                        child_process.stdin.flush()
+                        continue
                     if item.get('type') in ('retry', 'error'):
                         self.record_diagnostic(item['type'], child_id=child['child_id'],
                                                **{k:v for k,v in item.items() if k != 'type'})

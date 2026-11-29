@@ -92,3 +92,9 @@ The role and type manifest is shared between the desktop owner and the embedded 
 An assignment carries a prompt, ordered typed instances, and optional required return types. The receiving role validates the instances against its declared types. A child submits typed results through its delivery tool. Successful completion requires the declared return types. The parent can select an original value by inbox index and path when forming another assignment. The receiving tool checks the selected value against its destination type.
 
 See the [role manifest](../skills/horizon-run/communication.json) and [communication tool guide](../skills/horizon-run/references/communication.md).
+
+## Role-bound business tools
+
+The desktop owner binds each tool request to the role of the session it launched. A role field supplied in a tool payload cannot grant access. All declared business roles can inspect the library, the tracked encyclopedia view, source catalog and scheduled tasks. Library changes require the Librarian role and pass through the target module's validation and confirmation rules.
+
+Task artifacts use `cache:` references. A role can store content, page through an artifact and share the reference. Clearing the cache expires task artifacts and staging data. Archive originals and report registrations remain available. The Librarian can register a source directly from its cache reference.
