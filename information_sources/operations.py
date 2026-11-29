@@ -27,7 +27,7 @@ def role_request(home, role, request):
             isinstance(query, str) and 0 < len(query.strip()) <= 512 for query in queries
         ):
             raise CommandError("invalid_query", "请输入一至五个有效检索式。")
-        from hostrun.task_cache import TaskCache
+        from cache.task_cache import TaskCache
         cache = TaskCache(home)
         outcomes = []
         for query in queries:

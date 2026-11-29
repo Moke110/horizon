@@ -3,7 +3,7 @@ import uuid
 
 from hostrun.agent_service import CommandError
 from hostrun.managed_database import database_connection
-from hostrun.task_cache import TaskCache, artifact_page
+from cache.task_cache import TaskCache, artifact_page
 
 
 def _initialize(db):

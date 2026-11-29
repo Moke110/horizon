@@ -133,7 +133,7 @@ class DesktopWorker:
 
     def _cache_request(self, event):
         from hostrun.agent_service import CommandError
-        from hostrun.task_cache import TaskCache, artifact_page
+        from cache.task_cache import TaskCache, artifact_page
         cache = TaskCache(self.home)
         action = event.get("action")
         if action == "clear":
@@ -234,7 +234,7 @@ class DesktopWorker:
         command = {**fields, "operation_id": request_id}
         if operation == "publish_reviewed":
             from hostrun.report_review import receipt
-            from hostrun.task_cache import TaskCache
+            from cache.task_cache import TaskCache
             if set(fields) - {"review_id", "title", "summary", "covered_docs"}:
                 raise CommandError("invalid_report", "Unsupported reviewed publication fields")
             reviewed = receipt(self.home, fields.get("review_id"))
@@ -284,7 +284,7 @@ class DesktopWorker:
         development_action = "create" if operation == "import" else operation
         command = {**self._development_fields(event, development_action, fields), "operation_id": request_id}
         if operation == "create" and "cache_ref" in command:
-            from hostrun.task_cache import TaskCache
+            from cache.task_cache import TaskCache
             data, media_type = TaskCache(self.home).read(command.pop("cache_ref"))
             command["source_files"] = [librarian.cache_source(data, media_type, token=token)["file_id"]]
         if source_id:

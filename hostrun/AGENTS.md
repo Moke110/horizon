@@ -90,7 +90,6 @@
 | [workspace.py](workspace.py) | Installation workspace: code, data root, private uv/Python and the run skill. |
 | [report_reconciliation.py](report_reconciliation.py) | Compare an assigned published report with encyclopedia questions and frontiers. |
 | [report_review.py](report_review.py) | Validate Reviewer findings and bind publication to the reviewed original. |
-| [task_cache.py](task_cache.py) | Store and page temporary artifacts shared by Horizon roles. |
 
 ## Verification
 

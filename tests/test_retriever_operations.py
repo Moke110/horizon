@@ -52,7 +52,7 @@ def test_search_returns_mixed_cache_references_and_redacts_provider_failure(tmp_
     result = role_request(tmp_path, 'char-retriever', {'action':'search','source':'brave','queries':['found','absent','error']})
     rows = result['outcomes']
     assert [row['status'] for row in rows] == ['downloaded','download_failed','not_found','search_failed']
-    from hostrun.task_cache import TaskCache
+    from cache.task_cache import TaskCache
     assert TaskCache(tmp_path).read(rows[0]['cache_ref']) == (b'%PDF-1.4 sample original', 'application/pdf')
     assert rows[0]['title'] == 'One [redacted]'
     assert key not in json.dumps(result) and 'sample original' not in json.dumps(result)

@@ -7,7 +7,7 @@ from library.archive.archive_documents import DOCUMENT_ID
 from hostrun.article_work import ArticleMaterials
 from hostrun.report_reconciliation import VisibleReportText
 from hostrun.managed_database import database_connection
-from hostrun.task_cache import TaskCache
+from cache.task_cache import TaskCache
 
 
 def initialize(db):
