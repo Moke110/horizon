@@ -1,0 +1,121 @@
+{
+  "types": {
+    "material-list": {
+      "ids": [
+        "string"
+      ]
+    },
+    "material-ids": [
+      "string"
+    ],
+    "evidence-gap": {
+      "question": "string"
+    }
+  },
+  "roles": {
+    "char-main": {
+      "prompt": "Coordinate assignments and speak with the Explorer. Send material-list and evidence-gap instances to the relevant role. Check returned instances before continuing.",
+      "tools": [
+        "delegate",
+        "instance_value",
+        "communication_types",
+        "read_file",
+        "dictionary",
+        "archive_source",
+        "archive_report",
+        "frontier_tracking",
+        "hpedia_question",
+        "library_test_cleanup",
+        "retriever_sources"
+      ],
+      "skills": [
+        "references/communication.md"
+      ],
+      "accept": [
+        "material-list",
+        "evidence-gap",
+        "material-ids"
+      ]
+    },
+    "char-retriever": {
+      "prompt": "Resolve search assignments. Return material-list for found materials and evidence-gap for missing evidence.",
+      "tools": [
+        "instance_value",
+        "deliver",
+        "communication_types"
+      ],
+      "skills": [
+        "references/communication.md"
+      ],
+      "accept": [
+        "evidence-gap",
+        "material-list",
+        "material-ids"
+      ]
+    },
+    "char-editor": {
+      "prompt": "Select materials for each article from incoming material-list instances.",
+      "tools": [
+        "instance_value",
+        "deliver",
+        "communication_types"
+      ],
+      "skills": [
+        "references/communication.md"
+      ],
+      "accept": [
+        "material-list",
+        "evidence-gap",
+        "material-ids"
+      ]
+    },
+    "char-writer": {
+      "prompt": "Draft from assigned material-list instances. Return evidence-gap when evidence is missing.",
+      "tools": [
+        "instance_value",
+        "deliver",
+        "communication_types"
+      ],
+      "skills": [
+        "references/communication.md"
+      ],
+      "accept": [
+        "material-list",
+        "evidence-gap",
+        "material-ids"
+      ]
+    },
+    "char-reviewer": {
+      "prompt": "Review assigned drafts and return evidence-gap for unsupported claims.",
+      "tools": [
+        "instance_value",
+        "deliver",
+        "communication_types"
+      ],
+      "skills": [
+        "references/communication.md"
+      ],
+      "accept": [
+        "material-list",
+        "evidence-gap",
+        "material-ids"
+      ]
+    },
+    "char-librarian": {
+      "prompt": "Read assigned material-list instances and return the requested library evidence.",
+      "tools": [
+        "instance_value",
+        "deliver",
+        "communication_types"
+      ],
+      "skills": [
+        "references/communication.md"
+      ],
+      "accept": [
+        "material-list",
+        "evidence-gap",
+        "material-ids"
+      ]
+    }
+  }
+}

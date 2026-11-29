@@ -241,6 +241,18 @@ def test_child_role_exposes_only_bounded_tools(tmp_path):
             assert {t['function']['name'] for t in requests[-1]['tools']} == {'read_file','developer_context'}
             assert role in json.dumps(requests[-1]['messages'])
         assert len(list((tmp_path/'agent/pi/sessions').rglob('*.jsonl'))) == 2
+        for required, expect_success in [([], True), (['evidence-gap'], False)]:
+            assignment = json.dumps({'prompt':'Return a result', 'instances':[], 'requiredTypes':required})
+            args = embedded_agent.argv(tmp_path, assignment, kind='agent', code=ROOT, session_id=str(uuid.uuid4()))
+            proc = subprocess.run([*args, '--child-role', 'char-retriever'], cwd=ROOT,
+                                  env={**os.environ, 'HORIZON_PYTHON':sys.executable}, capture_output=True,
+                                  text=True, encoding='utf-8', timeout=45)
+            assert (proc.returncode == 0) == expect_success
+            names = {tool['function']['name'] for tool in requests[-1]['tools']}
+            assert names == {'instance_value', 'deliver', 'communication_types'}
+            if not expect_success:
+                assert 'Required structured delivery missing' in proc.stdout
+
     finally:
         server.shutdown();server.server_close();worker.join()
 
@@ -412,3 +424,53 @@ def test_real_pi_failed_model_turn_can_continue_after_restart(tmp_path):
         assert 'Recovered result' in second.stdout
     finally:
         server.shutdown();server.server_close();thread.join()
+
+@pytest.mark.skipif(not shutil.which('node') or not (ROOT / 'agent/dist/main.js').exists(), reason='build Pi first')
+def test_role_tool_delivers_original_instances_and_nested_values(tmp_path):
+    import os, sys, uuid
+    instances = [{'type':'material-list','value':{'ids':['B','A']}},
+                 {'type':'evidence-gap','value':{'question':'Missing?'}}]
+    received = []
+
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self, *args):
+            pass
+
+        def do_POST(self):
+            received.append(json.loads(self.rfile.read(int(self.headers['Content-Length']))))
+            self.send_response(200)
+            self.send_header('Content-Type', 'text/event-stream')
+            self.end_headers()
+            if len(received) == 1:
+                selection = [{'type':'material-ids','fromIndex':0,'path':['ids']},
+                             {'type':'evidence-gap','fromIndex':1,'path':[]}]
+                function = {'name':'deliver','arguments':json.dumps({'instances':selection})}
+                delta = {'role':'assistant','tool_calls':[{'index':0,'id':'d','type':'function','function':function}]}
+                finish = 'tool_calls'
+            else:
+                delta, finish = {'role':'assistant','content':'Delivered.'}, 'stop'
+            for fragment, reason in [(delta, None), ({}, finish)]:
+                event = {'id':'test','object':'chat.completion.chunk','created':1,'model':'test-model',
+                         'choices':[{'index':0,'delta':fragment,'finish_reason':reason}]}
+                self.wfile.write(('data: ' + json.dumps(event) + '\n\n').encode())
+            self.wfile.write(b'data: [DONE]\n\n')
+
+    server = local_model_server(Handler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        embedded_agent.configure(tmp_path, provider='horizon-test', model='test-model', api_key='test-key',
+                                 base_url=f'http://127.0.0.1:{server.server_port}/v1')
+        assignment = {'prompt':'Return both original values','instances':instances,
+                      'requiredTypes':['material-ids','evidence-gap']}
+        args = embedded_agent.argv(tmp_path, json.dumps(assignment), kind='agent', code=ROOT, session_id=str(uuid.uuid4()))
+        proc = subprocess.run([*args,'--child-role','char-writer'], cwd=ROOT,
+                              env={**os.environ,'HORIZON_PYTHON':sys.executable}, capture_output=True,
+                              text=True, encoding='utf-8', timeout=45)
+        assert proc.returncode == 0, proc.stdout
+        final = next(item for line in proc.stdout.splitlines() if (item := json.loads(line))['type'] == 'final')
+        assert final['instances'] == [{'type':'material-ids','value':['B','A']},instances[1]]
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join()

@@ -297,3 +297,32 @@ def test_manual_resume_keeps_completed_child_and_retries_failed_child(tmp_path):
     assert latest[1]['child_id']==children[1]['child_id'] and latest[1]['status']=='running'
     assert latest[1]['version']>children[1]['version']
     assert resumed['turn_id']==turn['turn_id'] and len(service.list_tasks(token='s')[0]['messages'])==1
+
+def test_retriever_assignments_with_same_prompt_keep_distinct_results(tmp_path):
+    service = AgentService(tmp_path, token='s')
+    parent = service.create_task({'schema_version': 1, 'operation_id': 'p', 'title': 'parent'}, token='s')
+    assignment = {'schema_version': 1, 'task_id': parent['task_id'], 'role': 'char-retriever',
+                  'input_text': 'same search', 'input_version': 1}
+    children = [service.start_child({**assignment, 'operation_id': key}, token='s') for key in ('a', 'b')]
+    for child in reversed(children):
+        label = child['start_operation_id']
+        service.finish_child({'schema_version': 1, 'operation_id': 'finish-' + label,
+                              'expected_version': 1, 'child_id': child['child_id'], 'status': 'succeeded',
+                              'result': label}, token='s')
+    assert {row['start_operation_id']: row['result'] for row in service.list_children(
+        parent['task_id'], token='s')} == {'a': 'a', 'b': 'b'}
+
+def test_required_child_delivery_rejects_text_and_wrong_typed_values(tmp_path):
+    import json
+    service = AgentService(tmp_path, token='s')
+    parent = service.create_task({'schema_version': 1, 'operation_id': 'p', 'title': 'parent'}, token='s')
+    envelope = {'prompt':'find the material', 'instances':[], 'requiredTypes':['material-list']}
+    child = service.start_child({'schema_version':1, 'operation_id':'find', 'task_id':parent['task_id'],
+                                 'input_version':1, 'role':'char-retriever', 'input_text':json.dumps(envelope)}, token='s')
+    finish = {'schema_version':1,'operation_id':'return','expected_version':1,'child_id':child['child_id'],
+              'status':'succeeded','result':'Found it'}
+    for instances in ([], [{'type':'material-list','value':{'ids':[1]}}]):
+        with pytest.raises(ValueError):
+            service.finish_child({**finish,'instances':instances}, token='s')
+    instances = [{'type':'material-list','value':{'ids':['M2','M1']}}]
+    assert service.finish_child({**finish,'instances':instances}, token='s')['instances'] == instances

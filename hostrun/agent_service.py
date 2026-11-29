@@ -3,6 +3,7 @@ import hmac
 import json
 import os
 import uuid
+from hostrun import role_communication
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -250,12 +251,15 @@ class AgentService:
                     raise CommandError('invalid_command', 'Child result exceeds bounded context')
         else:
             roles = ('development_reader', 'development_summarizer', 'voyager', 'keeper') if keeper else (
-                'development_reader', 'development_summarizer', 'voyager', 'editor')
+                'development_reader', 'development_summarizer', 'voyager', 'editor', *self._business_children())
             if command.get('role') not in roles:
                 raise CommandError('invalid_command', 'Unsupported child role')
             text = command.get('input_text')
             if not isinstance(text, str) or not text.strip() or len(text) > 16000:
                 raise CommandError('invalid_command', 'Child input must be bounded text')
+            if command['role'] in self._business_children():
+                envelope = role_communication.assignment(text)
+                role_communication.validate_delivery(command['role'], envelope.get('instances', []))
         request = json.dumps({'action':'attempt_child' if attempting else 'finish_child' if finishing else 'start_child','command':command},sort_keys=True)
         with self._connect() as db:
             db.execute('BEGIN IMMEDIATE')
@@ -283,6 +287,11 @@ class AgentService:
                     event_type = 'agent.child_attempted'
                 else:
                     result.update(status=command['status'], result=command.get('result',''), error=command.get('error',''),failure=command.get('failure'),version=result['version']+1,operation_id=operation)
+                    if result['role'] in self._business_children() and command['status'] == 'succeeded':
+                        envelope = role_communication.assignment(result['input_text'])
+                        role_communication.validate_delivery('char-main', command.get('instances', []), envelope.get('requiredTypes', []))
+                    if 'instances' in command:
+                        result['instances'] = command['instances']
                     event_type = 'agent.child_finished'
             else:
                 row = db.execute('SELECT result FROM agent_tasks WHERE task_id=?',(identity,)).fetchone()
@@ -312,6 +321,10 @@ class AgentService:
         self._transaction_observer('after_commit')
         return result
 
+
+    @staticmethod
+    def _business_children():
+        return role_communication.contract()['roles'].keys() - {'char-main'}
 
     def list_turns(self, task_id=None, *, token):
         self._authorize(token)

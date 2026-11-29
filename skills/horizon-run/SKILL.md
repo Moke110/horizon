@@ -59,3 +59,5 @@ description: "Horizon built-in Pi agent workflow for bounded source retrieval, p
 - 日常发送遵循安装时确认的收件人与授权范围；更换目标、删除资料或扩大权限须另行确认。
 - 发送结果不明确时先核对，无法确认则暂停该项，不能盲目重发。离线测试、任务计划和标志位都不能代替真实交付证据。
 - 状态如实区分可用、阻塞与未实测。模块契约在 [contracts](../../contracts/README.md)。
+
+角色指派和结构化返回遵循 [通信约定](references/communication.md)。通过 communication_types 读取由工具共享的类型定义。
