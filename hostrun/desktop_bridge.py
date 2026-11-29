@@ -732,12 +732,15 @@ def serve(resolved):
                     details = getattr(exc, 'details', None)
                     if details is not None:
                         error['details'] = details
-                    emit('command_error', error)
-                    emit('notice', str(exc))
+                    if cmd.get('action') == 'source_register_file':
+                        emit('document_intake_error', str(exc))
+                    else:
+                        emit('command_error', error)
+                        emit('notice', str(exc))
                 except Exception as exc:
                     if cmd.get('action') == 'schedule_command':
                         emit('command_error', {'operation_id': cmd.get('operation_id'), 'message': str(exc)})
-                    emit('notice', str(exc))
+                    emit('document_intake_error' if cmd.get('action') == 'source_register_file' else 'notice', str(exc))
     state()
     threading.Thread(target=commands, daemon=True).start()
     emit('console_done', None)

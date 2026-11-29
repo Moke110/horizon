@@ -72,10 +72,10 @@ function TermConfirmationCard({card,decide,terms=[],sources=[]}:{card:TermConfir
       </React.Fragment>)}</dl>
     </div>;})}
     {card.error&&<p role="alert">{card.error.message}</p>}
-    {status==='pending'?<>
+    {status==='pending'?<div className="confirmation-actions">
       <Button onClick={()=>decide('confirm')}>确认</Button>
       <Button onClick={()=>decide('reject')}>取消</Button>
-    </>:<p>{({confirmed:'已确认',rejected:'已取消',expired:'已过期',returned:'已退回',revising:'正在复审',cancelled:'已取消'} as Record<string,string>)[status]}</p>}
+    </div>:<p>{({confirmed:'已确认',rejected:'已取消',expired:'已过期',returned:'已退回',revising:'正在复审',cancelled:'已取消'} as Record<string,string>)[status]}</p>}
   </article>;
 }
 type Chat={task_id:string;version:number;title:string;messages:{role:string;text:string}[]};

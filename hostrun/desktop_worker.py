@@ -284,9 +284,9 @@ class DesktopWorker:
         command = {**self._development_fields(event, operation, fields), "operation_id": request_id}
         if operation == "create":
             from cache.task_cache import TaskCache
-            path, digest = TaskCache(self.home).original_for_handoff(command.pop("file_path", None))
+            path = command.pop("file_path", None)
             card = librarian.request_document_file(path, command, token=token,
-                                                  origin="agent:" + self.task_id, expected_hash=digest)
+                                                   origin="agent:" + self.task_id, shared_cache=TaskCache(self.home))
         elif operation in ("restore", "update", "delete"):
             if source_id:
                 command["source_id"] = source_id

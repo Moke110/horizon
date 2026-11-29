@@ -14,8 +14,10 @@ export function LibraryPanel({sources,reports,openDocument,openReport,selectedDo
   selectedDocument?:string; selectedReport?:string;
 }) {
   const [selection,setSelection]=useState<{selectionId:string;fileName:string}|null>(null);
+  const [intakeError,setIntakeError]=useState('');
   useEffect(()=>window.horizon.subscribe(event=>{
-    if(event.kind==='document_selected')setSelection(event.data);
+    if(event.kind==='document_intake_error')setIntakeError(event.data);
+    if(event.kind==='document_selected'){setIntakeError('');setSelection(event.data);}
   }),[]);
   useEffect(()=>()=>{
     if(selection)window.horizon.send({action:'discard_document_selection',selectionId:selection.selectionId});
@@ -32,6 +34,7 @@ export function LibraryPanel({sources,reports,openDocument,openReport,selectedDo
     <ModuleHeading title="资料库" icon="▱">
       <Button onClick={()=>window.horizon.send({action:'choose_archive_source'})}>添加资料</Button>
     </ModuleHeading>
+    {intakeError&&<p role="alert" className="notice">{intakeError}</p>}
     {selection&&<form key={selection.selectionId} aria-label="添加资料" className="library-intake" onSubmit={event=>{
       event.preventDefault();
       const data=new FormData(event.currentTarget);

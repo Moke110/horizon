@@ -480,3 +480,27 @@ def test_reviewed_publication_replays_after_clearing_cache(tmp_path):
     with pytest.raises(CommandError) as error:
         owner._report_request(service, "publish_reviewed", {**event, "fields": {**fields, "title": "Different"}}, token=TOKEN)
     assert error.value.code == "operation_conflict"
+
+def test_cache_clear_retries_file_cleanup_after_a_windows_sharing_failure(tmp_path, monkeypatch):
+    from pathlib import Path
+    from cache.task_cache import TaskCache
+    from hostrun.agent_service import CommandError
+
+    cache = TaskCache(tmp_path)
+    first = cache.put(b"<p>first</p>", "text/html", file_backed=True)
+    second = cache.put(b"<p>second</p>", "text/html", file_backed=True)
+    blocked = Path(second["file_path"])
+    unlink = Path.unlink
+    def locked_unlink(path, *args, **kwargs):
+        if path == blocked:
+            raise PermissionError("file is open")
+        return unlink(path, *args, **kwargs)
+    with monkeypatch.context() as patch:
+        patch.setattr(Path, "unlink", locked_unlink)
+        assert cache.clear(operation_id="clear") == {"cleared": 2}
+        for file in (first, second):
+            with pytest.raises(CommandError):
+                cache.original_for_handoff(file["file_path"])
+        assert blocked.is_file()
+    assert TaskCache(tmp_path).clear(operation_id="clear") == {"cleared": 2}
+    assert not blocked.exists()

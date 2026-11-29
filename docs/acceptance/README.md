@@ -934,3 +934,11 @@ The isolated historical database lost exactly two proven paste-only registration
 After rebuilding from the integrated checkout, `Horizon.cmd` opened the visible desktop using the existing data directory. Windows UI Automation opened the Library and read back its add, type and search controls. The existing seven conversations remained available. Launch and UI evidence are in `tmp/tests/s17-331-live/deployed.json` and `deployed-ui.json`. The bilingual guides, GUI specification, embedded tool contract and runtime instructions were checked against the exercised flows.
 
 The full Windows Python suite passed 1,118 tests in 196 seconds, with five skips and two dependency warnings (`tmp/tests/i17/results.xml`). Two skips require native symlink privilege. The other three require optional WeasyPrint, an external reference PDF, and POSIX process groups, respectively. The embedded Pi and Electron builds and Electron typecheck passed.
+
+#### Review follow-up
+
+The real Electron window at 1361 and 902 DIP now keeps the Library type label on one line, within 0.4 CSS pixels of the select's vertical center. Both controls stayed 36 pixels high and the confirmation buttons were 8 pixels apart. After a missing-file error, selecting a readable file cleared the intake warning and preserved an unrelated notice. The confirmed original reopened with its expected SHA-256. Measurements and screenshots are in `tmp/tests/s17-review-gui/{before,after}/`.
+
+Regression checks preserved a legacy source cited directly by frontier progress and replayed both confirmed and rejected Agent receipts after clearing temporary originals. In an isolated Windows cache, clearing two originals while one was held open immediately revoked both paths. Replaying the clear after closing the handle removed the file, returned the original count and preserved a new cache entry. See `tmp/tests/r17f/windows-cache.json`.
+
+The full Windows suite passed 1,122 tests in 202 seconds, with five skips and two dependency warnings (`tmp/tests/r17f/results.xml`). The Electron typecheck, Electron build and embedded Pi build passed.
