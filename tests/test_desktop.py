@@ -643,6 +643,8 @@ def test_same_original_is_independent_writing_example_for_writer_and_reviewer(tm
     with pytest.raises(CommandError) as denied:
         call("char-writer","writer_reference_request","add_example",requestId="denied",fields=fields)
     assert denied.value.code == "role_forbidden"
+    from reviewed_draft import review_draft
+    review_draft(tmp_path, "<p>Report.</p>", [source["source_id"]])
     draft = owner.stage_report("<p>Report.</p>", token="desktop", origin="agent:sample")
     record = {"draft_id":draft["draft_id"],"title":"Report","summary":"Summary"}
     with pytest.raises(CommandError) as invalid:

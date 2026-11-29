@@ -232,6 +232,17 @@ class DesktopWorker:
         if not isinstance(fields, dict) or not isinstance(request_id, str) or not 1 <= len(request_id) <= 256:
             raise CommandError("invalid_report", "需要有效的报道请求")
         command = {**fields, "operation_id": request_id}
+        if operation == "publish_reviewed":
+            from hostrun.report_review import receipt
+            from hostrun.task_cache import TaskCache
+            if set(fields) - {"review_id", "title", "summary", "covered_docs"}:
+                raise CommandError("invalid_report", "Unsupported reviewed publication fields")
+            reviewed = receipt(self.home, fields.get("review_id"))
+            data, _ = TaskCache(self.home).read(reviewed["draft_ref"])
+            staged = librarian.stage_report(data.decode("utf-8"), token=token, origin=origin)
+            command.update(review_id=reviewed["review_id"], draft_id=staged["draft_id"])
+            command.setdefault("covered_docs", [ref["material_ref"] for ref in reviewed["coverage"]])
+            operation = "create"
         if operation == "assess":
             command["report_id"] = event.get("reportId")
         card = librarian.request_report(operation, command, token=token, origin=origin)
