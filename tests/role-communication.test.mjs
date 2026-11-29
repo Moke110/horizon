@@ -26,3 +26,15 @@ test("a reserved result requires its declared assignment input before dispatch",
   assert.doesNotThrow(() => validateAssignment("char-writer", [], []));
   assert.doesNotThrow(() => validateAssignment("char-retriever", [], ["evidence-gap"]));
 });
+
+test("bound assignments reject extra required outputs before launch", async () => {
+  const { validateAssignment } = await import("../skills/horizon-run/communication.mjs");
+  for (const [role,input,output] of [
+    ["char-editor","material-list","article-selection"],
+    ["char-reviewer","article-draft","article-review"],
+    ["char-librarian","report-reconciliation-request","report-reconciliation"],
+  ]) {
+    assert.throws(() => validateAssignment(role,[{type:input}],[output,"evidence-gap"]), new RegExp("only " + output));
+    assert.doesNotThrow(() => validateAssignment(role,[{type:input}],[output]));
+  }
+});

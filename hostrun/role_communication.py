@@ -69,6 +69,9 @@ def validate_assignment(role, envelope):
     if alternatives and (len(required) > 1 or not required.issubset(alternatives)):
         raise ValueError("Choose one of " + " or ".join(alternatives)
                          + ", or omit requiredTypes to let the child decide.")
+    if profile and not alternatives and not required.issubset(profile["requiredTypes"]):
+        raise ValueError("This assignment returns only " + ", ".join(profile["requiredTypes"])
+                         + ". Remove the extra required types.")
 
 
 def validate_child_delivery(role, envelope, instances):
