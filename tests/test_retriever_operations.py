@@ -1,4 +1,6 @@
 import json
+import hashlib
+from pathlib import Path
 import pytest
 
 from hostrun.agent_service import CommandError
@@ -54,6 +56,8 @@ def test_search_returns_mixed_cache_references_and_redacts_provider_failure(tmp_
     assert [row['status'] for row in rows] == ['downloaded','download_failed','not_found','search_failed']
     from cache.task_cache import TaskCache
     assert TaskCache(tmp_path).read(rows[0]['cache_ref']) == (b'%PDF-1.4 sample original', 'application/pdf')
+    assert Path(rows[0]['file_path']).read_bytes() == b'%PDF-1.4 sample original'
+    assert rows[0]['sha256'] == hashlib.sha256(b'%PDF-1.4 sample original').hexdigest()
     assert rows[0]['title'] == 'One [redacted]'
     assert key not in json.dumps(result) and 'sample original' not in json.dumps(result)
     assert sum(key.encode() in p.read_bytes() for p in tmp_path.rglob('*') if p.is_file()) == 1

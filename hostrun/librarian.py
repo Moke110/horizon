@@ -107,7 +107,7 @@ class Librarian:
     def request_document_file(self, file_path, metadata, *, token, origin, expected_hash=None):
         """Review an original selected by the GUI or supplied by a permitted role."""
         self.library.authorize(token)
-        if not isinstance(metadata, dict) or set(metadata) - {"operation_id", "title", "summary", "citation"}:
+        if not isinstance(metadata, dict) or set(metadata) - {"operation_id", "title", "summary", "citation", "test_data"}:
             raise CommandError("invalid_document", "需要有效的文档信息")
         cached = self.library.archive.documents.cache_local_file(file_path, expected_hash=expected_hash)
         return self.request_source("register", {**metadata, "source_files": [cached["file_id"]]},
