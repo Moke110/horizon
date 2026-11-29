@@ -326,3 +326,14 @@ def test_required_child_delivery_rejects_text_and_wrong_typed_values(tmp_path):
             service.finish_child({**finish,'instances':instances}, token='s')
     instances = [{'type':'material-list','value':{'ids':['M2','M1']}}]
     assert service.finish_child({**finish,'instances':instances}, token='s')['instances'] == instances
+
+def test_unsolicited_reconciliation_cannot_be_committed_as_a_librarian_delivery(tmp_path):
+    import json
+    service = AgentService(tmp_path, token='s')
+    parent = service.create_task({'schema_version':1,'operation_id':'p','title':'parent'}, token='s')
+    child = service.start_child({'schema_version':1,'operation_id':'child','task_id':parent['task_id'],
+        'input_version':1,'role':'char-librarian','input_text':json.dumps({'prompt':'Read a term','instances':[]})},token='s')
+    data = {'report_id':'r-sample','outcome':'no_match','matches':[]}
+    with pytest.raises(ValueError, match='assigned'):
+        service.finish_child({'schema_version':1,'operation_id':'f','expected_version':1,'child_id':child['child_id'],
+            'status':'succeeded','result':'No match','instances':[{'type':'report-reconciliation','value':data}]}, token='s')

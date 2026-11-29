@@ -19,7 +19,7 @@ LIBRARY_READS = {
     "test_cleanup_request": {"preview"},
     "writer_reference_request": {"list", "open_example"},
 }
-MODULE_TOOL_EVENTS = {"schedule_request", *LIBRARY_READS, "task_cache_request", "workspace_view_request", "retriever_operation_request"}
+MODULE_TOOL_EVENTS = {"assignment_context_request", "assignment_validate_request", "schedule_request", *LIBRARY_READS, "task_cache_request", "workspace_view_request", "retriever_operation_request"}
 
 
 def _agent_environment():
@@ -147,9 +147,18 @@ class DesktopWorker:
             return artifact_page(data, media, offset)
         raise CommandError("invalid_cache_artifact", "缓存操作或字段无效")
 
-    def _role_result(self, role, event):
+    def _role_result(self, role, event, *, context=None):
         from hostrun.agent_service import CommandError
         try:
+            if context is not None:
+                if event["type"] == "assignment_context_request":
+                    return context.context(event)
+                if event["type"] == "assignment_validate_request":
+                    from hostrun.role_communication import validate_delivery
+                    validate_delivery("char-main", event.get("instances"))
+                    context.validate(event["instances"])
+                    return {"accepted":True}
+                raise CommandError("role_forbidden", "此指派只能读取绑定的上下文并返回结果")
             return self._role_request(role, event)
         except CommandError as error:
             return {"status":"returned", "error_code":error.code, "message":str(error)}
@@ -561,9 +570,12 @@ class DesktopWorker:
                 task = ('Use voyager_context to return an evidence package for this retrieval.'
                         if voyager_context is not None else 'Read editor_context and return the report JSON.'
                         if editor_context is not None else child['input_text'])
+                bound_context = None
                 if child['role'].startswith('char-'):
-                    from hostrun.role_communication import assignment
-                    task = json.dumps(assignment(task), ensure_ascii=False)
+                    from hostrun.role_communication import assignment, bind_context
+                    envelope = assignment(task)
+                    bound_context = bind_context(self.home, self.service_token, child['role'], envelope)
+                    task = json.dumps(envelope, ensure_ascii=False)
                 argv = embedded_agent.argv(self.home, task, kind='agent',
                     code=Path(self.resolved['code']), session_id=child['session_id'])
                 argv.extend(['--child-role', child['role']])
@@ -586,7 +598,7 @@ class DesktopWorker:
                     try: item = json.loads(line)
                     except ValueError: continue
                     if item.get('type') in MODULE_TOOL_EVENTS:
-                        reply = self._role_result(child['role'], item)
+                        reply = self._role_result(child['role'], item, context=bound_context)
                         child_process.stdin.write(json.dumps({'requestId':item['requestId'], 'result':reply}) + '\n')
                         child_process.stdin.flush()
                         continue
@@ -607,6 +619,10 @@ class DesktopWorker:
                 exit_code = child_process.wait()
                 if exit_code or self.cancelled.is_set() or self._children_cancelled.is_set() or not (output.strip() or instances):
                     raise RuntimeError('Child failed or cancelled')
+                if bound_context is not None:
+                    from hostrun.role_communication import validate_delivery
+                    validate_delivery("char-main", instances)
+                    bound_context.validate(instances)
                 if voyager_context is not None:
                     if not saw_voyager_context:
                         raise RuntimeError('Voyager did not read the bound retrieval')

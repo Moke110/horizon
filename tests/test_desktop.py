@@ -694,3 +694,15 @@ def test_same_original_is_independent_writing_example_for_writer_and_reviewer(tm
         "covered_docs":[source["source_id"]]},token="desktop",origin="agent:sample")
     report = owner.decide("valid","confirm",token="desktop",origin="agent:sample")["results"][0]
     assert report["covered_docs"] == [source["source_id"]]
+
+def test_bound_librarian_cannot_open_other_reports_or_mutate_hpedia(tmp_path):
+    from hostrun.role_communication import bind_context
+    app = worker(tmp_path)
+    app.service_token = 's'
+    context = bind_context(tmp_path, 's', 'char-librarian', {'instances':[
+        {'type':'report-reconciliation-request','value':{'report_id':'r-'+'0'*32}}]})
+    for event in [{'type':'term_request','action':'create'}, {'type':'report_request','action':'open'},
+                  {'type':'writer_reference_request','action':'save'}]:
+        result = app._role_result('char-librarian', event, context=context)
+        assert result['error_code'] == 'role_forbidden'
+    assert app._role_result('char-librarian', {'type':'assignment_context_request'}, context=context)['status'] == 'returned'

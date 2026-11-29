@@ -110,3 +110,7 @@ A search accepts up to five queries. Outcomes retain query order and associate e
 The Librarian's `writer_reference(add_example)` operation takes a title and a task `cache_ref`. Registration copies the bytes and media type into durable library storage. Repeating a successful registration with its original operation ID returns the same example, including after cache cleanup. The public reference identifies only this copy.
 
 All business roles can list examples alongside writing preferences and page through an example with `open_example`. Text uses character offsets and binary content uses byte offsets. Report coverage accepts Archive source IDs only.
+
+## Assigned report comparison
+
+A `report-reconciliation-request` binds a Librarian child to one published Archive report. Its context exposes the verified report original and a read-only snapshot of Hpedia questions and frontiers, paged independently. The owner rejects other business calls for that child. Its `report-reconciliation` return must identify the assigned report. Each match contains the candidate kind and ID, a quotation found in the report's visible text and an answer or progress finding. An empty match set carries the explicit outcome `no_match`. Unavailable report originals fail the assignment. Publication and import do not launch a comparison.
