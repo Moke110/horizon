@@ -1,4 +1,4 @@
-from retriever.academic_providers import EuropePMCProvider
+from information_sources.academic_providers import EuropePMCProvider
 
 def test_corrections_are_returned_with_pagination():
     provider = EuropePMCProvider()
@@ -7,7 +7,7 @@ def test_corrections_are_returned_with_pagination():
     assert page['next_cursor']=='next'
     assert not page['exhausted']
 import urllib.error
-from retriever.academic_providers import ArxivProvider
+from information_sources.academic_providers import ArxivProvider
 
 def test_arxiv_old_identifier_and_error_feed():
     query={'limit':2,'cursor':None}
@@ -58,7 +58,7 @@ def test_success_records_exact_source_request(tmp_path):
 
 
 def test_offset_timestamp_preserves_instant():
-    from retriever.academic_providers import timestamp
+    from information_sources.academic_providers import timestamp
     assert timestamp('2026-01-01T08:00:00+08:00')==timestamp('2026-01-01T00:00:00Z')
 
 
