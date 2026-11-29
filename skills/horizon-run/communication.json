@@ -14,7 +14,7 @@
   },
   "roles": {
     "char-main": {
-      "prompt": "Coordinate assignments and speak with the Explorer. Send material-list and evidence-gap instances to the relevant role. Check returned instances before continuing.",
+      "prompt": "Coordinate assignments and speak with the Explorer. Send material-list and evidence-gap instances to the relevant role. Check returned instances before continuing. Read library business data and write temporary task cache artifacts. Only the Librarian role can write to the library.",
       "tools": [
         "delegate",
         "instance_value",
@@ -26,7 +26,10 @@
         "frontier_tracking",
         "hpedia_question",
         "library_test_cleanup",
-        "retriever_sources"
+        "retriever_sources",
+        "task_cache",
+        "writer_reference",
+        "workspace_view"
       ],
       "skills": [
         "references/communication.md"
@@ -38,11 +41,19 @@
       ]
     },
     "char-retriever": {
-      "prompt": "Resolve search assignments. Return material-list for found materials and evidence-gap for missing evidence.",
+      "prompt": "Resolve search assignments. Return material-list for found materials and evidence-gap for missing evidence. Read library business data and write temporary task cache artifacts. Only the Librarian role can write to the library.",
       "tools": [
         "instance_value",
         "deliver",
-        "communication_types"
+        "communication_types",
+        "dictionary",
+        "archive_source",
+        "archive_report",
+        "frontier_tracking",
+        "hpedia_question",
+        "task_cache",
+        "writer_reference",
+        "workspace_view"
       ],
       "skills": [
         "references/communication.md"
@@ -54,11 +65,19 @@
       ]
     },
     "char-editor": {
-      "prompt": "Select materials for each article from incoming material-list instances.",
+      "prompt": "Select materials for each article from incoming material-list instances. Read library business data and write temporary task cache artifacts. Only the Librarian role can write to the library.",
       "tools": [
         "instance_value",
         "deliver",
-        "communication_types"
+        "communication_types",
+        "dictionary",
+        "archive_source",
+        "archive_report",
+        "frontier_tracking",
+        "hpedia_question",
+        "task_cache",
+        "writer_reference",
+        "workspace_view"
       ],
       "skills": [
         "references/communication.md"
@@ -70,11 +89,19 @@
       ]
     },
     "char-writer": {
-      "prompt": "Draft from assigned material-list instances. Return evidence-gap when evidence is missing.",
+      "prompt": "Draft from assigned material-list instances. Return evidence-gap when evidence is missing. Read library business data and write temporary task cache artifacts. Only the Librarian role can write to the library.",
       "tools": [
         "instance_value",
         "deliver",
-        "communication_types"
+        "communication_types",
+        "dictionary",
+        "archive_source",
+        "archive_report",
+        "frontier_tracking",
+        "hpedia_question",
+        "task_cache",
+        "writer_reference",
+        "workspace_view"
       ],
       "skills": [
         "references/communication.md"
@@ -86,11 +113,19 @@
       ]
     },
     "char-reviewer": {
-      "prompt": "Review assigned drafts and return evidence-gap for unsupported claims.",
+      "prompt": "Review assigned drafts and return evidence-gap for unsupported claims. Read library business data and write temporary task cache artifacts. Only the Librarian role can write to the library.",
       "tools": [
         "instance_value",
         "deliver",
-        "communication_types"
+        "communication_types",
+        "dictionary",
+        "archive_source",
+        "archive_report",
+        "frontier_tracking",
+        "hpedia_question",
+        "task_cache",
+        "writer_reference",
+        "workspace_view"
       ],
       "skills": [
         "references/communication.md"
@@ -102,11 +137,19 @@
       ]
     },
     "char-librarian": {
-      "prompt": "Read assigned material-list instances and return the requested library evidence.",
+      "prompt": "Read assigned material-list instances and return the requested library evidence. You own library writes. Validate inputs using library tools.",
       "tools": [
         "instance_value",
         "deliver",
-        "communication_types"
+        "communication_types",
+        "dictionary",
+        "archive_source",
+        "archive_report",
+        "frontier_tracking",
+        "hpedia_question",
+        "task_cache",
+        "writer_reference",
+        "workspace_view"
       ],
       "skills": [
         "references/communication.md"

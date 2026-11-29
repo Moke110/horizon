@@ -249,7 +249,8 @@ def test_child_role_exposes_only_bounded_tools(tmp_path):
                                   text=True, encoding='utf-8', timeout=45)
             assert (proc.returncode == 0) == expect_success
             names = {tool['function']['name'] for tool in requests[-1]['tools']}
-            assert names == {'instance_value', 'deliver', 'communication_types'}
+            assert names == {'instance_value', 'deliver', 'communication_types', 'dictionary', 'archive_source',
+                             'archive_report', 'frontier_tracking', 'hpedia_question', 'writer_reference', 'task_cache', 'workspace_view'}
             if not expect_success:
                 assert 'Required structured delivery missing' in proc.stdout
 

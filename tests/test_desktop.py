@@ -580,3 +580,51 @@ def test_desktop_turn_exposes_retriever_catalog_without_configuration(tmp_path, 
     sources = {source["id"]: source for source in json.loads(raw)}
     assert sources["openalex"] == {"id": "openalex", "name": "OpenAlex", "enabled": True}
     assert all(set(source) == {"id", "name", "enabled"} for source in sources.values())
+
+@pytest.mark.parametrize("role", ["char-main","char-writer","char-reviewer","char-retriever","char-editor","char-librarian"])
+def test_role_library_permissions_are_bound_by_owner(tmp_path, role):
+    from hostrun.agent_service import CommandError
+    app = worker(tmp_path)
+    app.service_token = "s"
+    app.task_id = "test"
+    for request in ("term_request","source_request","report_request","writer_reference_request"):
+        assert app._role_request(role, {"type":request,"action":"list"}) is not None
+        event = {"type":request,"role":"char-librarian","action":"create","fields":{},"requestId":"test"}
+        with pytest.raises(CommandError) as denied:
+            app._role_request(role, event)
+        assert (denied.value.code == "role_forbidden") == (role != "char-librarian")
+    ref = app._role_request(role, {"type":"task_cache_request","action":"write","text":"draft","mediaType":"text/plain",
+                                  "requestId":"write"})["cache_ref"]
+    assert app._role_request(role, {"type":"task_cache_request","action":"read","cacheRef":ref})["text"] == "draft"
+
+def test_replaying_cache_clear_keeps_new_work(tmp_path):
+    app = worker(tmp_path)
+    reset = {"type":"task_cache_request", "action":"clear", "requestId":"clear-once"}
+    assert app._role_request("char-main", reset) == {"cleared":0}
+    ref = app._role_request("char-writer", {"type":"task_cache_request", "action":"write","requestId":"later",
+                            "text":"new draft","mediaType":"text/plain"})["cache_ref"]
+    assert app._role_request("char-main", reset) == {"cleared":0}
+    assert app._role_request("char-editor", {"type":"task_cache_request","action":"read","cacheRef":ref})["text"] == "new draft"
+
+def test_librarian_writes_each_module_and_reviewers_read_results(tmp_path):
+    from hostrun.knowledge_cards import KnowledgeCardService
+    from hostrun.librarian import Librarian
+    app = worker(tmp_path)
+    app.service_token, app.task_id = "desktop", "role-test"
+    owner = Librarian(KnowledgeCardService(tmp_path,token=app.service_token), token=app.service_token)
+    def call(role, kind, action, **args):
+        return app._role_request(role, {"type":kind, "action":action, **args})
+
+    ref = call("char-retriever", "task_cache_request", "write", mediaType="text/html",
+               text="<p>Shared source</p>", requestId="temporary")["cache_ref"]
+    for kind, key, fields in [
+        ("term_request", "term", {"title":"Sample term", "content":"Definition"}),
+        ("source_request", "source", {"title":"Sample source", "summary":"Summary", "cache_ref":ref}),
+    ]:
+        assert call("char-librarian", kind, "create", requestId=key, fields=fields)["status"] == "pending"
+        owner.decide(key, "confirm", token=app.service_token, origin="agent:role-test")
+        assert len(call("char-reviewer", kind, "list")) == 1
+    call("char-librarian", "writer_reference_request", "save", requestId="pref",
+         fields={"key":"length","value":"concise","expected_version":0})
+    result = call("char-reviewer", "writer_reference_request", "list")
+    assert result["preferences"][0]["value"] == "concise"
