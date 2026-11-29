@@ -140,7 +140,7 @@ class DesktopWorker:
             return cache.clear(operation_id=event.get("requestId"))
         if action == "write" and isinstance(event.get("text"), str):
             return cache.put(event["text"].encode("utf-8"), event.get("mediaType"),
-                             operation_id=event.get("requestId"))
+                             operation_id=event.get("requestId"), file_backed=True)
         if action == "read":
             data, media = cache.read(event.get("cacheRef"))
             offset = event.get("offset", 0)
@@ -281,16 +281,18 @@ class DesktopWorker:
         request_id = event.get("requestId")
         if not isinstance(fields, dict) or not isinstance(request_id, str) or not 1 <= len(request_id) <= 256:
             raise CommandError("invalid_command", "需要有效的资料库来源变更")
-        development_action = "create" if operation == "import" else operation
-        command = {**self._development_fields(event, development_action, fields), "operation_id": request_id}
-        if operation == "create" and "cache_ref" in command:
+        command = {**self._development_fields(event, operation, fields), "operation_id": request_id}
+        if operation == "create":
             from cache.task_cache import TaskCache
-            data, media_type = TaskCache(self.home).read(command.pop("cache_ref"))
-            command["source_files"] = [librarian.cache_source(data, media_type, token=token)["file_id"]]
-        if source_id:
-            command["source_id"] = source_id
-        action = "register" if operation == "create" else operation
-        card = librarian.request_source(action, command, token=token, origin="agent:" + self.task_id)
+            path = command.pop("file_path", None)
+            card = librarian.request_document_file(path, command, token=token,
+                                                   origin="agent:" + self.task_id, shared_cache=TaskCache(self.home))
+        elif operation in ("restore", "update", "delete"):
+            if source_id:
+                command["source_id"] = source_id
+            card = librarian.request_source(operation, command, token=token, origin="agent:" + self.task_id)
+        else:
+            raise CommandError("invalid_command", "未知的文档变更操作")
         self.events.put(("term_confirmation_changed", self.task_id))
         return card
 

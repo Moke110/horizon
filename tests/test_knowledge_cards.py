@@ -1,3 +1,4 @@
+from legacy_materials import seed_pasted, bound_references, seed_removed
 """Focused public-behavior tests for K2: manual Knowledge Cards and known state.
 
 The seam under test is KnowledgeCardService (public application service) and the
@@ -125,15 +126,14 @@ def test_source_requires_a_verified_snapshot_and_matching_excerpt(tmp_path, monk
     assert claimed["status"] == "active"
 
 
-def test_card_reference_is_reported_in_material_deletion_impact(tmp_path, monkeypatch):
+def test_card_preserves_its_reference_to_a_previously_removed_material(tmp_path, monkeypatch):
     service = KnowledgeCardService(tmp_path, token="s")
     material, citation = captured_source(service.materials, monkeypatch)
     card = service.create(card_command(sources=[citation]), token="s")
-    service.materials.archive_material(material["material_id"], token="s")
-    impact = service.materials.deletion_impact(material["material_id"], token="s")
-    assert len(impact["references"]) == 1
-    assert impact["references"][0]["owner_id"].startswith(f"card:{card['card_id']}:")
-    service.materials.delete_material(material["material_id"], impact["confirmation"], token="s")
+    refs = bound_references(service.materials, material["material_id"])
+    assert len(refs) == 1
+    assert refs[0]["owner_id"].startswith(f"card:{card['card_id']}:")
+    seed_removed(service.materials, material["material_id"])
     current = service.query(token="s", card_ids=[card["card_id"]])[0]
     assert current["version"] == card["version"]
     assert current["sources"] == [{**card["sources"][0], "status": "removed"}]
@@ -192,7 +192,7 @@ def test_edit_persists_fields_and_recomputes_evidence(tmp_path, monkeypatch):
     assert summary["source_pending"] is False
     assert summary["questionable"] is True
 
-    local = service.materials.register_text({
+    local = seed_pasted(service.materials,{
         "schema_version": 1, "operation_id": "material",
         "title": "笔记", "text": "组会讨论记录", "source_label": "手录资料",
     }, token="s")

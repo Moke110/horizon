@@ -136,7 +136,7 @@ select{font:inherit;background:var(--field-rest);color:var(--text-2);border:1px 
   outline: 2px solid var(--control-focus);
   outline-offset: -2px;
 }
-.compose-footer{ flex-wrap: wrap; margin-top: 8px; }
+.compose-footer{ justify-content: flex-end; flex-wrap: wrap; margin-top: 8px; }
 .compose-footer select { min-width: 0; max-width: min(260px, 100%); }
 .shell > main > header { flex-wrap: wrap; height: auto; min-height: 60px; gap: 8px; padding-block: 8px; }
 .shell > main > header button { margin-left: 0; }
@@ -268,11 +268,16 @@ select{font:inherit;background:var(--field-rest);color:var(--text-2);border:1px 
 .hpedia-reference-picker select { margin-left: 6px; max-width: 100%; }
 .hpedia-text { white-space: pre-wrap; overflow-wrap: anywhere; }
 .hpedia-term-link { color: var(--text-2); text-decoration: underline; padding: 0 2px; }
-.archive-sources { padding: 20px 30px; border-bottom: 1px solid var(--border-visible); }
-.archive-sources ul { list-style: none; padding: 0; }
-.archive-sources li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; }
-.archive-sources form { display: grid; gap: 8px; max-width: 620px; }
-.archive-sources, .materials-file-list { flex: 0 0 auto; }
+.library-panel { min-height: 0; overflow: auto; }
+.library-search { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 18px; }
+.library-search label { display: inline-flex; flex: none; align-items: center; gap: 8px; white-space: nowrap; }
+.library-search select.gui-select { display: flex; align-items: center; width: auto; gap: 8px; }
+.confirmation-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.library-search input { flex: 1 1 12rem; min-width: 0; }
+.library-intake { display: grid; gap: 8px; max-width: 36rem; padding: 12px 18px; }
+.library-intake label { display: grid; gap: 4px; }
+.library-intake > div { display: flex; gap: 8px; }
+.library-empty { margin: 8px 18px; }
 
 .bulletin-icon { position: relative; display: inline-block; width: 18px; height: 16px; }
 .bulletin-icon::before { content: ""; position: absolute; inset: 5px 2px 2px 1px; border: 1px solid currentColor; border-radius: 1px; }
@@ -447,7 +452,7 @@ label.gui-checkbox {
 .composer .compose-footer select { background-color: var(--border-none); border: 0; }
 .composer .compose-footer option{ color:var(--text-2); background-color:var(--field-rest); }
 
-.compose-footer button[aria-label="刷新模型列表"] { display: inline-grid; place-items: center; padding: 0; }
+
 
 /* Shared action buttons, including icon-only controls. */
 .shell button.gui-button-standard { background:var(--action-rest); color:var(--text-2); }
@@ -534,7 +539,7 @@ button {
   height: auto !important;
   max-height: none !important;
 }
-.compose-footer button:is(.send,[aria-label="刷新模型列表"]) { width: var(--button-height); }
+.compose-footer button.send { width: var(--button-height); }
 
 .disclosure-indicator::after,
 .gui-select:not([multiple])::picker-icon,
@@ -599,7 +604,7 @@ button[popovertarget]::after { margin-inline-start: 8px; }
 .bulletin-panel .dictionary-filter-row .term-picker { grid-column: 1 / -1; }
 .bulletin-panel .frontier-tracking { margin: 8px 18px; }
 
-.bulletin-panel .dictionary-search :is(input[type=search],select.gui-select,.term-field) { box-sizing: border-box; height: 38px; min-height: 38px; }
+.bulletin-panel .dictionary-search :is(input[type=search],select.gui-select,.term-field) { box-sizing: border-box; height: var(--button-height); min-height: var(--button-height); }
 .bulletin-panel .dictionary-search select.gui-select { display: flex; align-items: center; justify-content: space-between; min-width: 0; }
 .bulletin-panel .dictionary-search select.gui-select::picker-icon { margin-inline-start: auto; }
 .bulletin-panel .dictionary-search .term-field { height: auto; }
@@ -617,10 +622,7 @@ button[popovertarget]::after { margin-inline-start: 8px; }
 .frontier-tracking .module-card-container { margin-inline: 0; }
 
 .shell > aside button.settings {
-  height: 48px !important;
-  min-height: 48px !important;
-  max-height: 48px !important;
-  flex: 0 0 48px;
+  flex: 0 0 var(--button-height);
   align-items: center;
 }
 
@@ -645,7 +647,7 @@ body, .shell main {background:var(--surface-0);color:var(--text-1)}
 .shell aside input,.shell aside select {background:var(--surface-0);color:var(--text-2)}
 .shell :is(button,input,select,textarea):focus-visible {outline:2px solid var(--theme);outline-offset:1px;box-shadow:0 0 0 1px var(--on-theme)}
 
-.shell button.gui-button-primary,.shell .new {background:var(--theme);color:var(--on-theme);border-color:var(--theme)}
+.shell button.gui-button-primary {background:var(--theme);color:var(--on-theme);border-color:var(--theme)}
 
 .shell button.gui-button-primary:disabled {background:var(--surface-1);color:var(--text-1);opacity:.65}
 .shell .nav button[aria-current],#horizon-options button:hover {background:var(--pressed)}
@@ -697,3 +699,29 @@ dialog.modal {position:fixed;inset:0;margin:auto;color:var(--text-1)}
 .shell .suggestions button.gui-button {color:var(--text-1)}
 .shell section[aria-label="飞书适配器"] .gui-text {background:var(--field-rest);color:var(--text-2);border-color:var(--border-visible)}
 .shell section[aria-label="飞书适配器"] .gui-text:enabled:is(:hover,:focus-visible) {background:var(--field-active)}
+
+/* Workspace navigation and conversation tabs share a borderless surface. */
+#workspace-navigation :is(button, input, select), .shell .window-bar .navigation-toggle, .shell .tabs button.gui-button {
+  border: 0;
+  background: var(--surface-1);
+  color: var(--text-2);
+}
+.shell .tabs button.gui-button { background: var(--surface-0); }
+#workspace-navigation :is(button,input,select):is(:enabled:hover,:active,[aria-current=true],[aria-pressed=true]),
+.shell .window-bar button.navigation-toggle:enabled:hover, .shell .tabs button.gui-button:is(:hover,.active) { background: var(--action-active); }
+
+.shell :is(input.gui-text, select:not([multiple]):not([size])) {
+  height: var(--button-height);
+  padding-block: 0;
+}
+.shell .composer:has(textarea:focus), .shell .term-field:has(input:focus) {
+  outline: 2px solid var(--theme);
+  outline-offset: 1px;
+}
+.shell .composer textarea:focus, .shell .term-field input.gui-text:focus {
+  outline: none;
+  box-shadow: none;
+}
+
+.shell .term-field input.gui-text { height: calc(var(--button-height) - 2px); }
+.shell .workzone .dictionary-search .term-field input.gui-text { border: 0; background: none; }

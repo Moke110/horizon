@@ -3,6 +3,7 @@
 import hashlib
 import os
 import re
+import stat
 import tempfile
 import uuid
 from http.client import HTTPException
@@ -67,6 +68,33 @@ class ArchiveDocuments:
             db.execute("INSERT OR IGNORE INTO library_source_cache VALUES(?,?)", (file_id, data))
         return {"file_id": file_id, "sha256": digest, "media_type": media_type, "byte_length": len(data)}
 
+    def cache_local_file(self, file_path, *, expected_hash=None):
+        if not isinstance(file_path, (str, Path)) or not str(file_path).strip():
+            raise CommandError("invalid_document", "需要可读取的本地原件")
+        path = Path(file_path)
+        if not path.is_absolute() or str(path).startswith(("//", "\\\\")):
+            raise CommandError("invalid_document", "需要本地文件的绝对路径")
+        suffix = path.suffix[1:].lower()
+        extension = {"htm": "html", "jpeg": "jpg", "tif": "tiff"}.get(suffix, suffix)
+        media_type = MEDIA_TYPES.get(extension)
+        if not media_type:
+            raise CommandError("invalid_document", "请选择支持的 PDF、图片或 HTML 源文件")
+        try:
+            if not path.is_file():
+                raise OSError("not a regular file")
+            with path.open("rb") as source:
+                info = os.fstat(source.fileno())
+                if not stat.S_ISREG(info.st_mode) or not 0 < info.st_size <= MAX_SOURCE_BYTES:
+                    raise OSError("invalid source size")
+                data = source.read(MAX_SOURCE_BYTES + 1)
+                if len(data) != info.st_size:
+                    raise OSError("source size changed")
+        except (OSError, ValueError) as error:
+            raise CommandError("invalid_document", "原件不可读取或超过 10 MiB，请重新选择") from error
+        if expected_hash is not None and hashlib.sha256(data).hexdigest() != expected_hash:
+            raise CommandError("invalid_document", "原件已变更，请重新选择")
+        return self.cache_original(data, media_type)
+
     def download(self, url):
         return self.cache_original(*fetch_original(url))
 
@@ -97,20 +125,6 @@ class ArchiveDocuments:
         if publish:
             self.publish(path, original, digest)
         return {**record, **new_test_tags(command)}
-
-    def prepare_import(self, command):
-        fields = command.get("document")
-        if not isinstance(fields, dict) or set(command) - {"operation_id", "document", "test_data"}:
-            raise CommandError("invalid_document", "导入需要已有的文档条目")
-        source_id = fields.get("source_id")
-        digest = fields.get("sha256")
-        if (not isinstance(source_id, str) or not DOCUMENT_ID.fullmatch(source_id)
-                or not isinstance(digest, str) or not SHA256.fullmatch(digest)):
-            raise CommandError("invalid_document", "导入需要既有的文档 ID 和 SHA-256")
-        media_type = fields.get("media_type")
-        if media_type is not None and (not isinstance(media_type, str) or media_type not in EXTENSIONS):
-            raise CommandError("invalid_document", "不支持的源文档格式")
-        return {**self._record(fields, source_id, digest, media_type, None), **new_test_tags(command)}
 
     def restore(self, db, command, record, *, publish):
         if set(command) - {"operation_id", "source_id", "expected_version", "file_id"}:

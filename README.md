@@ -55,7 +55,11 @@ On first launch, the bundled Electron runtime is copied to `%LOCALAPPDATA%/Horiz
 
 Open Automatic tasks to create, edit, pause or resume a plan. Supply an explicit task scope and interval; these development scopes are separate from Knowledge Base Frontiers. The default execution limits are two main tasks and four child agents, adjustable in the same panel. Work from one plan runs serially, and paused work blocks that plan until continued or abandoned. Missed triggers merge into one run; declared execution coverage is retained across restarts. It is not proof of source retrieval. Missing or invalid coverage declarations hold the run for review; abandon that run to pause the plan without advancing its covered range.
 
+To add a local document, open **资料库 → 添加资料** and choose a PDF, image or HTML file up to 10 MiB. Edit the suggested filename title, enter a summary and optionally add a citation. Submit the form, then confirm the Library request. Open the resulting document card to read the original.
+
 Ask the Agent in a conversation to research and write a report. Confirm the selected originals through the Librarian. For each article, Editor selects materials, Writer drafts the HTML and Reviewer checks the draft. The main agent requests publication through Librarian with the document IDs the report covers. Confirm publication in the originating conversation. Open published reports from **资料库 → 报道** to read the original HTML, covered documents and current assessment.
+
+For an older workspace, `python -m library.archive.retire_pasted --home "<data directory>"` previews legacy text-only records eligible for cleanup. Add `--apply` to remove the listed database records. Each run checks their original registration and reference history.
 
 To correct an Archive report, open its detail and start a separate task. Confirm the new report before the old original is retired. The replacement has its own ID and names the old report. Earlier references to the retired ID show **报道已删除**. A credibility reassessment records its evidence and reason separately from the report content.
 
@@ -63,16 +67,6 @@ For a scheduled research run, name the question and any required sources in the 
 
 
 The Trace tab is currently empty. A completed response or rewrite does not authorize sending. When a delivery channel is configured, explicitly prepare and send a completed result. Uncertain delivery requires a lookup first; sending again requires acknowledging the risk of duplicate delivery. An unconfigured channel shows its status and does not send.
-
-Open **Materials** to paste text, give it a title and source label, and register it offline without model credentials. Select a saved material to read its exact original text and source identity, receipt time, SHA-256 and extraction version. Generated summaries appear separately; registration does not generate one or contact a remote service. Originals remain available independently of conversations.
-
-In **Materials**, choose **导入 PDF** to import a local PDF up to 10 MiB. Select a page number to compare extracted text against the original page, especially for columns, tables and equations. When text is unavailable you can supply it yourself or abandon the request.
-
-In **Materials**, enter a public HTTPS URL and select **获取网页正文**. The saved material shows the source link, acquisition time and numbered paragraphs from the saved snapshot. You can reopen it offline. An access failure keeps the link and reason available for review.
-
-Use **归档资料** to move a material into **已归档资料** while retaining its snapshots and citations. Before permanent deletion, review the references and retrievals listed under **查看永久删除影响**, then confirm. **回收无引用快照** reclaims blobs that are no longer used by any surviving version or citation.
-
-For a page that renders its public article with JavaScript, select **使用浏览器渲染公开动态页** before capture. Prepare its verified Chromium runtime once with `.\.venv\Scripts\python.exe -m scripts.prepare_browser --out runtime/browser`.
 
 ### Desktop development
 

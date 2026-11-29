@@ -104,6 +104,33 @@ class Librarian:
         self.library.authorize(token)
         return self.library.archive.documents.cache_original(original, media_type)
 
+    def request_document_file(self, file_path, metadata, *, token, origin, expected_hash=None, shared_cache=None):
+        """Review an original selected by the GUI or supplied by a permitted role."""
+        self.library.authorize(token)
+        if not isinstance(metadata, dict) or set(metadata) - {"operation_id", "title", "summary", "citation", "test_data"}:
+            raise CommandError("invalid_document", "需要有效的文档信息")
+        handoff = None
+        request_id = metadata.get("operation_id")
+        if shared_cache is not None:
+            handoff = json.dumps({"file_path": file_path, "metadata": metadata}, sort_keys=True)
+            with self.library.connect() as db:
+                self._expire(db, self.clock())
+                row = db.execute("SELECT origin,request,result FROM librarian_term_requests WHERE id=?",
+                                 (request_id,)).fetchone()
+                if row:
+                    prior = json.loads(row[1])
+                    if row[0] != origin:
+                        raise CommandError("operation_conflict", "确认请求标识已使用")
+                    if isinstance(prior, dict) and "handoff" in prior:
+                        if prior["handoff"] != handoff:
+                            raise CommandError("operation_conflict", "确认请求标识已使用")
+                        return json.loads(row[2])
+            file_path, expected_hash = shared_cache.original_for_handoff(file_path)
+        cached = self.library.archive.documents.cache_local_file(file_path, expected_hash=expected_hash)
+        command = {**metadata, "source_files": [cached["file_id"]]}
+        return self._request_batch(request_id, [("register", command)], token=token, origin=origin,
+                                   entity="source", handoff=handoff)
+
     def download_source(self, url, *, token):
         self.library.authorize(token)
         if not isinstance(url, str):
@@ -111,10 +138,10 @@ class Librarian:
         return self.library.archive.documents.download(url)
 
     def request_source(self, action, command, *, token, origin):
-        if action not in ("create", "register", "import", "restore", "update", "delete") or not isinstance(command, dict):
+        if action not in ("restore", "update", "delete") or not isinstance(command, dict):
             raise CommandError("invalid_command", "需要有效的资料库来源变更")
-        return self.request_batch(command.get("operation_id"), [(action, command)],
-                                  token=token, origin=origin, entity="source")
+        return self._request_batch(command.get("operation_id"), [(action, command)],
+                                   token=token, origin=origin, entity="source")
 
     def stage_report(self, html, *, token, origin):
         self.library.authorize(token)
@@ -312,6 +339,11 @@ class Librarian:
             return hpedia_transfer.decide(db, self, request_id, choices, origin, token)
 
     def request_batch(self, request_id, changes, *, token, origin, entity="term"):
+        if entity == "source":
+            raise CommandError("invalid_command", "请通过文档工具提交来源变更")
+        return self._request_batch(request_id, changes, token=token, origin=origin, entity=entity)
+
+    def _request_batch(self, request_id, changes, *, token, origin, entity, handoff=None):
         self.library.authorize(token)
         if not isinstance(origin, str) or not origin or not isinstance(request_id, str) \
                 or not request_id.strip() or not isinstance(changes, (list, tuple)) \
@@ -319,7 +351,7 @@ class Librarian:
             raise CommandError("invalid_command", "确认请求需要来源、标识和 1 至 100 项变更")
         actions = {"term": ("create", "update", "archive", "delete"),
                    "question": ("create", "update", "delete"),
-                   "source": ("create", "register", "import", "restore", "update", "delete"),
+                   "source": ("register", "restore", "update", "delete"),
                    "report": ("create", "import", "assess", "replace"),
                    "frontier": ("create", "update", "delete"),
                    "progress": ("create", "update", "delete")}.get(entity, ())
@@ -334,8 +366,11 @@ class Librarian:
             ):
                 raise CommandError("invalid_command", "只有 Agent 新建的测试条目可以标记为测试")
         normalized = [list(change) for change in changes]
-        encoded = json.dumps({"entity": entity, "changes": normalized} if entity != "term"
-                             else normalized, sort_keys=True)
+        payload = {"entity": entity, "changes": normalized} if entity != "term" else normalized
+        legacy_encoded = json.dumps(payload, sort_keys=True)
+        if handoff is not None:
+            payload["handoff"] = handoff
+        encoded = json.dumps(payload, sort_keys=True) if handoff is not None else legacy_encoded
         with self.library.connect() as db:
             db.execute("BEGIN IMMEDIATE")
             now = self.clock()
@@ -343,7 +378,10 @@ class Librarian:
             row = db.execute("SELECT origin,request,result FROM librarian_term_requests WHERE id=?",
                              (request_id,)).fetchone()
             if row:
-                if row[:2] != (origin, encoded):
+                if handoff is not None and row[:2] == (origin, legacy_encoded):
+                    # An earlier build kept only the checked digest. Upgrade its receipt after validation.
+                    db.execute("UPDATE librarian_term_requests SET request=? WHERE id=?", (encoded, request_id))
+                elif row[:2] != (origin, encoded):
                     raise CommandError("operation_conflict", "确认请求标识已使用")
                 return json.loads(row[2])
             if entity in ("source", "progress", "report"):

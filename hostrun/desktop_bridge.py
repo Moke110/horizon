@@ -44,12 +44,6 @@ def task_snapshot(service, selected_task_id, *, token):
 
 def material_command(materials, command, *, token):
     """Route authenticated desktop material actions through the library material store."""
-    if command.get('action') == 'materials_register':
-        value=materials.register_text({k:v for k,v in command.items() if k!='action'},token=token)
-        return materials.get_package(value['material_id'],token=token)
-    if command.get('action') == 'materials_pdf_register':
-        value = materials.register_pdf({k:v for k,v in command.items() if k != 'action'}, token=token)
-        return materials.get_package(value['material_id'], token=token)
     if command.get('action') == 'materials_pdf_resolve':
         decision = {key:value for key,value in command.items() if key != 'decision'}
         decision['action'] = command.get('decision')
@@ -57,17 +51,6 @@ def material_command(materials, command, *, token):
         return materials.get_package(value['material_id'], token=token)
     if command.get('action') == 'materials_open':
         return materials.get_package(command.get('material_id'), token=token, task_id=command.get('task_id'))
-    if command.get('action') == 'materials_archive':
-        value = materials.archive_material(command.get('material_id'), token=token)
-        return materials.get_package(value['material_id'], token=token)
-    if command.get('action') == 'materials_archive_list':
-        return materials.list_summaries(archived=True, token=token)
-    if command.get('action') == 'materials_delete_impact':
-        return materials.deletion_impact(command.get('material_id'), token=token)
-    if command.get('action') == 'materials_delete':
-        return materials.delete_material(command.get('material_id'), command.get('confirmation'), token=token)
-    if command.get('action') == 'materials_collect_orphans':
-        return materials.collect_orphan_snapshots(token=token)
     raise CommandError('invalid_command','Unknown materials action')
 
 
@@ -291,7 +274,6 @@ def serve(resolved):
     librarian = Librarian(knowledge_cards, token=token, frontiers=frontier)
     knowledge_themes = KnowledgeThemeService(service.home,token=token,cards=librarian,materials=materials,on_change=lambda event:app.events.put(('theme_changed',event['theme_id'])))
     knowledge_workbench = KnowledgeWorkbenchService(service.home,token=token,cards=librarian,themes=knowledge_themes,frontiers=frontier)
-    web_jobs = {}
     from hostrun.context_versions import query_versions
     app.version_provider = query_versions
     from automation.schedule_runtime import ScheduleRuntime
@@ -369,7 +351,7 @@ def serve(resolved):
     def state():
         with dispatch_lock:
             facts = embedded_agent.runtime(app.home, code=code)
-            emit('state', {'chats': chats, 'current': current, 'busy': app.busy,'web_jobs':list(web_jobs),'materials':materials.list_summaries(token=token,include_version=True),'frontiers':librarian.list_frontiers(token=token),'cards':librarian.list(token=token),'questions':librarian.list_questions(token=token),'bulletin_links':librarian.bulletin_links(token=token),'themes':knowledge_themes.list(token=token),
+            emit('state', {'chats': chats, 'current': current, 'busy': app.busy,'materials':materials.list_summaries(token=token,include_version=True),'frontiers':librarian.list_frontiers(token=token),'cards':librarian.list(token=token),'questions':librarian.list_questions(token=token),'bulletin_links':librarian.bulletin_links(token=token),'themes':knowledge_themes.list(token=token),
                             'term_confirmations':librarian.confirmations(token=token,origin='agent:'+chats[current]['task_id']) if chats else [],
                             'migration_reviews':librarian.migration_reviews(token=token),
                             'hpedia_deleted':librarian.deleted_entries(token=token),
@@ -379,21 +361,6 @@ def serve(resolved):
                                 for card in librarian.confirmations(token=token,origin=origin)
                                 if card['status']=='pending'],
                            'deliveries':deliveries.list(chats[current]['task_id'],token=token) if chats else [], 'delivery_enabled':deliveries.channel is not None, 'schedules':service.list_schedules(token=token), 'schedule_limits':agent_scheduling.get_limits(service,token=token), 'configuring': configuring.is_set(), 'model': facts['model'], 'provider': facts['provider'], 'configured': facts['configured'], 'models': facts.get('models', []), 'providers': providers(), 'turns': service.list_turns(chats[current]['task_id'], token=token) if chats else [], 'children': service.list_children(chats[current]['task_id'], token=token) if chats else []})
-    def capture_web(command, cancelled):
-        try:
-            result = materials.register_web(command,token=token,cancel=cancelled)
-            with dispatch_lock:
-                if not cancelled.is_set() and not exiting.is_set():
-                    package = materials.get_package(result['material_id'],token=token)
-                    emit('private_pdf',None)
-                    emit('web_material',package)
-        except Exception:
-            if not cancelled.is_set():emit('notice','网页获取失败，请检查原链接')
-        finally:
-            with dispatch_lock:
-                web_jobs.pop(command['operation_id'],None)
-                if not exiting.is_set():state()
-
     def start_turn(turn):
         nonlocal current, response
         refresh_chats()
@@ -485,20 +452,6 @@ def serve(resolved):
                         emit('editor_preferences', {'task_id': task_id, **preferences.list(token=token, task_id=task_id)})
                         emit('report_view', reports.get(cmd.get('report_id'), task_id,
                                                         version=cmd.get('version'), token=token))
-                    elif action=='materials_web':
-                        if exiting.is_set() or web_jobs:
-                            raise CommandError('web_busy','已有网页正在获取')
-                        command={k:v for k,v in cmd.items() if k!='action'}
-                        operation=command.get('operation_id')
-                        if not isinstance(operation,str) or not operation:
-                            raise CommandError('invalid_command','缺少网页获取标识')
-                        cancel=threading.Event()
-                        web_jobs[operation]=cancel
-                        threading.Thread(target=capture_web,args=(command,cancel),daemon=True).start()
-                        state()
-                    elif action=='materials_web_cancel':
-                        cancel=web_jobs.get(cmd.get('operation_id'))
-                        if cancel:cancel.set()
                     elif action in ('retriever_sources', 'retriever_configure', 'retriever_toggle',
                                     'retriever_test', 'retriever_refresh', 'retriever_tavily_budget', 'retriever_trust'):
                         from information_sources.connection import refresh_sources, test_connection
@@ -606,17 +559,22 @@ def serve(resolved):
                         if kind == 'question_confirmation':
                             show_librarian_return(data)
                             state()
-                    elif action in ('source_create', 'source_register_file', 'source_import', 'source_restore_file',
+                    elif action in ('source_register_file', 'source_restore_file',
                                     'source_update', 'source_delete', 'source_confirm'):
                         if exiting.is_set():raise CommandError('exiting','Desktop is exiting')
                         if action == 'source_confirm':
                             receipt = librarian.decide(cmd.get('operation_id'), cmd.get('choice'),
                                                        token=token, origin='gui', expected_entity='source')
                             show_librarian_return(receipt)
+                        elif action == 'source_register_file':
+                            librarian.request_document_file(cmd.get('path'), {
+                                'operation_id':cmd.get('operation_id'), 'title':cmd.get('title'),
+                                'summary':cmd.get('summary'), 'citation':cmd.get('citation'),
+                            }, token=token, origin='gui', expected_hash=cmd.get('sha256'))
                         else:
                             payload = {k:v for k,v in cmd.items() if k!='action'}
                             operation = action.removeprefix('source_')
-                            if action in ('source_register_file', 'source_restore_file'):
+                            if action == 'source_restore_file':
                                 import base64
                                 encoded = payload.pop('original_base64', None)
                                 if not isinstance(encoded, str) or len(encoded) > 14 * 1024 * 1024:
@@ -626,14 +584,8 @@ def serve(resolved):
                                 except ValueError as error:
                                     raise CommandError('invalid_document', '需要一份有效的源文件') from error
                                 cached = librarian.cache_source(original, payload.pop('media_type', None), token=token)
-                                if action == 'source_restore_file':
-                                    operation = 'restore'
-                                    payload['file_id'] = cached['file_id']
-                                else:
-                                    operation = 'register'
-                                    payload['source_files'] = [cached['file_id']]
-                            elif action == 'source_create':
-                                operation = 'register'
+                                operation = 'restore'
+                                payload['file_id'] = cached['file_id']
                             librarian.request_source(operation, payload, token=token, origin='gui')
                         state()
                     elif action == 'archive_report_open':
@@ -703,22 +655,7 @@ def serve(resolved):
                             {'card': knowledge_cards, 'theme': knowledge_themes,
                              'frontier': frontier}, cmd, token=token)
                         emit(kind,data)
-                    elif action in ('materials_archive_list','materials_delete_impact','materials_delete','materials_collect_orphans'):
-                        if exiting.is_set():raise CommandError('exiting','Desktop is exiting')
-                        result = material_command(materials, cmd, token=token)
-                        if action == 'materials_archive_list':
-                            emit('material_archive_list', result)
-                        elif action == 'materials_delete_impact':
-                            emit('material_deletion_impact', result)
-                        elif action == 'materials_delete':
-                            emit('private_pdf', None)
-                            emit('material_package', None)
-                            emit('material_archive_list', materials.list_summaries(archived=True, token=token))
-                            emit('notice', '资料已永久删除')
-                        else:
-                            emit('notice', f"已整理 {len(result['removed'])} 个无引用快照")
-                    elif action in ('materials_register','materials_open','materials_pdf_register','materials_pdf_resolve',
-                                    'materials_archive'):
+                    elif action in ('materials_open','materials_pdf_resolve'):
                         if exiting.is_set():raise CommandError('exiting','Desktop is exiting')
                         package = material_command(materials,cmd,token=token)
                         if package.get('pdf'):
@@ -728,8 +665,6 @@ def serve(resolved):
                         else:
                             emit('private_pdf', None)
                         emit('material_package', package)
-                        if action == 'materials_archive':
-                            emit('material_archive_list', materials.list_summaries(archived=True, token=token))
                     elif action == 'schedule_command':
                         schedule_request = cmd['command']
                         service.schedule_command(schedule_request,token=token)
@@ -741,7 +676,6 @@ def serve(resolved):
                         report = export_report(service.home, code=code, tasks=service.list_turns(token=token))
                         emit('notice', '诊断报告已导出：' + str(report))
                     elif action == 'exit':
-                        for cancel in web_jobs.values():cancel.set()
                         exiting.set()
                         lark_adapter.stop()
                         scheduler.stopped=True
@@ -798,12 +732,15 @@ def serve(resolved):
                     details = getattr(exc, 'details', None)
                     if details is not None:
                         error['details'] = details
-                    emit('command_error', error)
-                    emit('notice', str(exc))
+                    if cmd.get('action') == 'source_register_file':
+                        emit('document_intake_error', str(exc))
+                    else:
+                        emit('command_error', error)
+                        emit('notice', str(exc))
                 except Exception as exc:
                     if cmd.get('action') == 'schedule_command':
                         emit('command_error', {'operation_id': cmd.get('operation_id'), 'message': str(exc)})
-                    emit('notice', str(exc))
+                    emit('document_intake_error' if cmd.get('action') == 'source_register_file' else 'notice', str(exc))
     state()
     threading.Thread(target=commands, daemon=True).start()
     emit('console_done', None)

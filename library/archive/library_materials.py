@@ -1,4 +1,4 @@
-"""Offline user-input materials and immutable, content-addressed text snapshots."""
+"""Retained research materials and immutable, content-addressed snapshots."""
 import base64
 import io
 import hashlib
@@ -89,37 +89,6 @@ class MaterialsService(MaterialLifecycle):
         except FileNotFoundError as error:raise CommandError('snapshot_corrupt','Missing snapshot') from error
         if hashlib.sha256(data).hexdigest()!=digest:raise CommandError('snapshot_corrupt','Snapshot changed')
         return data
-
-    @serialized_material_write
-    def register_text(self,command,*,token):
-        self._authorize(token)
-        if not isinstance(command,dict) or type(command.get('schema_version')) is not int or command['schema_version']!=1:raise CommandError('invalid_command','schema_version 1 required')
-        if set(command)-{'schema_version','operation_id','title','text','source_label'}:raise CommandError('invalid_command','Unsupported material input field')
-        if any(not isinstance(command.get(k),str) or not command[k].strip() for k in ('operation_id','title','text','source_label')):raise CommandError('invalid_command','operation, title, text and source label required')
-        if len(command['title'])>500 or len(command['source_label'])>2000 or len(command['text'].encode())>4*1024*1024:raise CommandError('invalid_command','Material input too large')
-        request=json.dumps(command,sort_keys=True,ensure_ascii=False)
-        with self._connect() as db:
-            old=db.execute('SELECT request,result FROM library_material_operations WHERE operation_id=?',(command['operation_id'],)).fetchone()
-        if old:
-            if old[0]!=request:raise CommandError('operation_conflict','operation_id conflicts')
-            return json.loads(old[1])
-        data=command['text'].encode('utf8');digest=hashlib.sha256(data).hexdigest()
-        self._publish(data,digest)
-        identity=str(uuid.uuid4())
-        result=dict(schema_version=1,material_id=identity,entity_id=identity,version=1,title=command['title'],source=dict(source_id=str(uuid.uuid4()),kind='user_input',label=command['source_label'],received_at=datetime.now(timezone.utc).isoformat().replace('+00:00','Z')),snapshot=dict(snapshot_id=str(uuid.uuid4()),content_hash=digest,hash_algorithm='sha256',extraction_version='pasted_text.v1',byte_length=len(data)),summary=None)
-        with self._connect() as db:
-            db.execute('BEGIN IMMEDIATE')
-            old=db.execute('SELECT request,result FROM library_material_operations WHERE operation_id=?',(command['operation_id'],)).fetchone()
-            if old:
-                if old[0]!=request:raise CommandError('operation_conflict','operation_id conflicts')
-                return json.loads(old[1])
-            encoded=json.dumps(result,ensure_ascii=False)
-            db.execute('INSERT INTO library_materials VALUES(?,?)',(identity,encoded))
-            db.execute('INSERT INTO library_material_operations VALUES(?,?,?)',(command['operation_id'],request,encoded))
-            db.execute('INSERT INTO library_material_events(event) VALUES(?)',(json.dumps(dict(schema_version=1,type='library.material_registered',material_id=identity,operation_id=command['operation_id'])),))
-            self._fault('before_commit')
-        self._fault('after_commit')
-        return result
 
     def register_web(self, command, *, token, cancel=None):
         from hostrun import library_web as web

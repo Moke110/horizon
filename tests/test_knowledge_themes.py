@@ -1,3 +1,4 @@
+from legacy_materials import bound_references, seed_removed
 """Focused public-behavior tests for K3: Themes with two-sided evidence.
 
 The seam under test is KnowledgeThemeService (public application service) and
@@ -160,9 +161,7 @@ def test_evidence_requires_stance_reason_and_verified_snapshot_excerpt(tmp_path,
 
     # A failed evidence check leaves no Theme and no citation binding behind.
     assert service.list(token="s") == []
-    service.materials.archive_material(citation["material_id"], token="s")
-    assert service.materials.deletion_impact(citation["material_id"], token="s")[
-        "references"] == []
+    assert bound_references(service.materials, citation["material_id"]) == []
 
 
 def test_source_citation_opens_the_actual_snapshot_paragraph(tmp_path, monkeypatch):
@@ -314,9 +313,7 @@ def test_failed_relation_or_evidence_leaves_no_half_theme(tmp_path, monkeypatch)
         ), token="s")
     assert exc.value.code == "not_found"
     assert themes.list(token="s") == []
-    themes.materials.archive_material(citation["material_id"], token="s")
-    assert themes.materials.deletion_impact(citation["material_id"], token="s")[
-        "references"] == []
+    assert bound_references(themes.materials, citation["material_id"]) == []
 
 
 def test_stale_theme_version_shows_diff_and_does_not_overwrite(tmp_path):
@@ -516,13 +513,11 @@ def test_material_deletion_marks_evidence_source_removed_and_keeps_citation(tmp_
         evidence=[directional("supports", citation)]), token="s")
     evidence = created["evidence"][0]
 
-    service.materials.archive_material(material["material_id"], token="s")
-    impact = service.materials.deletion_impact(material["material_id"], token="s")
-    assert len(impact["references"]) == 1
-    assert impact["references"][0]["owner_id"].startswith(
+    refs = bound_references(service.materials, material["material_id"])
+    assert len(refs) == 1
+    assert refs[0]["owner_id"].startswith(
         f"theme:{created['theme_id']}:")
-    service.materials.delete_material(
-        material["material_id"], impact["confirmation"], token="s")
+    seed_removed(service.materials, material["material_id"])
 
     current = service.query(token="s", theme_ids=[created["theme_id"]])[0]
     assert current["version"] == created["version"]

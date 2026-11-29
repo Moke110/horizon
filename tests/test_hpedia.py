@@ -1,3 +1,4 @@
+from legacy_materials import seed_pasted
 import re
 
 import pytest
@@ -22,7 +23,7 @@ def test_cutover_preserves_terms_and_sources_and_confirms_the_first_question(tmp
     themes.create({"schema_version": 1, "operation_id": "old",
                    "judgement": "开发阶段命题", "related_cards": [], "evidence": []}, token=TOKEN)
     materials = MaterialsService(tmp_path, token=TOKEN)
-    material = materials.register_text({"schema_version": 1, "operation_id": "source",
+    material = seed_pasted(materials,{"schema_version": 1, "operation_id": "source",
                                         "title": "测试资料", "text": "原始资料", "source_label": "测试"}, token=TOKEN)
 
     AgentService(tmp_path, token=TOKEN)

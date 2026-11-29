@@ -1,12 +1,10 @@
 """Archive source records and references to the existing material store."""
 
 import json
-import uuid
 from urllib.parse import urlsplit
 
 from hostrun.agent_service import CommandError
 from library.archive.archive_documents import ArchiveDocuments, DOCUMENT_ID
-from hostrun.library_tags import new_test_tags
 
 _FIELDS = {"title", "label", "url", "material_id"}
 
@@ -116,14 +114,6 @@ class ArchiveSources:
             db.execute("INSERT INTO library_archive_sources VALUES(?,?)",
                        (record["source_id"], json.dumps(record, ensure_ascii=False)))
             return record
-        if action == "import":
-            record = self.documents.prepare_import(command)
-            identity = record["source_id"]
-            self.check_write_lock(db, identity)
-            if db.execute("SELECT 1 FROM library_archive_sources WHERE source_id=?", (identity,)).fetchone():
-                raise CommandError("document_conflict", "该文档 ID 已登记")
-            self._save(db, record)
-            return record
         if action == "restore":
             identity = command.get("source_id")
             if not isinstance(identity, str) or not DOCUMENT_ID.fullmatch(identity):
@@ -137,11 +127,9 @@ class ArchiveSources:
             if restored != record:
                 self._save(db, restored)
             return restored
-        allowed = {"operation_id", "schema_version"}
-        if action == "create":
-            allowed.add("test_data")
-        if action != "create":
-            allowed |= {"source_id", "expected_version"}
+        if action not in ("delete", "update"):
+            raise CommandError("invalid_command", "未知的来源操作")
+        allowed = {"operation_id", "schema_version", "source_id", "expected_version"}
         if action != "delete":
             allowed |= _FIELDS
         if set(command) - allowed:
@@ -150,18 +138,15 @@ class ArchiveSources:
             type(command["schema_version"]) is not int or command["schema_version"] != 1
         ):
             raise CommandError("invalid_command", "不支持的资料库来源版本")
-        if action == "create":
-            record = {"source_id": str(uuid.uuid4()), "version": 0, "status": "active", **new_test_tags(command)}
-        else:
-            record = self.read_in_transaction(db, command.get("source_id"))
-            if action == "update" and (DOCUMENT_ID.fullmatch(record["source_id"]) or any(
-                field in command and command[field] != record.get(field) for field in ("material_id", "url")
-            )):
-                raise CommandError("immutable_document", "已登记的文档不能更换原文")
-            self.check_write_lock(db, record["source_id"])
-            expected = command.get("expected_version")
-            if type(expected) is not int or record["version"] != expected:
-                raise CommandError("version_conflict", "资料库来源版本已变更")
+        record = self.read_in_transaction(db, command.get("source_id"))
+        if action == "update" and (DOCUMENT_ID.fullmatch(record["source_id"]) or any(
+            field in command and command[field] != record.get(field) for field in ("material_id", "url")
+        )):
+            raise CommandError("immutable_document", "已登记的文档不能更换原文")
+        self.check_write_lock(db, record["source_id"])
+        expected = command.get("expected_version")
+        if type(expected) is not int or record["version"] != expected:
+            raise CommandError("version_conflict", "资料库来源版本已变更")
 
         owner = "archive:" + record["source_id"] + ":"
         if action == "delete":

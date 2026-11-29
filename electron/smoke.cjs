@@ -1,4 +1,4 @@
-const {app, dialog, nativeTheme} = require('electron');
+const {app, nativeTheme} = require('electron');
 const fs = require('node:fs');
 const net = require('node:net');
 const path = require('node:path');
@@ -45,6 +45,12 @@ const libraryState = {
     {kind:'frontier',id:'following',title:'following',summary:'',term_ids:[]}
   ],
   children:[{child_id:'report',role:'editor',status:'succeeded',result:JSON.stringify({report_id:'report',version:1})}],
+  archive_sources:[
+    {source_id:'d-html',title:'Shared title',summary:'HTML document',sha256:'html',media_type:'text/html',version:1},
+    {source_id:'d-pdf',title:'Test PDF',summary:'Paper',sha256:'pdf',media_type:'application/pdf',version:1},
+    {source_id:'s-url',title:'Legacy URL',url:'https://example.com/'},
+  ],
+  archive_reports:[{report_id:'r-html',title:'Shared title',summary:'Review',covered_docs:['d-html'],status:'completed'}],
   providers:[], materials:[{material_id:'material', title:'Test source', source:{label:'Source'}}, {material_id:'pdf', title:'Test PDF', source:{label:'Source'}}],
 };
 libraryState.frontiers=['following','paused'].map(status=>({frontier_id:status,version:1,question:status,status,tracked:status==='following'}));
@@ -53,24 +59,22 @@ for(const [prompt,validity] of [['q2','valid'],['q3','questionable']]) {
 }
 let unexpectedDraftPlans = 0;
 
-const pdfFileName = 'chooser-fixture.pdf';
-const pdfFixture = path.join(path.dirname(process.env.HORIZON_SMOKE_RESULT), pdfFileName);
-fs.writeFileSync(pdfFixture, Buffer.from(blankPdf(), 'base64'));
-dialog.showOpenDialog = async () => ({canceled:false, filePaths:[pdfFixture]});
-const exportedHpedia = path.join(path.dirname(process.env.HORIZON_SMOKE_RESULT),'hpedia-export.json');
-dialog.showSaveDialog=async()=>({canceled:false,filePath:exportedHpedia});
-let registeredPdf = false;
 const server = net.createServer(socket => socket.on('data', chunk => {
   for (const line of chunk.toString().trim().split('\n')) {
+    if(line.includes('"action":"source_open"')){
+      const doc=libraryState.archive_sources.find(row=>row.source_id===JSON.parse(line).source_id);
+      if(doc?.sha256){
+        const original=doc.source_id==='d-pdf'?blankPdf():Buffer.from('<h1>Original HTML snapshot</h1><script>bad()</script>').toString('base64');
+        if(doc.source_id==='d-pdf')socket.write(JSON.stringify({kind:'private_pdf',data:{id:doc.source_id,data:original}})+'\n');
+        socket.write(JSON.stringify({kind:'archive_document',data:{document:doc,available:true,original}})+'\n');
+      }
+    }
+    if(line.includes('"action":"archive_report_open"')&&JSON.parse(line).report_id==='r-html'){
+      socket.write(JSON.stringify({kind:'archive_report',data:{report:libraryState.archive_reports[0],html:'<h1>Published report original</h1>'}})+'\n');
+    }
     if(line.includes('"action":"schedule_command"')){
       const cmd=JSON.parse(line);
       socket.write(JSON.stringify({kind:'command_error',data:{operation_id:cmd.operation_id,code:'version_conflict',message:'Schedule changed'}})+'\n');
-    }
-    if(line.includes('"action":"hpedia_export"'))socket.write(JSON.stringify({kind:'hpedia_export',data:{items:[],blocked:[]}})+'\n');
-    if(line.includes('"action":"hpedia_import"')||line.includes('"action":"hpedia_import_decide"')){
-      const command=JSON.parse(line);
-      socket.write(JSON.stringify({kind:'hpedia_import_review',data:{operation_id:command.operation_id,
-        status:command.action==='hpedia_import'?'pending':'confirmed',items:[{id:'t1',status:'new',content:{title:'Smoke import'}}]}})+'\n');
     }
     if(line.includes('"action":"voyager_create"'))unexpectedDraftPlans++;
     if(line.includes('"action":"frontier_tracking"')){
@@ -94,11 +98,6 @@ const server = net.createServer(socket => socket.on('data', chunk => {
       ? {kind:'question_view',data:libraryState.questions.find(row=>row.question_id===command.question_id)}
       : {kind:'card_view',data:{...libraryState.cards[0],questionable:true,sources:[],relations:[],known:true,read_operation_id:command.operation_id}};
     socket.write(JSON.stringify(view)+'\n');
-  }
-  const pdfLine = chunk.toString().split('\n').find(line => line.includes('"action":"materials_pdf_register"'));
-  if (pdfLine) {
-    const command = JSON.parse(pdfLine);
-    registeredPdf = command.title === pdfFileName && command.pdf_base64 === blankPdf();
   }
   const questionLine = chunk.toString().split('\n')
     .find(line => line.includes('"action":"question_create"') || line.includes('"action":"question_confirm"'));
@@ -170,6 +169,17 @@ app.on('browser-window-created', (_, win) => win.webContents.once('did-finish-lo
       };
       const toggle = await wait(() => document.querySelector('button[aria-controls="workspace-navigation"]'));
       const navigation = document.getElementById('workspace-navigation');
+      if (navigation.textContent.includes('RESEARCH') || document.querySelector('.compose-footer').textContent.includes('研究助手') ||
+          document.querySelector('[aria-label="刷新模型列表"]')) throw Error('Obsolete conversation chrome is visible');
+      const composer = document.querySelector('.composer');
+      const message = composer.querySelector('textarea');
+      message.focus();
+      if (getComputedStyle(message).outlineStyle !== 'none' || getComputedStyle(composer).outlineStyle !== 'solid')
+        throw Error('Message input should indicate focus only on the composer');
+      const independentAction = composer.querySelector('button:enabled, select:enabled');
+      independentAction.focus();
+      if (getComputedStyle(composer).outlineStyle !== 'none' || getComputedStyle(independentAction).outlineStyle !== 'solid')
+        throw Error('Composer action must show its own keyboard focus');
       const sessionSearchButton = navigation.querySelector('button[aria-label="搜索会话"]');
       sessionSearchButton.click();
       const sessionSearch = await wait(() => navigation.querySelector('input[aria-label="按会话标题搜索"]'));
@@ -190,8 +200,9 @@ app.on('browser-window-created', (_, win) => win.webContents.once('did-finish-lo
           const field = mode === 'light' ? 'rgb(245, 242, 238)' : 'rgb(25, 25, 34)';
           const action = mode === 'light' ? 'rgb(238, 234, 229)' : 'rgb(37, 37, 48)';
           const text = mode === 'light' ? 'rgb(84, 84, 89)' : 'rgb(198, 197, 206)';
-          const primary = getComputedStyle(navigation.querySelector('button.new'));
-          if(primary.backgroundColor !== 'rgb(38, 198, 218)' || primary.color !== 'rgb(36, 36, 44)') throw Error('Primary navigation action needs a dark label on cyan in both themes');
+          const newChat = getComputedStyle(navigation.querySelector('button.new'));
+          if (newChat.borderTopWidth !== '0px' || newChat.backgroundColor !== getComputedStyle(navigation).backgroundColor)
+            throw Error('Resting new chat button must blend into the sidebar');
           const background = selector => getComputedStyle(document.querySelector(selector)).backgroundColor;
           if (background('.composer') !== field || background('.gui-collapsible > summary') !== action) throw Error('History or composer retained an incorrect control fill');
           if (getComputedStyle(document.querySelector('.composer textarea'),'::placeholder').color !== text ||
@@ -243,18 +254,8 @@ app.on('browser-window-created', (_, win) => win.webContents.once('did-finish-lo
       }
       if (navigation.querySelector('button[aria-label="词典"]')) throw Error('Dictionary still has separate navigation');
       navigation.querySelector('button[aria-label="百科"]').click();
-      const transfer=await wait(()=>document.querySelector('section[aria-label="百科导入导出"]'));
-      transfer.querySelector('button').click();
-      await wait(()=>transfer.textContent.includes('百科文件已保存'));
-      const fileInput=transfer.querySelector('input[type=file]');
-      const files=new DataTransfer();
-      files.items.add(new File(['{"items":[]}'],'hpedia.json',{type:'application/json'}));
-      fileInput.files=files.files;
-      fileInput.dispatchEvent(new Event('change',{bubbles:true}));
-      const importReview=await wait(()=>transfer.querySelector('[aria-label="导入确认"]'));
-      Array.from(importReview.querySelectorAll('button')).find(b=>b.textContent==='确认导入').click();
-      await wait(()=>transfer.textContent.includes('导入完成'));
       const entryType = await wait(() => document.querySelector('select[aria-label="条目类型"]'));
+      if (document.querySelector('[aria-label="百科导入导出"]')) throw Error('Encyclopedia still displays file transfer controls');
       if (entryType.value !== 'question') throw Error('Expected questions on entry');
       const switchType = type => {
         entryType.value=type;
@@ -271,6 +272,19 @@ app.on('browser-window-created', (_, win) => win.webContents.once('did-finish-lo
       };
       const results = () => cards()[0];
       const status=search.querySelector('.dictionary-scope'), tracking=search.querySelector('select[aria-label="追踪中"]');
+      const queryBounds = query.getBoundingClientRect();
+      for (const control of [query, entryType, status, tracking, search.querySelector('button[type=submit]')]) {
+        if (Math.abs(control.getBoundingClientRect().height - 36) > 0.5) throw Error('Incorrect height: '+control.outerHTML);
+      }
+      const searchButton = search.querySelector('button[type=submit]').getBoundingClientRect();
+      if (queryBounds.top === searchButton.top && Math.abs(searchButton.left - queryBounds.right - 8) > 1)
+        throw Error('Search input and button require an 8px gap');
+      const relatedTerm = search.querySelector('[role=combobox]');
+      relatedTerm.focus();
+      if (getComputedStyle(relatedTerm).outlineStyle !== 'none' || getComputedStyle(relatedTerm.parentElement).outlineStyle !== 'solid')
+        throw Error('Related term entry must indicate focus only on its container');
+      tracking.focus();
+      if (getComputedStyle(relatedTerm.parentElement).outlineStyle !== 'none') throw Error('Stale related term focus ring');
       if(!tracking||tracking.value!=='all'||status.value!=='all') throw Error('Missing initial encyclopedia filters');
       const choose=async (select,value)=>{
         select.value=value;
@@ -435,41 +449,38 @@ app.on('browser-window-created', (_, win) => win.webContents.once('did-finish-lo
       navigation.querySelector('button[aria-label="资料库"]').click();
       await wait(() => !dialog.isConnected && !document.querySelector('main > [inert]'));
 
-      const filePicker = document.querySelector('[aria-label="打开 HTML"]');
-      if (!filePicker?.textContent.includes("未选择文件")) throw Error("HTML picker must display its empty file name");
-      const pdfPicker = document.querySelector('[aria-label="导入 PDF"]');
-      if (!pdfPicker?.textContent.includes('选择文件') || !pdfPicker.textContent.includes('未选择文件')) {
-        throw Error('PDF import must use the file chooser row');
-      }
-      pdfPicker.querySelector('button').click();
-      await wait(() => pdfPicker.querySelector('[title="chooser-fixture.pdf"]'));
-      const checkbox = Array.from(document.querySelectorAll("label")).find(label => label.textContent.includes("使用浏览器渲染公开动态页"));
-      checkbox.click();
-      if (!checkbox.querySelector("input").checked) throw Error("Checkbox label did not toggle");
-      const archiveScope = await wait(()=>Array.from(document.querySelectorAll('select')).find(el=>el.labels?.[0]?.textContent.startsWith('资料范围')));
-      setField(archiveScope,'archived');
-      await wait(()=>document.querySelector('section[aria-label="已归档资料"]') && !document.querySelector('section[aria-label="资料列表"]'));
-      setField(archiveScope,'active');
-      const material = await wait(() => Array.from(document.querySelectorAll('[aria-label="资料列表"] button'))
-        .find(button => button.textContent.includes('Test source')));
+      const library=document.querySelector('section[aria-label="资料库"]');
+      const type=library.querySelector('select[aria-label="资料类型"]');
+      const libraryQuery=library.querySelector('input[type="search"]');
+      const libraryCards=()=>Array.from(library.querySelectorAll('button[data-result]'));
+      if(type.value!=='all'||libraryCards().length!==3||library.textContent.includes('Legacy URL'))throw Error('Mixed Library results incorrect');
+      setField(libraryQuery,'shared title');
+      await wait(()=>libraryCards().length===2);
+      setField(type,'report');
+      await wait(()=>libraryCards().length===1);
+      libraryCards()[0].click();
+      await wait(()=>document.querySelector('[aria-label="报道原文"] h1')?.textContent==='Published report original');
+      document.querySelector('[aria-label="关闭详情"]').click();
+      setField(libraryQuery,'unmatched');
+      await wait(()=>library.querySelector('[role="status"]')?.textContent.includes('没有匹配'));
+      setField(libraryQuery,'shared title');
+      setField(type,'document');
+      const material=await wait(()=>libraryCards().length===1&&libraryCards()[0]);
       const main = document.querySelector('main');
       const full = main.getBoundingClientRect().width;
       material.click();
       const detail = await wait(() => document.querySelector('[aria-label="工作区详情"]'));
       await wait(() => detail.textContent.includes('Original HTML snapshot'));
       if (main.getBoundingClientRect().width >= full || !main.contains(material)) throw Error('Main panel was replaced');
+      if(detail.querySelector('script'))throw Error('Stored HTML script isolation failed');
       const before = detail.getBoundingClientRect().width;
       document.querySelector('[role="separator"]').dispatchEvent(new KeyboardEvent('keydown', {key:'ArrowRight', bubbles:true}));
       await wait(() => detail.getBoundingClientRect().width < before);
       detail.querySelector('[aria-label="关闭详情"]').click();
       await wait(() => main.getBoundingClientRect().width === full);
-      const pdf = Array.from(document.querySelectorAll('[aria-label="资料列表"] button'))
-        .find(button => button.textContent.includes('Test PDF'));
-      if (!pdf) throw Error('Missing PDF launcher');
-      const expectedAction = getComputedStyle(document.documentElement).getPropertyValue('--action-rest').trim();
-      const swatch = document.createElement('span'); swatch.style.backgroundColor = expectedAction; document.body.append(swatch);
-      if (getComputedStyle(pdfPicker.querySelector('button')).backgroundColor !== getComputedStyle(swatch).backgroundColor) throw Error('PDF picker does not use the current theme action fill');
-      swatch.remove();
+
+      setField(libraryQuery,'Test PDF');
+      const pdf=await wait(()=>libraryCards().find(button=>button.textContent.includes('Test PDF')));
       pdf.focus();
       pdf.click();
       await wait(() => document.querySelector('[aria-label="工作区详情"] canvas')?.height === 300);
@@ -575,37 +586,6 @@ app.on('browser-window-created', (_, win) => win.webContents.once('did-finish-lo
     } finally {
       Date.now = realNow;
     }
-    const fixture = path.join(path.dirname(process.env.HORIZON_SMOKE_RESULT), 'research-view.html');
-    fs.writeFileSync(fixture, '<h1>Saved HTML report</h1><script>throw Error("unsafe")</script><p><strong>Report emphasis</strong></p>');
-    await win.webContents.executeJavaScript(`document.querySelector('button[aria-label="资料库"]').click()`);
-    win.webContents.debugger.attach('1.3');
-    try {
-      const {root} = await win.webContents.debugger.sendCommand('DOM.getDocument');
-      const {nodeId} = await win.webContents.debugger.sendCommand('DOM.querySelector', {
-        nodeId: root.nodeId, selector: 'input[type="file"][accept*="text/html"]',
-      });
-      if (!nodeId) throw Error('No HTML opener in materials');
-      await win.webContents.debugger.sendCommand('DOM.setFileInputFiles', {nodeId, files:[fixture]});
-    } finally {
-      win.webContents.debugger.detach();
-    }
-    await win.webContents.executeJavaScript(`(async () => {
-      for (let i = 0; i < 50; i++) {
-        const detail = document.querySelector('[aria-label="工作区详情"]');
-        if (detail?.querySelector('h1')?.textContent === 'Saved HTML report') {
-          if (detail.querySelector('script') || detail.querySelector('strong')?.textContent !== 'Report emphasis') {
-            throw Error('Stored HTML formatting or script isolation failed');
-          }
-          const fileName = document.querySelector('[aria-label="打开 HTML"] span');
-          if (fileName?.title !== 'research-view.html' || fileName.textContent !== fileName.title) {
-            throw Error('Chosen HTML name is missing from the file picker');
-          }
-          return;
-        }
-        await new Promise(resolve => setTimeout(resolve, 50));
-      }
-      throw Error('Saved HTML did not open in the detail panel');
-    })()`);
     const mouseClick = async selector => {
       const bounds = await win.webContents.executeJavaScript(`(() => {
         const element = document.querySelector(${JSON.stringify(selector)});
@@ -668,9 +648,7 @@ app.on('browser-window-created', (_, win) => win.webContents.once('did-finish-lo
     if (process.env.HORIZON_SMOKE_SCREENSHOT) {
       fs.writeFileSync(process.env.HORIZON_SMOKE_SCREENSHOT, (await win.webContents.capturePage()).toPNG());
     }
-    if(!Array.isArray(JSON.parse(fs.readFileSync(exportedHpedia,'utf8')).items))throw Error('Export missing encyclopedia data');
-    if (!registeredPdf) throw Error('PDF chooser did not send the selected PDF through the bridge');
-    finish(result + '; PDF picker and registration, saved HTML formatting, all board detail links, Frontier tracking without a retrieval action and native minimize/restore threshold', 0);
+    finish(result + '; Library type and keyword filters, same-title originals, empty results, all board detail links, Frontier tracking without a retrieval action and native minimize/restore threshold', 0);
   } catch (error) {
     finish(error.stack || String(error), 1);
   }

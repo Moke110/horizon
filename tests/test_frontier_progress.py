@@ -1,3 +1,4 @@
+from legacy_materials import seed_source
 import pytest
 
 from hostrun.agent_service import CommandError
@@ -20,7 +21,7 @@ def test_title_only_frontier_preserves_identity_after_last_progress_is_deleted(t
     frontier_id = frontier["frontier_id"]
 
 
-    sources = [confirm(librarian, "source", "create", f"source-{n}", title=f"报道 {n}",
+    sources = [seed_source(librarian, title=f"报道 {n}",
                        label="真实来源", url=f"https://example.com/{n}") for n in (1, 2)]
     progress = confirm(librarian, "progress", "create", "progress", frontier_id=frontier_id,
                        content="实验组公开了新的测量结果。", source_ids=[source["source_id"] for source in sources])
@@ -100,9 +101,10 @@ def test_frontier_progress_references_archive_documents_and_reports_without_owni
     librarian = Librarian(KnowledgeCardService(tmp_path, token="s"), token="s")
     origin = "agent:research"
     source = b"<!doctype html><p>Source evidence.</p>"
-    cached = librarian.cache_source(source, "text/html", token="s")
-    librarian.request_source("register", {"operation_id": "finding-source", "title": "Source evidence",
-        "summary": "The original", "source_files": [cached["file_id"]]}, token="s", origin=origin)
+    path = tmp_path / "source.html"
+    path.write_bytes(source)
+    librarian.request_document_file(path, {"operation_id": "finding-source", "title": "Source evidence",
+        "summary": "The original"}, token="s", origin=origin)
     document, = librarian.decide("finding-source", "confirm", token="s", origin=origin)["results"]
     document_id = document["source_id"]
     html = "<!doctype html><p>Report interpretation.</p>"

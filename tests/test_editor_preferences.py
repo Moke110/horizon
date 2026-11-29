@@ -1,3 +1,4 @@
+from legacy_materials import seed_pasted
 from library.writer_reference.editor_preferences import PreferenceService
 from library.pedia.frontier import FrontierService
 
@@ -31,7 +32,7 @@ def test_preference_lifecycle_keeps_immutable_report_provenance(tmp_path):
     prefs = PreferenceService(tmp_path, token=token)
     reports = ReportService(tmp_path, token=token)
     text = "A report source recorded six measurements."
-    registered = reports.materials.register_text(
+    registered = seed_pasted(reports.materials,
         {"schema_version": 1, "operation_id": "material", "title": "Measurement",
          "text": text, "source_label": "Notes"}, token=token)
     evidence = report_evidence(reports.materials, registered["material_id"], "task", token=token)
@@ -83,7 +84,7 @@ def test_replacement_rating_retracts_unadopted_style_suggestion(tmp_path):
     token = "launch"
     service = PreferenceService(tmp_path, token=token)
     reports = ReportService(tmp_path, token=token)
-    material = reports.materials.register_text(
+    material = seed_pasted(reports.materials,
         {"schema_version": 1, "operation_id": "material", "title": "Measurement",
          "text": "Six measurements.", "source_label": "Notes"}, token=token)
     evidence = report_evidence(reports.materials, material["material_id"], "task", token=token)
@@ -129,7 +130,7 @@ def test_cross_domain_feedback_binds_report_claim_and_frontier_without_writing(t
     frontier = frontier_service.create({"schema_version": 1, "operation_id": "frontier",
         "question": "Research?", "hard_constraints": {}, "scope": {"text": "topic", "sources": ["arxiv"]}},
         token=token)
-    material = reports.materials.register_text(
+    material = seed_pasted(reports.materials,
         {"schema_version": 1, "operation_id": "material", "title": "Measurement",
          "text": "Six measurements.", "source_label": "Notes"}, token=token)
     evidence = report_evidence(reports.materials, material["material_id"], "task", token=token)

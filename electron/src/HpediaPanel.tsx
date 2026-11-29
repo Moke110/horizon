@@ -1,7 +1,6 @@
 import './encyclopedia.css';
 import {CopyEntryId,matchesEntryId} from './HpediaIdentity';
 import {ResultCard,ResultCards} from './ResultCards';
-import {HpediaTransfer} from './HpediaTransfer';
 import {HpediaIcon} from './HpediaIcon';
 import {useModuleSearch} from './ModuleSearch';
 import {ModuleHeading} from './ModuleHeading';
@@ -268,13 +267,12 @@ export function HpediaPanel({questions,terms,deleted={},detailHost,openDetail,cl
         <Button value="frontier" disabled={waiting} onClick={()=>setFrontierCreate(value=>value+1)}>新增前沿</Button>
       </div>
     </ModuleHeading>
-    <HpediaTransfer/>
     {deleted[deletedLookup]&&<p role="status">{deletedLookup} · 条目已删除</p>}
     {filter.controls(terms,{valid:'有效',questionable:'存疑'},entryType==='frontier'?'搜索前沿题目和范围':entryType==='term'?'搜索名称、别名和释义':'搜索题干和解答',
       <label>追踪中<FixedSelect aria-label="追踪中" value={tracking} onChange={event=>setTracking(event.target.value)}>
         <option value="all">全部</option><option value="yes">是</option><option value="no">否</option></FixedSelect></label>,
-      <FixedSelect aria-label="条目类型" value={entryType} onChange={event=>{setEntryType(event.target.value);closeDetail();}}>
-        <option value="question">问题</option><option value="term">术语</option><option value="frontier">前沿</option></FixedSelect>,entryType==='frontier')}
+      <label>类型<FixedSelect aria-label="条目类型" value={entryType} onChange={event=>{setEntryType(event.target.value);closeDetail();}}>
+        <option value="question">问题</option><option value="term">术语</option><option value="frontier">前沿</option></FixedSelect></label>,entryType==='frontier')}
     <div hidden={entryType!=='frontier'}>{renderFrontiers((text,status,ids,tracked)=>matchesTracking(tracked)&&filter.matches(text,status,ids,true),frontierCreate,frontierLookup)}</div>
     {entryType==='frontier'?null:entryType==='term'?<ResultCards label="百科术语结果">{visibleTerms.map(term=><ResultCard key={term.card_id}
       entry={stateFields(entryState(term))} title={term.title} summary={term.content||''} selected={!!detailHost && termRequest?.kind==='open' && termRequest.id===term.card_id}
