@@ -352,3 +352,15 @@ def test_mutually_exclusive_writer_outcomes_are_rejected_before_child_creation(t
     for index, required in enumerate([[], ['article-draft'], ['evidence-gap']]):
         envelope['requiredTypes'] = required
         service.start_child({**cmd,'operation_id':str(index),'input_text':json.dumps(envelope)},token='s')
+
+def test_dispatch_rejects_reserved_result_without_its_context(tmp_path):
+    import json
+    service = AgentService(tmp_path, token="s")
+    task = service.create_task({"schema_version":1,"operation_id":"p","title":"Parent"},token="s")
+    for role, result, required_input in [("char-writer","article-draft","article-selection"),
+                                         ("char-editor","article-review","char-reviewer.*article-draft")]:
+        envelope = {"prompt":"Deliver the result","instances":[],"requiredTypes":[result]}
+        with pytest.raises(ValueError, match=required_input):
+            service.start_child({"schema_version":1,"operation_id":role,"task_id":task["task_id"],
+                "input_version":1,"role":role,"input_text":json.dumps(envelope)},token="s")
+    assert service.list_children(task["task_id"],token="s") == []
