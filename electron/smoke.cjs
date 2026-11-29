@@ -199,6 +199,16 @@ app.on('browser-window-created', (_, win) => win.webContents.once('did-finish-lo
       sessionSearch.focus();
       sessionSearch.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}));
       await wait(() => document.activeElement === sessionSearchButton && !sessionSearch.isConnected);
+      navigation.querySelector('button[aria-label="自动任务"]').click();
+      const createPlan = await wait(() => Array.from(document.querySelectorAll('main button')).find(b=>b.textContent==='新建计划'));
+      const limitSummary = Array.from(document.querySelectorAll('main summary')).find(s=>s.textContent==='执行上限');
+      if(!limitSummary || limitSummary.parentElement.open || document.querySelector('form[aria-label="计划配置"]')) throw Error('Schedule list exposed configuration before a user choice');
+      createPlan.click();
+      const plan = await wait(()=>document.querySelector('form[aria-label="计划配置"]'));
+      if(plan.querySelectorAll('input').length!==4) throw Error('Schedule edit fields must be directly available together');
+      plan.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}));
+      await wait(()=>document.activeElement===createPlan && !plan.isConnected);
+      navigation.querySelector('.sessions button').click();
       const wide = navigation.getBoundingClientRect().width;
       toggle.click();
       await wait(() => navigation.getBoundingClientRect().width < wide);
