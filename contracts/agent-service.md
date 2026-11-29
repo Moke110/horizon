@@ -98,3 +98,9 @@ See the [role manifest](../skills/horizon-run/communication.json) and [communica
 The desktop owner binds each tool request to the role of the session it launched. A role field supplied in a tool payload cannot grant access. All declared business roles can inspect the library, the tracked encyclopedia view, source catalog and scheduled tasks. Library changes require the Librarian role and pass through the target module's validation and confirmation rules.
 
 Task artifacts use `cache:` references. A role can store content, page through an artifact and share the reference. Clearing the cache expires task artifacts and staging data. Archive originals and report registrations remain available. The Librarian can register a source directly from its cache reference.
+
+### Writing references
+
+The Librarian's `writer_reference(add_example)` operation takes a title and a task `cache_ref`. Registration copies the bytes and media type into durable library storage. Repeating a successful registration with its original operation ID returns the same example, including after cache cleanup. The public reference identifies only this copy.
+
+All business roles can list examples alongside writing preferences and page through an example with `open_example`. Text uses character offsets and binary content uses byte offsets. Report coverage accepts Archive source IDs only.

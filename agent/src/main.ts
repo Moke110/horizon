@@ -475,11 +475,11 @@ Use read_file and write_file for task JSON and artifacts. Do not claim delivery 
   });
   const writerReference = defineTool({
     name: "writer_reference", label: "Library writing reference",
-    description: "List writing preferences. Librarian may save or update preferences using key, value and expected_version.",
+    description: "List examples and writing preferences. Open an independent example with reference_id and optional offset. Librarian may add_example using title and cache_ref, or save preferences using key, value and expected_version.",
     parameters: Type.Object({
-      action: Type.Union([Type.Literal("list"),Type.Literal("save"),Type.Literal("disable"),
+      action: Type.Union([Type.Literal("list"),Type.Literal("open_example"),Type.Literal("add_example"),Type.Literal("save"),Type.Literal("disable"),
         Type.Literal("enable"),Type.Literal("delete"),Type.Literal("reset")]),
-      fields: Type.Optional(Type.String({description:"JSON object containing preference fields"})),
+      fields: Type.Optional(Type.String({description:"JSON object containing fields for the requested writing-reference action"})),
     }),
     execute: (id, params, signal) => requestLibrary(id, {type:"writer_reference_request", action:params.action,
       fields:params.fields ? JSON.parse(params.fields) : {}}, signal),
