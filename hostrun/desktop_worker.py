@@ -19,7 +19,17 @@ LIBRARY_READS = {
     "test_cleanup_request": {"preview"},
     "writer_reference_request": {"list"},
 }
-MODULE_TOOL_EVENTS = {"schedule_request", *LIBRARY_READS, "task_cache_request", "workspace_view_request", "retriever_search_request"}
+MODULE_TOOL_EVENTS = {"schedule_request", *LIBRARY_READS, "task_cache_request", "workspace_view_request", "retriever_operation_request"}
+
+
+def _agent_environment():
+    # Adapters execute in this owner. Pi and its descendants only need the configured model.
+    source_credentials = {
+        "BRAVE_API_KEY", "EXA_API_KEY", "NCBI_API_KEY", "OPENALEX_API_KEY",
+        "SEMANTIC_SCHOLAR_API_KEY", "SERPAPI_API_KEY", "TAVILY_API_KEY",
+    }
+    return {**{key: value for key, value in os.environ.items() if key not in source_credentials},
+            "HORIZON_PYTHON": sys.executable}
 
 
 class DesktopWorker:
@@ -81,10 +91,9 @@ class DesktopWorker:
             return self._workspace_view(event.get("module"))
         if kind == "task_cache_request":
             return self._cache_request(event)
-        if kind == "retriever_search_request":
-            if role not in ("char-main", "char-retriever"):
-                raise CommandError("role_forbidden", "此角色不能执行检索")
-            return self._term_request(event)
+        if kind == "retriever_operation_request":
+            from retriever.operations import role_request
+            return role_request(self.home, role, event)
         if kind not in LIBRARY_READS:
             raise CommandError("unknown_tool", "未知业务工具")
         if action not in LIBRARY_READS[kind] and role != "char-librarian":
@@ -155,7 +164,7 @@ class DesktopWorker:
         except CommandError as error:
             return {"status":"returned", "error_code":error.code, "message":str(error)}
         except Exception:
-            return {"status":"returned", "error_code":"source_failed" if event["type"] == "retriever_search_request"
+            return {"status":"returned", "error_code":"source_failed" if event["type"] == "retriever_operation_request"
                     else "tool_failed", "message":"业务工具暂时不可用"}
 
     def _term_request(self, event):
@@ -163,9 +172,6 @@ class DesktopWorker:
         from hostrun.knowledge_cards import KnowledgeCardService
         from hostrun.librarian import Librarian
         token = self.service_token
-        if event.get("type") == "retriever_search_request":
-            from retriever.registry import search_source
-            return search_source(self.home, event.get("source"), event.get("query"))
         librarian = Librarian(KnowledgeCardService(self.home, token=token), token=token)
         operation = event.get("action")
         if event.get("type") == "report_request":
@@ -374,7 +380,7 @@ class DesktopWorker:
                 self._attempt(turn)
             if session_id is not None and history:
                 argv.append('--history-stdin')
-            env = dict(os.environ, HORIZON_PYTHON=sys.executable)
+            env = _agent_environment()
             if turn:
                 from retriever.registry import list_sources
                 env['HORIZON_RETRIEVER_SOURCES'] = json.dumps([
@@ -573,7 +579,7 @@ class DesktopWorker:
                 argv.extend(['--child-role', child['role']])
                 context_pipe = subprocess.PIPE if child_context is not None or child['role'].startswith('char-') else subprocess.DEVNULL
                 child_process = subprocess.Popen(argv, cwd=self.resolved['code'],
-                    env=dict(os.environ, HORIZON_PYTHON=sys.executable), stdin=context_pipe,
+                    env=_agent_environment(), stdin=context_pipe,
                     stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding='utf-8',
                     creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
                 with self._child_lock:
