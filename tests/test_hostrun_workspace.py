@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from hostrun import dist, workspace
+from hostrun import workspace
 from hostrun.base import HostRunError
 from conftest import cli_locations
 
@@ -18,28 +18,6 @@ PYTHON_REL = (
     Path("Scripts") / "python.exe" if os.name == "nt" else Path("bin") / "python"
 )
 
-def _package_lock(repo: Path, **overrides) -> dict:
-    lock = {
-        "schema_version": 1,
-        "distribution": "package",
-        "version": "1.2.3",
-        "channel": "stable",
-        "artifact_sha256": "a" * 64,
-        "source_url": (repo.parent / "horizon-1.2.3-stable.zip").as_uri(),
-        "installed_at": "2026-10-31T10:00:00+08:00",
-        "requires": {
-            "os": "windows",
-            "arch": "x86_64",
-            "dsh": "*",
-            "python": "3.13",
-        },
-        "skill_digest": "",
-        "package_file_count": 10,
-        "manifest_sha256": "b" * 64,
-    }
-    lock.update(overrides)
-    dist.write_lock(repo, lock)
-    return lock
 
 
 def _seed_repo(repo: Path) -> Path:
@@ -676,58 +654,9 @@ def test_import_probe_failure_is_blocked(tmp_path):
 # ------------------------------------------------ #97 pointer identity/digest
 
 
-def _package_tree(tmp_path: Path) -> tuple[Path, Path, Path]:
-    root = tmp_path / "pkgws"
-    repo = _seed_repo(root / "code")
-    shutil.rmtree(repo / ".git")
-    (repo / "bin").mkdir()
-    (repo / "bin" / "horizon.cmd").write_text("@echo off\r\n", encoding="utf-8")
-    (repo / "runtime").mkdir()
-    (repo / "runtime" / "python.exe").write_bytes(b"MZ fake")
-    (repo / "manifest.json").write_text(
-        json.dumps(
-            {
-                "schema_version": 1,
-                "version": "1.2.3",
-                "channel": "stable",
-                "built_from_commit": "abc123",
-                "compat": {"os": "windows", "arch": "x86_64", "dsh": "*", "python": "3.13"},
-                "files": [],
-            }
-        ),
-        encoding="utf-8",
-    )
-    _package_lock(repo)
-    home = repo / ".horizon"
-    return repo, home, root / "host-skills" / "horizon-run"
-
-def test_workspace_reports_current_package_without_external_skill(tmp_path):
-    repo, home, former_pointer = _package_tree(tmp_path)
-    workspace.save_record(repo, {
-        "root": str(repo), "repo": str(repo), "home": str(home),
-        "distribution": "package", "version": "1.0.0",
-        "derived_from": str(dist.lock_path(repo)), "skill": str(former_pointer / "SKILL.md"),
-    })
-
-    status = workspace.status(repo)
-
-    assert status["ok"]
-    assert status["version"] == "1.2.3"
-    assert "skill" not in status
-    assert not former_pointer.exists()
-    assert workspace.load_record(repo)["version"] == "1.0.0"
 
 
-def test_workspace_reports_missing_package_wrapper(tmp_path):
-    repo, _, _ = _package_tree(tmp_path)
-    wrapper = repo / "bin" / "horizon.cmd"
-    wrapper.unlink()
 
-    status = workspace.status(repo)
-
-    assert not status["ok"] and status["status"] == "blocked"
-    assert "package_wrapper_missing" == status["error"]
-    assert any(str(wrapper) in problem for problem in status["problems"])
 
 
 def test_source_workspace_reports_missing_interpreter_and_uv(tmp_path):

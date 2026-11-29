@@ -84,5 +84,4 @@ The NDJSON stream contains `session`, `text`, `tool_call`, `tool_result`, `final
 single-flight locking and executor leases. Intent judgement and knowledge reads
 retain their existing separate concurrency behavior. Pi automatic retries are disabled.
 
-Distribution builds include Pi's production dependencies, Node.js, the Feishu
-CLI binary, the embedded Agent’s runtime skill and the Python runtime. Older packages may carry historical compatibility metadata. Installation checks apply the OS, architecture and Python requirements.
+The source checkout builds the Pi Agent through npm. Both manual and scheduled desktop tasks use this compiled Agent and the configured Python runtime.

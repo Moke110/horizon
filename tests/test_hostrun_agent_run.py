@@ -43,8 +43,8 @@ def _config(
     if dsh:
         (home / "runtime").mkdir(exist_ok=True)
         (home / "runtime" / "node.exe").write_text("")
-        (home / "agent" / "dist").mkdir(parents=True, exist_ok=True)
-        (home / "agent" / "dist" / "main.js").write_text("")
+        (home / "harness" / "base" / "dist").mkdir(parents=True, exist_ok=True)
+        (home / "harness" / "base" / "dist" / "main.js").write_text("")
         embedded_agent.configure(home, provider="test", model="test", api_key="test")
     if dsh_args is not None:
         config["agent_run"]["dsh_args"] = dsh_args

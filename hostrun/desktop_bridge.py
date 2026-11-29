@@ -9,7 +9,6 @@ import threading
 import socket
 import secrets
 import uuid
-from contextlib import ExitStack
 from hostrun.diagnostics import record_event, export_report
 from hostrun.agent_delivery import DeliveryService
 from library.archive.library_materials import MaterialsService
@@ -241,24 +240,11 @@ def knowledge_history_command(services, command, *, token):
 
 
 def serve(resolved):
-    from hostrun.cleanup import InstanceInvalid, _lexical_home, control_directory
-    code = _lexical_home(resolved['code'])
-    home = _lexical_home(resolved['runtime'])
-    managed = os.name == 'nt' and home.parent.parent == control_directory()
-    if managed:
-        if home.name != 'data' or code != home.parent / 'app/current':
-            raise InstanceInvalid('Unexpected managed desktop application')
-        bound = {**resolved, 'code': str(code), 'runtime': str(home)}
-        with desktop_runtime.managed_executable(code, home) as executable:
-            return _serve(bound, executable, managed)
-    return _serve(resolved, desktop_runtime.executable(resolved['code']), managed)
-
-
-def _serve(resolved, executable, managed):
-    from hostrun.cleanup import _lexical_home
     from hostrun.desktop_worker import DesktopWorker
+    from hostrun.workspace_home import source_home
     code = Path(resolved['code'])
-    home = _lexical_home(resolved['runtime'])
+    home = source_home(resolved['runtime'])
+    executable = desktop_runtime.executable(code)
     env = dict(os.environ)
     env.pop('ELECTRON_RUN_AS_NODE', None)
     listener = socket.socket()
@@ -268,16 +254,10 @@ def _serve(resolved, executable, managed):
     token = secrets.token_hex(32)
     env['HORIZON_DESKTOP_PORT'] = str(listener.getsockname()[1])
     env['HORIZON_DESKTOP_TOKEN'] = token
-    with ExitStack() as logging:
-        if managed:
-            env.pop('ELECTRON_LOG_FILE', None)
-            env.pop('ELECTRON_ENABLE_LOGGING', None)
-            error_log = subprocess.DEVNULL
-        else:
-            log_path = home / 'desktop-electron.log'
-            env['ELECTRON_LOG_FILE'] = str(log_path)
-            env['ELECTRON_ENABLE_LOGGING'] = '1'
-            error_log = logging.enter_context(log_path.open('w', encoding='utf-8'))
+    log_path = home / 'desktop-electron.log'
+    env['ELECTRON_LOG_FILE'] = str(log_path)
+    env['ELECTRON_ENABLE_LOGGING'] = '1'
+    with log_path.open('w', encoding='utf-8') as error_log:
         child = desktop_processes.GuiProcess([str(executable), str(code / 'electron')], stdin=subprocess.DEVNULL,
             stdout=subprocess.DEVNULL, stderr=error_log, env=env)
     try:

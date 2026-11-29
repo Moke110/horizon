@@ -162,7 +162,6 @@ class MaterialLifecycle:
 
     @serialized_material_write
     def collect_orphan_snapshots(self, *, token):
-        from hostrun.managed_import import managed_paths, store, _blocks
 
         self._authorize(token)
         folder = self._blob('0' * 64).parent
@@ -183,48 +182,25 @@ class MaterialLifecycle:
             return {'removed': removed}
         if folder.resolve() != folder.absolute() or not folder.is_dir():
             raise CommandError('snapshot_corrupt', 'Linked snapshot directory')
-        if managed_paths(self.home):
-            with store(self.home) as material:
-                prefix = folder.relative_to(material.root).as_posix() + '/'
-                inventory = material.inventory(prefix)
-                for name in sorted(inventory):
-                    if not name.startswith(prefix) or not _BLOB_NAME.fullmatch(name.removeprefix(prefix)):
-                        continue
-                    digest = Path(name).stem
-                    if digest in live:
-                        continue
-                    path = material.root / name
-                    if path.exists() or path.is_symlink() or path.is_junction():
-                        pin = material.existing(name)
+        for path in sorted(folder.iterdir()):
+            if not _BLOB_NAME.fullmatch(path.name) or path.stem in live or not path.is_file():
+                continue
+            try:
+                if os.name == 'nt':
+                    from hostrun.windows_cleanup import PinnedEntry, pin_ancestors, read_blocks
+                    with pin_ancestors(folder), closing(PinnedEntry(path, delete=True)) as pin:
+                        if path.stat().st_nlink != 1:
+                            continue
                         actual = hashlib.sha256()
-                        for block in _blocks(pin):
+                        for block in read_blocks(pin):
                             actual.update(block)
-                        if actual.hexdigest() != digest:
+                        if actual.hexdigest() != path.stem:
                             continue
                         pin.delete()
-                    inventory.pop(name)
-                    material.save()
-                    removed.append(digest)
-        else:
-            for path in sorted(folder.iterdir()):
-                if not _BLOB_NAME.fullmatch(path.name) or path.stem in live or not path.is_file():
-                    continue
-                try:
-                    if os.name == 'nt':
-                        from hostrun.windows_cleanup import PinnedEntry, pin_ancestors
-                        with pin_ancestors(folder), closing(PinnedEntry(path, delete=True)) as pin:
-                            if path.stat().st_nlink != 1:
-                                continue
-                            actual = hashlib.sha256()
-                            for block in _blocks(pin):
-                                actual.update(block)
-                            if actual.hexdigest() != path.stem:
-                                continue
-                            pin.delete()
-                    else:
-                        self._read_blob(path.stem)
-                        path.unlink()
-                except (CommandError, OSError, ValueError):
-                    continue
-                removed.append(path.stem)
+                else:
+                    self._read_blob(path.stem)
+                    path.unlink()
+            except (CommandError, OSError, ValueError):
+                continue
+            removed.append(path.stem)
         return {'removed': removed}

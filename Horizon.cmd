@@ -3,8 +3,6 @@ setlocal
  title Horizon
 set "HORIZON_CODE=%~dp0."
 set "HORIZON_ARCHIVE=%~dp0..\horizon-archive"
-set "HORIZON_PYTHON=%HORIZON_CODE%\runtime\python.exe"
-if exist "%HORIZON_PYTHON%" goto ready
 set "HORIZON_PYTHON=%HORIZON_CODE%\.venv\Scripts\python.exe"
 if exist "%HORIZON_PYTHON%" goto ready
 set "HORIZON_PYTHON=%HORIZON_CODE%\.horizon\.venv\Scripts\python.exe"

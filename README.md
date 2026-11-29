@@ -1,9 +1,5 @@
 # Horizon（地平线）
 
-[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
-[![Latest release](https://img.shields.io/github/v/release/Moke110/horizon?include_prereleases&label=release)](https://github.com/Moke110/horizon/releases)
-[![Platform](https://img.shields.io/badge/platform-Windows%2010%2F11%20x64-0078D6)](#what-you-need)
-[![Runtime](https://img.shields.io/badge/python-3.13%20bundled-3776AB)](#what-you-need)
 
 **English** | [简体中文](README.zh-CN.md)
 
@@ -15,7 +11,6 @@ Horizon has four parts: retrieving original sources (papers, news, posts and blo
 
 The Horizon GUI provides reading, ratings and negotiation about interpretations, preferences and knowledge updates. Feishu is an optional external interaction and delivery channel. Collecting a source does not mean the Explorer has mastered its knowledge.
 
-The confirmed [product decision](docs/adr/0001-product-direction.md) defines the direction. The following commands and setup notes describe the existing implementation, including its Feishu adapter; they do not claim that the new knowledge suite and interaction flow are already implemented.
 
 ## Modular architecture
 
@@ -34,31 +29,108 @@ flowchart LR
 
 The desktop services share a local SQLite database. Within the Library, Hpedia owns knowledge entries and Archive independently keeps original source files and completed reports. The Librarian confirms Library writes.
 
-## Installation
+## Run from source
 
-Horizon includes its own Pi-based Agent. You need Windows 10/11 x64, a model API key,
-and a Feishu account authorized to create and use the required app, Base and Drive resources.
-The distribution includes Node.js, Pi, the Feishu CLI and the Python business runtime.
-
-Extract a Horizon distribution into a writable directory and open PowerShell there:
+On Windows 10 or 11 x64, install Git, uv and Node.js 22.19 or newer with npm. In PowerShell, run
 
 ```powershell
-.\bin\horizon.cmd console install
-.\bin\horizon-console.cmd
+git clone https://github.com/Moke110/horizon.git
+cd horizon
+uv venv --python 3.13 .venv
+uv pip install --python .venv\Scripts\python.exe -r requirements.txt
+npm ci --prefix harness/base
+npm --prefix harness/base run build
+npm ci --prefix electron
+npm --prefix electron run build
+.\Horizon.cmd
 ```
 
-Run `/horizon-init`: choose an archive folder, enter your model provider, model name and API key,
-then complete Feishu authorization, resource setup and daily push time. For an OpenAI-compatible
-service, also enter its API base URL. Model/provider names must match your service.
-The key is stored locally in `.horizon/agent/model.json`; protect this file. Installation reports
-and process arguments do not include it.
+## Desktop interface
 
-Configuration, queues and logs live in `.horizon/`. The separate archive contains `originals/`
-and `pushes/`. Interrupted setup resumes.
+Open Settings to configure the provider, model and API key. Existing conversations and library records use the same data home at `%LOCALAPPDATA%/Horizon/data`. Use `HORIZON_DATA_HOME` to select another absolute path.
 
-Use `install package --from <zip> --digest <digest.json>` for verified package upgrades,
-`install verify` to check files, and `install rollback` to restore a retained version.
-Upgrades preserve `.horizon/` and the archive.
+On first launch, the bundled Electron runtime is copied to `%LOCALAPPDATA%/Horizon/desktop-runtime/` to avoid Windows sandbox startup failures on workspace disks. Code, configuration and archives stay in their original locations; the renderer sandbox stays enabled. Closing the window keeps the application running in the tray. Use Exit Horizon to stop its workers.
+
+Open Automatic tasks to create, edit, pause or resume a plan. Supply an explicit task scope and interval; these development scopes are separate from Knowledge Base Frontiers. The default execution limits are two main tasks and four child agents, adjustable in the same panel. Work from one plan runs serially, and paused work blocks that plan until continued or abandoned. Missed triggers merge into one run; declared execution coverage is retained across restarts. It is not proof of source retrieval. Missing or invalid coverage declarations hold the run for review; abandon that run to pause the plan without advancing its covered range.
+
+Ask the Agent in a conversation to research and write a report. Confirm the selected originals through the Librarian. After retrieval finishes, Newsroom drafts the HTML and requests publication with the document IDs the report actually covers. Confirm publication in the originating conversation. Open published reports from **资料库 → 报道** to read the original HTML, covered documents and current assessment.
+
+To correct an Archive report, open its detail and start a separate task. Confirm the new report before the old original is retired. The replacement has its own ID and names the old report. Earlier references to the retired ID show **报道已删除**. A credibility reassessment records its evidence and reason separately from the report content.
+
+For a scheduled research run, name the question and any required sources in the plan scope. Trust those sources in **检索器**. The main agent can assign retrieval, split the selected evidence into separate article drafts, and send each draft for review. In the originating conversation, check the covered document IDs and confirm each final article for Archive. To check a published article later, identify the report and the question to investigate so the main agent can assign reconciliation.
+
+
+The Trace tab is currently empty. A completed response or rewrite does not authorize sending. When a delivery channel is configured, explicitly prepare and send a completed result. Uncertain delivery requires a lookup first; sending again requires acknowledging the risk of duplicate delivery. An unconfigured channel shows its status and does not send.
+
+Open **Materials** to paste text, give it a title and source label, and register it offline without model credentials. Select a saved material to read its exact original text and source identity, receipt time, SHA-256 and extraction version. Generated summaries appear separately; registration does not generate one or contact a remote service. Originals remain available independently of conversations.
+
+In **Materials**, choose **导入 PDF** to import a local PDF up to 10 MiB. Select a page number to compare extracted text against the original page, especially for columns, tables and equations. When text is unavailable you can supply it yourself or abandon the request.
+
+In **Materials**, enter a public HTTPS URL and select **获取网页正文**. The saved material shows the source link, acquisition time and numbered paragraphs from the saved snapshot. You can reopen it offline. An access failure keeps the link and reason available for review.
+
+Use **归档资料** to move a material into **已归档资料** while retaining its snapshots and citations. Before permanent deletion, review the references and retrievals listed under **查看永久删除影响**, then confirm. **回收无引用快照** reclaims blobs that are no longer used by any surviving version or citation.
+
+For a page that renders its public article with JavaScript, select **使用浏览器渲染公开动态页** before capture. Prepare its verified Chromium runtime once with `.\.venv\Scripts\python.exe -m scripts.prepare_browser --out runtime/browser`.
+
+### Desktop development
+
+Choose Exit Horizon before running a newer setup installer. The installer uses its own bundled runtime, backs up the existing data home, and keeps your conversations in the same location. It refuses to replace an active desktop installation.
+
+Run `npm ci`, `npm run typecheck` and `npm run build` in `electron/`, then open the shortcut or run `python -m hostrun.desktop --code <code> --archive <archive>`. Python owns a token-authenticated loopback bridge and the Windows process job. Startup errors are recorded in `.horizon/desktop-error.log`; Electron logs are in `<data-home>/desktop-electron.log`.
+
+Desktop conversations retain their model context when you continue a completed task or reopen Horizon. Start a new conversation for separate context. Configure your model in Horizon settings; credentials remain in the backend data home.
+
+Model setup: choose a provider and enter its API key. Horizon queries the provider for models visible to that credential; choose a model in the lower-right conversation menu. Refresh reloads the list without re-entering the key. An advertised model may still require account permissions or quota. Custom OpenAI-compatible services additionally require their API base URL.
+
+The main agent can assign retrieval to Retriever. Grant trust on the source card in the Retriever panel.
+
+Desktop conversations recover unfinished turns after an unexpected process exit. Committed child results are reused. This development stage exposes read-only and restricted child tools for recoverable turns; legacy mutating workflows are not automatically replayed.
+
+Closing the window keeps Horizon running in the tray. Choose Exit Horizon to stop.
+
+Temporary model failures use bounded retries.
+
+Use **Export diagnostics** in the desktop header to create a local report folder. It contains bounded lifecycle/task/error metadata, versions and task-state summaries. It excludes API keys, configuration files, conversation and document text, databases and Pi transcripts; nothing is uploaded automatically. Reports are stored under the data home’s `diagnostics/reports/` directory. If the GUI cannot start, the checkout interpreter can export with `.venv/Scripts/python.exe -m hostrun.diagnostics --code . --output <report-directory>`.
+
+### Knowledge workbench
+
+Open **知识库** in the desktop app. The left pane searches local knowledge and the right pane opens the selected record for reading, editing, or inspecting evidence. Search accepts single Chinese characters, longer Chinese phrases, and mixed Chinese and English. Full-width Latin letters and case match their ordinary forms. An empty search lists the selected set.
+
+**当前有效** shows active Knowledge Cards and Themes and following Frontiers. Use the type filter to narrow the list, and the related-record filter to find records directly linked to a specific card or Theme. Choose **归档与停用** for archived Cards and Themes or paused, resolved, and deleted Frontiers. **待确认** is a separate view. Select a Theme and use **打开来源** in its evidence to open the cited portion of the saved snapshot without leaving the workbench.
+
+Select a record and open **版本历史** to see what changed, who changed it, when, and any reason supplied. To undo an edit, open its preview and check the proposed changes against the current version before confirming. An undo creates a new version, preserves earlier versions and leaves later changes to unrelated fields in place. If a later edit changed the same field, the preview shows the conflict and Horizon leaves the record as it is. History remains readable for archived or deleted records. The workbench uses local data and requires no Feishu account.
+
+
+
+For a proposed Card merge, check the Card that will remain active, the content and sources it will retain, and the relationship changes before approving the group. A Theme proposal can keep both supporting and opposing evidence and explain where the judgement applies. To reverse an approved proposal, open it under **已批准** and choose **预览整组撤销**. Check the current versions and the proposed restoration before confirming. If anyone has since edited a target, the preview shows the differences and the group stays unchanged.
+
+### Pedia Frontiers
+
+Open **百科 → 前沿** to create a question, record progress and link its supporting documents or reports. Tracked Frontiers appear on **白板**. Opening a board entry returns to the same permanent Pedia record. Stop tracking or mark it resolved to remove it from the board. Its progress, original references and resolution history stay accessible in Pedia.
+
+### Knowledge Cards
+
+Open **知识库 → 知识卡片** and enter a title and content. Add aliases or related cards as needed. To cite material, select a saved item, enter a locator and copy an excerpt from its text. Horizon records the source snapshot and version. A card without a verified citation from captured public web or academic material shows **用户陈述 · 来源待补充**. Mark uncertainty with **存疑**.
+
+**编辑（读取完整版本）** pins the draft to a committed version. If another edit was saved first, the panel keeps your draft and shows its differences from the latest version. Review the changes before reapplying the draft or discarding it. Archived cards stay readable and leave the active known set. Reopening Horizon restores committed cards and their versions. Reading and rating leave knowledge unchanged.
+
+### Knowledge Themes
+
+In **知识库**, select **命题** or create a new one to record a judgement and its applicability conditions. Add related cards and evidence as needed. Each supporting or opposing entry records a reason, a saved material, a locator and an excerpt. Themes with one direction or no evidence show **证据不足**. Adding a source leaves the judgement and earlier evidence as recorded.
+
+Choose **打开来源** to read the pinned page or paragraph. Use an exact locator such as **第 2 页** or **p6** when the same excerpt appears in multiple places. Archived Themes remain readable and leave the active known set.
+
+### Retriever
+
+Open **检索器** and choose **刷新并测试连接** to test every source, including disabled ones. Configure required API keys on their cards and grant Retriever permission to run the sources you trust. A source is enabled after its first successful test. Later tests preserve your switches. Horizon stores configuration and switches locally.
+
+Ask Agent to search from a conversation or in the scope of an **自动任务**. By default it searches the enabled sources. To search only certain sources, name them in the request, for example “Use OpenAlex and Crossref to search for graph Laplacians.” Naming a disabled source permits it for that request. Agent can refine the query after reading results, and reports source failures or gaps while continuing with the other sources.
+
+Academic sources include OpenAlex, arXiv, Europe PMC, Crossref, PubMed, PubMed Central, Semantic Scholar, and Google Scholar via SerpApi. PubMed searches the citation index, while PubMed Central searches its full-text archive. Web sources include Tavily, Brave Search, Exa, and Google, DuckDuckGo and Bing via SerpApi. The SerpApi cards share one local key and the provider’s quota. For Tavily, use the free plan with PAYG disabled and set **Tavily 免费预算** on its card if the service does not return the limits.
+
+### Optional desktop Feishu setup
+
+Choose **选项 → 飞书适配器** in the installed Windows desktop. Install or verify the pinned official CLI, then enter the App ID and App Secret for your Feishu custom app. Use the displayed developer console link or QR code to grant the listed permissions and publish the app. The setup panel gives separate instructions for message subscription, card callbacks and private-chat binding. The bot identity check is read-only.
 
 ## Using horizon
 
@@ -113,147 +185,3 @@ accept, Backspace to discard, Tab to keep it marked `Under review`. Knowledge Ca
 that marker are not retrieved or written about until you clear "under review" in the Feishu
 Base. Progress is incremental: a second run reads only files the archive has not registered
 yet.
-
-## Pausing, moving to another machine and recovering
-
-`/horizon-stop` (or `暂停` in Feishu) pauses scheduled pushes and Feishu replies while the
-console stays open; `/horizon-start` (or `恢复`) resumes. Closing the console window stops
-the whole service and nothing responds in Feishu until you open it again. When you reopen it,
-horizon restores the previous state: paused stays paused, running starts the service again.
-
-To move to another machine or host, stop the console on the old machine first, then run the
-installation on the new one and choose to connect to the existing Feishu Knowledge Base; the
-agent takes over and restores from there. Only one executor may use a Knowledge Base at a
-time.
-
-The local copy is rebuildable, but an offline archive can be the only remaining copy of a
-paper that was removed from Drive — keep it. Uninstalling the runtime configuration never
-deletes Feishu data, and deleting cloud originals always needs a separate confirmation after
-a verified offline backup.
-
-## Troubleshooting
-
-- **The console exits right after starting** — usually missing write permissions or a damaged
-  runtime. Relaunch the launcher with full permissions, or inspect the
-  conclusions of `install report` and `install verify`.
-- **Feishu commands do nothing** — the console must be open. Closing the window stops all
-  Feishu responses; queued feedback is processed after the next start.
-- **The queue does not move** — check that answers were explicitly submitted and that there
-  is no older unanswered question blocking the next push.
-- **A push failed** — `/horizon-status` shows the last failure and the number of attempts.
-  horizon does not retry automatically: fix the cause, then request a new push.
-- **"Running" does not mean delivered** — a scheduled run that produced no delivery evidence
-  is reported as such. Trust the delivery result, not the timer.
-
-## Development (source install)
-
-Use Python 3.13 and Node.js >=22.19.0. From the repository root:
-
-```powershell
-python -m venv .venv
-.\.venv\Scripts\python.exe -m pip install -r requirements.txt pytest
-npm --prefix harness/base ci --ignore-scripts
-npm --prefix harness/base run build
-node harness/base/node_modules/@larksuite/cli/scripts/install.js
-.\.venv\Scripts\python.exe -m hostrun.cli console install
-.\bin\horizon-console.cmd
-```
-
-The TypeScript agent uses the Pi SDK and explicit tools to call existing Python business modules.
-Python retains validation, storage and PDF processing. Check the agent with
-`node harness/base/dist/main.js --check`; run regression tests with `python -X utf8 -m pytest -q`.
-Release builds require the compiled agent and both bundled runtimes.
-
-
-## Docs and license
-
-- Built-in agent workflow: [skills/horizon-run/SKILL.md](skills/horizon-run/SKILL.md)
-- Development guide: [AGENTS.md](AGENTS.md) · Glossary: [GLOSSARY.md](GLOSSARY.md)
-- Module contracts: [contracts/](contracts/README.md)
-- License: [MIT](LICENSE)
-
-## Desktop interface
-
-Double-click the `Horizon.lnk` shortcut for everyday startup. The extension starts with a lowercase L; Windows usually hides it. Run `scripts/install-desktop.ps1` to regenerate it; add `-ShortcutDirectory <folder>` to also create a “启动 Horizon” shortcut in that folder. Source startup requires Python and an installed, built `electron/`; Tkinter is not required.
-
-`Horizon.cmd` remains the CLI entry. Without arguments it also starts the GUI, but may briefly show a console. Chat with the embedded Agent in the center, switch conversations on the left, and configure the model using Settings. Use the standalone CLI Console for legacy commands. Enter sends; Shift+Enter inserts a newline. Stop cancels the active Agent. Conversations stay in `%LOCALAPPDATA%/Horizon/data/horizon.sqlite3`. Set `HORIZON_DATA_HOME` to an absolute path to choose another data directory; changing installation directories preserves the same data home. Existing workspaces are not imported.
-
-On first launch, the bundled Electron runtime is copied to `%LOCALAPPDATA%/Horizon/desktop-runtime/` to avoid Windows sandbox startup failures on workspace disks. Code, configuration and archives stay in their original locations; the renderer sandbox stays enabled. Closing the window keeps the application running in the tray. Use Exit Horizon to stop its workers.
-
-Open Automatic tasks to create, edit, pause or resume a plan. Supply an explicit task scope and interval; these development scopes are separate from Knowledge Base Frontiers. The default execution limits are two main tasks and four child agents, adjustable in the same panel. Work from one plan runs serially, and paused work blocks that plan until continued or abandoned. Missed triggers merge into one run; declared execution coverage is retained across restarts. It is not proof of source retrieval. Missing or invalid coverage declarations hold the run for review; abandon that run to pause the plan without advancing its covered range.
-
-Ask the Agent in a conversation to research and write a report. Confirm the selected originals through the Librarian. After retrieval finishes, Newsroom drafts the HTML and requests publication with the document IDs the report actually covers. Confirm publication in the originating conversation. Open published reports from **资料库 → 报道** to read the original HTML, covered documents and current assessment.
-
-To correct an Archive report, open its detail and start a separate task. Confirm the new report before the old original is retired. The replacement has its own ID and names the old report. Earlier references to the retired ID show **报道已删除**. A credibility reassessment records its evidence and reason separately from the report content.
-
-For a scheduled research run, name the question and any required sources in the plan scope. Trust those sources in **检索器**. The main agent can assign retrieval, split the selected evidence into separate article drafts, and send each draft for review. In the originating conversation, check the covered document IDs and confirm each final article for Archive. To check a published article later, identify the report and the question to investigate so the main agent can assign reconciliation.
-
-Saved Editor reports remain under **历史报道** in their original conversation, with their pinned citations and feedback.
-
-The Trace tab is currently empty. A completed response or rewrite does not authorize sending. When a delivery channel is configured, explicitly prepare and send a completed result. Uncertain delivery requires a lookup first; sending again requires acknowledging the risk of duplicate delivery. An unconfigured channel shows its status and does not send.
-
-Open **Materials** to paste text, give it a title and source label, and register it offline without model credentials. Select a saved material to read its exact original text and source identity, receipt time, SHA-256 and extraction version. Generated summaries appear separately; registration does not generate one or contact a remote service. Originals remain available independently of conversations.
-
-In **Materials**, choose **导入 PDF** to import a local PDF up to 10 MiB. Select a page number to compare extracted text against the original page, especially for columns, tables and equations. When text is unavailable you can supply it yourself or abandon the request.
-
-In **Materials**, enter a public HTTPS URL and select **获取网页正文**. The saved material shows the source link, acquisition time and numbered paragraphs from the saved snapshot. You can reopen it offline. An access failure keeps the link and reason available for review.
-
-Use **归档资料** to move a material into **已归档资料** while retaining its snapshots and citations. Before permanent deletion, review the references and retrievals listed under **查看永久删除影响**, then confirm. **回收无引用快照** reclaims blobs that are no longer used by any surviving version or citation.
-
-For a page that renders its public article with JavaScript, select **使用浏览器渲染公开动态页** before capture. Dynamic capture uses the Chromium bundled in the Windows package.
-
-### Desktop development
-
-Choose Exit Horizon before running a newer setup installer. The installer uses its own bundled runtime, backs up the existing data home, and keeps your conversations in the same location. It refuses to replace an active desktop installation.
-
-Run `npm ci`, `npm run typecheck` and `npm run build` in `electron/`, then open the shortcut or run `python -m hostrun.desktop --code <code> --archive <archive>`. Python owns a token-authenticated loopback bridge and the Windows process job. Startup errors are recorded in `.horizon/desktop-error.log`; Electron logs are in `<data-home>/desktop-electron.log`.
-
-Desktop conversations retain their model context when you continue a completed task or reopen Horizon. Start a new conversation for separate context. Configure your model in Horizon settings; credentials remain in the backend data home.
-
-Model setup: choose a provider and enter its API key. Horizon queries the provider for models visible to that credential; choose a model in the lower-right conversation menu. Refresh reloads the list without re-entering the key. An advertised model may still require account permissions or quota. Custom OpenAI-compatible services additionally require their API base URL.
-
-The main agent can assign retrieval to Retriever. Grant trust on the source card in the Retriever panel.
-
-Desktop conversations recover unfinished turns after an unexpected process exit. Committed child results are reused. This development stage exposes read-only and restricted child tools for recoverable turns; legacy mutating workflows are not automatically replayed.
-
-Closing the window keeps Horizon running in the tray. Choose Exit Horizon to stop.
-
-Temporary model failures use bounded retries.
-
-Use **Export diagnostics** in the desktop header to create a local report folder. It contains bounded lifecycle/task/error metadata, versions and task-state summaries. It excludes API keys, configuration files, conversation and document text, databases and Pi transcripts; nothing is uploaded automatically. Reports are stored under the data home’s `diagnostics/reports/` directory. If the GUI cannot start, the installed runtime can export with `runtime/python.exe -m hostrun.diagnostics --code <installation> --output <report-directory>`.
-
-### Knowledge workbench
-
-Open **知识库** in the desktop app. The left pane searches local knowledge and the right pane opens the selected record for reading, editing, or inspecting evidence. Search accepts single Chinese characters, longer Chinese phrases, and mixed Chinese and English. Full-width Latin letters and case match their ordinary forms. An empty search lists the selected set.
-
-**当前有效** shows active Knowledge Cards and Themes and following Frontiers. Use the type filter to narrow the list, and the related-record filter to find records directly linked to a specific card or Theme. Choose **归档与停用** for archived Cards and Themes or paused, resolved, and deleted Frontiers. **待确认** is a separate view. Select a Theme and use **打开来源** in its evidence to open the cited portion of the saved snapshot without leaving the workbench.
-
-Select a record and open **版本历史** to see what changed, who changed it, when, and any reason supplied. To undo an edit, open its preview and check the proposed changes against the current version before confirming. An undo creates a new version, preserves earlier versions and leaves later changes to unrelated fields in place. If a later edit changed the same field, the preview shows the conflict and Horizon leaves the record as it is. History remains readable for archived or deleted records. The workbench uses local data and requires no Feishu account.
-
-### Pedia Frontiers
-
-Open **百科 → 前沿** to create a question, record progress and link its supporting documents or reports. Tracked Frontiers appear on **白板**. Opening a board entry returns to the same permanent Pedia record. Stop tracking or mark it resolved to remove it from the board. Its progress, original references and resolution history stay accessible in Pedia.
-
-### Knowledge Cards
-
-Open **知识库 → 知识卡片** and enter a title and content. Add aliases or related cards as needed. To cite material, select a saved item, enter a locator and copy an excerpt from its text. Horizon records the source snapshot and version. A card without a verified citation from captured public web or academic material shows **用户陈述 · 来源待补充**. Mark uncertainty with **存疑**.
-
-**编辑（读取完整版本）** pins the draft to a committed version. If another edit was saved first, the panel keeps your draft and shows its differences from the latest version. Review the changes before reapplying the draft or discarding it. Archived cards stay readable and leave the active known set. Reopening Horizon restores committed cards and their versions. Reading and rating leave knowledge unchanged.
-
-### Knowledge Themes
-
-In **知识库**, select **命题** or create a new one to record a judgement and its applicability conditions. Add related cards and evidence as needed. Each supporting or opposing entry records a reason, a saved material, a locator and an excerpt. Themes with one direction or no evidence show **证据不足**. Adding a source leaves the judgement and earlier evidence as recorded.
-
-Choose **打开来源** to read the pinned page or paragraph. Use an exact locator such as **第 2 页** or **p6** when the same excerpt appears in multiple places. Archived Themes remain readable and leave the active known set.
-
-### Retriever
-
-Open **检索器** and choose **刷新并测试连接** to test every source, including disabled ones. Configure required API keys on their cards and grant Retriever permission to run the sources you trust. A source is enabled after its first successful test. Later tests preserve your switches. Horizon stores configuration and switches locally.
-
-Ask Agent to search from a conversation or in the scope of an **自动任务**. By default it searches the enabled sources. To search only certain sources, name them in the request, for example “Use OpenAlex and Crossref to search for graph Laplacians.” Naming a disabled source permits it for that request. Agent can refine the query after reading results, and reports source failures or gaps while continuing with the other sources.
-
-Academic sources include OpenAlex, arXiv, Europe PMC, Crossref, PubMed, PubMed Central, Semantic Scholar, and Google Scholar via SerpApi. PubMed searches the citation index, while PubMed Central searches its full-text archive. Web sources include Tavily, Brave Search, Exa, and Google, DuckDuckGo and Bing via SerpApi. The SerpApi cards share one local key and the provider’s quota. For Tavily, use the free plan with PAYG disabled and set **Tavily 免费预算** on its card if the service does not return the limits.
-
-### Optional desktop Feishu setup
-
-Choose **选项 → 飞书适配器** in the installed Windows desktop. Install or verify the pinned official CLI, then enter the App ID and App Secret for your Feishu custom app. Use the displayed developer console link or QR code to grant the listed permissions and publish the app. The setup panel gives separate instructions for message subscription, card callbacks and private-chat binding. The bot identity check is read-only.

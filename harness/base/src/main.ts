@@ -7,7 +7,6 @@ import { createHash } from "node:crypto";
 import { createInterface } from "node:readline";
 import { parseArgs } from "node:util";
 import { Type } from "typebox";
-import { InMemoryCredentialStore } from "@earendil-works/pi-ai";
 import {
   createAgentSession, DefaultResourceLoader, ModelRuntime, defineTool,
   SessionManager, SettingsManager, type ToolDefinition,
@@ -17,7 +16,6 @@ let secret = "";
 let retryAttempts = 1;
 let delegateFailure = "";
 let failedDelegateCall = "";
-let releaseSessionGuardian: (() => Promise<void>) | undefined;
 let closeOwnerInput: (() => void) | undefined;
 let delegateFailureDetails: Record<string, unknown> | undefined;
 const emit = (event: object) => {
@@ -60,14 +58,12 @@ async function main() {
     });
   });
   const config = configuration.config;
-  const managed = configuration.managed === true;
   secret = String(config.apiKey || "");
   if (!secret) throw new Error("Configure a model API key in Horizon first");
   const settings = SettingsManager.inMemory({ retry: { enabled: false }, packages: [] });
   const agentDir = join(home, "agent", "pi");
-  if (!managed) await mkdir(agentDir, { recursive: true });
-  const models = await ModelRuntime.create({ ...(managed ? { credentials: new InMemoryCredentialStore() }
-    : { authPath: join(agentDir, "auth.json") }),
+  await mkdir(agentDir, { recursive: true });
+  const models = await ModelRuntime.create({ authPath: join(agentDir, "auth.json"),
     modelsPath: null, refreshOnCreate: false, allowModelNetwork: false });
   if (config.baseUrl) {
     models.registerProvider(config.provider, { baseUrl: config.baseUrl,
@@ -145,28 +141,6 @@ Use read_file and write_file for task JSON and artifacts. Do not claim delivery 
       parameters: Type.Object({ path: Type.String() }), execute: async (_id, p) => result(await readFile(await filePath(p.path, false), "utf8")) }),
     defineTool({ name: "write_file", label: "Write artifact", description: "Write a task/result artifact inside Horizon home/outbox only. Run its business validator afterwards.",
       parameters: Type.Object({ path: Type.String(), content: Type.String() }), execute: async (_id, p, signal) => {
-        if (managed) {
-          try {
-            const path = await filePath(p.path, true);
-            await new Promise<void>((done, fail) => {
-              const child = spawn(python, ["-B", "-X", "utf8", "-m", "hostrun.managed_artifact"],
-                { cwd: code, windowsHide: true, shell: false, signal });
-              const unavailable = () => fail(new Error("Managed artifact unavailable"));
-              let acknowledgement = "";
-              child.stdout.setEncoding("utf8");
-              child.stdout.on("data", (data: string) => {
-                acknowledgement += data;
-                if (acknowledgement.length > 64) { child.kill(); unavailable(); }
-              });
-              child.stderr.resume(); // Bridge errors are fixed categories, never tool content.
-              child.on("error", unavailable);
-              child.stdin.on("error", unavailable);
-              child.on("close", (exit) => exit === 0 && acknowledgement.trim() === "Written" ? done() : unavailable());
-              child.stdin.end(JSON.stringify({ home, relative: relative(join(home, "outbox"), path).replaceAll("\\", "/"), content: p.content }));
-            });
-            return result("Written");
-          } catch { throw new Error("Managed artifact unavailable"); }
-        }
         const path = await filePath(p.path, true); await mkdir(dirname(path), { recursive: true }); await writeFile(path, p.content, "utf8"); return result("Written"); } }),
     defineTool({ name: "horizon_cli", label: "Horizon business operation", description: "Run a Horizon Python business CLI. Supply module and argv tokens, without python/-m or shell syntax. Returns exit code and output; nonzero is failure.",
       parameters: Type.Object({ module: Type.String(), args: Type.Array(Type.String()) }),
@@ -481,53 +455,11 @@ Use read_file and write_file for task JSON and artifacts. Do not claim delivery 
   if (sessionId) {
     if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(sessionId)) throw new Error("Invalid session identity");
     const sessionDir = join(agentDir, "sessions", sessionId);
-    if (managed) {
-      const header = SessionManager.inMemory(code, { id: sessionId }).getHeader();
-      const sessionFile = await new Promise<string>((ready, reject) => {
-        const guardian = spawn(python, ["-B", "-X", "utf8", "-m", "hostrun.pi_session", home, sessionId],
-          { cwd: code, windowsHide: true, stdio: ["pipe", "pipe", "ignore"] });
-        let closing = false, acknowledged = false, output = "";
-        const timeout = setTimeout(() => { guardian.kill(); reject(new Error("Managed Pi session unavailable")); }, 10000);
-        guardian.stdout.setEncoding("utf8");
-        guardian.stdout.on("data", (chunk: string) => {
-          output += chunk;
-          if (output.length > 65536) { guardian.kill(); return; }
-          if (!acknowledged && output.includes("\n")) {
-            try {
-              const response = JSON.parse(output);
-              if (typeof response.path !== "string") throw new Error();
-              acknowledged = true;
-              clearTimeout(timeout);
-              releaseSessionGuardian = () => new Promise<void>(resolveRelease => {
-                closing = true;
-                const stop = setTimeout(() => guardian.kill(), 5000);
-                guardian.once("close", () => { clearTimeout(stop); resolveRelease(); });
-                guardian.stdin.end();
-              });
-              ready(response.path);
-            } catch { guardian.kill(); }
-          }
-        });
-        guardian.on("error", () => reject(new Error("Managed Pi session unavailable")));
-        guardian.stdin.on("error", () => reject(new Error("Managed Pi session unavailable")));
-        guardian.on("close", () => {
-          clearTimeout(timeout);
-          if (!acknowledged) reject(new Error("Managed Pi session unavailable"));
-          else if (!closing) {
-            emit({ type: "error", message: "Managed Pi session protection ended" });
-            process.exit(1);
-          }
-        });
-        guardian.stdin.write(JSON.stringify(header) + "\n");
-      });
-      sessionManager = SessionManager.open(sessionFile, sessionDir, code);
-    } else {
-      await mkdir(sessionDir, { recursive: true });
-      const files = (await readdir(sessionDir)).filter(name => name.endsWith(".jsonl"));
-      if (files.length > 1) throw new Error("Ambiguous persisted session");
-      sessionManager = files.length ? SessionManager.open(join(sessionDir, files[0]), sessionDir, code)
-        : SessionManager.create(code, sessionDir, { id: sessionId });
-    }
+    await mkdir(sessionDir, { recursive: true });
+    const files = (await readdir(sessionDir)).filter(name => name.endsWith(".jsonl"));
+    if (files.length > 1) throw new Error("Ambiguous persisted session");
+    sessionManager = files.length ? SessionManager.open(join(sessionDir, files[0]), sessionDir, code)
+      : SessionManager.create(code, sessionDir, { id: sessionId });
     if (sessionManager.getSessionId() !== sessionId) throw new Error("Persisted session identity mismatch");
   }
   // Sanitize at the public persistence boundary, before any message is flushed.
@@ -655,4 +587,4 @@ Use read_file and write_file for task JSON and artifacts. Do not claim delivery 
   } finally { streamText("", true); session.dispose(); inputReader?.close(); }
 }
 main().catch(error => { emit({ type: "error", ...retryDecision(String(error.message || error), 3), attempts: retryAttempts, ...delegateFailureDetails, message: String(error.message || error) }); process.exitCode = 1; })
-  .finally(async () => { closeOwnerInput?.(); await releaseSessionGuardian?.(); });
+  .finally(() => closeOwnerInput?.());

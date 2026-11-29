@@ -10,6 +10,7 @@ import json
 import os
 from pathlib import Path
 import re
+import shutil
 import subprocess
 import sysconfig
 import tarfile
@@ -22,7 +23,7 @@ import zipfile
 
 from common import json_bytes
 from hostrun.agent_service import CommandError
-from hostrun.cleanup import lock_native_file
+from hostrun.windows_cleanup import lock_native_file
 from hostrun.windows_cleanup import PinnedEntry, io_path, pin_ancestors, publish_registration_snapshot
 from hostrun.windows_protection import protect
 
@@ -150,35 +151,21 @@ class LarkAdapter:
 
     @contextmanager
     def _node(self):
-        from hostrun import dist
 
         path = self.code / 'runtime' / 'node.exe'
-        manifest_path = self.code / 'manifest.json'
-        lock_path = self.code / '.horizon' / 'dist.lock.json'
+        if not path.is_file():
+            installed = shutil.which('node')
+            if not installed:
+                raise CommandError('lark_runtime_missing', '找不到 Node.js 运行时')
+            path = Path(installed)
         with ExitStack() as pins:
             try:
                 pins.enter_context(pin_ancestors(path.parent))
                 pins.enter_context(closing(PinnedEntry(path, read_only_share=True)))
                 if _digest(path) != _NODE_SHA256:
                     raise ValueError
-                if manifest_path.exists() or lock_path.exists():
-                    pins.enter_context(closing(PinnedEntry(manifest_path, read_only_share=True)))
-                    raw = manifest_path.read_bytes()
-                    manifest = json.loads(raw)
-                    if dist._validate_manifest(manifest):
-                        raise ValueError
-                    node, = [item for item in manifest['files'] if item['path'] == 'runtime/node.exe']
-                    if node['sha256'] != _NODE_SHA256 or node['bytes'] != path.stat().st_size:
-                        raise ValueError
-                    if lock_path.exists():
-                        pins.enter_context(pin_ancestors(lock_path.parent))
-                        pins.enter_context(closing(PinnedEntry(lock_path, read_only_share=True)))
-                        lock = json.loads(lock_path.read_text(encoding='utf8'))
-                        if not isinstance(lock, dict) or dist._lock_comparisons(
-                                manifest, hashlib.sha256(raw).hexdigest(), lock):
-                            raise ValueError
             except (KeyError, OSError, TypeError, ValueError):
-                raise CommandError('lark_runtime_missing', '需要通过 Horizon 发行包使用内置 Node.js') from None
+                raise CommandError('lark_runtime_missing', '飞书适配器需要通过完整性校验的 Node.js 运行时') from None
             yield path
 
     def status(self):

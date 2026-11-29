@@ -7,8 +7,6 @@ import uuid
 
 from hostrun.agent_service import CommandError
 from library.archive.archive_documents import DOCUMENT_ID, MAX_SOURCE_BYTES, SHA256
-from hostrun.cleanup import InstanceBusy, InstanceInvalid
-from hostrun.managed_import import managed_paths, store
 
 
 REPORT_ID = re.compile(r"r-[0-9a-f]{32}")
@@ -221,7 +219,7 @@ class ArchiveReports:
             if started:
                 try:
                     self._remove_verified_original(report_id, digest)
-                except (CommandError, InstanceBusy, InstanceInvalid, OSError):
+                except (CommandError, OSError):
                     continue
             if status != "pending":
                 db.execute("DELETE FROM library_report_publications WHERE request_id=? AND report_id=?",
@@ -237,23 +235,12 @@ class ArchiveReports:
             ).fetchall():
                 try:
                     self._remove_verified_original(report_id, digest)
-                except (CommandError, InstanceBusy, InstanceInvalid, OSError):
+                except (CommandError, OSError):
                     continue
                 db.execute("UPDATE library_retired_reports SET pending_original=NULL WHERE report_id=?", (report_id,))
 
     def _remove_verified_original(self, report_id, digest):
         path = self.path(report_id)
-        if managed_paths(self.files.home) is not None:
-            with store(self.files.home) as material:
-                name = path.relative_to(material.root).as_posix()
-                inventory = material.inventory(name)
-                if path.exists() or path.is_symlink():
-                    pin = material.existing(name)
-                    self.files._read_managed(pin, digest)
-                    pin.delete()
-                if inventory.pop(name, None) is not None:
-                    material.save()
-            return
         if path.parent.resolve() != path.parent.absolute():
             raise OSError("Linked report directory")
         try:
