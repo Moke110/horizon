@@ -5,7 +5,7 @@ import uuid
 from urllib.parse import urlsplit
 
 from hostrun.agent_service import CommandError
-from hostrun.archive_documents import ArchiveDocuments, DOCUMENT_ID
+from library.archive.archive_documents import ArchiveDocuments, DOCUMENT_ID
 from hostrun.library_tags import new_test_tags
 
 _FIELDS = {"title", "label", "url", "material_id"}

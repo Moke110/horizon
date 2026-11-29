@@ -7,7 +7,7 @@ from hostrun.desktop_bridge import librarian_question_command
 from hostrun.knowledge_cards import KnowledgeCardService
 from hostrun.knowledge_themes import KnowledgeThemeService
 from hostrun.librarian import Librarian
-from hostrun.library_materials import MaterialsService
+from library.archive.library_materials import MaterialsService
 
 
 TOKEN = "acceptance"

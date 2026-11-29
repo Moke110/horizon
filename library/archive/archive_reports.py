@@ -6,7 +6,7 @@ import re
 import uuid
 
 from hostrun.agent_service import CommandError
-from hostrun.archive_documents import DOCUMENT_ID, MAX_SOURCE_BYTES, SHA256
+from library.archive.archive_documents import DOCUMENT_ID, MAX_SOURCE_BYTES, SHA256
 from hostrun.cleanup import InstanceBusy, InstanceInvalid
 from hostrun.managed_import import managed_paths, store
 

@@ -3,7 +3,8 @@
 import json
 import time
 
-from hostrun import frontier_progress, hpedia_identity, hpedia_migration, library_cleanup
+from hostrun import frontier_progress, library_cleanup
+from library.pedia import hpedia_identity, hpedia_migration
 from hostrun.agent_service import CommandError
 from hostrun.library import Library
 
@@ -239,7 +240,7 @@ class Librarian:
         return [json.loads(row[0]) for row in rows]
 
     def reconciliation_candidates(self, *, token):
-        from hostrun import hpedia
+        from library.pedia import hpedia
         self.library.authorize(token)
         with self.library.connect() as db:
             db.execute("BEGIN")
@@ -331,21 +332,21 @@ class Librarian:
         return results
 
     def export_entries(self, *, token):
-        from hostrun import hpedia_transfer
+        from library.pedia import hpedia_transfer
         self.library.authorize(token)
         with self.library.connect() as db:
             db.execute("BEGIN")
             return hpedia_transfer.export(db, self.library)
 
     def request_import(self, request_id, package, *, token, origin):
-        from hostrun import hpedia_transfer
+        from library.pedia import hpedia_transfer
         self.library.authorize(token)
         with self.library.connect() as db:
             db.execute("BEGIN IMMEDIATE")
             return hpedia_transfer.request(db, self, request_id, package, origin, token)
 
     def pending_imports(self, *, token, origin):
-        from hostrun import hpedia_transfer
+        from library.pedia import hpedia_transfer
         self.library.authorize(token)
         with self.library.connect() as db:
             hpedia_transfer.initialize(db)
@@ -354,7 +355,7 @@ class Librarian:
                 AND json_extract(card,'$.expires_at')>? ORDER BY rowid""", (origin, self.clock()))]
 
     def decide_import(self, request_id, choices, *, token, origin):
-        from hostrun import hpedia_transfer
+        from library.pedia import hpedia_transfer
         self.library.authorize(token)
         with self.library.connect() as db:
             db.execute("BEGIN IMMEDIATE")

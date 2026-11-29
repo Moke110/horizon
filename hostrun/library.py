@@ -2,10 +2,11 @@
 
 from functools import cached_property
 
-from hostrun.archive_reports import ArchiveReports, REPORT_ID
-from hostrun.archive_sources import ArchiveSources
+from library.archive.archive_reports import ArchiveReports, REPORT_ID
+from library.archive.archive_sources import ArchiveSources
 
-from hostrun import convergence, frontier_progress, hpedia
+from hostrun import convergence, frontier_progress
+from library.pedia import hpedia
 from hostrun.frontier import FrontierService
 from hostrun.library_tags import visible_tags
 from hostrun.agent_service import CommandError

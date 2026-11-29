@@ -3,7 +3,7 @@ import hashlib
 import json
 
 from hostrun.agent_service import CommandError
-from hostrun.archive_documents import DOCUMENT_ID
+from library.archive.archive_documents import DOCUMENT_ID
 from hostrun.article_work import ArticleMaterials
 from hostrun.report_reconciliation import VisibleReportText
 from hostrun.managed_database import database_connection
@@ -122,8 +122,8 @@ class ArticleReview(ArticleMaterials):
         self.terms = {}
 
     def context(self, event):
-        from hostrun.editor_preferences import PreferenceService
-        from hostrun.writer_reference import list_examples, open_example
+        from library.writer_reference.editor_preferences import PreferenceService
+        from library.writer_reference.writer_reference import list_examples, open_example
         action = event.get("action")
         if action == "draft":
             if self.text is None:

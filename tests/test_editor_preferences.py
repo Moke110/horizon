@@ -1,4 +1,4 @@
-from hostrun.editor_preferences import PreferenceService
+from library.writer_reference.editor_preferences import PreferenceService
 from hostrun.frontier import FrontierService
 
 

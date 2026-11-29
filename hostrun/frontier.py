@@ -16,11 +16,11 @@ from __future__ import annotations
 import json
 import re
 import time
-from hostrun.hpedia_identity import allocate, import_version, mark_deleted
+from library.pedia.hpedia_identity import allocate, import_version, mark_deleted
 from contextlib import contextmanager
 from pathlib import Path
 
-from hostrun.hpedia import referenced_terms
+from library.pedia.hpedia import referenced_terms
 from hostrun.agent_service import CommandError
 from hostrun.library_tags import new_test_tags, visible_tags
 from hostrun.knowledge_history import set_path, validate_reason

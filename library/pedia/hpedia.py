@@ -2,7 +2,7 @@
 
 import json
 import re
-from hostrun.hpedia_identity import allocate, import_version, mark_deleted
+from library.pedia.hpedia_identity import allocate, import_version, mark_deleted
 
 from hostrun.agent_service import CommandError
 from hostrun.library_tags import new_test_tags

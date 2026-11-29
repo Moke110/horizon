@@ -21,7 +21,7 @@ from __future__ import annotations
 
 import json
 import time
-from hostrun.hpedia_identity import allocate, import_version, mark_deleted
+from library.pedia.hpedia_identity import allocate, import_version, mark_deleted
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -30,7 +30,7 @@ from hostrun.library_tags import new_test_tags, visible_tags
 from hostrun.convergence import attributes, compatibility_state, current as current_convergence, validate as validate_convergence
 from hostrun.knowledge_history import set_path, validate_reason
 from hostrun.managed_database import database_connection
-from hostrun.library_materials import MaterialsService
+from library.archive.library_materials import MaterialsService
 
 # Bounded budgets keep a card editable in the desktop form and printable in a
 # list without turning the knowledge base into a document store.
@@ -412,7 +412,7 @@ class KnowledgeCardService:
             updated["known"] = True
             event_type = "knowledge_card.updated"
         else:
-            from hostrun.hpedia import check_term_removal
+            from library.pedia.hpedia import check_term_removal
             if action == "archive":
                 check_term_removal(db, card["card_id"])
             if type(command.get("expected_version")) is not int \

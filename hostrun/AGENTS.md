@@ -8,10 +8,6 @@
 | [agent_run.py](agent_run.py) | Run the bundled Horizon Pi agent with bounded execution, events and leases. |
 | [agent_scheduling.py](agent_scheduling.py) | Public persistent schedule commands: explicit development scopes only. |
 | [agent_service.py](agent_service.py) | Agent-owned persistent commands and queries for authenticated desktop clients. |
-| [archive_documents.py](archive_documents.py) | Cache selected original files and publish and verify registered Archive documents. |
-| [archive_reports.py](archive_reports.py) | Cache Newsroom drafts and register immutable reports and their HTML originals. |
-| [archive_sources.py](archive_sources.py) | Library source records and references to Archive documents or existing material records. |
-| [archive_index.py](archive_index.py) | The archive index: a code-directory ledger of the material files. |
 | [article_work.py](article_work.py) | Bind Editor selections and Writer drafts to assigned source materials. |
 | [audit.py](audit.py) | Existing-data audit: compare the cloud libraries with the migration baseline. |
 | [base.py](base.py) | Config, Base-client factory and executable resolution for host runs. |
@@ -34,7 +30,6 @@
 | [dist.py](dist.py) | Install a distribution package and keep the installation's lock and evidence. |
 | [distribution.py](distribution.py) | Build the installable distribution package, its manifest and its digest. |
 | [editor_keeper.py](editor_keeper.py) | Evidence-linked Editor proposals and production Keeper request pins. |
-| [editor_preferences.py](editor_preferences.py) | Versioned writing styles and opt-in feedback suggestions. |
 | [editor_reports.py](editor_reports.py) | Editor source context, report persistence and citation reading. |
 | [editor_synthesis.py](editor_synthesis.py) | Question-led Editor context, coverage gaps and confirmed background. |
 | [embedded_agent.py](embedded_agent.py) | Horizon-owned Pi runtime and model configuration (no external agent). |
@@ -98,7 +93,6 @@
 | [report_reconciliation.py](report_reconciliation.py) | Compare an assigned published report with encyclopedia questions and frontiers. |
 | [report_review.py](report_review.py) | Validate Reviewer findings and bind publication to the reviewed original. |
 | [task_cache.py](task_cache.py) | Store and page temporary artifacts shared by Horizon roles. |
-| [writer_reference.py](writer_reference.py) | Copy, list and read independent writing examples. |
 
 ## Verification
 

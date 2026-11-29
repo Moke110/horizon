@@ -4,7 +4,7 @@ import re
 from collections import defaultdict
 
 from hostrun.agent_service import CommandError
-from hostrun.hpedia_identity import allocate
+from library.pedia.hpedia_identity import allocate
 
 ENTRIES = {"t": ("knowledge_cards", "card_id"), "q": ("hpedia_questions", "question_id"),
            "f": ("frontiers", "frontier_id")}

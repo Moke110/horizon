@@ -1,7 +1,7 @@
 import base64
 import io
 from pypdf import PdfWriter
-from hostrun.library_materials import MaterialsService
+from library.archive.library_materials import MaterialsService
 
 
 def test_pdf_original_pages_and_replay_survive_restart(tmp_path):
