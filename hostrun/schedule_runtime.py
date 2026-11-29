@@ -15,6 +15,8 @@ class ScheduleRuntime:
 
     def task_ids(self):
         scheduled = {p['active_run'].get('task_id') for p in schedules.list_schedules(self.service,token=self.token) if p['active_run']}
+        scheduled.update(turn['task_id'] for turn in self.service.list_turns(token=self.token)
+                         if turn.get('trigger', {}).get('kind') == 'schedule')
         if self.materials is None:
             return scheduled
         with self.service._connect() as db:
@@ -56,8 +58,14 @@ class ScheduleRuntime:
             if turn is None and plan['status']!='active':continue
             if turn is None:turn=schedules.bind_run(self.service,run,token=self.token)
             if turn['status']!='running' or len(self.workers)+int(foreground_busy)>=limit:continue
-            self._start_worker(run['run_id'], turn)
+            identity = turn['turn_id'] if turn.get('trigger', {}).get('kind') == 'schedule' else run['run_id']
+            self._start_worker(identity, turn)
             changed = True
+        for turn in turns.values():
+            if (turn.get('trigger', {}).get('kind') == 'schedule' and turn['status'] == 'running'
+                    and turn['turn_id'] not in self.workers and len(self.workers)+int(foreground_busy)<limit):
+                self._start_worker(turn['turn_id'], turn)
+                changed = True
         if self.materials is not None:
             for identity, turn in voyager_late_fulltext.claim(
                     self.service, self.materials, token=self.token, occupied=int(foreground_busy)):

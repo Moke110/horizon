@@ -19,7 +19,7 @@ LIBRARY_READS = {
     "test_cleanup_request": {"preview"},
     "writer_reference_request": {"list"},
 }
-MODULE_TOOL_EVENTS = {*LIBRARY_READS, "task_cache_request", "workspace_view_request", "retriever_operation_request"}
+MODULE_TOOL_EVENTS = {"schedule_request", *LIBRARY_READS, "task_cache_request", "workspace_view_request", "retriever_operation_request"}
 
 
 def _agent_environment():
@@ -71,6 +71,22 @@ class DesktopWorker:
         if role not in contract()["roles"]:
             raise CommandError("role_forbidden", "此角色不能访问业务工具")
         kind, action = event.get("type"), event.get("action")
+        if kind == "schedule_request":
+            if role != "char-main":
+                raise CommandError("role_forbidden", "只有主代理可以维护定时任务")
+            fields = event.get("fields")
+            if not isinstance(fields, dict) or action not in ("create", "edit", "pause", "resume"):
+                raise CommandError("invalid_command", "需要有效的定时任务操作")
+            shared = {"title", "scope", "interval_seconds", "next_at"}
+            allowed = shared if action == "create" else {"schedule_id", "expected_version"}
+            if action == "edit":
+                allowed = allowed | shared
+            if (fields.keys() - allowed or (action != "create" and not fields.get("schedule_id"))):
+                raise CommandError("invalid_command", "定时任务字段无效")
+            command = {**fields, "schema_version":1, "operation_id":event.get("requestId"), "action":action}
+            if action == "create":
+                command["scope_kind"] = "main_task"
+            return self.service.schedule_command(command, token=self.service_token)
         if kind == "workspace_view_request":
             return self._workspace_view(event.get("module"))
         if kind == "task_cache_request":
