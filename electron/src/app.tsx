@@ -75,8 +75,8 @@ function TermConfirmationCard({card,decide,terms=[],sources=[]}:{card:TermConfir
     </div>;})}
     {card.error&&<p role="alert">{card.error.message}</p>}
     {status==='pending'?<>
-      <button onClick={()=>decide('confirm')}>确认</button>
-      <button onClick={()=>decide('reject')}>取消</button>
+      <Button onClick={()=>decide('confirm')}>确认</Button>
+      <Button onClick={()=>decide('reject')}>取消</Button>
     </>:<p>{({confirmed:'已确认',rejected:'已取消',expired:'已过期',returned:'已退回',revising:'正在复审',cancelled:'已取消'} as Record<string,string>)[status]}</p>}
   </article>;
 }
@@ -130,7 +130,18 @@ const bottom=useRef<HTMLDivElement>(null);
 const send=window.horizon.send;
 useEffect(()=>{const unsubscribe=window.horizon.subscribe(e=>{if(e.kind==='archive_report'&&e.data.report.report_id===requestedReport.current){setArchiveReport(e.data);setDetail('archive-report');}if(e.kind==='archive_document'&&e.data.document.source_id===requestedSource.current){setArchiveDocument(e.data);setDetail('archive-document');}if(e.kind==='archive_source_url'&&e.data.source_id===requestedSource.current){setSourceUrl(e.data.url);setDetail('source-url');}if(e.kind==='material_package' && requestedMaterial.current && (!e.data || e.data.material_id===requestedMaterial.current)){setSelectedMaterial(e.data);setDetail(e.data?'material':null);}if(e.kind==='frontier_view'){setFrontierView(e.data);setFrontierViewEvent({source:'view',operation_id:e.data?.operation_id,nonce:crypto.randomUUID()});setFrontierError(null);}if(e.kind==='card_view'){setCardView(e.data);setCardViewEvent({source:'view',operation_id:e.data?.operation_id,nonce:crypto.randomUUID()});setCardError(null);}if(e.kind==='theme_view'){setThemeView(e.data);setThemeViewEvent({source:'view',operation_id:e.data?.operation_id,nonce:crypto.randomUUID()});setThemeError(null);}if(e.kind==='configuration_saved'){setConfiguring(false);setSettings(false);setConfigError('');}if(e.kind==='configuration_error'){setConfiguring(false);setConfigError(e.data);}if(e.kind==='state'){setState(e.data);if(e.data.busy)pending.current={};if(!e.data.busy)setStream('');} if(e.kind==='agent'){if(e.data.type==='retry')setNotice(`请求暂时失败，正在重试 ${e.data.attempt}/3，等待 ${Math.ceil(e.data.delayMs/1000)} 秒`);if(e.data.type==='text')setStream(s=>s+e.data.text);if(e.data.type==='error')setStream(s=>s+'\n错误：'+e.data.message);if(e.data.type==='tool_call'||e.data.type==='tool_result')setTools(s=>[...s,`${e.data.type==='tool_call'?'调用':'完成'} · ${e.data.name}${e.data.isError?' · 失败':''}`]);}if(e.kind==='command_error'){setNotice(e.data.code==='unfinished_turn'?'请先继续或放弃未完成的轮次，再发送新消息。':e.data.message);setFrontierError({operation_id:e.data.operation_id,code:e.data.code,message:e.data.message});setCardError({operation_id:e.data.operation_id,code:e.data.code,message:e.data.message,details:e.data.details});setThemeError({operation_id:e.data.operation_id,code:e.data.code,message:e.data.message,details:e.data.details});const saved=pending.current[e.data.operation_id];if(saved!==undefined){setText(current=>current||saved);delete pending.current[e.data.operation_id];}}if(e.kind==='notice')setNotice(e.data);});send({action:'ready'});return unsubscribe;},[]);
 useEffect(()=>{bottom.current?.scrollIntoView({behavior:'smooth'});},[stream,state.chats,tab]);
-const openSettings=()=>{setProvider(state.provider||state.providers[0]?.id||'deepseek');setConfigError('');setSettings(true);};
+const modelOpener=useRef<HTMLElement|null>(null);
+useEffect(()=>{
+  if(settings)return;
+  const opener=modelOpener.current;
+  if(opener?.isConnected)opener.focus();
+  modelOpener.current=null;
+},[settings]);
+const openSettings=(menuOpener?:HTMLElement)=>{
+  const active=document.activeElement;
+  modelOpener.current=menuOpener || (active instanceof HTMLElement && active!==document.body && !active.closest('[role=menu]') && active.checkVisibility()
+    ? active : document.querySelector('button.settings'));
+  setProvider(state.provider||state.providers[0]?.id||'deepseek');setConfigError('');setSettings(true);};
 useEffect(()=>window.horizon.subscribe(event=>{
   if(event.kind==='open_settings') openSettings();
 }),[state.provider,state.providers]);
@@ -184,6 +195,13 @@ const navigation:[string,React.ReactNode,string][]=[
   ['materials','▱','资料库'],['hpedia',<HpediaIcon/>,'百科'],['bulletin',<span className="bulletin-icon"/>,'白板'],
   ['retriever','⌕','检索器'],['schedules','◷','自动任务'],
 ];
+const reports = chat && <EditorReports key={chat.task_id} initiallyOpen={tab==='trace'} taskId={chat.task_id} detailHost={detail==='report'?detailHost:null} onOpenDetail={()=>{closeDetail();setDetail('report');}}
+  children={state.children}
+  frontiers={state.frontiers || []} handoff={(draft:FeedbackHandoff)=>{
+    setFeedbackHandoff(draft);
+    navigate('knowledge');
+  }}
+  send={send}/>;
 return <div className={'shell'+(navCollapsed?' navigation-collapsed':'')}>
   <div className="window-bar">
     <Button className="navigation-toggle" aria-controls="workspace-navigation" aria-expanded={!navCollapsed}
@@ -226,18 +244,18 @@ return <div className={'shell'+(navCollapsed?' navigation-collapsed':'')}>
       items[(index+(event.key==='ArrowDown'?1:-1)+items.length)%items.length].focus();
     }
   }}>
-  <button role="menuitem" onClick={()=>chooseOption(()=>appearanceMenu.current?.showPopover())}>外观</button>
-  <button role="menuitem" onClick={()=>chooseOption(openSettings)}>模型设置</button>
-  <button role="menuitem" onClick={()=>chooseOption(()=>navigate('feishu'))}>飞书适配器</button>
-  <button role="menuitem" onClick={()=>chooseOption(()=>navigate('test-cleanup'))}>清理测试内容</button>
-  <button role="menuitem" onClick={()=>chooseOption(()=>send({action:'export_diagnostics'}))}>导出诊断</button>
-  <button role="menuitem" onClick={()=>chooseOption(()=>send({action:'exit'}))}>退出Horizon</button>
+  <Button role="menuitem" onClick={()=>chooseOption(()=>appearanceMenu.current?.showPopover())}>外观</Button>
+  <Button role="menuitem" onClick={()=>chooseOption(()=>openSettings(document.querySelector<HTMLElement>('button.settings') || undefined))}>模型设置</Button>
+  <Button role="menuitem" onClick={()=>chooseOption(()=>navigate('feishu'))}>飞书适配器</Button>
+  <Button role="menuitem" onClick={()=>chooseOption(()=>navigate('test-cleanup'))}>清理测试内容</Button>
+  <Button role="menuitem" onClick={()=>chooseOption(()=>send({action:'export_diagnostics'}))}>导出诊断</Button>
+  <Button role="menuitem" onClick={()=>chooseOption(()=>send({action:'exit'}))}>退出Horizon</Button>
 </div><div id="appearance-options" popover="auto" ref={appearanceMenu} onToggle={event=>{
   if(event.newState==='open') event.currentTarget.querySelector('select')?.focus();
   else document.querySelector<HTMLButtonElement>('button.settings')?.focus();
 }}><label>外观模式 <select aria-label="外观模式" value={appearance} onChange={e=>send({action:'appearance_set',mode:e.target.value})}>
   <option value="system">跟随系统</option><option value="light">浅色</option><option value="dark">深色</option>
-</select></label></div></aside><div className="workzone" data-workspace={tab} ref={workzone}><main>{conversationOpen && <><header><strong>{chat?.title||'新会话'}</strong></header><div className="tabs"><button className={tab==='chat'?'active':''} onClick={()=>navigate('chat')}>对话</button><button className={tab==='trace'?'active':''} onClick={()=>navigate('trace')}>轨迹</button></div></>}{notice&&<div className="notice" role="alert">{notice}<button onClick={()=>setNotice('')}>×</button></div>}
+</select></label></div></aside><div className="workzone" data-workspace={tab} ref={workzone}><main>{conversationOpen && <><header><strong>{chat?.title||'新会话'}</strong></header><div className="tabs"><Button className={tab==='chat'?'active':''} onClick={()=>navigate('chat')}>对话</Button><Button className={tab==='trace'?'active':''} onClick={()=>navigate('trace')}>轨迹</Button></div></>}{notice&&<div className="notice" role="alert">{notice}<Button onClick={()=>setNotice('')}>×</Button></div>}
 {state.migration_reviews?.map(review=><MigrationReviewCard key={review.id} review={review} decide={target=>send({action:'hpedia_migration_decide',review_id:review.id,target})}/>)}
 {state.gui_term_confirmations?.map(card=><TermConfirmationCard key={card.operation_id} card={card} terms={state.cards||[]} sources={state.archive_sources||[]}
   decide={choice=>send({action:card.entity==='question'?'question_confirm':card.entity==='source'?'source_confirm':card.entity==='frontier'?'frontier_confirm':card.entity==='progress'?'progress_confirm':card.entity==='test_cleanup'?'test_cleanup_confirm':'card_confirm',operation_id:card.operation_id,choice})}/>)}
@@ -246,15 +264,16 @@ return <div className={'shell'+(navCollapsed?' navigation-collapsed':'')}>
   {boardLink?.kind==='frontier'?<div key={boardLink.id}>{renderFrontiers(()=>false,0,undefined,state.frontiers?.find(item=>item.frontier_id===boardLink.id))}</div>:
     boardLink?<HpediaPanel deleted={state.hpedia_deleted} key={boardLink.kind+boardLink.id} boardLink={boardLink} renderFrontiers={renderFrontiers} frontierRows={state.frontiers} questions={state.questions||[]} terms={state.cards||[]} send={send} closeDetail={closeDetail} cardEditor={{materials:state.materials||[],selected:cardView,viewEvent:cardViewEvent,commandError:cardError}}
   detailHost={detail==='hpedia'?detailHost:null} openDetail={()=>setDetail('hpedia')}/>:null}</>:tab==='hpedia'?<HpediaPanel deleted={state.hpedia_deleted} renderFrontiers={renderFrontiers} frontierRows={state.frontiers} questions={state.questions||[]} terms={state.cards||[]} send={send} closeDetail={closeDetail} cardEditor={{materials:state.materials||[],selected:cardView,viewEvent:cardViewEvent,commandError:cardError}}
-  detailHost={detail==='hpedia'?detailHost:null} openDetail={()=>{closeDetail();setDetail('hpedia');}}/>:tab==='feishu'?<FeishuSetup send={send} close={()=>setTab('chat')}/>:tab==='retriever'?<RetrieverPanel send={send}/>:['knowledge','themes'].includes(tab)?<KnowledgeWorkbench key="knowledge" editorFeedback={ownerFeedback} closeEditorFeedback={closeOwnerFeedback} initialType={tab==='themes'?'theme':'all'} frontiers={state.frontiers||[]} cards={state.cards||[]} themes={state.themes||[]} materials={state.materials||[]} cardSelected={cardView} cardViewEvent={cardViewEvent} cardError={cardError} frontierSelected={frontierView} frontierViewEvent={frontierViewEvent} frontierError={frontierError} themeSelected={themeView} themeViewEvent={themeViewEvent} themeError={themeError}  onCommand={send}/>:tab==='materials'?null:tab==='schedules'?<SchedulePanel schedules={state.schedules||[]} limits={state.schedule_limits||{main:2,children:4}} onCommand={send}/>:tab==='trace'?<section aria-label="轨迹" />:<><div className="messages">{chat && <EditorReports key={chat.task_id} taskId={chat.task_id} detailHost={detail==='report'?detailHost:null} onOpenDetail={()=>{closeDetail();setDetail('report');}}
-  children={state.children}
-  frontiers={state.frontiers || []} handoff={(draft:FeedbackHandoff)=>{
-    setFeedbackHandoff(draft);
-    navigate('knowledge');
-  }}
-  send={send}/>}
-{!chat?.messages.length&&!state.busy?<div className="welcome"><div className="hero">◈</div><h1>从一个问题，开始研究</h1><p>与 Horizon 一起阅读文献、整理知识、探索新的发现。</p><div className="suggestions">{['总结当前知识库的研究进展','帮我梳理一个研究问题','查看可用的研究工作流'].map(t=><button key={t} onClick={()=>setText(t)}>{t} ↗</button>)}</div></div>:chat?.messages.map((m,i)=><article key={i} className={m.role==='You'?'user':'assistant'}>{m.role!=='You'&&<div className="author">◈ Horizon</div>}<Markdown>{m.text}</Markdown></article>)}{chat&&state.term_confirmations?.map(card=><TermConfirmationCard key={card.operation_id} card={card} terms={state.cards||[]} sources={state.archive_sources||[]}
-  decide={choice=>send({action:'agent_term_confirm',task_id:chat.task_id,operation_id:card.operation_id,choice})}/>)}{state.busy&&<article className="assistant"><div className="author">◈ Horizon <span className="pulse">●</span></div><Markdown>{stream||'正在思考…'}</Markdown></article>}<div ref={bottom}/></div><div className="compose-wrap">{tools.length>0&&<div className="activity">⌁ {tools[tools.length-1]}</div>}<div className="composer"><MultilineInput aria-label="发送消息" placeholder="发送消息，开始你的研究…" value={text} onChange={e=>setText(e.target.value)} onKeyDown={e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.nativeEvent.isComposing){e.preventDefault();submit();}}}/><div className="compose-footer"><span>◈ 研究助手</span>{state.configured?<><FixedSelect aria-label="选择模型" value={state.model} disabled={state.busy||state.configuring||configuring} onChange={e=>send({action:'select_model',model:e.target.value})}>{Array.from(new Set([state.model,...(state.models||[])])).filter(Boolean).map(m=><option key={m} value={m}>{m}</option>)}</FixedSelect><button disabled={state.busy||state.configuring||configuring} title="刷新模型列表" aria-label="刷新模型列表" onClick={()=>send({action:'refresh_models'})}><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M20 7v5h-5"/><path d="M20 12a8 8 0 1 0-2.34 5.66M20 12a8 8 0 0 0-2.34-5.66"/></svg></button></>:<button onClick={openSettings}>配置模型 <span aria-hidden="true" className="disclosure-indicator"/></button>}{state.busy?<button className="send" aria-label="停止" onClick={()=>send({action:'stop'})}>■</button>:<button className="send" aria-label="发送" disabled={!text.trim()||state.configuring} onClick={submit}><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 20V4m-7 7 7-7 7 7"/></svg></button>}</div></div><footer>{state.busy?'Agent 正在运行':'就绪'} · Enter 发送 · Shift + Enter 换行</footer></div></>}
+  detailHost={detail==='hpedia'?detailHost:null} openDetail={()=>{closeDetail();setDetail('hpedia');}}/>:tab==='feishu'?<FeishuSetup send={send} close={()=>setTab('chat')}/>:tab==='retriever'?<RetrieverPanel send={send}/>:['knowledge','themes'].includes(tab)?<KnowledgeWorkbench key="knowledge" editorFeedback={ownerFeedback} closeEditorFeedback={closeOwnerFeedback} initialType={tab==='themes'?'theme':'all'} frontiers={state.frontiers||[]} cards={state.cards||[]} themes={state.themes||[]} materials={state.materials||[]} cardSelected={cardView} cardViewEvent={cardViewEvent} cardError={cardError} frontierSelected={frontierView} frontierViewEvent={frontierViewEvent} frontierError={frontierError} themeSelected={themeView} themeViewEvent={themeViewEvent} themeError={themeError}  onCommand={send}/>:tab==='materials'?null:tab==='schedules'?<SchedulePanel schedules={state.schedules||[]} limits={state.schedule_limits||{main:2,children:4}} onCommand={send}/>:tab==='trace'?<section className="trace" aria-label="轨迹">
+    <h2>运行记录</h2>
+    {state.turns.length===0?<p>当前会话还没有运行记录。</p>:<ul>{state.turns.map(turn=><li key={turn.turn_id}>
+      {({running:'进行中',completed:'已完成',failed:'失败',cancelled:'已取消'} as Record<string,string>)[turn.status]||turn.status}
+      {turn.error && <p role="alert">{turn.error}</p>}
+    </li>)}</ul>}
+    {reports}
+  </section>:<><div className="messages">{reports}
+{!chat?.messages.length&&!state.busy?<div className="welcome"><div className="hero">◈</div><h1>从一个问题，开始研究</h1><p>与 Horizon 一起阅读文献、整理知识、探索新的发现。</p><div className="suggestions">{['总结当前知识库的研究进展','帮我梳理一个研究问题','查看可用的研究工作流'].map(t=><Button key={t} onClick={()=>setText(t)}>{t} ↗</Button>)}</div></div>:chat?.messages.map((m,i)=><article key={i} className={m.role==='You'?'user':'assistant'}>{m.role!=='You'&&<div className="author">◈ Horizon</div>}<Markdown>{m.text}</Markdown></article>)}{chat&&state.term_confirmations?.map(card=><TermConfirmationCard key={card.operation_id} card={card} terms={state.cards||[]} sources={state.archive_sources||[]}
+  decide={choice=>send({action:'agent_term_confirm',task_id:chat.task_id,operation_id:card.operation_id,choice})}/>)}{state.busy&&<article className="assistant"><div className="author">◈ Horizon <span className="pulse">●</span></div><Markdown>{stream||'正在思考…'}</Markdown></article>}<div ref={bottom}/></div><div className="compose-wrap">{tools.length>0&&<div className="activity">⌁ {tools[tools.length-1]}</div>}<div className="composer"><MultilineInput aria-label="发送消息" placeholder="发送消息，开始你的研究…" value={text} onChange={e=>setText(e.target.value)} onKeyDown={e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.nativeEvent.isComposing){e.preventDefault();submit();}}}/><div className="compose-footer"><span>◈ 研究助手</span>{state.configured?<><FixedSelect aria-label="选择模型" value={state.model} disabled={state.busy||state.configuring||configuring} onChange={e=>send({action:'select_model',model:e.target.value})}>{Array.from(new Set([state.model,...(state.models||[])])).filter(Boolean).map(m=><option key={m} value={m}>{m}</option>)}</FixedSelect><Button disabled={state.busy||state.configuring||configuring} title="刷新模型列表" aria-label="刷新模型列表" onClick={()=>send({action:'refresh_models'})}><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M20 7v5h-5"/><path d="M20 12a8 8 0 1 0-2.34 5.66M20 12a8 8 0 0 0-2.34-5.66"/></svg></Button></>:<Button onClick={()=>openSettings()}>配置模型 <span aria-hidden="true" className="disclosure-indicator"/></Button>}{state.busy?<Button className="send" aria-label="停止" onClick={()=>send({action:'stop'})}>■</Button>:<Button className="send" aria-label="发送" disabled={!text.trim()||state.configuring} onClick={submit}><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 20V4m-7 7 7-7 7 7"/></svg></Button>}</div></div><footer>{state.busy?'Agent 正在运行':'就绪'} · Enter 发送 · Shift + Enter 换行</footer></div></>}
 {tab==='materials'&&<>
   <ArchiveSourcesPanel sources={state.archive_sources||[]} send={send} onOpen={openArchiveSource}/>
   <ArchiveReportsPanel reports={state.archive_reports||[]} onOpen={openArchiveReport}/>
@@ -284,12 +303,13 @@ return <div className={'shell'+(navCollapsed?' navigation-collapsed':'')}>
             }}/>)}
         {detail==='source-url'&&sourceUrl&&<section aria-label="原始来源链接">
           <p>{sourceUrl}</p>
-          <button type="button" onClick={()=>send({action:'open_source_url',url:sourceUrl})}>在浏览器打开原文</button>
+          <Button type="button" onClick={()=>send({action:'open_source_url',url:sourceUrl})}>在浏览器打开原文</Button>
         </section>}
         {detail==='html'&&localHtml&&<article className="local-html" aria-label={localHtml.name}>{localHtml.content}</article>}
       </div>
     </section>
   </>}
-</div>{settings&&<div className="overlay"><form className="modal" onSubmit={e=>{e.preventDefault();const d=new FormData(e.currentTarget);setConfiguring(true);setConfigError('');send({action:'configure',provider,url:d.get('url')||'',key:d.get('key')});}}><h2>模型设置</h2><p>选择提供商并输入 API Key，查询该凭据可见的模型。</p><label>模型提供商<FixedSelect name="provider" value={provider} disabled={configuring} onChange={e=>setProvider(e.target.value)}>{state.providers.map(p=><option key={p.id} value={p.id}>{p.label}</option>)}</FixedSelect></label>{provider==='custom'&&<label>API 地址<TextInput name="url" required type="url" placeholder="https://example.com/v1" disabled={configuring}/></label>}<label>API Key<TextInput name="key" type="password" required autoComplete="off" disabled={configuring}/></label><p className="hint">查询成功后，在对话框右下角选择模型。模型是否可调用还取决于账户权限与额度。</p>{configError&&<p role="alert">{configError}</p>}<div className="modal-actions"><button type="button" disabled={configuring} onClick={()=>setSettings(false)}>取消</button><button disabled={state.busy||state.configuring||configuring}>{configuring?'正在查询…':'确认并查询模型'}</button></div></form></div>}</div>;
+</div>{settings&&<dialog className="modal" aria-label="模型设置" ref={node=>{if(node&&!node.open)node.showModal();}}
+  onCancel={event=>{event.preventDefault();if(!configuring)setSettings(false);}}><form onSubmit={e=>{e.preventDefault();const d=new FormData(e.currentTarget);setConfiguring(true);setConfigError('');send({action:'configure',provider,url:d.get('url')||'',key:d.get('key')});}}><h2>模型设置</h2><p>选择提供商并输入 API Key，查询该凭据可见的模型。</p><label>模型提供商<FixedSelect name="provider" value={provider} disabled={configuring} onChange={e=>setProvider(e.target.value)}>{state.providers.map(p=><option key={p.id} value={p.id}>{p.label}</option>)}</FixedSelect></label>{provider==='custom'&&<label>API 地址<TextInput name="url" required type="url" placeholder="https://example.com/v1" disabled={configuring}/></label>}<label>API Key<TextInput name="key" type="password" required autoComplete="off" disabled={configuring}/></label><p className="hint">查询成功后，在对话框右下角选择模型。模型是否可调用还取决于账户权限与额度。</p>{configError&&<p role="alert">{configError}</p>}<div className="modal-actions"><Button type="button" disabled={configuring} onClick={()=>setSettings(false)}>取消</Button><Button disabled={state.busy||state.configuring||configuring}>{configuring?'正在查询…':'确认并查询模型'}</Button></div></form></dialog>}</div>;
 }
 createRoot(document.getElementById('root')!).render(<App/>);

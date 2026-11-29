@@ -1,3 +1,4 @@
+import {Button} from './gui/elements/Button';
 import React from 'react';
 
 export type FeedbackHandoff = {owner:'knowledge'|'frontier'; task_id:string;
@@ -16,6 +17,6 @@ export function EditorFeedbackPreview({draft, onClose, children}:{
     {draft.claim_text && <blockquote>{draft.claim_text}</blockquote>}
     <p style={{whiteSpace:'pre-wrap'}}>{draft.note}</p>
     {children}
-    <button type="button" onClick={onClose}>关闭反馈预览</button>
+    <Button type="button" onClick={onClose}>关闭反馈预览</Button>
   </section>;
 }

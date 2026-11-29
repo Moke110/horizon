@@ -1,3 +1,4 @@
+import {Button} from './gui/elements/Button';
 import {FixedSelect} from './gui/elements/ChoiceElements';
 import {Collapsible} from './gui/elements/Collapsible';
 import React, {useEffect, useState} from 'react';
@@ -92,12 +93,12 @@ export function EditorPreferences({taskId, frontiers, send}:{
         {keys.map(key=><option key={key} value={key}>{names[key]}</option>)}
       </FixedSelect></label>
       <StyleChoices kind={kind} value={value} onChange={setValue}/>
-      <button type="submit">保存为长期偏好</button>
-      <button type="button" onClick={()=>change('reset',{frontier_id:scope || null,
+      <Button type="submit">保存为长期偏好</Button>
+      <Button type="button" onClick={()=>change('reset',{frontier_id:scope || null,
         expected_revisions:Object.fromEntries(data.preferences.filter(row=>(row.frontier_id || '')===scope)
-          .map(row=>[row.key,row.version]))})}>恢复此范围默认</button>
+          .map(row=>[row.key,row.version]))})}>恢复此范围默认</Button>
     </form>
-    <button type="button" onClick={()=>send({action:'editor_preferences'})}>刷新写作偏好</button>
+    <Button type="button" onClick={()=>send({action:'editor_preferences'})}>刷新写作偏好</Button>
     {data.preferences.length>0 && <ul aria-label="已保存写作偏好">{data.preferences.map(row=>
       <li key={row.id}>
         {scopeName(row.frontier_id)} · {names[row.key]} · {labels[row.key][row.value]} ·
@@ -105,20 +106,20 @@ export function EditorPreferences({taskId, frontiers, send}:{
         {row.source?.kind==='feedback'
           ? ` 来自报道 ${row.source.report_id?.slice(0,8)} v${row.source.report_version} 的评分候选`
           : ' 探索者明确保存'}
-        <button type="button" onClick={()=>{setScope(row.frontier_id || '');setKind(row.key);setValue(row.value);}}>编辑</button>
-        <button type="button" onClick={()=>change(row.status==='disabled'?'enable':'disable',from(row))}>
+        <Button type="button" onClick={()=>{setScope(row.frontier_id || '');setKind(row.key);setValue(row.value);}}>编辑</Button>
+        <Button type="button" onClick={()=>change(row.status==='disabled'?'enable':'disable',from(row))}>
           {row.status==='disabled'?'启用':'禁用'}
-        </button>
-        <button type="button" onClick={()=>change('delete',from(row))}>删除</button>
+        </Button>
+        <Button type="button" onClick={()=>change('delete',from(row))}>删除</Button>
       </li>)}</ul>}
     {data.candidates.length>0 && <ul aria-label="写作偏好候选">{data.candidates.map(row=>
       <li key={row.id}>
         {names[row.key]} · {labels[row.key][row.value]} · 报道 {row.source?.report_id?.slice(0,8)}
         {' '}v{row.source?.report_version} · {row.source?.score} 分 · 尚未采用
-        <button type="button" onClick={()=>change('adopt',{
+        <Button type="button" onClick={()=>change('adopt',{
           candidate_id:row.id, frontier_id:scope || null, expected_version:current(row.key)?.version || 0,
-        })}>采用到{scopeName(scope)}</button>
-        <button type="button" onClick={()=>change('dismiss',{candidate_id:row.id})}>忽略</button>
+        })}>采用到{scopeName(scope)}</Button>
+        <Button type="button" onClick={()=>change('dismiss',{candidate_id:row.id})}>忽略</Button>
       </li>)}</ul>}
   </Collapsible>;
 }

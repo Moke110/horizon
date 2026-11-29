@@ -18,7 +18,7 @@ export function saveAppearance(value: Mode) {
 }
 export function windowColors() {
   const colors = palette[nativeTheme.shouldUseDarkColors ? 'dark' : 'light'];
-  return {backgroundColor:colors['surface-0'],caption:colors['surface-1'],symbol:colors['text-2']};
+  return {backgroundColor:colors['surface-0'],caption:colors['surface-1'],symbol:colors['text-2'],theme:colors.theme};
 }
 export function updateWindow(win: BrowserWindow) {
   const colors = windowColors();

@@ -1,3 +1,4 @@
+import './check-palette.mjs';
 import {build} from 'esbuild';
 import {mkdir,copyFile,cp,readFile,appendFile} from 'node:fs/promises';
 await mkdir('dist',{recursive:true});
@@ -6,6 +7,7 @@ await build({entryPoints:['src/app.tsx'],outfile:'dist/app.js',bundle:true,platf
 const palette = JSON.parse(await readFile('src/palette.json','utf8'));
 const themeVariables = Object.entries(palette.light).map(([token,light]) =>
   `  --${token}:light-dark(${light},${palette.dark[token]});`);
+themeVariables.push('  --on-theme:'+palette.light['text-2']+';');
 await appendFile('dist/app.css', '\n:root {\n'+themeVariables.join('\n')+'\n}\n');
 await copyFile('src/index.html','dist/index.html');
 

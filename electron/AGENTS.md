@@ -2,6 +2,7 @@
 
 | File | Responsibility |
 |---|---|
+| [check-palette.mjs](check-palette.mjs) | Checks renderer and native desktop source for literal colors before building. |
 | [build.mjs](build.mjs) | build (Electron application and renderer build configuration). |
 | [package-lock.json](package-lock.json) | Pins the resolved Node dependency graph. |
 | [package.json](package.json) | Declares Node dependencies and build commands. |

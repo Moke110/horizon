@@ -199,6 +199,15 @@ app.on('browser-window-created', (_, win) => win.webContents.once('did-finish-lo
       sessionSearch.focus();
       sessionSearch.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}));
       await wait(() => document.activeElement === sessionSearchButton && !sessionSearch.isConnected);
+      const optionsOpener=navigation.querySelector('button[aria-label="选项"]');
+      optionsOpener.click();
+      (await wait(()=>[...document.querySelectorAll('[role="menuitem"]')].find(item=>item.textContent==='模型设置'))).click();
+      const modelDialog=await wait(()=>document.querySelector('dialog[aria-label="模型设置"]:modal'));
+      const configuringKey=modelDialog.querySelector('input[type=password]');
+      const panelDark=matchMedia('(prefers-color-scheme: dark)').matches;
+      if(getComputedStyle(configuringKey).backgroundColor!==(panelDark?'rgb(25, 25, 34)':'rgb(245, 242, 238)'))throw Error('Wrong model credential field fill');
+      modelDialog.dispatchEvent(new Event('cancel',{cancelable:true}));
+      await wait(()=>!modelDialog.isConnected && document.activeElement===optionsOpener);
       const wide = navigation.getBoundingClientRect().width;
       toggle.click();
       await wait(() => navigation.getBoundingClientRect().width < wide);
