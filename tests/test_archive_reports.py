@@ -7,7 +7,7 @@ import re
 import pytest
 
 from hostrun.agent_service import CommandError
-from hostrun.knowledge_cards import KnowledgeCardService
+from library.pedia.knowledge_cards import KnowledgeCardService
 from hostrun.librarian import Librarian
 
 

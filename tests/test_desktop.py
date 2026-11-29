@@ -502,7 +502,7 @@ def test_replaying_cache_clear_keeps_new_work(tmp_path):
     assert app._role_request("char-editor", {"type":"task_cache_request","action":"read","cacheRef":ref})["text"] == "new draft"
 
 def test_librarian_writes_each_module_and_reviewers_read_results(tmp_path):
-    from hostrun.knowledge_cards import KnowledgeCardService
+    from library.pedia.knowledge_cards import KnowledgeCardService
     from hostrun.librarian import Librarian
     app = worker(tmp_path)
     app.service_token, app.task_id = "desktop", "role-test"
@@ -545,7 +545,7 @@ def test_only_main_can_maintain_timers_and_every_role_can_read_them(tmp_path):
 
 def test_same_original_is_independent_writing_example_for_writer_and_reviewer(tmp_path):
     from pathlib import Path
-    from hostrun.knowledge_cards import KnowledgeCardService
+    from library.pedia.knowledge_cards import KnowledgeCardService
     from hostrun.librarian import Librarian
     app = worker(tmp_path)
     app.service_token, app.task_id = "desktop", "sample"

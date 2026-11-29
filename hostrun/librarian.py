@@ -7,7 +7,7 @@ from library.pedia import frontier_progress
 from hostrun import library_cleanup
 from library.pedia import hpedia_identity, hpedia_migration
 from hostrun.agent_service import CommandError
-from hostrun.library import Library
+from library.storage import Library
 
 
 class Librarian:

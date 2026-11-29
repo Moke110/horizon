@@ -75,7 +75,7 @@ npm --prefix electron run build
 
 ### 桌面界面开发
 
-运行新版安装程序前请先选择“退出Horizon”。安装程序使用自身内置运行时，备份现有数据目录，并在原位置保留会话；桌面仍在运行时会拒绝替换。
+更新源码前，先选择**退出Horizon**。按上文的步骤更新依赖并重新构建，然后用原有数据目录启动 `Horizon.cmd`。
 
 在 `electron/` 运行 `npm ci`、`npm run typecheck` 和 `npm run build`，然后打开快捷方式，或运行 `python -m hostrun.desktop --code <code> --archive <archive>`。Python 管理带随机令牌认证的本机回环通信和 Windows 进程作业。启动错误记录于 `.horizon/desktop-error.log`，Electron 日志位于 `<数据目录>/desktop-electron.log`。
 

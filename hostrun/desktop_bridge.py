@@ -13,7 +13,7 @@ from hostrun.diagnostics import record_event, export_report
 from hostrun.agent_delivery import DeliveryService
 from library.archive.library_materials import MaterialsService
 from library.pedia.frontier import FrontierService
-from hostrun.knowledge_cards import KnowledgeCardService
+from library.pedia.knowledge_cards import KnowledgeCardService
 from hostrun.librarian import Librarian
 from hostrun.knowledge_history import KnowledgeHistoryService
 from hostrun.knowledge_themes import KnowledgeThemeService

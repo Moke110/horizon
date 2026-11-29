@@ -20,6 +20,8 @@ Start with [cli.py](cli.py) to inspect research PDF library management, reconcil
 
 The desktop roles read the Archive, encyclopedia and writing reference. Librarian owns confirmed writes. The existing SQLite and original-file locations are shared across these modules.
 
+[storage.py](storage.py) connects the Librarian to the three library modules.
+
 ### archive
 
 - [archive_documents.py](archive/archive_documents.py)
@@ -34,6 +36,7 @@ The desktop roles read the Archive, encyclopedia and writing reference. Libraria
 - [frontier.py](pedia/frontier.py) — Frontier identity, tracking and resolution history.
 - [frontier_progress.py](pedia/frontier_progress.py) — Progress and Archive evidence references.
 
+- [knowledge_cards.py](pedia/knowledge_cards.py) — Term storage, revisions and queries.
 - [hpedia.py](pedia/hpedia.py)
 - [hpedia_identity.py](pedia/hpedia_identity.py)
 - [hpedia_migration.py](pedia/hpedia_migration.py)

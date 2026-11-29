@@ -30,7 +30,7 @@ from contextlib import contextmanager
 from pathlib import Path
 
 from hostrun.agent_service import CommandError
-from hostrun.knowledge_cards import KnowledgeCardService
+from library.pedia.knowledge_cards import KnowledgeCardService
 from hostrun.knowledge_history import set_path, validate_reason
 from hostrun.managed_database import database_connection
 from library.archive.library_materials import MaterialsService

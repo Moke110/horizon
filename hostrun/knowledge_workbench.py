@@ -34,7 +34,7 @@ from pathlib import Path
 from hostrun.agent_service import CommandError
 from library.pedia.frontier import FrontierService
 from hostrun.librarian import Librarian
-from hostrun.knowledge_cards import KnowledgeCardService
+from library.pedia.knowledge_cards import KnowledgeCardService
 from hostrun.knowledge_themes import KnowledgeThemeService
 from hostrun.managed_database import database_connection
 
