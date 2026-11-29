@@ -46,7 +46,7 @@ export function DictionarySearch<S extends string>({query, setQuery, onPasteQuer
       {extraFilter}
       <div className="term-picker" onBlur={e => {if (!e.currentTarget.contains(e.relatedTarget)) setOpen(false);}}>
         <label htmlFor="relation-term-input">关联术语</label>
-        <div className="term-field" onClick={() => {if (scope !== 'pending') input.current?.focus();}}>
+        <div className="term-field" onClick={event => {if (event.target === event.currentTarget && scope !== 'pending') input.current?.focus();}}>
           {selected.map(id => {
             const title = cards.find(term => term.card_id === id)?.title ?? id;
             return <Button type="button" className="term-chip chosen" key={id} disabled={scope === 'pending'}

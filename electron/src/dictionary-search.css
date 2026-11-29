@@ -1,11 +1,10 @@
-.dictionary-query-row { display: flex; align-items: stretch; gap: 8px; margin-top: 6px; }
-.dictionary-search .dictionary-query-row input { min-width: 0; margin: 0; }
-.search-icon { border: 1px solid var(--border-visible); background: var(--action-rest); display: grid; place-items: center; padding: 0; flex: 0 0 38px; border-radius: 7px; }
+.dictionary-query-row { display: flex; align-items: center; flex-wrap: wrap; gap: var(--button-gap); margin-top: 6px; }
+.dictionary-search .dictionary-query-row input { flex: 1 1 9em; min-width: 0; margin: 0; }
+.search-icon { border: 1px solid var(--border-visible); background: var(--action-rest); display: grid; place-items: center; padding: 0; flex: 0 0 var(--button-height); border-radius: 7px; }
 .dictionary-filter-row { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,3fr); gap: 12px; align-items: start; }
 .dictionary-search select.dictionary-scope { display: flex; align-items: center; justify-content: space-between; }
 .term-picker { position: relative; min-width: 0; }
-.term-field { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; margin-top: 6px; min-height: 38px; padding: 4px 8px; background: var(--field-rest); border: 1px solid var(--border-visible); border-radius: 7px; cursor: text; }
-.term-field:focus-within { outline: 2px solid var(--theme); outline-offset: 1px; }
+.term-field { display: flex; flex-wrap: wrap; align-items: center; gap: var(--button-gap); margin-top: 6px; min-height: var(--button-height); padding: 0 8px; background: var(--field-rest); border: 1px solid var(--border-visible); border-radius: 7px; cursor: text; }
 .dictionary-search .term-field input { width: 5em; min-width: 5em; flex: 1; padding: 3px; margin: 0; background: var(--border-none); border: none; outline: 0; font-size: 12px; }
 .term-options { position: absolute; top: calc(100% + 5px); left: 0; right: 0; z-index: 5; display: flex; flex-wrap: wrap; gap: 7px; align-content: flex-start; max-height: 108px; overflow-y: auto; overscroll-behavior: contain; padding: 10px; border: 1px solid var(--border-visible); border-radius: 8px; background: var(--action-rest);  }
 .term-options[hidden] { display: none; }
@@ -14,3 +13,10 @@
 .term-chip:hover, .term-chip[aria-selected="true"], .term-chip.chosen { border-color: var(--border-visible); background: var(--action-active); }
 .term-chip.chosen { padding-block: 2px; }
 .term-chip.chosen span { margin-left: 6px; }
+
+.hpedia-panel .dictionary-filter-row { display: flex; flex-wrap: wrap; gap: var(--button-gap); }
+.hpedia-panel .dictionary-filter-row .term-picker { flex: 1 1 12em; }
+.hpedia-panel .dictionary-search label { white-space: nowrap; }
+.hpedia-panel .dictionary-query-row > label { display: inline-flex; align-items: center; gap: var(--button-gap); }
+.hpedia-panel .dictionary-search label select { display: flex; align-items: center; gap: var(--button-gap); width: max-content; white-space: nowrap; }
+.hpedia-panel .dictionary-query-row label select { margin: 0; }
