@@ -23,8 +23,7 @@ description: "Horizon built-in Pi agent workflow for bounded source retrieval, p
 - 收录源文档：由提供材料的角色先获取原件。Retriever 检索下载成功后，在结果中给出共享缓存原件的 `file_path`。
   把 `file_path`、`title`、`summary` 及可选 `citation` 组成 JSON，交给 Librarian 调用 `archive_source(create)`。
   等待探索者确认，然后引用返回的永久 `d-` 文档 ID。根据标题、内容和引用判断是否重复；文件哈希用于核对所选原件。
-  离线迁移用 `import` 导入带原 ID 和 SHA-256 的已有文档条目。找到原件后先缓存，再用
-  `restore` 请求恢复原条目。核对 SHA-256，并等待探索者确认。
+  恢复已有文档时，用 `restore` 提交哈希一致的原件并等待确认。
 - 撰写报道：主代理将已有材料交给 char-editor，按篇取得选材单。每份就绪的选材单可独立交给 char-writer，其他篇目可继续检索。Writer 将 HTML 草稿存入缓存；证据不足时向主代理报告缺口。主代理将草稿交给 char-reviewer，随后把审阅结果与草稿交给 char-librarian 请求发布。
   用 `create` 提交标题、简介、缓存 `draft_id` 和非空 `covered_docs`。只列报道正文实际
   讨论的文档 ID，背景脚注与未采用材料不列入。同一文档可被多篇报道覆盖。Librarian

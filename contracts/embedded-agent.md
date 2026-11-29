@@ -39,11 +39,8 @@ URLs, raw text, metadata-only JSON and paths outside the shared cache cannot
 create documents. Use `archive_source(cache)` to obtain a `file_id` for
 hash-matched restoration of an existing document.
 
-`import` takes an existing entry in `document` with its `source_id`, `sha256`,
-`title`, and `summary`, plus optional `citation` and `media_type`. Its file is
-unavailable after import. `restore` takes the same `sourceId` and fields
-`expected_version` and `file_id`. The cached file's hash must equal the entry's
-SHA-256. Both actions require Explorer confirmation.
+`restore` takes the existing sourceId, `expected_version` and `file_id`. The cached file's hash must equal the entry's
+SHA-256. Restoration requires Explorer confirmation.
 
 For `archive_report`, `stage` caches the HTML in the current task and returns
 its `draft_id`. `create` takes `draft_id`, `title`, `summary`, and nonempty

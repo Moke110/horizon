@@ -1,11 +1,10 @@
-"""Archive, immutable citation bindings and exact-snapshot reclamation."""
+"""Immutable citation bindings and material write serialization."""
 import hashlib
-import hmac
 import json
 import os
 import re
 import tempfile
-from contextlib import closing, contextmanager
+from contextlib import contextmanager
 from functools import wraps
 from pathlib import Path
 
@@ -22,7 +21,6 @@ CREATE TABLE IF NOT EXISTS library_removed_materials(
     material_id TEXT PRIMARY KEY, confirmation TEXT NOT NULL
 );
 """
-_BLOB_NAME = re.compile(r'[0-9a-f]{64}\.txt')
 
 
 @contextmanager
@@ -64,32 +62,7 @@ def _record(db, material_id):
     return json.loads(row[0])
 
 
-def _impact(db, record):
-    mid = record['material_id']
-    refs = [dict(owner_id=owner, content_hash=digest, original_hash=original)
-            for owner, digest, original in db.execute('SELECT owner_id, content_hash, original_hash '
-            'FROM library_material_references WHERE material_id=? ORDER BY owner_id', (mid,))]
-    snapshot = record['snapshot']
-    impact = dict(material_id=mid, version=record['version'], references=refs,
-                  content_hash=snapshot['content_hash'], original_hash=snapshot.get('original_hash'),
-                  retrievals=sorted({origin['request_id'] for origin in
-                      record.get('academic', {}).get('provenance', [])}))
-    impact['confirmation'] = hashlib.sha256(json.dumps(impact, sort_keys=True).encode()).hexdigest()
-    return impact
-
-
 class MaterialLifecycle:
-    def archive_material(self, material_id, *, token):
-        self._authorize(token)
-        with self._connect() as db:
-            db.execute('BEGIN IMMEDIATE')
-            record = _record(db, material_id)
-            if not record.get('archived'):
-                record['archived'] = True
-                db.execute('UPDATE library_materials SET result=? WHERE material_id=?',
-                           (json.dumps(record), material_id))
-        return record
-
     @serialized_material_write
     def register_reference(self, material_id, owner_id, content_hash, *, token):
         self._authorize(token)
@@ -127,80 +100,3 @@ class MaterialLifecycle:
         return dict(material_id=material_id, owner_id=owner_id, content_hash=row[0],
                     status='removed' if removed else 'available',
                     original_text=None if removed else self._read_blob(row[0]).decode('utf8'))
-
-    def deletion_impact(self, material_id, *, token):
-        self._authorize(token)
-        with self._connect() as db:
-            db.execute('BEGIN')
-            record = _record(db, material_id)
-            if not record.get('archived'):
-                raise CommandError('archive_required', '永久删除前请先归档资料')
-            return _impact(db, record)
-
-    @serialized_material_write
-    def delete_material(self, material_id, confirmation, *, token):
-        self._authorize(token)
-        if not isinstance(confirmation, str) or not re.fullmatch(r'[0-9a-f]{64}', confirmation):
-            raise CommandError('confirmation_required', '请核对并确认删除影响')
-        with self._connect() as db:
-            db.execute('BEGIN IMMEDIATE')
-            previous = db.execute('SELECT confirmation FROM library_removed_materials WHERE material_id=?',
-                                  (material_id,)).fetchone()
-            if previous:
-                if hmac.compare_digest(confirmation, previous[0]):
-                    return {'material_id': material_id, 'status': 'removed'}
-                raise CommandError('confirmation_required', '请核对并确认删除影响')
-            record = _record(db, material_id)
-            if not record.get('archived') or not hmac.compare_digest(confirmation, _impact(db, record)['confirmation']):
-                raise CommandError('confirmation_required', '删除影响已变更，请重新核对')
-            db.execute('INSERT INTO library_removed_materials VALUES(?,?)', (material_id, confirmation))
-            db.execute("UPDATE library_material_operations SET request='removed', result=? "
-                       "WHERE json_extract(result,'$.material_id')=?", (json.dumps({'material_id': material_id,
-                           'academic': {'status': 'removed'}}), material_id))
-            db.execute('DELETE FROM library_materials WHERE material_id=?', (material_id,))
-        return {'material_id': material_id, 'status': 'removed'}
-
-    @serialized_material_write
-    def collect_orphan_snapshots(self, *, token):
-
-        self._authorize(token)
-        folder = self._blob('0' * 64).parent
-        with self._connect() as db:
-            live = {value for row in db.execute("""
-                SELECT json_extract(result,'$.snapshot.content_hash'),
-                       json_extract(result,'$.snapshot.original_hash') FROM library_materials
-                UNION SELECT json_extract(op.result,'$.snapshot.content_hash'),
-                             json_extract(op.result,'$.snapshot.original_hash')
-                      FROM library_material_operations op JOIN library_materials m
-                      ON m.material_id=json_extract(op.result,'$.material_id')
-                UNION SELECT r.content_hash, r.original_hash
-                      FROM library_material_references r JOIN library_materials m
-                      ON m.material_id=r.material_id
-            """) for value in row if value}
-        removed = []
-        if not folder.exists():
-            return {'removed': removed}
-        if folder.resolve() != folder.absolute() or not folder.is_dir():
-            raise CommandError('snapshot_corrupt', 'Linked snapshot directory')
-        for path in sorted(folder.iterdir()):
-            if not _BLOB_NAME.fullmatch(path.name) or path.stem in live or not path.is_file():
-                continue
-            try:
-                if os.name == 'nt':
-                    from hostrun.windows_cleanup import PinnedEntry, pin_ancestors, read_blocks
-                    with pin_ancestors(folder), closing(PinnedEntry(path, delete=True)) as pin:
-                        if path.stat().st_nlink != 1:
-                            continue
-                        actual = hashlib.sha256()
-                        for block in read_blocks(pin):
-                            actual.update(block)
-                        if actual.hexdigest() != path.stem:
-                            continue
-                        pin.delete()
-                else:
-                    self._read_blob(path.stem)
-                    path.unlink()
-            except (CommandError, OSError, ValueError):
-                continue
-            removed.append(path.stem)
-        return {'removed': removed}

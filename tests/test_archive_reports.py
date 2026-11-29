@@ -1,3 +1,4 @@
+from legacy_materials import seed_offline_document
 from reviewed_draft import review_draft
 import hashlib
 import os
@@ -21,10 +22,10 @@ def librarian(home):
 
 
 def document(service):
-    cached = service.cache_source(b"<p>Source evidence.</p>", "text/html", token=TOKEN)
-    service.request_source("register", {
+    path = service.library.archive.documents.home / "source.html"
+    path.write_bytes(b"<p>Source evidence.</p>")
+    service.request_document_file(path, {
         "operation_id": "source", "title": "Source", "summary": "Evidence",
-        "source_files": [cached["file_id"]],
     }, token=TOKEN, origin=ORIGIN)
     result = service.decide("source", "confirm", token=TOKEN, origin=ORIGIN)
     return result["results"][0]["source_id"]
@@ -211,10 +212,8 @@ def test_import_report_without_html_preserves_id_hash_and_coverage_positions(tmp
     digest = hashlib.sha256(HTML.encode("utf-8")).hexdigest()
 
     def import_offline_document(identity, operation_id):
-        service.request_source("import", {"operation_id": operation_id, "document": {
-            "source_id": identity, "sha256": "1" * 64, "title": "Offline evidence", "summary": "No local copy",
-        }}, token=TOKEN, origin=ORIGIN)
-        return service.decide(operation_id, "confirm", token=TOKEN, origin=ORIGIN)["results"][0]
+        return seed_offline_document(service, {"source_id": identity, "sha256": "1" * 64,
+                                               "title": "Offline evidence", "summary": "No local copy"})
 
     assert import_offline_document(present_offline, "offline")["file_path"] is None
     request = {"operation_id": "report-import", "report": {

@@ -1,3 +1,4 @@
+from legacy_materials import seed_pasted, seed_removed, seed_source, seed_offline_document
 import base64
 import hashlib
 import re
@@ -16,7 +17,7 @@ from library.archive.library_materials import MaterialsService
 def test_library_preserves_legacy_source_and_opens_confirmed_pdf_reference(tmp_path):
     token = "desktop"
     materials = MaterialsService(tmp_path, token=token)
-    legacy = materials.register_text({
+    legacy = seed_pasted(materials,{
         "schema_version": 1, "operation_id": "legacy", "title": "历史报道",
         "text": "保留的原始报道", "source_label": "原始来源",
     }, token=token)
@@ -36,18 +37,11 @@ def test_library_preserves_legacy_source_and_opens_confirmed_pdf_reference(tmp_p
     }, token=token)
     request = {"operation_id": "source-write", "title": "原文记录", "label": "图书馆来源",
                "material_id": material["material_id"], "url": "https://example.com/original"}
-    card = librarian.request_source("create", request, token=token, origin="gui")
-    assert card["status"] == "pending"
-    assert len(librarian.list_sources(token=token)) == 1
-    with pytest.raises(CommandError, match="本会话"):
-        librarian.decide("source-write", "confirm", token=token, origin="agent")
-    librarian = Librarian(KnowledgeCardService(tmp_path, token=token, materials=materials), token=token)
-    result = librarian.decide("source-write", "confirm", token=token, origin="gui")
-    source_id = result["results"][0]["source_id"]
+    source_id = seed_source(librarian, title=request["title"], label=request["label"], url=request["url"],
+                            material_id=material["material_id"])["source_id"]
     assert librarian.view_source(source_id, token=token)["url"] == "https://example.com/original"
     assert librarian.open_source(source_id, token=token)["pdf"]["anchors"][0]["page"] == 1
     assert librarian.source_pdf(source_id, token=token) == pdf.getvalue()
-    assert librarian.decide("source-write", "confirm", token=token, origin="gui") == result
     librarian.request_source("delete", {
         "operation_id": "delete-link", "source_id": source_id, "expected_version": 1,
     }, token=token, origin="gui")
@@ -58,10 +52,7 @@ def test_library_preserves_legacy_source_and_opens_confirmed_pdf_reference(tmp_p
 def test_source_update_and_deletion_wait_for_confirmation(tmp_path):
     token = "desktop"
     librarian = Librarian(KnowledgeCardService(tmp_path, token=token), token=token)
-    librarian.request_source("create", {
-        "operation_id": "create", "title": "来源", "label": "出处", "url": "https://example.com/",
-    }, token=token, origin="gui")
-    source = librarian.decide("create", "confirm", token=token, origin="gui")["results"][0]
+    source = seed_source(librarian, title="来源", label="出处", url="https://example.com/")
     edit = {"operation_id": "edit", "source_id": source["source_id"], "expected_version": 1,
             "title": "新标题"}
     librarian.request_source("update", edit, token=token, origin="gui")
@@ -86,17 +77,13 @@ def test_source_update_and_deletion_wait_for_confirmation(tmp_path):
 def test_removed_archive_original_falls_back_to_source_url(tmp_path):
     token = "desktop"
     materials = MaterialsService(tmp_path, token=token)
-    material = materials.register_text({"schema_version": 1, "operation_id": "original",
+    material = seed_pasted(materials,{"schema_version": 1, "operation_id": "original",
         "title": "原文件", "text": "原文", "source_label": "来源"}, token=token)
     librarian = Librarian(KnowledgeCardService(tmp_path, token=token, materials=materials), token=token)
     material_id = material["material_id"]
-    librarian.request_source("create", {"operation_id": "write", "title": "来源", "label": "网络来源",
-        "material_id": material_id, "url": "https://example.com/original"}, token=token, origin="gui")
-    source = librarian.decide("write", "confirm", token=token, origin="gui")["results"][0]
+    source = seed_source(librarian, title="来源", label="网络来源", material_id=material_id, url="https://example.com/original")
     assert librarian.open_source(source["source_id"], token=token)["original_text"] == "原文"
-    materials.archive_material(material_id, token=token)
-    impact = materials.deletion_impact(material_id, token=token)
-    materials.delete_material(material_id, impact["confirmation"], token=token)
+    seed_removed(materials, material_id)
     fallback = {"source_url": source["url"]}
     assert librarian.open_source(source["source_id"], token=token) == fallback
     assert librarian.source_original(source["source_id"], token=token) == (fallback, None)
@@ -107,14 +94,10 @@ def test_library_registers_one_original_only_after_confirmation(tmp_path):
     token = "desktop"
     librarian = Librarian(KnowledgeCardService(tmp_path, token=token), token=token)
     original = b"<!doctype html><p>Original document</p>"
-    candidate = librarian.cache_source(original, "text/html", token=token)
-    request = {"operation_id": "source-register", "title": "所选文档", "summary": "原件简介",
-               "source_files": [candidate["file_id"]], "citation": "Author (2026)"}
-    for files in ([], [candidate["file_id"], candidate["file_id"]]):
-        with pytest.raises(CommandError, match="恰好一份"):
-            librarian.request_source("register", {**request, "source_files": files},
-                                     token=token, origin="agent:task")
-    review = librarian.request_source("register", request, token=token, origin="agent:task")
+    path = tmp_path / "selected.html"
+    path.write_bytes(original)
+    request = {"operation_id": "source-register", "title": "所选文档", "summary": "原件简介", "citation": "Author (2026)"}
+    review = librarian.request_document_file(path, request, token=token, origin="agent:task")
     assert review["status"] == "pending"
     assert librarian.list_sources(token=token) == []
     receipt = librarian.decide("source-register", "confirm", token=token, origin="agent:task")
@@ -134,11 +117,11 @@ def test_library_registers_one_original_only_after_confirmation(tmp_path):
 def test_document_selection_can_register_equal_files_and_cannot_replace_an_original(tmp_path):
     token = "desktop"
     librarian = Librarian(KnowledgeCardService(tmp_path, token=token), token=token)
-    candidate = librarian.cache_source(b"<p>Same original</p>", "text/html", token=token)
+    path = tmp_path / "same.html"
+    path.write_bytes(b"<p>Same original</p>")
     source_ids = []
     for title in ("First selection", "Second selection"):
-        librarian.request_source("register", {"operation_id": title, "title": title, "summary": "Selected",
-            "source_files": [candidate["file_id"]]}, token=token, origin="gui")
+        librarian.request_document_file(path, {"operation_id": title, "title": title, "summary": "Selected"}, token=token, origin="gui")
         receipt = librarian.decide(title, "confirm", token=token, origin="gui")
         source_ids.append(receipt["results"][0]["source_id"])
     assert len(set(source_ids)) == 2
@@ -163,9 +146,7 @@ def test_imported_offline_document_recovers_only_with_the_same_original(tmp_path
     original = b"<!doctype html><p>Original document</p>"
     imported = {"source_id": document_id, "sha256": digest, "title": "离线资料", "summary": "附件尚未迁移",
                 "file_path": "D:/previous-workspace/original.html"}
-    librarian.request_source("import", {"operation_id": "import", "document": imported}, token=token, origin=origin)
-    assert librarian.list_sources(token=token) == []
-    librarian.decide("import", "confirm", token=token, origin=origin)
+    seed_offline_document(librarian, imported)
     record = librarian.view_source(document_id, token=token)
     assert record["source_id"] == document_id
     assert record["sha256"] == digest
@@ -196,7 +177,7 @@ def test_imported_offline_document_recovers_only_with_the_same_original(tmp_path
 def test_import_requires_a_document_identity_and_sha256(tmp_path):
     token = "desktop"
     librarian = Librarian(KnowledgeCardService(tmp_path, token=token), token=token)
-    with pytest.raises(CommandError, match="文档 ID.*SHA-256"):
+    with pytest.raises(CommandError, match="需要有效的资料库来源变更"):
         librarian.request_source("import", {"operation_id": "url-only",
             "document": {"title": "Only a title", "url": "https://example.com/"}}, token=token, origin="gui")
     assert librarian.list_sources(token=token) == []

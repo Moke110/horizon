@@ -46,7 +46,7 @@ function optionsItems(): Electron.MenuItemConstructorOptions[] {
 }
 let selectedDocument:{id:string;path:string;sha256:string}|null=null;
 ipcMain.on('command',async(event,value)=>{
- if(event.sender!==win.webContents||event.senderFrame!==win.webContents.mainFrame||value?.action==='materials_pdf_register'||value?.action==='source_register_file'||value?.action==='source_restore_file'||value?.action==='materials_pending_resolve'&&value?.decision==='supplement')return;
+ if(event.sender!==win.webContents||event.senderFrame!==win.webContents.mainFrame||value?.action==='source_register_file'||value?.action==='source_restore_file'||value?.action==='materials_pending_resolve'&&value?.decision==='supplement')return;
  if(value?.action==='appearance_get') {send({kind:'appearance',data:nativeTheme.themeSource});return;}
  if(value?.action==='appearance_set'){
    if(modes.includes(value.mode)){
@@ -107,7 +107,7 @@ ipcMain.on('command',async(event,value)=>{
   }catch{send({kind:'notice',data:'无法打开原始来源链接。'});}
   return;
  }
- if(value?.action==='choose_pdf'||value?.action==='choose_pending_pdf'){
+ if(value?.action==='choose_pending_pdf'){
   const choice=await dialog.showOpenDialog(win,{properties:['openFile'],filters:[{name:'PDF',extensions:['pdf']}]});
   if(choice.canceled)return;
   try {
@@ -122,10 +122,8 @@ ipcMain.on('command',async(event,value)=>{
     if (typeof value.pickerId === 'string') {
       send({kind:'desktop_pdf_selected',data:{pickerId:value.pickerId,fileName:title}});
     }
-    value=value.action==='choose_pending_pdf'
-    ? {action:'materials_pending_resolve',decision:'supplement',operation_id:randomUUID(),schema_version:1,
-       material_id:value.material_id,expected_version:value.expected_version,pdf_base64:data.toString('base64')}
-    : {action:'materials_pdf_register',operation_id:randomUUID(),schema_version:1,title,source_label:title,pdf_base64:data.toString('base64')};
+    value={action:'materials_pending_resolve',decision:'supplement',operation_id:randomUUID(),schema_version:1,
+      material_id:value.material_id,expected_version:value.expected_version,pdf_base64:data.toString('base64')};
    }finally{await file.close();}
   }catch{send({kind:'notice',data:'请选择可读取且不超过 10 MiB 的 PDF 文件。'});return;}
  }

@@ -1,3 +1,4 @@
+from legacy_materials import seed_pasted, seed_removed, seed_source
 import pytest
 
 from hostrun.agent_service import CommandError
@@ -11,6 +12,8 @@ GUI = "gui"
 
 
 def create(librarian, kind, operation, *, testing=False, **fields):
+    if kind == "source":
+        return seed_source(librarian, **fields, tags=["测试"] if testing else [])
     command = {"operation_id": operation, "schema_version": 1, **fields}
     if testing:
         command["test_data"] = True
@@ -78,9 +81,10 @@ def test_cleanup_reports_references_from_real_content_and_leaves_that_test_sourc
 
 def test_cleanup_revalidates_new_archive_report_coverage(tmp_path):
     librarian = Librarian(KnowledgeCardService(tmp_path, token=TOKEN), token=TOKEN)
-    original = librarian.cache_source(b"<p>Evidence</p>", "text/html", token=TOKEN)
-    librarian.request_source("register", {"operation_id": "doc", "title": "Test source",
-        "summary": "Evidence", "source_files": [original["file_id"]], "test_data": True},
+    path = tmp_path / "source.html"
+    path.write_bytes(b"<p>Evidence</p>")
+    librarian.request_document_file(path, {"operation_id": "doc", "title": "Test source",
+        "summary": "Evidence", "test_data": True},
         token=TOKEN, origin=AGENT)
     source, = librarian.decide("doc", "confirm", token=TOKEN, origin=AGENT)["results"]
     assert librarian.request_test_cleanup("clean", token=TOKEN, origin=GUI)["status"] == "pending"
@@ -131,7 +135,7 @@ def test_confirmation_revalidation_returns_durable_failure_and_releases_term_loc
 def test_failed_confirmation_rolls_back_an_earlier_change_in_the_same_batch(tmp_path):
     cards = KnowledgeCardService(tmp_path, token=TOKEN)
     librarian = Librarian(cards, token=TOKEN)
-    material = cards.materials.register_text({"schema_version": 1, "operation_id": "material-for-review",
+    material = seed_pasted(cards.materials,{"schema_version": 1, "operation_id": "material-for-review",
         "title": "原文", "text": "可溯源原文", "source_label": "原始来源"}, token=TOKEN)
     material_id = material["material_id"]
     changes = [
@@ -140,9 +144,7 @@ def test_failed_confirmation_rolls_back_an_earlier_change_in_the_same_batch(tmp_
                     "sources": [{"material_id": material_id, "locator": "p1", "excerpt": "可溯源原文"}]}),
     ]
     assert librarian.request_batch("batch", changes, token=TOKEN, origin=GUI)["status"] == "pending"
-    cards.materials.archive_material(material_id, token=TOKEN)
-    impact = cards.materials.deletion_impact(material_id, token=TOKEN)
-    cards.materials.delete_material(material_id, impact["confirmation"], token=TOKEN)
+    seed_removed(cards.materials, material_id)
     result = librarian.decide("batch", "confirm", token=TOKEN, origin=GUI)
     assert result["status"] == "returned"
     assert result["results"] == []
