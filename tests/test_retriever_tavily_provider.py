@@ -1,4 +1,4 @@
-from retriever.tavily_provider import TavilyProvider
+from information_sources.tavily_provider import TavilyProvider
 from unittest.mock import patch
 import pytest
 
@@ -74,7 +74,7 @@ def test_manual_confirmation_only_covers_explicit_null_limits(tmp_path, section,
 def test_redirect_handler_never_creates_off_origin_request():
     import urllib.request
     import urllib.error
-    from retriever.tavily_provider import RejectRedirects
+    from information_sources.tavily_provider import RejectRedirects
     request=urllib.request.Request('https://api.tavily.com/usage',headers={'Authorization':'Bearer secret'})
     with pytest.raises(urllib.error.URLError):
         RejectRedirects().redirect_request(request,None,302,'redirect',{},'https://evil.example/collect')

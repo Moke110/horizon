@@ -1,11 +1,11 @@
-from retriever.doi_providers import OpenAlexProvider
+from information_sources.doi_providers import OpenAlexProvider
 
 
 def test_crossref_keeps_score_order_when_requesting_next_page(tmp_path, monkeypatch):
     import io
     import json
     from urllib.parse import parse_qs, urlsplit
-    from retriever.doi_providers import CrossrefProvider
+    from information_sources.doi_providers import CrossrefProvider
 
     class Response(io.BytesIO):
         status = 200

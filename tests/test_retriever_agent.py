@@ -25,7 +25,7 @@ ROOT = Path(__file__).resolve().parents[1]
     ("manual", "recover"), ("manual", "removed"),
 ])
 def test_retriever_search_uses_selected_sources_and_keeps_provider_failures_local(tmp_path, monkeypatch, entry, choice):
-    from retriever import operations, registry
+    from information_sources import operations, registry
 
     catalog = [
         {"id": "alpha", "name": "Alpha", "trusted": True, "enabled": choice != "empty"},

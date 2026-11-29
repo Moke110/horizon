@@ -510,7 +510,7 @@ def test_editor_handoff_persists_report_after_the_child_reads_its_evidence(tmp_p
 def test_desktop_turn_exposes_retriever_catalog_without_configuration(tmp_path, monkeypatch):
     import json
     from hostrun import desktop_worker as module
-    from retriever.registry import configure_source, toggle_source
+    from information_sources.registry import configure_source, toggle_source
 
     app = worker(tmp_path)
     app.turn = {"turn_id": "test-turn"}

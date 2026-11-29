@@ -92,7 +92,7 @@ class DesktopWorker:
         if kind == "task_cache_request":
             return self._cache_request(event)
         if kind == "retriever_operation_request":
-            from retriever.operations import role_request
+            from information_sources.operations import role_request
             return role_request(self.home, role, event)
         if kind not in LIBRARY_READS:
             raise CommandError("unknown_tool", "未知业务工具")
@@ -117,7 +117,7 @@ class DesktopWorker:
 
     def _workspace_view(self, module):
         if module == "sources":
-            from retriever.registry import list_sources
+            from information_sources.registry import list_sources
             return [{key:row[key] for key in ("id","name","enabled","description")}
                     for row in list_sources(self.home)]
         if module == "schedules":
@@ -374,7 +374,7 @@ class DesktopWorker:
                 argv.append('--history-stdin')
             env = _agent_environment()
             if turn:
-                from retriever.registry import list_sources
+                from information_sources.registry import list_sources
                 env['HORIZON_RETRIEVER_SOURCES'] = json.dumps([
                     {key: card[key] for key in ('id', 'name', 'enabled')}
                     for card in list_sources(self.home)
