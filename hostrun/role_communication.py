@@ -57,8 +57,15 @@ def assignment_profile(role, envelope):
 
 def validate_assignment(role, envelope):
     validate_delivery(role, envelope.get("instances", []))
-    alternatives = assignment_profile(role, envelope).get("alternativeTypes")
+    profile = assignment_profile(role, envelope)
     required = set(envelope.get("requiredTypes", []))
+    permitted = set(profile.get("reservedTypes", profile.get("requiredTypes", [])))
+    for recipient, declaration in contract()["roles"].items():
+        for input_type, context in declaration.get("assignments", {}).items():
+            missing = (required - permitted).intersection(context.get("reservedTypes", context["requiredTypes"]))
+            if missing:
+                raise ValueError(f"To request {sorted(missing)[0]}, assign {recipient} with a {input_type} instance.")
+    alternatives = profile.get("alternativeTypes")
     if alternatives and (len(required) > 1 or not required.issubset(alternatives)):
         raise ValueError("Choose one of " + " or ".join(alternatives)
                          + ", or omit requiredTypes to let the child decide.")
