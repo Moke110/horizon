@@ -28,7 +28,7 @@ Do not force-push, reset away commits, or delete historical branches as routine 
 
 ## Desktop GUI updates
 
-Update the Windows GUI from the integrated source checkout. Run `npm --prefix desktop run build` and restart through `Horizon.cmd` using the existing workspace and data paths. GUI updates require no release tag, GitHub Release, or installation package.
+Update the Windows GUI from the integrated source checkout. Run `npm --prefix electron run build` and restart through `Horizon.cmd` using the existing workspace and data paths. GUI updates require no release tag, GitHub Release, or installation package.
 
 ## Agent skills
 
@@ -89,7 +89,7 @@ Desktop process changes must follow [desktop process ownership](contracts/deskto
 - [archive](archive/AGENTS.md) — Read and migrate the local research archive.
 - [contracts](contracts/AGENTS.md) — Versioned behavior and data contracts for public boundaries.
 - [deploy](deploy/AGENTS.md) — Systemd service and timer templates for historical Linux deployment.
-- [desktop](desktop/AGENTS.md) — Electron application and renderer build configuration.
+- [electron](electron/AGENTS.md) — Electron application and renderer build configuration.
 - [docs](docs/AGENTS.md) — Project decisions, development conventions and acceptance evidence.
 - [drafts](drafts/AGENTS.md) — Tracked initial knowledge-building examples.
 - [editor](editor/AGENTS.md) — Editorial selection and review of research items.
@@ -113,6 +113,6 @@ Desktop process changes must follow [desktop process ownership](contracts/deskto
 
 ## Verification
 
-Follow [hostrun](hostrun/AGENTS.md) to role-bound library and retrieval operations, or [desktop](desktop/AGENTS.md) to the Electron build and window entry.
+Follow [hostrun](hostrun/AGENTS.md) to role-bound library and retrieval operations, or [electron](electron/AGENTS.md) to the Electron build and window entry.
 
 Generated output trees are outside this directory guide. The tracked historical push and figures in `outbox/` are examples of writer output. The same exclusion applies to local temporary runs, virtual environments, downloaded dependencies, build output and Git metadata.

@@ -731,7 +731,7 @@ def _serve(resolved, executable, managed):
             env['ELECTRON_LOG_FILE'] = str(log_path)
             env['ELECTRON_ENABLE_LOGGING'] = '1'
             error_log = logging.enter_context(log_path.open('w', encoding='utf-8'))
-        child = desktop_processes.GuiProcess([str(executable), str(code / 'desktop')], stdin=subprocess.DEVNULL,
+        child = desktop_processes.GuiProcess([str(executable), str(code / 'electron')], stdin=subprocess.DEVNULL,
             stdout=subprocess.DEVNULL, stderr=error_log, env=env)
     try:
         connection, _ = listener.accept()

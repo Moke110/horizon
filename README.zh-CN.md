@@ -141,7 +141,7 @@ Python 保留现有校验、存储和 PDF 处理。用 `node agent/dist/main.js 
 
 ## 桌面界面
 
-日常启动请双击 `Horizon.lnk` 快捷方式（扩展名是小写 L 开头的 `.lnk`，Windows 通常隐藏它）。运行 `scripts/install-desktop.ps1` 可重新生成；使用 `-ShortcutDirectory <文件夹>` 可在指定文件夹额外创建“启动 Horizon”快捷方式。源码启动需要 Python、已安装并构建的 `desktop/`，不需要 Tkinter。
+日常启动请双击 `Horizon.lnk` 快捷方式（扩展名是小写 L 开头的 `.lnk`，Windows 通常隐藏它）。运行 `scripts/install-desktop.ps1` 可重新生成；使用 `-ShortcutDirectory <文件夹>` 可在指定文件夹额外创建“启动 Horizon”快捷方式。源码启动需要 Python、已安装并构建的 `electron/`，不需要 Tkinter。
 
 `Horizon.cmd` 保留为 CLI 入口；不传参数也会启动 GUI，但可能短暂显示命令行窗口。中央区域与内置 Agent 对话，左栏切换会话，通过模型设置配置模型。旧命令请使用独立 CLI Console。Enter 发送、Shift+Enter 换行；停止按钮取消当前 Agent。会话保存在 `%LOCALAPPDATA%/Horizon/data/horizon.sqlite3`。可将 `HORIZON_DATA_HOME` 设置为绝对路径以指定数据目录；更换安装目录仍使用同一数据目录，不导入历史工作区。
 
@@ -173,7 +173,7 @@ Python 保留现有校验、存储和 PDF 处理。用 `node agent/dist/main.js 
 
 运行新版安装程序前请先选择“退出Horizon”。安装程序使用自身内置运行时，备份现有数据目录，并在原位置保留会话；桌面仍在运行时会拒绝替换。
 
-在 `desktop/` 运行 `npm ci`、`npm run typecheck` 和 `npm run build`，然后打开快捷方式，或运行 `python -m hostrun.desktop --code <code> --archive <archive>`。Python 管理带随机令牌认证的本机回环通信和 Windows 进程作业。启动错误记录于 `.horizon/desktop-error.log`，Electron 日志位于 `<数据目录>/desktop-electron.log`。
+在 `electron/` 运行 `npm ci`、`npm run typecheck` 和 `npm run build`，然后打开快捷方式，或运行 `python -m hostrun.desktop --code <code> --archive <archive>`。Python 管理带随机令牌认证的本机回环通信和 Windows 进程作业。启动错误记录于 `.horizon/desktop-error.log`，Electron 日志位于 `<数据目录>/desktop-electron.log`。
 
 桌面对话在任务完成后继续提问或重新打开 Horizon 时保留模型上下文。新建会话使用独立上下文。请在 Horizon 设置中配置模型，凭据保存在后端数据目录。
 
