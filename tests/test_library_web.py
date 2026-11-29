@@ -1,4 +1,4 @@
-from hostrun.library_materials import MaterialsService
+from library.archive.library_materials import MaterialsService
 
 
 def test_web_snapshot_replay_uses_body_and_stable_paragraph_anchors(tmp_path,monkeypatch):

@@ -12,7 +12,7 @@ import uuid
 from contextlib import ExitStack
 from hostrun.diagnostics import record_event, export_report
 from hostrun.agent_delivery import DeliveryService
-from hostrun.library_materials import MaterialsService
+from library.archive.library_materials import MaterialsService
 from hostrun.frontier import FrontierService
 from hostrun.knowledge_cards import KnowledgeCardService
 from hostrun.librarian import Librarian
@@ -23,7 +23,7 @@ from hostrun.knowledge_workbench import KnowledgeWorkbenchService
 from hostrun.model_catalog import providers
 from hostrun.agent_service import AgentService, CommandError, desktop_home
 from hostrun.editor_reports import ReportService
-from hostrun.editor_preferences import PreferenceService
+from library.writer_reference.editor_preferences import PreferenceService
 from hostrun.lark_adapter import LarkAdapter
 from hostrun.keeper_runtime import KeeperRuntime, review_event, test_principal
 from pathlib import Path

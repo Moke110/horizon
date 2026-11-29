@@ -26,7 +26,7 @@ from hostrun.keeper_runtime import KeeperRuntime, KeeperRuntimeError, review_eve
 from hostrun.keeper_worker import verify
 from hostrun.knowledge_cards import KnowledgeCardService
 from hostrun.knowledge_themes import KnowledgeThemeService
-from hostrun.library_materials import MaterialsService
+from library.archive.library_materials import MaterialsService
 
 TOKEN = 'keeper-runtime-token'
 REPORT_TEXT = 'The private report proposes a sourced change.'

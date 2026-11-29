@@ -4,7 +4,7 @@ from hostrun.agent_service import AgentService
 
 
 def service(home, **kwargs):
-    from hostrun.library_materials import MaterialsService
+    from library.archive.library_materials import MaterialsService
     return MaterialsService(home,token='s',**kwargs)
 
 
@@ -173,7 +173,7 @@ def test_native_process_exit_does_not_publish_partial_material_reference(tmp_pat
     from pathlib import Path
     code='''
 import os,sys
-from hostrun.library_materials import MaterialsService
+from library.archive.library_materials import MaterialsService
 def crash(phase):
  if phase==sys.argv[2]:os._exit(73)
 s=MaterialsService(sys.argv[1],token='s',fault_observer=crash)

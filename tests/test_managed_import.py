@@ -4,7 +4,7 @@ import pytest
 
 from hostrun.cleanup import prepare_instance, initialize_layout, cleanup_instance, preview
 from hostrun.update_kb import import_files
-from hostrun import archive_index
+from library.archive import archive_index
 
 
 def test_managed_text_import_is_incremental_and_owned(tmp_path, monkeypatch):

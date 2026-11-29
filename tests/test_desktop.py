@@ -437,9 +437,9 @@ def test_editor_handoff_persists_report_after_the_child_reads_its_evidence(tmp_p
     import json
     from hostrun.agent_service import AgentService
     from hostrun.editor_reports import ReportService
-    from hostrun.editor_preferences import PreferenceService
+    from library.writer_reference.editor_preferences import PreferenceService
     from hostrun.frontier import FrontierService
-    from hostrun.library_materials import MaterialsService
+    from library.archive.library_materials import MaterialsService
     from hostrun import desktop_worker as module
 
     app = worker(tmp_path)

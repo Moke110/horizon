@@ -16,7 +16,7 @@ from pathlib import Path
 from common import file_lock
 from hostrun.agent_service import CommandError
 from hostrun.managed_database import database_connection
-from hostrun.library_material_lifecycle import MaterialLifecycle, SCHEMA, _record, material_write_lock, serialized_material_write
+from library.archive.library_material_lifecycle import MaterialLifecycle, SCHEMA, _record, material_write_lock, serialized_material_write
 
 
 class MaterialsService(MaterialLifecycle):

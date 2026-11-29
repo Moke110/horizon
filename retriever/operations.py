@@ -1,6 +1,6 @@
 """Role operations for locally registered information-source adapters."""
 from hostrun.agent_service import CommandError
-from hostrun.archive_documents import fetch_original
+from library.archive.archive_documents import fetch_original
 from hostrun.role_communication import contract
 from retriever.registry import echoes_source_key, list_sources, search_source, toggle_source
 

@@ -7,7 +7,7 @@ import pytest
 
 from hostrun.agent_service import CommandError
 from hostrun.desktop_bridge import material_command
-from hostrun.library_materials import MaterialsService
+from library.archive.library_materials import MaterialsService
 
 
 def test_archived_reference_and_exact_deletion_confirmation_survive_reopen(tmp_path):

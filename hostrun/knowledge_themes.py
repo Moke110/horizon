@@ -33,7 +33,7 @@ from hostrun.agent_service import CommandError
 from hostrun.knowledge_cards import KnowledgeCardService
 from hostrun.knowledge_history import set_path, validate_reason
 from hostrun.managed_database import database_connection
-from hostrun.library_materials import MaterialsService
+from library.archive.library_materials import MaterialsService
 
 _JUDGEMENT_BYTES = 4000
 _CONDITION_BYTES = 2000

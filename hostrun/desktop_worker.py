@@ -99,9 +99,9 @@ class DesktopWorker:
         if action not in LIBRARY_READS[kind] and role != "char-librarian":
             raise CommandError("role_forbidden", "只有 Librarian 可写入图书馆")
         if kind == "writer_reference_request":
-            from hostrun.editor_preferences import PreferenceService
+            from library.writer_reference.editor_preferences import PreferenceService
             service = PreferenceService(self.home, token=self.service_token)
-            from hostrun.writer_reference import add_example, list_examples, open_example
+            from library.writer_reference.writer_reference import add_example, list_examples, open_example
             if action == "list":
                 return {**service.list(token=self.service_token, task_id=self.task_id), "examples":list_examples(self.home)}
             fields = event.get("fields", {})
@@ -485,7 +485,7 @@ class DesktopWorker:
             from hostrun.editor_synthesis import commit_synthesis, confirmed_knowledge, prepare_synthesis, synthesis_input
             from hostrun.knowledge_cards import KnowledgeCardService
             from hostrun.librarian import Librarian
-            from hostrun.editor_preferences import PreferenceService
+            from library.writer_reference.editor_preferences import PreferenceService
 
             reports = ReportService(self.home, token=self.service_token)
             material_id = event.get('input')

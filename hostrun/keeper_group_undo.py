@@ -571,7 +571,7 @@ class KeeperGroupUndo:
                 target = plan["targets"][index]
                 record = copy.deepcopy(target["projected"])
                 if target["kind"] == "card" and record["status"] == "archived":
-                    from hostrun.hpedia import check_term_removal
+                    from library.pedia.hpedia import check_term_removal
                     check_term_removal(db, target["id"])
                 owner_operation_id_value = (
                     f"group-undo:{command['operation_id']}:{index}")

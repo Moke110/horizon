@@ -1,5 +1,5 @@
 from hostrun.editor_reports import report_evidence
-from hostrun.library_materials import MaterialsService
+from library.archive.library_materials import MaterialsService
 
 
 def test_report_evidence_identifies_the_captured_body(tmp_path):

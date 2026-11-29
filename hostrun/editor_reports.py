@@ -8,10 +8,10 @@ import uuid
 
 from hostrun.agent_service import CommandError
 from hostrun.editor_keeper import enqueue_editor_request
-from hostrun.editor_preferences import record_feedback_candidate
+from library.writer_reference.editor_preferences import record_feedback_candidate
 from hostrun.knowledge_cards import KnowledgeCardService
 from hostrun.librarian import Librarian
-from hostrun.library_materials import MaterialsService, citation_anchors
+from library.archive.library_materials import MaterialsService, citation_anchors
 from hostrun.managed_database import database_connection
 
 

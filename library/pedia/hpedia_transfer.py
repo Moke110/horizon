@@ -3,7 +3,7 @@ import json
 import re
 import uuid
 
-from hostrun import hpedia
+from library.pedia import hpedia
 from hostrun.agent_service import CommandError
 
 

@@ -11,7 +11,8 @@ from pathlib import Path
 
 from archive.store import Archive
 from editor import model as editor_model
-from hostrun import archive_index, cli, layout, migration, workspace
+from library.archive import archive_index
+from hostrun import cli, layout, migration, workspace
 from conftest import cli_locations
 
 

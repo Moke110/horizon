@@ -19,7 +19,7 @@ Budget: whole files are packed to ``BATCH_RATIO`` (10%) of the character window;
 a single file may exceed a batch, but a file above ``SINGLE_FILE_RATIO`` (50%)
 of the window is reported ``未读取：超出读取上限`` instead of being read.
 
-Incremental: a file whose md5 is already in :mod:`hostrun.archive_index` is
+Incremental: a file whose md5 is already in :mod:`library.archive.archive_index` is
 skipped and the skip is reported with its md5.  A shard left ``pending`` by an
 interrupted run is resumed on the next invocation even though its file is now
 registered, so an interruption never silently drops content.
@@ -33,7 +33,7 @@ import threading
 from pathlib import Path
 
 from common import ensure_dir, now, paper_id, read_json, slug, stable_id, write_json
-from hostrun import archive_index
+from library.archive import archive_index
 
 STATE_DIRNAME = "update-kb"
 CANDIDATES_DIRNAME = "candidates"

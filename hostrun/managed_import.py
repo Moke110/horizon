@@ -241,7 +241,7 @@ def load_ledger(home):
 
 
 def register_ledger(home, archive, *, dry_run=False):
-    from hostrun import archive_index
+    from library.archive import archive_index
     with store(home, archive) as state:
         state.pin('archive', directory=True)
         pin = state.existing('data/archive-index/index.jsonl')
