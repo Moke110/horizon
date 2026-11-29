@@ -475,7 +475,7 @@ Use read_file and write_file for task JSON and artifacts. Do not claim delivery 
     execute:async (_id,p) => result(JSON.stringify(originalValue(p.index,p.path,p.targetType))) }));
   if (profile && (childRole || values["turn-id"])) tools.push(retrieverOperations);
   const allowedTools = childRole && profile ? tools.filter(t => (assignedProfile?.tools ?? profile.tools).includes(t.name)) :
-    values["turn-id"] && !childRole ? tools.filter(t => profile.tools.includes(t.name)) : childRole ? tools.filter(t => ["read_file", "developer_context"].includes(t.name)) : tools;
+    values["turn-id"] ? tools.filter(t => profile.tools.includes(t.name)) : tools;
   let sessionManager = SessionManager.inMemory();
   const sessionId = values["session-id"];
   if (sessionId) {
