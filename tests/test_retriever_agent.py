@@ -25,63 +25,40 @@ ROOT = Path(__file__).resolve().parents[1]
     ("manual", "recover"), ("manual", "removed"),
 ])
 def test_retriever_search_uses_selected_sources_and_keeps_provider_failures_local(tmp_path, monkeypatch, entry, choice):
-    from retriever import registry
+    from retriever import operations, registry
 
     catalog = [
-        {"id": "alpha", "name": "Alpha", "enabled": choice != "empty"},
-        {"id": "beta", "name": "Beta", "enabled": choice != "empty"},
-        {"id": "gamma", "name": "Gamma", "enabled": False},
+        {"id": "alpha", "name": "Alpha", "trusted": True, "enabled": choice != "empty"},
+        {"id": "beta", "name": "Beta", "trusted": True, "enabled": choice != "empty"},
+        {"id": "gamma", "name": "Gamma", "trusted": True, "enabled": False},
     ]
     monkeypatch.setattr(registry, "list_sources", lambda home: catalog)
+    monkeypatch.setattr(operations, "list_sources", lambda home: catalog)
     source_calls = []
 
     def search_source(home, source, query):
         source_calls.append((source, query))
         if source == "alpha":
-            return {"error_code": "unconfigured", "message": "Alpha 缺少凭据"}
-        return {"source": source, "results": [{"title": "graph spectra", "url": "https://example.com/result"}]}
+            raise RuntimeError("synthetic-source-secret")
+        return {"results": [{"title": "graph spectra", "url": "https://example.com/result"}]}
 
-    monkeypatch.setattr(registry, "search_source", search_source)
+    monkeypatch.setattr(operations, "search_source", search_source)
+    monkeypatch.setattr(operations, "fetch_original", lambda url: (b"%PDF-test", "application/pdf"))
     exchanges = []
-    if choice == "default":
-        steps = [
-            ("retriever_select_sources", {"sources": []}),
-            ("alpha_search", {"query": "graphs"}),
-            ("beta_search", {"query": "graphs"}),
-            ("beta_search", {"query": "graph spectra"}),
-        ]
-        expected = [("alpha", "graphs"), ("beta", "graphs"), ("beta", "graph spectra")]
-        report = "Alpha 缺少凭据，Beta 返回 graph spectra。"
-    elif choice == "explicit":
-        steps = [
-            ("retriever_select_sources", {"sources": ["gamma"]}),
-            ("beta_search", {"query": "excluded"}),
-            ("gamma_search", {"query": "graphs"}),
-            ("gamma_search", {"query": "graph spectra"}),
-        ]
-        expected = [("gamma", "graphs"), ("gamma", "graph spectra")]
-        report = "Gamma 返回 graph spectra。"
-    elif choice == "recover":
-        steps = [
-            ("retriever_select_sources", {"sources": ["beta"]}),
-            ("beta_search", {"query": []}),
-            None,
-            ("beta_search", {"query": "graph spectra"}),
-        ]
-        expected = [("beta", "graph spectra")]
-        report = "Recovered retrieval."
-    elif choice == "removed":
-        steps = [
-            ("retriever_select_sources", {"sources": ["beta", "gamma"]}),
-            None,
-            ("gamma_search", {"query": "graph spectra"}),
-        ]
-        expected = [("gamma", "graph spectra")]
-        report = "Beta is no longer available. Gamma returned graph spectra."
-    else:
-        steps = [("retriever_select_sources", {"sources": []})]
-        expected = []
-        report = "请在检索器中启用信息源。"
+    expected = {"default": [("alpha", "graphs"), ("beta", "graphs")],
+                "explicit": [("gamma", "graphs")], "empty": [], "recover": [("beta", "graphs")],
+                "removed": [("gamma", "graphs")]}[choice]
+    report = "Search complete."
+    steps = [("retriever_operation", {"action":"list"})]
+    if choice in ("recover", "removed"):
+        steps.append(None)
+    if choice != "empty":
+        steps.append(("delegate", {"role":"char-retriever", "input":"Search graphs for the selected sources."}))
+        if choice == "removed":
+            steps.append(("retriever_operation", {"action":"search", "source":"beta","queries":["graphs"]}))
+        for source, query in expected:
+            steps.append(("retriever_operation", {"action":"search", "source":source,"queries":[query]}))
+        steps.append("child_done")
 
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, *args):
@@ -91,7 +68,9 @@ def test_retriever_search_uses_selected_sources_and_keeps_provider_failures_loca
             request = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
             step = len(exchanges)
             exchanges.append(request)
-            if step < len(steps):
+            if step < len(steps) and steps[step] == "child_done":
+                delta, finish = {"role":"assistant","content":"Child search complete."}, "stop"
+            elif step < len(steps):
                 if steps[step] is None:
                     self.send_response(401)
                     self.send_header("Content-Type", "application/json")
@@ -173,25 +152,21 @@ def test_retriever_search_uses_selected_sources_and_keeps_provider_failures_loca
                 }, token="s")
                 worker.run_agent(scope, turn["session_id"])
         assert source_calls == expected
-        assert len(exchanges) == len(steps) + (2 if choice == "removed" else 1)
-        assert {tool["function"]["name"] for tool in exchanges[0]["tools"]} >= {
-            "retriever_select_sources", "alpha_search", "beta_search", "gamma_search",
-        }
-        last_tool_results = [message["content"] for message in exchanges[-1]["messages"] if message["role"] == "tool"]
-        if choice == "default":
-            assert any("unconfigured" in data for data in last_tool_results)
-            assert "graph spectra" in last_tool_results[-1]
-        elif choice == "explicit":
-            assert any("source_not_selected" in data for data in last_tool_results)
-        elif choice == "recover":
-            assert "graph spectra" in last_tool_results[-1]
-            assert any("Validation failed" in data for data in last_tool_results)
-        elif choice == "removed":
-            assert "beta_search" not in {tool["function"]["name"] for tool in exchanges[-1]["tools"]}
-            assert any("no longer available: beta" in json.dumps(message["content"])
-                       for message in exchanges[-1]["messages"] if message["role"] == "user")
-        else:
-            assert "no_enabled_sources" in last_tool_results[-1]
+        assert len(exchanges) == len(steps) + 1
+        main_tools = {tool["function"]["name"] for tool in exchanges[0]["tools"]}
+        assert {"retriever_operation", "delegate"} <= main_tools
+        assert not any(name.endswith("_search") for name in main_tools)
+        assert "synthetic-source-secret" not in json.dumps(exchanges)
+        if choice != "empty":
+            child_request = exchanges[steps.index("child_done")]
+            child_tools = {tool["function"]["name"] for tool in child_request["tools"]}
+            assert "retriever_operation" in child_tools and "delegate" not in child_tools
+            results = [message["content"] for message in child_request["messages"] if message["role"] == "tool"]
+            assert any("downloaded" in value and "cache:" in value for value in results)
+            if choice == "default":
+                assert any("search_failed" in value for value in results)
+            if choice == "removed":
+                assert any("untrusted_source" in value for value in results)
         turn, = service.list_turns(token="s")
         assert turn["status"] == "completed"
         assert (turn["result"] if entry == "manual" else json.loads(turn["result"])["result"]) == report

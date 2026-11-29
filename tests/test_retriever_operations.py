@@ -1,0 +1,59 @@
+import json
+import pytest
+
+from hostrun.agent_service import CommandError
+from retriever.registry import configure_source, discover_sources
+
+
+def test_only_explorer_grants_trust_and_only_main_changes_selection(tmp_path):
+    from retriever.operations import role_request
+    from retriever.registry import trust_source
+    discover_sources(tmp_path)
+    configure_source(tmp_path, 'brave', 'synthetic-secret-299')
+    with pytest.raises(CommandError):
+        role_request(tmp_path, 'char-retriever', {'action':'test','source':'brave'})
+    trust_source(tmp_path, 'brave', True)
+    for role in ('char-main','char-retriever','char-writer'):
+        with pytest.raises(CommandError):
+            role_request(tmp_path, role, {'action':'trust','source':'brave','trusted':True})
+    with pytest.raises(CommandError):
+        role_request(tmp_path, 'char-retriever', {'action':'set_enabled','source':'brave','enabled':True})
+    role_request(tmp_path, 'char-main', {'action':'set_enabled','source':'brave','enabled':True})
+    rows = role_request(tmp_path, 'char-main', {'action':'list'})['sources']
+    assert next(row for row in rows if row['id']=='brave')['enabled']
+    assert 'synthetic-secret-299' not in json.dumps(rows)
+    assert role_request(tmp_path, 'char-writer', {'action':'list'})['sources'] == rows
+
+def test_search_returns_mixed_cache_references_and_redacts_provider_failure(tmp_path, monkeypatch):
+    from retriever import source_http
+    from retriever.operations import role_request
+    from retriever.registry import trust_source
+
+    key = 'synthetic-secret-299'
+    configure_source(tmp_path, 'brave', key)
+    trust_source(tmp_path, 'brave', True)
+
+    def response(request, **kwargs):
+        assert request.get_header('X-subscription-token') == key
+        if 'absent' in request.full_url:
+            return {'web': {'results': []}}
+        if 'error' in request.full_url:
+            raise RuntimeError(key)
+        return {'web': {'results': [
+            {'title': 'One ' + key, 'url':'https://example.com/one'},
+            {'title': 'Two', 'url':'https://example.com/two'},
+        ]}}
+    monkeypatch.setattr(source_http, 'fetch_json', response)
+    def download(url):
+        if url.endswith('/two'):
+            raise OSError(key)
+        return b'%PDF-1.4 sample original', 'application/pdf'
+    monkeypatch.setattr('retriever.operations.fetch_original', download)
+    result = role_request(tmp_path, 'char-retriever', {'action':'search','source':'brave','queries':['found','absent','error']})
+    rows = result['outcomes']
+    assert [row['status'] for row in rows] == ['downloaded','download_failed','not_found','search_failed']
+    from hostrun.task_cache import TaskCache
+    assert TaskCache(tmp_path).read(rows[0]['cache_ref']) == (b'%PDF-1.4 sample original', 'application/pdf')
+    assert rows[0]['title'] == 'One [redacted]'
+    assert key not in json.dumps(result) and 'sample original' not in json.dumps(result)
+    assert sum(key.encode() in p.read_bytes() for p in tmp_path.rglob('*') if p.is_file()) == 1

@@ -74,7 +74,7 @@ def list_sources(home):
         cards.append({
             "id": source, "name": module.NAME, "configuration": configuration,
             "key_label": module.KEY_LABEL,
-            "enabled": status.get("enabled", False),
+            "enabled": status.get("enabled", False), "trusted": status.get("trusted", False),
             "connection": status.get("connection", ""),
             "description": (SOURCE_DIRECTORY / source / "README.md").read_text(encoding="utf-8").strip(),
         })
@@ -149,4 +149,32 @@ def search_source(home, source, query):
         return {"error_code": "unknown_source", "message": "未发现指定信息源。"}
     if not isinstance(query, str) or not query.strip() or len(query) > 512:
         return {"error_code": "invalid_query", "message": "请输入 1–512 个字符的检索式。"}
-    return module.search(Path(home), query.strip())
+    try:
+        result = module.search(Path(home), query.strip())
+    except Exception:
+        return {"error_code": "provider_failed", "message": "信息源调用失败。"}
+    key, _ = module.configuration(home)
+    if key:
+        from urllib.parse import quote, quote_plus
+        secrets = {key, quote(key, safe=""), quote_plus(key)}
+        def sanitized(value):
+            if isinstance(value, str):
+                for secret in secrets:
+                    value = value.replace(secret, "[redacted]")
+                return value
+            if isinstance(value, list):
+                return [sanitized(item) for item in value]
+            if isinstance(value, dict):
+                return {sanitized(field): sanitized(item) for field, item in value.items()}
+            return value
+        return sanitized(result)
+    return result
+
+def trust_source(home, source, trusted):
+    """Persist the Explorer's permission to execute a registered adapter."""
+    if _module(source) is None or type(trusted) is not bool:
+        raise CommandError("invalid_source", "无效的信息源信任设置。")
+    with file_lock(Path(home) / "retriever-settings.lock"):
+        settings = _settings(home)
+        settings.setdefault(source, {})["trusted"] = trusted
+        write_json(Path(home) / "retriever-settings.json", settings)
