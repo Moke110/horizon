@@ -114,3 +114,9 @@ All business roles can list examples alongside writing preferences and page thro
 ## Assigned report comparison
 
 A `report-reconciliation-request` binds a Librarian child to one published Archive report. Its context exposes the verified report original and a read-only snapshot of Hpedia questions and frontiers, paged independently. The owner rejects other business calls for that child. Its `report-reconciliation` return must identify the assigned report. Each match contains the candidate kind and ID, a quotation found in the report's visible text and an answer or progress finding. An empty match set carries the explicit outcome `no_match`. Unavailable report originals fail the assignment. Publication and import do not launch a comparison.
+
+## Article selection and drafting
+
+A `material-list` assigned to Editor binds the available source IDs and cache references. Each `article-selection` includes a distinct topic and an ordered list of materials with selection reasons and summaries. The same original may appear in different articles. Writer receives one complete selection and can open its originals, examples, preferences and named published references. PDF originals support indexed page text reads.
+
+The Writer stages HTML in TaskCache with indices identifying the source materials actually used. The resulting `article-draft` contains its topic, cache reference and covered material references in the recorded order. Examples and earlier reports used for style do not enter coverage. The alternate `evidence-gap` return sends a question to the main agent. A writer assignment has no delegation tool. Drafting and material readiness are scoped to the individual article.

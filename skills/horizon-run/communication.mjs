@@ -46,8 +46,8 @@ export function validateChildDelivery(role, assignment, instances) {
   for (const type of required) if (!present.has(type)) throw Error("Required instance missing");
   for (const declaration of Object.values(roles)) {
     for (const context of Object.values(declaration.assignments ?? {})) {
-      for (const type of context.requiredTypes) {
-        if (present.has(type) && !profile?.requiredTypes.includes(type)) throw Error("Delivery requires an explicitly assigned context");
+      for (const type of context.reservedTypes ?? context.requiredTypes) {
+        if (present.has(type) && !(profile?.reservedTypes ?? profile?.requiredTypes ?? []).includes(type)) throw Error("Delivery requires an explicitly assigned context");
       }
     }
   }
