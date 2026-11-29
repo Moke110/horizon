@@ -859,4 +859,6 @@ The retirement audit reviewed 487 tracked paths, six runtime roles, their tool p
 
 On Windows, the installed Horizon Electron runtime ran the worktree's built app with an isolated smoke profile. Three launches covered a new profile (system), a saved dark selection and a saved light selection. The smoke checked the native window background, renderer background, appearance choices, retained session search and Esc focus return, followed by the existing navigation and PDF checks. The appearance control is reachable via navigation → options → appearance → mode. Typecheck and build passed.
 
-Manual observation of the first painted frame and caption symbols, and a live Windows appearance change with the application open in system and fixed modes, remain pending.
+The Explorer confirmed the cold-start first frame and caption symbols and the live Windows appearance change in system and fixed modes.
+
+After the palette revision, a Windows Electron regression first reproduced the incorrect dark canvas and the history/composer fill mismatch. The passing run verified the revised canvas, two distinct control fills, suggestion and placeholder text in both themes using computed colors on the visible controls. The window, navigation and PDF checks also passed.

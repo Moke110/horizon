@@ -138,7 +138,7 @@ app.on('browser-window-created', (_, win) => win.webContents.once('did-finish-lo
     win.webContents.setBackgroundThrottling(false);
     const expectedAppearance = process.env.HORIZON_SMOKE_INITIAL_APPEARANCE || 'system';
     if (nativeTheme.themeSource !== expectedAppearance) throw Error('Unexpected initial appearance '+nativeTheme.themeSource);
-    const expectedColor = nativeTheme.shouldUseDarkColors ? '#282831' : '#fffcf8';
+    const expectedColor = nativeTheme.shouldUseDarkColors ? '#0a0a12' : '#fffcf8';
     if (win.getBackgroundColor().toLowerCase() !== expectedColor) throw Error('Unexpected native window background '+win.getBackgroundColor());
     const result = await win.webContents.executeJavaScript(`(async () => { try {
       const wait = async (get) => {
@@ -167,7 +167,14 @@ app.on('browser-window-created', (_, win) => win.webContents.once('did-finish-lo
         appearancePicker.dispatchEvent(new Event('change', {bubbles:true}));
         if (mode !== 'system') {
           await wait(() => matchMedia('(prefers-color-scheme: '+mode+')').matches);
-          const expected = mode === 'dark' ? 'rgb(40, 40, 49)' : 'rgb(255, 252, 248)';
+          const expected = mode === 'dark' ? 'rgb(10, 10, 18)' : 'rgb(255, 252, 248)';
+          const field = mode === 'light' ? 'rgb(245, 242, 238)' : 'rgb(25, 25, 34)';
+          const action = mode === 'light' ? 'rgb(238, 234, 229)' : 'rgb(37, 37, 48)';
+          const text = mode === 'light' ? 'rgb(84, 84, 89)' : 'rgb(198, 197, 206)';
+          const background = selector => getComputedStyle(document.querySelector(selector)).backgroundColor;
+          if (background('.composer') !== field || background('.gui-collapsible > summary') !== action) throw Error('History or composer retained an incorrect control fill');
+          if (getComputedStyle(document.querySelector('.composer textarea'),'::placeholder').color !== text ||
+              getComputedStyle(document.querySelector('.suggestions button')).color !== text) throw Error('Suggestions or placeholder retained an incorrect text color');
           if (getComputedStyle(document.body).backgroundColor !== expected) throw Error('Window and workspace appearance disagree');
         }
       }
