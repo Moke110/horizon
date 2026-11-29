@@ -238,11 +238,19 @@ class DesktopWorker:
             if set(fields) - {"review_id", "title", "summary", "covered_docs"}:
                 raise CommandError("invalid_report", "Unsupported reviewed publication fields")
             reviewed = receipt(self.home, fields.get("review_id"))
-            data, _ = TaskCache(self.home).read(reviewed["draft_ref"])
-            staged = librarian.stage_report(data.decode("utf-8"), token=token, origin=origin)
-            command.update(review_id=reviewed["review_id"], draft_id=staged["draft_id"])
+            command.update(review_id=reviewed["review_id"], draft_id=reviewed["sha256"])
             command.setdefault("covered_docs", [ref["material_ref"] for ref in reviewed["coverage"]])
-            operation = "create"
+            try:
+                # The durable request may already have completed before the child received its reply.
+                card = librarian.request_report("create", command, token=token, origin=origin)
+            except CommandError as error:
+                if error.code != "report_unavailable":
+                    raise
+                data, _ = TaskCache(self.home).read(reviewed["draft_ref"])
+                librarian.stage_report(data.decode("utf-8"), token=token, origin=origin)
+                card = librarian.request_report("create", command, token=token, origin=origin)
+            self.events.put(("term_confirmation_changed", self.task_id))
+            return card
         if operation == "assess":
             command["report_id"] = event.get("reportId")
         card = librarian.request_report(operation, command, token=token, origin=origin)
