@@ -21,7 +21,8 @@ from pathlib import Path
 
 import pytest
 
-from hostrun import archive_index, console, update_kb
+from library.archive import archive_index
+from hostrun import console, update_kb
 
 
 # ------------------------------------------------------------------ fixtures

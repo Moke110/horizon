@@ -23,7 +23,8 @@ import sys
 from pathlib import Path
 
 from common import ensure_dir, now, read_json, write_json
-from hostrun import archive_index, launcher, layout, workspace
+from library.archive import archive_index
+from hostrun import launcher, layout, workspace
 from hostrun.base import HostRunError, default_config, load_config
 
 CONSOLE_START_SCRIPT = "horizon-console.cmd"

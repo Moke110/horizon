@@ -42,21 +42,6 @@ def test_local_model_fixture_port_is_accepted_by_node_fetch():
         server.shutdown();server.server_close();thread.join()
 
 
-def test_distribution_keeps_pi_catalog_but_excludes_private_dotfiles(tmp_path):
-    from hostrun import distribution
-    source = tmp_path / "source"
-    asset = "agent/node_modules/@earendil-works/pi-ai/dist/providers/data/.manifest.json"
-    target = source / asset
-    target.parent.mkdir(parents=True)
-    target.write_text('{}')
-    (source / "agent/.env").write_text("SECRET=private")
-    built = distribution.build(source=source, out=tmp_path / "dist", version="0.1.0", channel="prerelease",
-                               compat={"os": "windows", "arch": "x86_64"})
-    files = json.loads(Path(built["manifest"]).read_text())["files"]
-    assert asset in {entry["path"] for entry in files}
-    assert "agent/.env" not in {entry["path"] for entry in files}
-
-
 def test_model_config_is_not_in_public_facts_or_argv(tmp_path):
     embedded_agent.configure(tmp_path, provider="deepseek", model="deepseek-chat", api_key="private-test-key")
     facts = embedded_agent.runtime(tmp_path, code=ROOT)
@@ -77,7 +62,7 @@ def test_explicit_model_configuration_recovers_an_unreadable_legacy_file(tmp_pat
     assert embedded_agent.load_model_config(tmp_path)["model"] == "deepseek-chat"
 
 
-@pytest.mark.skipif(not shutil.which("node") or not (ROOT / "agent/dist/main.js").exists(), reason="build the Pi agent first")
+@pytest.mark.skipif(not shutil.which("node") or not (ROOT / "harness/base/dist/main.js").exists(), reason="build the Pi agent first")
 @pytest.mark.parametrize("kind", ["intent_judgement", "kb_read", "push", "push_tool", "push_private", "push_database", "push_snapshot", "push_hardlink"])
 def test_real_pi_stream_and_tool_policy(tmp_path, kind):
     requests = []
@@ -143,7 +128,7 @@ def test_real_pi_stream_and_tool_policy(tmp_path, kind):
         server.server_close()
         worker.join()
 
-@pytest.mark.skipif(not shutil.which("node") or not (ROOT / "agent/dist/main.js").exists(), reason="build Pi first")
+@pytest.mark.skipif(not shutil.which("node") or not (ROOT / "harness/base/dist/main.js").exists(), reason="build Pi first")
 def test_pi_session_survives_process_restart_and_isolates_tasks(tmp_path):
     import os, sys, uuid
     requests = []
@@ -186,7 +171,7 @@ def test_pi_session_survives_process_restart_and_isolates_tasks(tmp_path):
     finally:
         server.shutdown(); server.server_close(); thread.join()
 
-@pytest.mark.skipif(not shutil.which('node') or not (ROOT / 'agent/dist/main.js').exists(), reason='build Pi first')
+@pytest.mark.skipif(not shutil.which('node') or not (ROOT / 'harness/base/dist/main.js').exists(), reason='build Pi first')
 def test_pi_provider_error_does_not_persist_credentials(tmp_path):
     import os, sys, uuid
     key = 'provider-error-private-key'
@@ -219,7 +204,7 @@ def test_pi_provider_error_does_not_persist_credentials(tmp_path):
     finally:
         server.shutdown(); server.server_close(); worker.join()
 
-@pytest.mark.skipif(not shutil.which("node") or not (ROOT / "agent/dist/main.js").exists(), reason="build Pi first")
+@pytest.mark.skipif(not shutil.which("node") or not (ROOT / "harness/base/dist/main.js").exists(), reason="build Pi first")
 def test_child_role_exposes_only_bounded_tools(tmp_path):
     import os, sys, uuid
     requests = []
@@ -237,10 +222,9 @@ def test_child_role_exposes_only_bounded_tools(tmp_path):
         for role in ('development_reader','development_summarizer'):
             args=embedded_agent.argv(tmp_path,'bounded input',kind='agent',code=ROOT,session_id=str(uuid.uuid4()))+['--child-role',role]
             proc=subprocess.run(args,cwd=ROOT,env={**os.environ,'HORIZON_PYTHON':sys.executable},capture_output=True,text=True,encoding='utf-8',timeout=45)
-            assert proc.returncode == 0,proc.stdout+proc.stderr
-            assert {t['function']['name'] for t in requests[-1]['tools']} == {'read_file','developer_context'}
-            assert role in json.dumps(requests[-1]['messages'])
-        assert len(list((tmp_path/'agent/pi/sessions').rglob('*.jsonl'))) == 2
+            assert proc.returncode != 0
+            assert 'Unknown child role' in proc.stdout + proc.stderr
+        assert requests == []
         for required, expect_success in [([], True), (['evidence-gap'], False)]:
             assignment = json.dumps({'prompt':'Return a result', 'instances':[], 'requiredTypes':required})
             args = embedded_agent.argv(tmp_path, assignment, kind='agent', code=ROOT, session_id=str(uuid.uuid4()))
@@ -258,7 +242,7 @@ def test_child_role_exposes_only_bounded_tools(tmp_path):
         server.shutdown();server.server_close();worker.join()
 
 
-@pytest.mark.skipif(not shutil.which('node') or not (ROOT/'agent/dist/main.js').exists(), reason='build Pi first')
+@pytest.mark.skipif(not shutil.which('node') or not (ROOT/'harness/base/dist/main.js').exists(), reason='build Pi first')
 @pytest.mark.parametrize('history_pipe', [False, True])
 def test_recovered_turn_replays_stable_distinct_delegations_without_duplicate_context(tmp_path, history_pipe):
     import os,sys,uuid
@@ -269,10 +253,10 @@ def test_recovered_turn_replays_stable_distinct_delegations_without_duplicate_co
             requests.append(json.loads(self.rfile.read(int(self.headers['Content-Length']))))
             self.send_response(200); self.send_header('Content-Type','text/event-stream'); self.end_headers()
             if len(requests)%3 == 1:
-                calls=[{'index':i,'id':f'call_{i}','type':'function','function':{'name':'delegate','arguments':json.dumps({'role':'development_reader','input':'same bounded input'})}} for i in range(2)]
+                calls=[{'index':i,'id':f'call_{i}','type':'function','function':{'name':'delegate','arguments':json.dumps({'role':'char-retriever','input':'same bounded input'})}} for i in range(2)]
                 chunks=[({'role':'assistant','tool_calls':calls},None),({},'tool_calls')]
             elif len(requests)%3 == 2:
-                chunks=[({'role':'assistant','tool_calls':[{'index':0,'id':'call_0','type':'function','function':{'name':'delegate','arguments':json.dumps({'role':'development_reader','input':'different next response input'})}}]},None),({},'tool_calls')]
+                chunks=[({'role':'assistant','tool_calls':[{'index':0,'id':'call_0','type':'function','function':{'name':'delegate','arguments':json.dumps({'role':'char-retriever','input':'different next response input'})}}]},None),({},'tool_calls')]
             else: chunks=[({'role':'assistant','content':'Both child artifacts received'},None),({},'stop')]
             for delta,finish in chunks:
                 event={'id':'test','object':'chat.completion.chunk','created':1,'model':'test-model','choices':[{'index':0,'delta':delta,'finish_reason':finish}]}
@@ -320,7 +304,7 @@ def test_recovered_turn_replays_stable_distinct_delegations_without_duplicate_co
     finally:
         server.shutdown();server.server_close();thread.join()
 
-@pytest.mark.skipif(not shutil.which('node') or not (ROOT/'agent/dist/main.js').exists(), reason='build Pi first')
+@pytest.mark.skipif(not shutil.which('node') or not (ROOT/'harness/base/dist/main.js').exists(), reason='build Pi first')
 def test_failed_delegate_resumes_original_call_after_process_restart(tmp_path):
     import os, sys, uuid
     requests = []
@@ -330,7 +314,7 @@ def test_failed_delegate_resumes_original_call_after_process_restart(tmp_path):
             requests.append(json.loads(self.rfile.read(int(self.headers['Content-Length']))))
             self.send_response(200); self.send_header('Content-Type', 'text/event-stream'); self.end_headers()
             if len(requests) == 1:
-                delta = {'role':'assistant','tool_calls':[{'index':0,'id':'failed-call','type':'function','function':{'name':'delegate','arguments':json.dumps({'role':'development_reader','input':'bounded read'})}}]}
+                delta = {'role':'assistant','tool_calls':[{'index':0,'id':'failed-call','type':'function','function':{'name':'delegate','arguments':json.dumps({'role':'char-retriever','input':'bounded read'})}}]}
                 finish = 'tool_calls'
             else:
                 delta = {'role':'assistant','content':'Result received'}; finish = 'stop'
@@ -426,7 +410,7 @@ def test_real_pi_failed_model_turn_can_continue_after_restart(tmp_path):
     finally:
         server.shutdown();server.server_close();thread.join()
 
-@pytest.mark.skipif(not shutil.which('node') or not (ROOT / 'agent/dist/main.js').exists(), reason='build Pi first')
+@pytest.mark.skipif(not shutil.which('node') or not (ROOT / 'harness/base/dist/main.js').exists(), reason='build Pi first')
 def test_role_tool_delivers_original_instances_and_nested_values(tmp_path):
     import os, sys, uuid
     instances = [{'type':'material-list','value':{'ids':['B','A']}},

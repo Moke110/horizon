@@ -1,5 +1,5 @@
 from hostrun.desktop_bridge import bulletin_board_command
-from hostrun.knowledge_cards import KnowledgeCardService
+from library.pedia.knowledge_cards import KnowledgeCardService
 from hostrun.librarian import Librarian
 
 

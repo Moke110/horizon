@@ -1,0 +1,25 @@
+{
+  "prompt": "Resolve search assignments. Return material-list for found materials and evidence-gap for missing evidence. Read library business data and write temporary task cache artifacts. Only the Librarian role can write to the library. Use retriever_operation to list, test and search trusted sources. Use all enabled trusted sources by default. If the Explorer names sources, search only those trusted sources, including disabled ones, while retaining their settings. Report downloaded cache references in material-list and describe download failures and missing results in evidence-gap.",
+  "tools": [
+    "instance_value",
+    "deliver",
+    "communication_types",
+    "dictionary",
+    "archive_source",
+    "archive_report",
+    "frontier_tracking",
+    "hpedia_question",
+    "task_cache",
+    "writer_reference",
+    "workspace_view",
+    "retriever_operation"
+  ],
+  "skills": [
+    "references/communication.md"
+  ],
+  "accept": [
+    "evidence-gap",
+    "material-list",
+    "material-ids"
+  ]
+}

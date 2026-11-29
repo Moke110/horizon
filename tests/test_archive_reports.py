@@ -7,7 +7,7 @@ import re
 import pytest
 
 from hostrun.agent_service import CommandError
-from hostrun.knowledge_cards import KnowledgeCardService
+from library.pedia.knowledge_cards import KnowledgeCardService
 from hostrun.librarian import Librarian
 
 
@@ -347,7 +347,7 @@ def test_confirmed_reassessment_changes_the_projection_without_rewriting_the_rep
     assert len(reopened.list_reports(token=TOKEN)) == 1
 
 def test_clearing_role_cache_preserves_archive_originals(tmp_path):
-    from hostrun.task_cache import TaskCache
+    from cache.task_cache import TaskCache
     cache = TaskCache(tmp_path)
     original = b"<p>Source evidence.</p>"
     ref = cache.put(original, "text/html")["cache_ref"]
@@ -375,7 +375,8 @@ def test_assigned_report_reconciliation_checks_original_quotes_and_keeps_hpedia_
     service.request_report("create", {"operation_id":"publish","draft_id":draft["draft_id"],"title":"Finding",
                            "summary":"Overview","covered_docs":[covered]}, token=TOKEN, origin=ORIGIN)
     report = service.decide("publish","confirm",token=TOKEN,origin=ORIGIN)["results"][0]
-    service.request_frontier("create", {"schema_version":1,"operation_id":"focus","question":"Research progress?"},
+    service.request_frontier("create", {"schema_version":1,"operation_id":"focus","question":"Research progress?",
+                                        "description":"Compare confirmed results."},
                              token=TOKEN, origin=ORIGIN)
     frontier = service.decide("focus","confirm",token=TOKEN,origin=ORIGIN)["results"][0]
     before = service.list_frontiers(token=TOKEN)
@@ -383,7 +384,8 @@ def test_assigned_report_reconciliation_checks_original_quotes_and_keeps_hpedia_
     review = Reconciliation(tmp_path, TOKEN, request)
     context = review.context({})
     assert "Confirmed research." in context["text"]
-    assert any(row["id"] == frontier["frontier_id"] for row in context["candidates"])
+    assert any(row["id"] == frontier["frontier_id"] and row["context"] == "Compare confirmed results."
+               for row in context["candidates"])
     value = {"report_id":report["report_id"],"outcome":"matched","matches":[{
         "kind":"frontier","id":frontier["frontier_id"],"quote":"Confirmed research.","finding":"Research confirmed."}]}
     review.validate([{"type":"report-reconciliation","value":value}])
@@ -394,7 +396,7 @@ def test_assigned_report_reconciliation_checks_original_quotes_and_keeps_hpedia_
 
 def test_editor_returns_two_article_selections_that_share_one_material(tmp_path):
     from hostrun.article_work import ArticleSelection
-    from hostrun.task_cache import TaskCache
+    from cache.task_cache import TaskCache
     ref = TaskCache(tmp_path).put(b"Material original", "text/plain")["cache_ref"]
     editor = ArticleSelection(tmp_path, TOKEN, [{"type":"material-list","value":{"ids":[ref]}}])
     assert editor.context({"action":"read_material","index":0})["text"] == "Material original"
@@ -406,7 +408,7 @@ def test_editor_returns_two_article_selections_that_share_one_material(tmp_path)
 
 def test_writer_stages_one_ready_article_and_returns_other_article_gap(tmp_path):
     from hostrun.article_work import ArticleWriting
-    from hostrun.task_cache import TaskCache
+    from cache.task_cache import TaskCache
     cache = TaskCache(tmp_path)
     ref = cache.put(b"Original data", "text/html")["cache_ref"]
     material = {"material_ref":ref,"reason":"First-hand evidence","summary":"Original data"}
@@ -440,7 +442,7 @@ def test_new_report_rejects_unreviewed_draft_while_existing_import_opens(tmp_pat
 
 def test_reviewer_distinguishes_requested_changes_from_terms_and_definition_conflicts(tmp_path):
     from hostrun.report_review import ArticleReview
-    from hostrun.task_cache import TaskCache
+    from cache.task_cache import TaskCache
     cache = TaskCache(tmp_path)
     text = "<p>Each sample doubled.</p><p>Flux means flow.</p><p>Thermal yield means output.</p>"
     draft = cache.put(text.encode(), "text/html")["cache_ref"]
@@ -463,7 +465,7 @@ def test_reviewer_distinguishes_requested_changes_from_terms_and_definition_conf
 def test_reviewed_publication_replays_after_clearing_cache(tmp_path):
     from queue import Queue
     from hostrun.desktop_worker import DesktopWorker
-    from hostrun.task_cache import TaskCache
+    from cache.task_cache import TaskCache
 
     service = librarian(tmp_path)
     source_id = document(service)

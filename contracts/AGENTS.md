@@ -9,10 +9,8 @@
 | [desktop-processes.md](desktop-processes.md) | Desktop process ownership |
 | [diagnostics.md](diagnostics.md) | Local diagnostic reports |
 | [distribution-manifest.schema.json](distribution-manifest.schema.json) | Stores distribution manifest.schema fields including $schema, title, description, type. |
-| [distribution-runtime.md](distribution-runtime.md) | 内置运行时与启动包装器 |
-| [editor-reports.md](editor-reports.md) | Newsroom publication and historical Editor reads. |
+| [editor-reports.md](editor-reports.md) | Writer and Reviewer publication and historical Editor reads. |
 | [embedded-agent.md](embedded-agent.md) | Embedded Horizon Agent |
-| [install-lock.schema.json](install-lock.schema.json) | Stores install lock.schema fields including $schema, title, description, type. |
 | [knowledge.md](knowledge.md) | Library and Librarian business boundaries |
 | [lark-adapter.md](lark-adapter.md) | Desktop Feishu CLI setup and credential boundary. |
 | [lark-storage.md](lark-storage.md) | 飞书存储适配：原文库 / 推送库 / 配额 |
@@ -20,9 +18,6 @@
 | [operations.md](operations.md) | 操作白名单与指令白名单（v1） |
 | [question-queue.md](question-queue.md) | 统一问题队列：状态机与闸门 |
 | [README.md](README.md) | horizon 原型 · 文件契约 |
-| [release-record.schema.json](release-record.schema.json) | Stores release record.schema fields including $schema, title, description, type. |
-| [release.md](release.md) | 发布流水线与发布索引 |
-| [windows-test-cleanup.md](windows-test-cleanup.md) | Windows test-instance cleanup primitives |
 
 ## Verification
 

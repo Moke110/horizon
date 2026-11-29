@@ -1,5 +1,5 @@
 from hostrun.agent_service import AgentService, CommandError
-from hostrun.agent_scheduling import command, list_schedules
+from automation.agent_scheduling import command, list_schedules
 import pytest
 
 
@@ -17,7 +17,7 @@ def test_schedule_public_create_edit_pause_replay_and_restart(tmp_path):
         command(service,{'schema_version':1,'operation_id':'stale','schedule_id':plan['schedule_id'],'expected_version':1,'action':'resume'},token='s')
 
 def test_offline_triggers_merge_and_resume_uncovered_range(tmp_path):
-    from hostrun.agent_scheduling import tick, finish_run
+    from automation.agent_scheduling import tick, finish_run
     from hostrun.agent_service import AgentService
     service=AgentService(tmp_path,token='s')
     plan=command(service,{'schema_version':1,'operation_id':'create','title':'Plan','scope':'bounded topic','interval_seconds':60,'start_at':100,'next_at':160},token='s')
@@ -30,7 +30,7 @@ def test_offline_triggers_merge_and_resume_uncovered_range(tmp_path):
 
 def test_global_main_capacity_keeps_other_plans_due(tmp_path):
     from hostrun.agent_service import AgentService
-    from hostrun.agent_scheduling import tick, set_limits
+    from automation.agent_scheduling import tick, set_limits
     service=AgentService(tmp_path,token='s')
     for index in range(3):
         command(service,{'schema_version':1,'operation_id':str(index),'title':str(index),'scope':'topic','interval_seconds':60,'start_at':100,'next_at':160},token='s')
@@ -41,7 +41,7 @@ def test_global_main_capacity_keeps_other_plans_due(tmp_path):
 
 def test_claim_binding_survives_retry_without_duplicate_input(tmp_path):
     from hostrun.agent_service import AgentService
-    from hostrun.agent_scheduling import tick, bind_run
+    from automation.agent_scheduling import tick, bind_run
     service=AgentService(tmp_path,token='s')
     command(service,{'schema_version':1,'operation_id':'create','title':'Plan','scope':'topic','interval_seconds':60,'start_at':100,'next_at':160},token='s')
     run=tick(service,now=160,token='s')[0]
@@ -56,7 +56,7 @@ def test_real_concurrent_schedule_workers_keep_separate_results(tmp_path,coverag
     from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
     from pathlib import Path
     from hostrun import embedded_agent
-    from hostrun.schedule_runtime import ScheduleRuntime
+    from automation.schedule_runtime import ScheduleRuntime
     class Handler(BaseHTTPRequestHandler):
         def log_message(self,*args):pass
         def do_POST(self):
@@ -92,7 +92,7 @@ def test_real_concurrent_schedule_workers_keep_separate_results(tmp_path,coverag
         runtime.stop();server.shutdown();server.server_close();thread.join()
 
 def test_paused_run_blocks_only_its_plan_and_releases_main_capacity(tmp_path):
-    from hostrun.agent_scheduling import tick,bind_run
+    from automation.agent_scheduling import tick,bind_run
     service=AgentService(tmp_path,token='s')
     for name in ('first','second','third'):
         command(service,{'schema_version':1,'operation_id':name,'title':name,'scope':name,'interval_seconds':60,'start_at':100,'next_at':160},token='s')
@@ -106,7 +106,7 @@ def test_paused_run_blocks_only_its_plan_and_releases_main_capacity(tmp_path):
 
 
 def test_schedule_edit_is_stale_after_atomic_trigger(tmp_path):
-    from hostrun.agent_scheduling import tick
+    from automation.agent_scheduling import tick
     service=AgentService(tmp_path,token='s')
     plan=command(service,{'schema_version':1,'operation_id':'create','title':'Plan','scope':'topic','interval_seconds':60,'start_at':100,'next_at':160},token='s')
     tick(service,now=160,token='s')
@@ -115,7 +115,7 @@ def test_schedule_edit_is_stale_after_atomic_trigger(tmp_path):
 
 def test_tick_and_finish_publish_events_with_coverage(tmp_path):
     import json
-    from hostrun.agent_scheduling import tick,finish_run
+    from automation.agent_scheduling import tick,finish_run
     service=AgentService(tmp_path,token='s')
     command(service,{'schema_version':1,'operation_id':'create','title':'Plan','scope':'topic','interval_seconds':60,'start_at':100,'next_at':160},token='s')
     run=tick(service,now=160,token='s')[0]
@@ -126,7 +126,7 @@ def test_tick_and_finish_publish_events_with_coverage(tmp_path):
 def test_child_execution_wait_releases_slot_and_cancelled_waiter_never_runs(tmp_path):
     import threading,time
     from hostrun.agent_capacity import child_slot
-    from hostrun.agent_scheduling import set_limits
+    from automation.agent_scheduling import set_limits
     service=AgentService(tmp_path,token='s');set_limits(service,main=2,children=1,token='s')
     cancelled=threading.Event();waiting=threading.Event();finished=threading.Event();outcome=[]
     def wait_for_slot():
@@ -142,15 +142,15 @@ def test_child_execution_wait_releases_slot_and_cancelled_waiter_never_runs(tmp_
     with child_slot(service,'s',threading.Event()):pass
 
 def test_execution_coverage_declaration_is_strict_and_bounded():
-    from hostrun.agent_scheduling import execution_coverage
+    from automation.agent_scheduling import execution_coverage
     run={'from_at':100,'until_at':160}
     assert execution_coverage(run,'ordinary prose') is None
     assert execution_coverage(run,'{"schema_version":1,"coverage":{"from_at":100,"until_at":160,"covered_until":130,"status":"partial"}}')==130
     assert execution_coverage(run,'{"schema_version":1,"coverage":{"from_at":100,"until_at":160,"covered_until":200,"status":"complete"}}') is None
 
 def test_cancelled_schedule_notifies_coverage_review_once(tmp_path):
-    from hostrun.agent_scheduling import tick,bind_run
-    from hostrun.schedule_runtime import ScheduleRuntime
+    from automation.agent_scheduling import tick,bind_run
+    from automation.schedule_runtime import ScheduleRuntime
     service=AgentService(tmp_path,token='s')
     command(service,{'schema_version':1,'operation_id':'create','title':'Plan','scope':'topic','interval_seconds':60,'start_at':100,'next_at':160},token='s')
     run=tick(service,now=160,token='s')[0];turn=bind_run(service,run,token='s')
@@ -160,7 +160,7 @@ def test_cancelled_schedule_notifies_coverage_review_once(tmp_path):
     assert not runtime.step(now=160)
 
 def test_initial_empty_boundary_does_not_create_or_hold_run(tmp_path):
-    from hostrun.agent_scheduling import tick
+    from automation.agent_scheduling import tick
     service=AgentService(tmp_path,token='s')
     command(service,{'schema_version':1,'operation_id':'create','title':'Plan','scope':'topic','interval_seconds':60,'start_at':100,'next_at':100},token='s')
     assert tick(service,now=100,token='s')==[]
@@ -169,8 +169,8 @@ def test_initial_empty_boundary_does_not_create_or_hold_run(tmp_path):
     assert (run['from_at'],run['until_at'])==(100,160)
 
 def test_each_timer_occurrence_runs_the_requested_prompt_in_a_new_main_session(tmp_path):
-    from hostrun.agent_scheduling import bind_run, tick
-    from hostrun.schedule_runtime import ScheduleRuntime
+    from automation.agent_scheduling import bind_run, tick
+    from automation.schedule_runtime import ScheduleRuntime
     service = AgentService(tmp_path, token='s')
     plan = command(service, {'schema_version':1,'operation_id':'timer','scope_kind':'main_task',
                    'title':'Updates','scope':'Summarize new reports','interval_seconds':60,
@@ -192,7 +192,7 @@ def test_each_timer_occurrence_runs_the_requested_prompt_in_a_new_main_session(t
     assert not tick(service, now=220, token='s')
 
 def test_next_timer_session_can_start_while_previous_is_running(tmp_path):
-    from hostrun.agent_scheduling import bind_run, tick
+    from automation.agent_scheduling import bind_run, tick
     service = AgentService(tmp_path, token='s')
     command(service, {'schema_version':1,'operation_id':'timer','scope_kind':'main_task',
             'title':'Each minute','scope':'Review changes','interval_seconds':60,
@@ -204,7 +204,7 @@ def test_next_timer_session_can_start_while_previous_is_running(tmp_path):
 
 def test_resuming_timer_skips_occurrences_while_paused(tmp_path):
     import time
-    from hostrun.agent_scheduling import tick
+    from automation.agent_scheduling import tick
     service = AgentService(tmp_path, token='s')
     now = int(time.time())
     plan = command(service, {'schema_version':1,'operation_id':'create','scope_kind':'main_task',

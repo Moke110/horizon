@@ -12,8 +12,8 @@ import threading
 import pytest
 
 from hostrun.agent_service import CommandError
-from hostrun.frontier import FrontierService
-from hostrun.knowledge_cards import KnowledgeCardService
+from library.pedia.frontier import FrontierService
+from library.pedia.knowledge_cards import KnowledgeCardService
 from hostrun.librarian import Librarian
 
 
@@ -44,7 +44,7 @@ def window(**overrides):
 
 
 
-def test_create_frontier_persists_question_scope_status_and_empty_relations(tmp_path):
+def test_old_frontier_text_remains_readable_as_pedia_notes(tmp_path):
     service = FrontierService(tmp_path, token="s")
     created = service.create(frontier_command(), token="s")
     assert re.fullmatch(r"f-[0-9a-f]{12}4[0-9a-f]{3}[89ab][0-9a-f]{15}", created["frontier_id"])
@@ -52,9 +52,7 @@ def test_create_frontier_persists_question_scope_status_and_empty_relations(tmp_
     assert created["question"] == "可解释人工智能如何用于单细胞扰动预测？"
     assert created["status"] == "following"
     assert created["relations"] == []
-    assert created["scope"]["text"] == "可解释人工智能"
-    assert created["scope"]["sources"] == ["arxiv"]
-    assert created["hard_constraints"] == {"must_include": ["解释"], "exclude": ["广告"]}
+    assert created["description"].splitlines() == ["可解释人工智能", "explainable artificial intelligence", "解释", "广告", "arxiv"]
     assert service.view(created["frontier_id"], token="s") == created
     # Persistence across a fresh service on the same home.
     reopened = FrontierService(tmp_path, token="s")
@@ -114,11 +112,11 @@ def test_concurrent_create_with_same_operation_id_is_idempotent(tmp_path):
     assert len(service.list(token="s")) == 1
 
 
-def test_invalid_scope_and_status_are_rejected(tmp_path):
+def test_invalid_description_and_status_are_rejected(tmp_path):
     service = FrontierService(tmp_path, token="s")
     with pytest.raises(CommandError) as exc:
-        service.create(frontier_command(scope={"text": "主题", "alternatives": [], "sources": []}), token="s")
-    assert exc.value.code == "invalid_scope"
+        service.create(frontier_command(description=42), token="s")
+    assert exc.value.code == "invalid_command"
     with pytest.raises(CommandError) as exc:
         service.create(frontier_command(status="weird"), token="s")
     assert exc.value.code == "invalid_status"
@@ -180,23 +178,10 @@ def test_desktop_replayed_update_returns_its_original_committed_view(tmp_path):
     assert librarian.view_frontier(created["frontier_id"], token="s") == followed
 
 
-def test_resolve_scope_is_the_public_knowledge_provider_entry(tmp_path):
+def test_pedia_frontier_accepts_a_question_without_a_retrieval_plan(tmp_path):
     service = FrontierService(tmp_path, token="s")
-    frontier = service.create(frontier_command(), token="s")
-    scope = service.resolve_scope(frontier["frontier_id"], token="s")
-    assert scope == {
-        "kind": "frontier",
-        "frontier_id": frontier["frontier_id"],
-        "frontier_version": 1,
-        "text": "可解释人工智能",
-        "alternatives": ["explainable artificial intelligence"],
-        "must_include": ["解释"],
-        "exclude": ["广告"],
-        "sources": ["arxiv"],
-    }
-    paused = service.update({"schema_version": 1, "operation_id": "pause-2",
-                             "frontier_id": frontier["frontier_id"],
-                             "expected_version": 1, "status": "paused"}, token="s")
-    with pytest.raises(CommandError) as exc:
-        service.resolve_scope(paused["frontier_id"], token="s")
-    assert exc.value.code == "frontier_inactive"
+    frontier = service.create({"schema_version": 1, "operation_id": "question",
+                               "question": "What remains unknown?"}, token="s")
+    assert frontier["tracked"]
+    assert "scope" not in frontier and "hard_constraints" not in frontier
+    assert service.list(token="s")[0]["frontier_id"] == frontier["frontier_id"]

@@ -54,7 +54,7 @@ def browser_executable(root):
 
 
 def render_public(url, html_bytes, cancel=None):
-    from retriever.public_fetch import public_address
+    from information_sources.public_fetch import public_address
     public_address(url)
     if len(html_bytes)>2*1024*1024:
         raise ValueError('response_too_large')
@@ -133,7 +133,7 @@ async def capture_worker(url, executable, folder):
         raise ValueError('unsupported_capture_containment')
     install()
     from playwright.async_api import TimeoutError as PlaywrightTimeout, async_playwright
-    from retriever.public_fetch import fetch_public
+    from information_sources.public_fetch import fetch_public
     folder=Path(folder)
     count=0
     async with async_playwright() as driver:

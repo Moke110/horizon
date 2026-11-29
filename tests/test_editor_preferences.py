@@ -1,5 +1,5 @@
-from hostrun.editor_preferences import PreferenceService
-from hostrun.frontier import FrontierService
+from library.writer_reference.editor_preferences import PreferenceService
+from library.pedia.frontier import FrontierService
 
 
 def test_writing_preferences_compare_scopes_and_keep_one_time_local(tmp_path):

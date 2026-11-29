@@ -21,45 +21,34 @@ def io_path(path):
     return Path('\\\\?\\' + value)
 
 
-def read_shared_snapshot(path):
-    """Read one immutable, atomically published file without blocking replacement."""
+if os.name == 'nt':
+    import ctypes as _ctypes
+    from ctypes import wintypes as _windows_types
+
+    class _LeaseOverlapped(_ctypes.Structure):
+        """One stable OVERLAPPED ABI type shared by nested native leases."""
+        _fields_ = [('Internal', _ctypes.c_size_t), ('InternalHigh', _ctypes.c_size_t),
+                    ('Offset', _windows_types.DWORD), ('OffsetHigh', _windows_types.DWORD),
+                    ('Event', _windows_types.HANDLE)]
+
+
+@contextmanager
+def lock_native_file(handle, *, exclusive=False):
+    """Lock the byte range of an already-open Windows file handle."""
+    import ctypes
+    from ctypes import wintypes as w
     api = ctypes.WinDLL('kernel32', use_last_error=True)
-    api.CreateFileW.argtypes = [w.LPCWSTR, w.DWORD, w.DWORD, ctypes.c_void_p,
-                               w.DWORD, w.DWORD, w.HANDLE]
-    api.CreateFileW.restype = w.HANDLE
-    api.CloseHandle.argtypes = [w.HANDLE]
-    api.GetFileInformationByHandleEx.argtypes = [w.HANDLE, ctypes.c_int, ctypes.c_void_p, w.DWORD]
-    api.GetFileSizeEx.argtypes = [w.HANDLE, ctypes.POINTER(ctypes.c_longlong)]
-    api.ReadFile.argtypes = [w.HANDLE, ctypes.c_void_p, w.DWORD, ctypes.POINTER(w.DWORD), ctypes.c_void_p]
-    api.ReadFile.restype = w.BOOL
-    generic_read, share_read_write_delete, open_existing = 0x80000000, 7, 3
-    open_reparse_point = 0x00200000
-    handle = api.CreateFileW(str(io_path(path)), generic_read, share_read_write_delete,
-                             None, open_existing, open_reparse_point, None)
-    if handle == ctypes.c_void_p(-1).value:
+    api.LockFileEx.argtypes = [w.HANDLE, w.DWORD, w.DWORD, w.DWORD, w.DWORD, ctypes.POINTER(_LeaseOverlapped)]
+    api.UnlockFileEx.argtypes = [w.HANDLE, w.DWORD, w.DWORD, w.DWORD, ctypes.POINTER(_LeaseOverlapped)]
+    overlap = _LeaseOverlapped()
+    acquired = bool(api.LockFileEx(handle, 1 | (2 if exclusive else 0), 0, 1, 0, ctypes.byref(overlap)))
+    if not acquired and ctypes.get_last_error() != 33:
         raise ctypes.WinError(ctypes.get_last_error())
     try:
-        attributes = (w.DWORD * 2)()
-        if not api.GetFileInformationByHandleEx(handle, 9, attributes, ctypes.sizeof(attributes)):
-            raise ctypes.WinError(ctypes.get_last_error())
-        if attributes[0] & (0x400 | 0x10):
-            raise ValueError('Registration snapshot requires a regular file')
-        size = ctypes.c_longlong()
-        if not api.GetFileSizeEx(handle, ctypes.byref(size)):
-            raise ctypes.WinError(ctypes.get_last_error())
-        remaining, chunks = size.value, []
-        buffer = ctypes.create_string_buffer(65536)
-        while remaining:
-            received = w.DWORD()
-            if not api.ReadFile(handle, buffer, min(remaining, len(buffer)), ctypes.byref(received), None):
-                raise ctypes.WinError(ctypes.get_last_error())
-            if not received.value:
-                raise ValueError('Registration snapshot was truncated')
-            chunks.append(buffer.raw[:received.value])
-            remaining -= received.value
-        return b''.join(chunks)
+        yield acquired
     finally:
-        api.CloseHandle(handle)
+        if acquired:
+            api.UnlockFileEx(handle, 0, 1, 0, ctypes.byref(overlap))
 
 
 def publish_registration_snapshot(path, payload):
@@ -200,77 +189,18 @@ def pin_ancestors(root, *, already_pinned=()):
         yield
 
 
-def remove_owned_files(root, relative_paths, validate, *, removed=None, identities=None):
-    """Pin every ancestor before validation; preserve unknown directory contents."""
-    root = Path(root)
-    if removed is None:
-        removed = []
-    with ExitStack() as stack:
-        pins = {}
-        # Pin from the volume downward so replacing an ancestor cannot redirect access.
-        for directory in reversed([root, *root.parents]):
-            pin = PinnedEntry(directory)
-            stack.callback(pin.close)
-            pins[directory] = pin
-        validate(root)
-        for relative in relative_paths:
-            target = root / relative
-            if not target.is_relative_to(root) or '..' in Path(relative).parts:
-                raise ValueError('Invalid relative deletion target')
-            for directory in [*reversed(list(target.parent.parents)), target.parent]:
-                if directory.is_relative_to(root) and directory not in pins:
-                    pin = PinnedEntry(directory)
-                    stack.callback(pin.close)
-                    pins[directory] = pin
-            with ExitStack() as entry_stack:
-                entry = PinnedEntry(target, delete=True)
-                entry_stack.callback(entry.close)
-                if entry.directory:
-                    raise ValueError('Only inventoried files may be deleted')
-                if identities and relative in identities:
-                    stat = io_path(target).stat()
-                    if identities[relative] != [stat.st_dev, stat.st_ino]:
-                        raise ValueError('Inventoried file identity changed')
-                validate(target)
-                entry.delete()
-                removed.append(relative)
-    return removed
-
-
-def remove_empty_children(root, names, validate, removed):
-    root = Path(root)
-    with pin_ancestors(root):
-        validate(root)
-        for name in names:
-            if name not in ('app', 'data', 'archive'):
-                raise ValueError('Unknown owned directory')
-            path = root / name
-            if not io_path(path).exists():
-                continue
-            with ExitStack() as held:
-                pin = PinnedEntry(path, delete=True)
-                held.callback(pin.close)
-                validate(path)
-                if pin.directory and not any(io_path(path).iterdir()):
-                    pin.delete()
-                    removed.append(name + '/')
-
-
-def remove_empty_inventory(root, inventory, validate, removed):
-    root = Path(root)
-    for relative in sorted(inventory, key=lambda name: len(Path(name).parts), reverse=True):
-        path = root / relative
-        if not any(relative == prefix or relative.startswith(prefix + '/') for prefix in ('app/current', 'data/agent', 'data/diagnostics', 'data/upgrade-backups', 'data/outbox', 'data/archive-index', 'archive/originals')) or '..' in Path(relative).parts or ':' in relative:
-            raise ValueError('Invalid directory inventory')
-        if not io_path(path).exists():
-            continue
-        with pin_ancestors(path.parent), ExitStack() as held:
-            pin = PinnedEntry(path, delete=True)
-            held.callback(pin.close)
-            validate(path)
-            stat = io_path(path).stat()
-            if inventory[relative] != [stat.st_dev, stat.st_ino]:
-                raise ValueError('Directory inventory identity changed')
-            if pin.directory and not any(io_path(path).iterdir()):
-                pin.delete()
-                removed.append(relative + '/')
+def read_blocks(pin):
+    from ctypes import wintypes as w
+    api = pin.api
+    api.SetFilePointerEx.argtypes = [w.HANDLE, ctypes.c_longlong, ctypes.c_void_p, w.DWORD]
+    api.ReadFile.argtypes = [w.HANDLE, ctypes.c_void_p, w.DWORD, ctypes.POINTER(w.DWORD), ctypes.c_void_p]
+    if not api.SetFilePointerEx(pin.handle, 0, None, 0):
+        raise ctypes.WinError(ctypes.get_last_error())
+    buffer = ctypes.create_string_buffer(1 << 20)
+    size = w.DWORD()
+    while True:
+        if not api.ReadFile(pin.handle, buffer, len(buffer), ctypes.byref(size), None):
+            raise ctypes.WinError(ctypes.get_last_error())
+        if not size.value:
+            break
+        yield buffer.raw[:size.value]

@@ -5,7 +5,7 @@ import json
 
 from hostrun import convergence
 from hostrun.agent_service import CommandError
-from hostrun.archive_reports import ArchiveReports, REPORT_ID
+from library.archive.archive_reports import ArchiveReports, REPORT_ID
 from hostrun.library_tags import TEST_TAG
 
 

@@ -28,7 +28,7 @@ Do not force-push, reset away commits, or delete historical branches as routine 
 
 ## Desktop GUI updates
 
-Update the Windows GUI from the integrated source checkout. Run `npm --prefix desktop run build` and restart through `Horizon.cmd` using the existing workspace and data paths. GUI updates require no release tag, GitHub Release, or installation package.
+Update the Windows GUI from the integrated source checkout. Run `npm --prefix electron run build` and restart through `Horizon.cmd` using the existing workspace and data paths. GUI updates require no release tag, GitHub Release, or installation package.
 
 ## Agent skills
 
@@ -50,7 +50,7 @@ Single-context layout (`GLOSSARY.md` + `docs/adr/` at the repo root). See `docs/
 
 Keep `docs/adr/` for Matt-maintained decisions, `docs/agents/` for Matt skill configuration, and `docs/acceptance/README.md` for concise evidence and outstanding acceptance gaps. Put schemas/state machines in `contracts/`, sample/generated documentation beside its fixtures, and historical process logs in Git history rather than duplicate local trackers or reports.
 
-For development checks, use an independent Python environment with PyYAML, pytest and PyMuPDF. The repository `.venv` is a uv-managed CPython 3.13 environment and passes the suite (1012 passed, 3 skipped on 2026-10-31); rebuild it with `uv` only if its interpreter disappears. On Windows, use `python -X utf8 -m pytest -q` to avoid locale-dependent reads without persistent environment changes. The release pipeline and the distribution package are documented in the "Release, tags and channels" section above; real acceptance evidence belongs in `docs/acceptance/README.md`.
+For development checks, use an independent Python environment with PyYAML, pytest and PyMuPDF. The repository `.venv` is a uv-managed CPython 3.13 environment and passes the suite (1012 passed, 3 skipped on 2026-10-31); rebuild it with `uv` only if its interpreter disappears. On Windows, use `python -X utf8 -m pytest -q` to avoid locale-dependent reads without persistent environment changes. Real acceptance evidence belongs in `docs/acceptance/README.md`.
 
 Put relocatable temporary files for development, tests, packaging and acceptance under the checkout's `tmp/`. Use short, per-run paths and set tool options or process-scoped environment variables before launching tools so pytest (`--basetemp`), caches, build staging, diagnostic scratch files and GitHub `--body-file` transport stay there. When an acceptance requirement depends on the real platform install or data location, use that location only for the part under test and keep staging and other scratch files in `tmp/`.
 
@@ -79,33 +79,32 @@ Desktop process changes must follow [desktop process ownership](contracts/deskto
 | [LICENSE](LICENSE) | Project license. |
 | [README.md](README.md) | Horizon（地平线） |
 | [README.zh-CN.md](README.zh-CN.md) | Horizon（地平线） |
-| [requirements-release.txt](requirements-release.txt) | Pinned distribution dependencies. |
 | [requirements.txt](requirements.txt) | Python development/runtime dependencies. |
 
 ## Subdirectories
 
 - [.github](.github/AGENTS.md) — GitHub Actions configuration.
-- [agent](agent/AGENTS.md) — Embedded Pi runtime and Node build configuration.
+- [harness](harness/base/AGENTS.md) — Embedded Pi runtime and character declarations.
+- [automation](automation/AGENTS.md) — Persistent schedules and admission of scheduled desktop tasks.
 - [archive](archive/AGENTS.md) — Read and migrate the local research archive.
+- [cache](cache/AGENTS.md) — Temporary artifacts shared by roles.
 - [contracts](contracts/AGENTS.md) — Versioned behavior and data contracts for public boundaries.
-- [deploy](deploy/AGENTS.md) — Systemd service and timer templates for historical Linux deployment.
-- [desktop](desktop/AGENTS.md) — Electron application and renderer build configuration.
+- [electron](electron/AGENTS.md) — Electron application and renderer build configuration.
 - [docs](docs/AGENTS.md) — Project decisions, development conventions and acceptance evidence.
 - [drafts](drafts/AGENTS.md) — Tracked initial knowledge-building examples.
 - [editor](editor/AGENTS.md) — Editorial selection and review of research items.
 - [fixtures](fixtures/AGENTS.md) — Offline research records and reproducible input examples.
 - [horizon](horizon/AGENTS.md) — Research orchestration CLI and shared domain model.
-- [hostrun](hostrun/AGENTS.md) — Desktop bridge, Agent tasks, trusted source retrieval, local knowledge and Keeper decisions.
+- [hostrun](hostrun/AGENTS.md) — Desktop bridge, Agent tasks, trusted source retrieval, local knowledge and Librarian confirmations.
+- [information_sources](information_sources/AGENTS.md) — Trusted source registry, adapters and role operations.
 - [initial_build](initial_build/AGENTS.md) — Initial local knowledge construction and review.
-- [installer](installer/AGENTS.md) — Windows installation, cleanup and native runtime inputs.
 - [knowledge](knowledge/AGENTS.md) — Knowledge CLI and Feishu Bitable adapter.
 - [library](library/AGENTS.md) — Research PDF library management, reconciliation and search.
 - [pdf_ingest](pdf_ingest/AGENTS.md) — PDF ingestion and page-level evidence anchors.
 - [publisher](publisher/AGENTS.md) — Publication, alerts and interactive delivery cards.
 - [question_queue](question_queue/AGENTS.md) — Persistent research question queue and CLI.
-- [releases](releases/AGENTS.md) — Distribution channel index.
 - [retriever](retriever/AGENTS.md) — Discovery adapters and retrieval CLI.
-- [scripts](scripts/AGENTS.md) — Developer builds, compatibility probes and release tooling.
+- [scripts](scripts/AGENTS.md) — Developer builds and source-runtime tooling.
 - [skills](skills/AGENTS.md) — Embedded Agent runtime skills.
 - [tests](tests/AGENTS.md) — Behavioral, compatibility and integration checks.
 - [trigger](trigger/AGENTS.md) — Keyword matching and trigger evaluation.
@@ -113,6 +112,6 @@ Desktop process changes must follow [desktop process ownership](contracts/deskto
 
 ## Verification
 
-Follow [hostrun](hostrun/AGENTS.md) to role-bound library and retrieval operations, or [desktop](desktop/AGENTS.md) to the Electron build and window entry.
+Follow [hostrun](hostrun/AGENTS.md) to role-bound library and retrieval operations, or [electron](electron/AGENTS.md) to the Electron build and window entry.
 
 Generated output trees are outside this directory guide. The tracked historical push and figures in `outbox/` are examples of writer output. The same exclusion applies to local temporary runs, virtual environments, downloaded dependencies, build output and Git metadata.

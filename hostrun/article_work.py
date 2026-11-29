@@ -2,9 +2,9 @@
 from io import BytesIO
 
 from hostrun.agent_service import CommandError
-from hostrun.knowledge_cards import KnowledgeCardService
+from library.pedia.knowledge_cards import KnowledgeCardService
 from hostrun.librarian import Librarian
-from hostrun.task_cache import TaskCache, artifact_page
+from cache.task_cache import TaskCache, artifact_page
 
 
 class ArticleMaterials:
@@ -87,8 +87,8 @@ class ArticleWriting(ArticleMaterials):
         self.drafts = {}
 
     def context(self, event):
-        from hostrun.editor_preferences import PreferenceService
-        from hostrun.writer_reference import list_examples, open_example
+        from library.writer_reference.editor_preferences import PreferenceService
+        from library.writer_reference.writer_reference import list_examples, open_example
         action = event.get("action")
         if action == "read_material":
             return self.read_material(event)

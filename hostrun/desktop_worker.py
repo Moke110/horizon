@@ -92,16 +92,16 @@ class DesktopWorker:
         if kind == "task_cache_request":
             return self._cache_request(event)
         if kind == "retriever_operation_request":
-            from retriever.operations import role_request
+            from information_sources.operations import role_request
             return role_request(self.home, role, event)
         if kind not in LIBRARY_READS:
             raise CommandError("unknown_tool", "未知业务工具")
         if action not in LIBRARY_READS[kind] and role != "char-librarian":
             raise CommandError("role_forbidden", "只有 Librarian 可写入图书馆")
         if kind == "writer_reference_request":
-            from hostrun.editor_preferences import PreferenceService
+            from library.writer_reference.editor_preferences import PreferenceService
             service = PreferenceService(self.home, token=self.service_token)
-            from hostrun.writer_reference import add_example, list_examples, open_example
+            from library.writer_reference.writer_reference import add_example, list_examples, open_example
             if action == "list":
                 return {**service.list(token=self.service_token, task_id=self.task_id), "examples":list_examples(self.home)}
             fields = event.get("fields", {})
@@ -117,14 +117,14 @@ class DesktopWorker:
 
     def _workspace_view(self, module):
         if module == "sources":
-            from retriever.registry import list_sources
+            from information_sources.registry import list_sources
             return [{key:row[key] for key in ("id","name","enabled","description")}
                     for row in list_sources(self.home)]
         if module == "schedules":
-            from hostrun.agent_scheduling import list_schedules
+            from automation.agent_scheduling import list_schedules
             return list_schedules(self.service, token=self.service_token)
         if module == "board":
-            from hostrun.knowledge_cards import KnowledgeCardService
+            from library.pedia.knowledge_cards import KnowledgeCardService
             from hostrun.librarian import Librarian
             token = self.service_token
             return Librarian(KnowledgeCardService(self.home, token=token), token=token).bulletin_links(token=token)
@@ -133,7 +133,7 @@ class DesktopWorker:
 
     def _cache_request(self, event):
         from hostrun.agent_service import CommandError
-        from hostrun.task_cache import TaskCache, artifact_page
+        from cache.task_cache import TaskCache, artifact_page
         cache = TaskCache(self.home)
         action = event.get("action")
         if action == "clear":
@@ -168,7 +168,7 @@ class DesktopWorker:
 
     def _term_request(self, event):
         from hostrun.agent_service import CommandError
-        from hostrun.knowledge_cards import KnowledgeCardService
+        from library.pedia.knowledge_cards import KnowledgeCardService
         from hostrun.librarian import Librarian
         token = self.service_token
         librarian = Librarian(KnowledgeCardService(self.home, token=token), token=token)
@@ -234,7 +234,7 @@ class DesktopWorker:
         command = {**fields, "operation_id": request_id}
         if operation == "publish_reviewed":
             from hostrun.report_review import receipt
-            from hostrun.task_cache import TaskCache
+            from cache.task_cache import TaskCache
             if set(fields) - {"review_id", "title", "summary", "covered_docs"}:
                 raise CommandError("invalid_report", "Unsupported reviewed publication fields")
             reviewed = receipt(self.home, fields.get("review_id"))
@@ -284,7 +284,7 @@ class DesktopWorker:
         development_action = "create" if operation == "import" else operation
         command = {**self._development_fields(event, development_action, fields), "operation_id": request_id}
         if operation == "create" and "cache_ref" in command:
-            from hostrun.task_cache import TaskCache
+            from cache.task_cache import TaskCache
             data, media_type = TaskCache(self.home).read(command.pop("cache_ref"))
             command["source_files"] = [librarian.cache_source(data, media_type, token=token)["file_id"]]
         if source_id:
@@ -374,7 +374,7 @@ class DesktopWorker:
                 argv.append('--history-stdin')
             env = _agent_environment()
             if turn:
-                from retriever.registry import list_sources
+                from information_sources.registry import list_sources
                 env['HORIZON_RETRIEVER_SOURCES'] = json.dumps([
                     {key: card[key] for key in ('id', 'name', 'enabled')}
                     for card in list_sources(self.home)
@@ -469,6 +469,9 @@ class DesktopWorker:
         request_id = str(event.get('requestId', ''))
         if not request_id or len(request_id) > 256:
             raise ValueError('Invalid delegation request')
+        from hostrun.role_communication import assignment, bind_context, contract
+        if event.get('role') not in contract()['roles'] or event['role'] == 'char-main':
+            raise ValueError('Unsupported child role')
         operation = str(uuid.uuid5(uuid.UUID(self.task_id), json.dumps([self.input_version, request_id])))
         existing = next((item for item in self.service.list_children(self.task_id, token=self.service_token) if item.get('start_operation_id') == operation), None)
         if existing:
@@ -477,57 +480,6 @@ class DesktopWorker:
             if existing['status'] != 'running':
                 self.record_diagnostic('child_reused', child_id=existing['child_id'], status=existing['status'])
                 return existing
-        editor_context = None
-        saved_report = None
-        if event.get('role') == 'editor':
-            from hostrun.editor_reports import (DEFAULT_PREFERENCE_VERSION, ReportService, build_editor_context,
-                                                read_report_response, report_evidence)
-            from hostrun.editor_synthesis import commit_synthesis, confirmed_knowledge, prepare_synthesis, synthesis_input
-            from hostrun.knowledge_cards import KnowledgeCardService
-            from hostrun.librarian import Librarian
-            from hostrun.editor_preferences import PreferenceService
-
-            reports = ReportService(self.home, token=self.service_token)
-            material_id = event.get('input')
-            synthesis = synthesis_input(material_id)
-            if synthesis and {'report_id', 'base_version'} & synthesis.keys():
-                raise ValueError('Invalid initial synthesis')
-            writing = synthesis or {}
-            if synthesis is None and isinstance(material_id, str) and material_id.lstrip().startswith('{'):
-                command = json.loads(material_id)
-                if (isinstance(command, dict) and 'report_id' not in command
-                        and isinstance(command.get('material_id'), str)
-                        and command.keys() <= {'material_id', 'once', 'frontier_id'}):
-                    material_id = command['material_id']
-                    writing = command
-                else:
-                    raise ValueError('Invalid Editor input')
-            selected = synthesis['material_ids'] if synthesis else material_id
-            saved_report = reports.get_by_operation(operation, self.task_id, selected, token=self.service_token)
-            if saved_report is None and synthesis:
-                editor_context, evidence, versions, reposts = prepare_synthesis(
-                    reports, self.home, self.task_id, synthesis, token=self.service_token)
-            elif saved_report is None:
-                evidence = report_evidence(reports.materials, material_id, self.task_id,
-                                           token=self.service_token)
-                known = confirmed_knowledge(self.home, token=self.service_token)
-                versions = {'knowledge': [{key: item[key] for key in ('kind', 'id', 'version')}
-                                          for item in known],
-                            'preferences': [DEFAULT_PREFERENCE_VERSION]}
-                editor_context = build_editor_context(evidence, known)
-            if editor_context is not None:
-                frontier_id = writing.get('frontier_id')
-                effective = PreferenceService(self.home, token=self.service_token).effective(
-                    token=self.service_token, frontier_id=frontier_id, once=writing.get('once'))
-                editor_context['writing_style'] = {key: row['value'] for key, row in effective.items()}
-                versions['preferences'] = [{**row, 'key': key} for key, row in effective.items()]
-                if frontier_id:
-                    versions['writing_frontier_id'] = frontier_id
-                    frontier = Librarian(KnowledgeCardService(self.home, token=self.service_token),
-                                         token=self.service_token).view_frontier(frontier_id, token=self.service_token)
-                    editor_context['frontier'] = {key: frontier[key] for key in ('frontier_id', 'version', 'question')}
-                    versions['knowledge'].append({'kind': 'frontier', 'id': frontier_id, 'version': frontier['version']})
-        child_context = editor_context
         if existing:
             child = existing
         else:
@@ -543,84 +495,53 @@ class DesktopWorker:
         output = ''
         status, error = 'failed', ''
         child_failure = None
-        saw_editor_context = False
         child_process = None
         instances = None
         try:
             if self.cancelled.is_set() or self._children_cancelled.is_set():
                 raise RuntimeError('Task cancelled')
-            if saved_report is not None:
-                output = json.dumps({'report_id': saved_report['report_id'],
-                                     'version': saved_report['version']})
-            else:
-                task = ('Read editor_context and return the report JSON.'
-                        if editor_context is not None else child['input_text'])
-                bound_context = None
-                if child['role'].startswith('char-'):
-                    from hostrun.role_communication import assignment, bind_context
-                    envelope = assignment(task)
-                    bound_context = bind_context(self.home, self.service_token, child['role'], envelope)
-                    task = json.dumps(envelope, ensure_ascii=False)
-                argv = embedded_agent.argv(self.home, task, kind='agent',
-                    code=Path(self.resolved['code']), session_id=child['session_id'])
-                argv.extend(['--child-role', child['role']])
-                context_pipe = subprocess.PIPE if child_context is not None or child['role'].startswith('char-') else subprocess.DEVNULL
-                child_process = subprocess.Popen(argv, cwd=self.resolved['code'],
-                    env=_agent_environment(), stdin=context_pipe,
-                    stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding='utf-8',
-                    creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
-                with self._child_lock:
-                    self._children.add(child_process)
-                self.record_diagnostic('child_started', child_id=child['child_id'], session_id=child['session_id'],
-                                       pid=getattr(child_process, 'pid', None), parent_pid=os.getpid())
-                threading.Thread(target=lambda p=child_process: p.stderr.read(), daemon=True).start()
-                if child_context is not None:
-                    child_process.stdin.write(json.dumps(child_context, ensure_ascii=False) + '\n')
-                    child_process.stdin.close()
-                if self.cancelled.is_set() or self._children_cancelled.is_set():
-                    child_process.terminate()
-                for line in child_process.stdout:
-                    try: item = json.loads(line)
-                    except ValueError: continue
-                    if item.get('type') in MODULE_TOOL_EVENTS:
-                        reply = self._role_result(child['role'], item, context=bound_context)
-                        child_process.stdin.write(json.dumps({'requestId':item['requestId'], 'result':reply}) + '\n')
-                        child_process.stdin.flush()
-                        continue
-                    if item.get('type') in ('retry', 'error'):
-                        self.record_diagnostic(item['type'], child_id=child['child_id'],
-                                               **{k:v for k,v in item.items() if k != 'type'})
-                    if item.get('type') == 'error':
-                        child_failure = {key:item.get(key) for key in ('category','retryable','attempts','message')}
-                    if item.get('type') == 'final':
-                        output = str(item.get('text', ''))[:100000]
-                        instances = item.get('instances')
-                    if item.get('type') == 'tool_result':
-                        if item.get('name') == 'editor_context' and not item.get('isError'):
-                            saw_editor_context = True
-                        self.events.put(('agent', {'type': 'tool_result', 'name': child['role'] + ': ' + str(item.get('name')), 'isError': item.get('isError', False)}))
-                exit_code = child_process.wait()
-                if exit_code or self.cancelled.is_set() or self._children_cancelled.is_set() or not (output.strip() or instances):
-                    raise RuntimeError('Child failed or cancelled')
-                if bound_context is not None:
-                    from hostrun.role_communication import validate_delivery
-                    validate_delivery("char-main", instances)
-                    bound_context.validate(instances)
-                if editor_context is not None:
-                    if not saw_editor_context:
-                        raise RuntimeError('Editor did not read the bound material')
-                    reviewed = read_report_response(output, synthesis=True)
-                    if synthesis:
-                        receipt = commit_synthesis(
-                            reports, operation, self.task_id, synthesis, editor_context, evidence, versions,
-                            reposts, reviewed, token=self.service_token, task_version=self.input_version)
-                    else:
-                        report = reports.save(operation, self.task_id, evidence, versions,
-                                              reviewed['claims'], token=self.service_token,
-                                              keeper_proposals=reviewed.get('keeper_proposals'),
-                                              task_version=self.input_version)
-                        receipt = {'report_id': report['report_id'], 'version': report['version']}
-                    output = json.dumps(receipt, ensure_ascii=False)
+            envelope = assignment(child['input_text'])
+            bound_context = bind_context(self.home, self.service_token, child['role'], envelope)
+            task = json.dumps(envelope, ensure_ascii=False)
+            argv = embedded_agent.argv(self.home, task, kind='agent',
+                code=Path(self.resolved['code']), session_id=child['session_id'])
+            argv.extend(['--child-role', child['role']])
+            child_process = subprocess.Popen(argv, cwd=self.resolved['code'],
+                env=_agent_environment(), stdin=subprocess.PIPE,
+                stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding='utf-8',
+                creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
+            with self._child_lock:
+                self._children.add(child_process)
+            self.record_diagnostic('child_started', child_id=child['child_id'], session_id=child['session_id'],
+                                   pid=getattr(child_process, 'pid', None), parent_pid=os.getpid())
+            threading.Thread(target=lambda p=child_process: p.stderr.read(), daemon=True).start()
+            if self.cancelled.is_set() or self._children_cancelled.is_set():
+                child_process.terminate()
+            for line in child_process.stdout:
+                try: item = json.loads(line)
+                except ValueError: continue
+                if item.get('type') in MODULE_TOOL_EVENTS:
+                    reply = self._role_result(child['role'], item, context=bound_context)
+                    child_process.stdin.write(json.dumps({'requestId':item['requestId'], 'result':reply}) + '\n')
+                    child_process.stdin.flush()
+                    continue
+                if item.get('type') in ('retry', 'error'):
+                    self.record_diagnostic(item['type'], child_id=child['child_id'],
+                                           **{k:v for k,v in item.items() if k != 'type'})
+                if item.get('type') == 'error':
+                    child_failure = {key:item.get(key) for key in ('category','retryable','attempts','message')}
+                if item.get('type') == 'final':
+                    output = str(item.get('text', ''))[:100000]
+                    instances = item.get('instances')
+                if item.get('type') == 'tool_result':
+                    self.events.put(('agent', {'type': 'tool_result', 'name': child['role'] + ': ' + str(item.get('name')), 'isError': item.get('isError', False)}))
+            exit_code = child_process.wait()
+            if exit_code or self.cancelled.is_set() or self._children_cancelled.is_set() or not (output.strip() or instances):
+                raise RuntimeError('Child failed or cancelled')
+            if bound_context is not None:
+                from hostrun.role_communication import validate_delivery
+                validate_delivery("char-main", instances)
+                bound_context.validate(instances)
             status = 'succeeded'
         except Exception:
             error = 'Child execution failed or was cancelled; completed sibling results are retained.'

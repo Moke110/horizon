@@ -2,12 +2,12 @@ import json
 import pytest
 
 from hostrun.agent_service import CommandError
-from retriever.registry import configure_source, discover_sources
+from information_sources.registry import configure_source, discover_sources
 
 
 def test_only_explorer_grants_trust_and_only_main_changes_selection(tmp_path):
-    from retriever.operations import role_request
-    from retriever.registry import trust_source
+    from information_sources.operations import role_request
+    from information_sources.registry import trust_source
     discover_sources(tmp_path)
     configure_source(tmp_path, 'brave', 'synthetic-secret-299')
     with pytest.raises(CommandError):
@@ -25,9 +25,9 @@ def test_only_explorer_grants_trust_and_only_main_changes_selection(tmp_path):
     assert role_request(tmp_path, 'char-writer', {'action':'list'})['sources'] == rows
 
 def test_search_returns_mixed_cache_references_and_redacts_provider_failure(tmp_path, monkeypatch):
-    from retriever import source_http
-    from retriever.operations import role_request
-    from retriever.registry import trust_source
+    from information_sources import source_http
+    from information_sources.operations import role_request
+    from information_sources.registry import trust_source
 
     key = 'synthetic-secret-299'
     configure_source(tmp_path, 'brave', key)
@@ -48,20 +48,20 @@ def test_search_returns_mixed_cache_references_and_redacts_provider_failure(tmp_
         if url.endswith('/two'):
             raise OSError(key)
         return b'%PDF-1.4 sample original', 'application/pdf'
-    monkeypatch.setattr('retriever.operations.fetch_original', download)
+    monkeypatch.setattr('information_sources.operations.fetch_original', download)
     result = role_request(tmp_path, 'char-retriever', {'action':'search','source':'brave','queries':['found','absent','error']})
     rows = result['outcomes']
     assert [row['status'] for row in rows] == ['downloaded','download_failed','not_found','search_failed']
-    from hostrun.task_cache import TaskCache
+    from cache.task_cache import TaskCache
     assert TaskCache(tmp_path).read(rows[0]['cache_ref']) == (b'%PDF-1.4 sample original', 'application/pdf')
     assert rows[0]['title'] == 'One [redacted]'
     assert key not in json.dumps(result) and 'sample original' not in json.dumps(result)
     assert sum(key.encode() in p.read_bytes() for p in tmp_path.rglob('*') if p.is_file()) == 1
 
 def test_retriever_probe_leaves_source_selection_with_main_and_explorer(tmp_path, monkeypatch):
-    from retriever import source_http
-    from retriever.operations import role_request
-    from retriever.registry import list_sources, trust_source
+    from information_sources import source_http
+    from information_sources.operations import role_request
+    from information_sources.registry import list_sources, trust_source
 
     configure_source(tmp_path, 'brave', 'synthetic-secret-299')
     trust_source(tmp_path, 'brave', True)
@@ -72,9 +72,9 @@ def test_retriever_probe_leaves_source_selection_with_main_and_explorer(tmp_path
 @pytest.mark.parametrize("encoded", [False, True])
 def test_original_echoing_source_credential_is_never_cached(tmp_path, monkeypatch, encoded):
     from urllib.parse import quote
-    from retriever import source_http
-    from retriever.operations import role_request
-    from retriever.registry import trust_source
+    from information_sources import source_http
+    from information_sources.operations import role_request
+    from information_sources.registry import trust_source
 
     key = 'only/in+source-config'
     original = (quote(key, safe='') if encoded else key).encode()
@@ -82,7 +82,7 @@ def test_original_echoing_source_credential_is_never_cached(tmp_path, monkeypatc
     trust_source(tmp_path, 'brave', True)
     monkeypatch.setattr(source_http, 'fetch_json', lambda request, **kwargs: {
         'web': {'results': [{'title':'Public record','url':'https://example.com/record'}]}})
-    monkeypatch.setattr('retriever.operations.fetch_original', lambda url: (original, 'text/html'))
+    monkeypatch.setattr('information_sources.operations.fetch_original', lambda url: (original, 'text/html'))
     result = role_request(tmp_path, 'char-retriever', {'action':'search','source':'brave','queries':['test']})
     assert result['outcomes'][0]['status'] == 'download_failed'
     assert sum(key.encode() in p.read_bytes() for p in tmp_path.rglob('*') if p.is_file()) == 1

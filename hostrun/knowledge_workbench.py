@@ -17,7 +17,7 @@ Scopes are explicit. ``active`` is the current known set: active known Cards
 and Themes, including ``questionable`` and ``source_pending`` ones, plus
 following Frontiers. ``inactive`` is archived Cards and Themes plus paused,
 resolved and deleted Frontiers. Pending confirmation cards are returned by
-Keeper separately from this committed-knowledge query.
+the Librarian separately from this committed-knowledge query.
 
 Relations are direct, typed and bidirectional: Card/Card and Theme/Card only,
 no transitive closure and no Frontier edges. ``related_to`` names one typed
@@ -32,9 +32,9 @@ import unicodedata
 from pathlib import Path
 
 from hostrun.agent_service import CommandError
-from hostrun.frontier import FrontierService
+from library.pedia.frontier import FrontierService
 from hostrun.librarian import Librarian
-from hostrun.knowledge_cards import KnowledgeCardService
+from library.pedia.knowledge_cards import KnowledgeCardService
 from hostrun.knowledge_themes import KnowledgeThemeService
 from hostrun.managed_database import database_connection
 
@@ -87,7 +87,7 @@ def _summary_text(kind, row):
         return row.get("content", "")
     if kind == "theme":
         return "；".join(row.get("conditions", []))
-    return row["scope"].get("text", "")
+    return row.get("description", "")
 
 
 def _haystack(kind, row):
@@ -98,12 +98,7 @@ def _haystack(kind, row):
     elif kind == "theme":
         fields = [row.get("judgement", ""), *row.get("conditions", [])]
     else:
-        scope = row.get("scope", {})
-        constraints = row.get("hard_constraints", {})
-        fields = [row.get("question", ""), scope.get("text", ""),
-                  *scope.get("alternatives", []),
-                  *constraints.get("must_include", []),
-                  *constraints.get("exclude", [])]
+        fields = [row.get("question", ""), row.get("description", "")]
     return _normalize(" ".join(field for field in fields if field))
 
 
@@ -262,7 +257,7 @@ class KnowledgeWorkbenchService:
         if query.strip() and not terms:
             return {"results": [], "total": 0, "offset": offset, "limit": limit}
         if selected_scope == "pending":
-            # Pending proposals are read through Keeper, outside known search.
+            # Pending proposals are read through Librarian, outside known search.
             return {"results": [], "total": 0, "offset": offset, "limit": limit}
 
         rows = self._rows()

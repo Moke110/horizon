@@ -19,7 +19,7 @@ Budget: whole files are packed to ``BATCH_RATIO`` (10%) of the character window;
 a single file may exceed a batch, but a file above ``SINGLE_FILE_RATIO`` (50%)
 of the window is reported ``未读取：超出读取上限`` instead of being read.
 
-Incremental: a file whose md5 is already in :mod:`hostrun.archive_index` is
+Incremental: a file whose md5 is already in :mod:`library.archive.archive_index` is
 skipped and the skip is reported with its md5.  A shard left ``pending`` by an
 interrupted run is resumed on the next invocation even though its file is now
 registered, so an interruption never silently drops content.
@@ -33,7 +33,7 @@ import threading
 from pathlib import Path
 
 from common import ensure_dir, now, paper_id, read_json, slug, stable_id, write_json
-from hostrun import archive_index
+from library.archive import archive_index
 
 STATE_DIRNAME = "update-kb"
 CANDIDATES_DIRNAME = "candidates"
@@ -211,26 +211,6 @@ def import_files(
     upload=None,
     emit=None,
 ) -> dict:
-    """Import with the managed lifecycle lease, without locking upload callbacks."""
-    from hostrun.managed_import import managed_paths
-    paths = managed_paths(home, archive)
-    if paths is None:
-        return _import_files(home, archive, source, upload=upload, emit=emit)
-    from hostrun.cleanup import instance_lock, InstanceBusy
-    with instance_lock(paths[0]) as acquired:
-        if not acquired:
-            raise InstanceBusy('instance_busy')
-        return _import_files(paths[0], paths[1], source, upload=upload, emit=emit)
-
-
-def _import_files(
-    home: str | Path,
-    archive: str | Path,
-    source: str | Path,
-    *,
-    upload=None,
-    emit=None,
-) -> dict:
     """Copy every not-yet-registered source file into ``originals/``.
 
     The archive keeps ``originals/<business id>/<file name>``.  Existing bytes
@@ -238,15 +218,9 @@ def _import_files(
     unread conflict instead.  PDFs are then uploaded through the library seam,
     and the final local ledger registration makes a repeat run incremental.
     """
-    from hostrun.managed_import import managed_paths
-    managed = managed_paths(home, archive)
-    home = Path(home) if managed is None else managed[0]
-    if managed is not None:
-        # Validate lexical containers before resolving either path.
-        from hostrun.managed_import import store
-        with store(home, archive) as state:
-            state.pin('archive', directory=True)
-    archive = Path(archive).expanduser().resolve() if managed is None else managed[1]
+    from hostrun.workspace_home import source_home
+    home = source_home(home)
+    archive = Path(archive).expanduser().resolve()
     source = Path(source).expanduser().resolve()
     ledger = archive_index.load(home)
     known = {str(row.get("md5") or ""): row for row in ledger if row.get("md5")}
@@ -279,9 +253,6 @@ def _import_files(
             "md5": digest,
             "size": size,
         }
-        if managed is not None:
-            from hostrun.managed_import import validate_copy
-            existing_digest = validate_copy(home, target)
         if digest in known:
             skipped.append({**entry, "registered": True})
             continue
@@ -289,8 +260,8 @@ def _import_files(
             duplicates.append({**entry, "reason": "内容与本次已选文件重复"})
             continue
         seen.add(digest)
-        if (target.exists() if managed is None else existing_digest is not None):
-            if (target.is_file() and _md5(target) == digest) if managed is None else existing_digest == digest:
+        if target.exists():
+            if target.is_file() and _md5(target) == digest:
                 copied.append({**entry, "existing": True})
             else:
                 conflicts.append(
@@ -301,13 +272,9 @@ def _import_files(
                 )
             continue
         try:
-            if managed is None:
-                _copy_verified(path, target, digest)
-            else:
-                from hostrun.managed_import import copy_verified
-                copy_verified(home, path, target, digest)
+            _copy_verified(path, target, digest)
         except OSError as exc:
-            conflicts.append({**entry, "reason": f"未读取：复制失败：{exc}" if managed is None else 'material_copy_failed'})
+            conflicts.append({**entry, "reason": f"未读取：复制失败：{exc}"})
             continue
         copied.append({**entry, "existing": False})
         if path.suffix.lower() == ".pdf" and upload is not None:

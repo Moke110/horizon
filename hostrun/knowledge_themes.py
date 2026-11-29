@@ -30,10 +30,10 @@ from contextlib import contextmanager
 from pathlib import Path
 
 from hostrun.agent_service import CommandError
-from hostrun.knowledge_cards import KnowledgeCardService
+from library.pedia.knowledge_cards import KnowledgeCardService
 from hostrun.knowledge_history import set_path, validate_reason
 from hostrun.managed_database import database_connection
-from hostrun.library_materials import MaterialsService
+from library.archive.library_materials import MaterialsService
 
 _JUDGEMENT_BYTES = 4000
 _CONDITION_BYTES = 2000
@@ -233,10 +233,6 @@ class KnowledgeThemeService:
     @staticmethod
     def _replay(db, command, action, origin="manual"):
         request = {"action": action, "command": command}
-        if origin == "keeper":
-            # Trusted attribution is recorded beside, not inside, the command,
-            # so a caller-supplied command field can never claim it.
-            request["origin"] = "keeper"
         encoded = json.dumps(request, sort_keys=True)
         row = db.execute("SELECT request,result FROM knowledge_theme_operations WHERE operation_id=?",
                          (command["operation_id"],)).fetchone()
@@ -259,9 +255,6 @@ class KnowledgeThemeService:
 
     @staticmethod
     def _event_json(event, origin):
-        # Keeper attribution is trusted caller metadata, not command input.
-        if origin == "keeper":
-            event["origin"] = "keeper"
         return json.dumps(event)
 
     def history_removed(self, db):
@@ -386,7 +379,7 @@ class KnowledgeThemeService:
         self._authorize(token)
         self._validate_command(command)
         validate_reason(command.get("reason"), code="invalid_theme")
-        if origin not in ("manual", "keeper"):
+        if origin != "manual":
             raise ValueError("Unknown Theme origin")
         if action == "delete":
             action = "archive"
@@ -415,7 +408,7 @@ class KnowledgeThemeService:
                 "evidence": evidence,
                 "evidence_sufficiency": _sufficiency(evidence),
                 "known": True,
-                "origin": "keeper" if origin == "keeper" else "manual",
+                "origin": "manual",
                 "status": "active",
                 "created_at": now,
                 "updated_at": now,

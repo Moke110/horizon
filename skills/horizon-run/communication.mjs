@@ -1,6 +1,11 @@
 import { readFileSync } from "node:fs";
 
-export const { roles, types } = JSON.parse(readFileSync(new URL("./communication.json", import.meta.url), "utf8"));
+export const { characters, types } = JSON.parse(readFileSync(new URL("./communication.json", import.meta.url), "utf8"));
+
+export const roles = Object.fromEntries(characters.map(name => [
+  "char-" + name,
+  JSON.parse(readFileSync(new URL("../../harness/characters/" + name + "/role.json", import.meta.url), "utf8"))
+]));
 
 function matches(value, schema) {
   if (typeof schema === "string") return typeof value === schema;

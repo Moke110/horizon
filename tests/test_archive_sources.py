@@ -7,9 +7,9 @@ import pymupdf
 import pytest
 
 from hostrun.agent_service import CommandError
-from hostrun.knowledge_cards import KnowledgeCardService
+from library.pedia.knowledge_cards import KnowledgeCardService
 from hostrun.librarian import Librarian
-from hostrun.library_materials import MaterialsService
+from library.archive.library_materials import MaterialsService
 
 
 def test_library_preserves_legacy_source_and_opens_confirmed_pdf_reference(tmp_path):

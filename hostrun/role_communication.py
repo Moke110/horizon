@@ -7,7 +7,13 @@ from pathlib import Path
 @lru_cache
 def contract():
     path = Path(__file__).resolve().parents[1] / 'skills/horizon-run/communication.json'
-    return json.loads(path.read_text(encoding='utf-8'))
+    declaration = json.loads(path.read_text(encoding='utf-8'))
+    characters = path.parents[2] / 'harness' / 'characters'
+    declaration['roles'] = {
+        'char-' + name: json.loads((characters / name / 'role.json').read_text(encoding='utf-8'))
+        for name in declaration.pop('characters')
+    }
+    return declaration
 
 
 def assignment(text):

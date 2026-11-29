@@ -4,7 +4,7 @@ from hostrun.agent_service import AgentService
 
 
 def service(home, **kwargs):
-    from hostrun.library_materials import MaterialsService
+    from library.archive.library_materials import MaterialsService
     return MaterialsService(home,token='s',**kwargs)
 
 
@@ -67,24 +67,6 @@ def test_concurrent_same_operation_and_distinct_sources_share_content(tmp_path):
     assert len(list((tmp_path/'snapshots/library-text').glob('*.txt')))==1
 
 
-def test_managed_material_snapshot_is_identity_owned_and_cleanup_preserves_original(tmp_path,monkeypatch):
-    import os
-    if os.name!='nt':pytest.skip('native managed identity boundary')
-    from hostrun.cleanup import prepare_instance,initialize_layout,cleanup_instance
-    monkeypatch.setenv('LOCALAPPDATA',str(tmp_path))
-    control=tmp_path/'Horizon/test-instances';control.mkdir(parents=True)
-    instance=prepare_instance(control);initialize_layout(control,instance['instance_id'])
-    AgentService(instance['home'],token='s')
-    s=service(instance['home'])
-    value=s.register_text(dict(schema_version=1,operation_id='paste',title='source',text='private original',source_label='offline'),token='s')
-    assert s.get_package(value['material_id'],token='s')['original_text']=='private original'
-    blobs=list((instance['archive']/'originals/library-text').glob('*.txt'))
-    assert len(blobs)==1
-    kept=cleanup_instance(control,instance['instance_id'],tmp_path/'kept',mode='keep-data',confirmation=instance['instance_id'])
-    assert kept['status']=='uninstalled' and blobs[0].exists()
-    assert service(instance['home']).get_package(value['material_id'],token='s')['original_text']=='private original'
-    cleaned=cleanup_instance(control,instance['instance_id'],tmp_path/'cleaned',confirmation=instance['instance_id'])
-    assert cleaned['status']=='cleaned' and not blobs[0].exists()
 
 
 def test_unknown_same_name_and_missing_snapshot_are_refused(tmp_path):
@@ -137,7 +119,7 @@ def test_real_pi_cannot_write_published_material_snapshot(tmp_path):
     from http.server import BaseHTTPRequestHandler
     from test_embedded_agent import local_model_server,ROOT
     from hostrun import embedded_agent
-    if not shutil.which('node') or not (ROOT/'agent/dist/main.js').exists():pytest.skip('requires built Pi')
+    if not shutil.which('node') or not (ROOT/'harness/base/dist/main.js').exists():pytest.skip('requires built Pi')
     s=service(tmp_path)
     value=s.register_text(dict(schema_version=1,operation_id='paste',title='source',text='immutable original',source_label='offline'),token='s')
     path=next((tmp_path/'snapshots/library-text').glob('*.txt'));requests=[]
@@ -173,7 +155,7 @@ def test_native_process_exit_does_not_publish_partial_material_reference(tmp_pat
     from pathlib import Path
     code='''
 import os,sys
-from hostrun.library_materials import MaterialsService
+from library.archive.library_materials import MaterialsService
 def crash(phase):
  if phase==sys.argv[2]:os._exit(73)
 s=MaterialsService(sys.argv[1],token='s',fault_observer=crash)

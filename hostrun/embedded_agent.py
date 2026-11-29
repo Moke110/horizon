@@ -87,12 +87,11 @@ def _read_legacy_credentials(path, *, repair=False):
 
 
 def _model_snapshot(home, *, repair_legacy=False):
-    from hostrun.cleanup import load_managed_model_config
-    managed, data, identity = load_managed_model_config(home)
-    data = (data or {}) if managed else _read_legacy_credentials(config_path(home), repair=repair_legacy)
+    from hostrun.workspace_home import source_home
+    data = _read_legacy_credentials(config_path(source_home(home)), repair=repair_legacy)
     if not isinstance(data, dict):
         raise ValueError("model configuration must be an object")
-    return data, identity
+    return data, None
 
 
 def configure(home: Path, *, provider: str, model: str, api_key: str, base_url: str = "") -> dict:
@@ -114,7 +113,7 @@ def runtime(home: Path, *, code: Path | None = None) -> dict:
     code = Path(code or cfg["paths"]["repo"]).resolve()
     bundled = code / "runtime" / "node.exe"
     node = str(bundled) if bundled.is_file() else shutil.which("node") or ""
-    entry = code / "agent" / "dist" / "main.js"
+    entry = code / "harness/base" / "dist" / "main.js"
     problems = []
     try:
         model = load_model_config(home)
@@ -124,7 +123,7 @@ def runtime(home: Path, *, code: Path | None = None) -> dict:
     if not node:
         problems.append("内置 Node.js 运行时缺失；开发环境需要 Node.js >=22.19")
     if not entry.is_file():
-        problems.append("内置 Agent 未构建；开发环境请在 agent 目录运行 npm ci 和 npm run build")
+        problems.append("内置 Agent 未构建；开发环境请在 harness/base 目录运行 npm ci 和 npm run build")
     return {"ok": not problems, "node": node, "entry": str(entry),
             "problems": problems, "configured": bool(model.get("apiKey") and model.get("model")),
             "provider": model.get("provider", ""), "model": model.get("model", ""), "models": model.get("models", [model["model"]] if model.get("model") else [])}
@@ -156,9 +155,8 @@ def discover_and_configure(home, *, provider, api_key, base_url='', expected=Non
     return models
 
 def _save_model_config(home, data, *, expected=None, repair_legacy=False):
-    from hostrun.cleanup import save_managed_model_config
-    if save_managed_model_config(home, data, expected=expected):
-        return
+    from hostrun.workspace_home import source_home
+    home = source_home(home)
     import tempfile
     path = config_path(home)
     ensure_dir(path.parent)

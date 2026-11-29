@@ -7,7 +7,7 @@ import pytest
 
 from hostrun.agent_service import CommandError
 from hostrun.desktop_bridge import material_command
-from hostrun.library_materials import MaterialsService
+from library.archive.library_materials import MaterialsService
 
 
 def test_archived_reference_and_exact_deletion_confirmation_survive_reopen(tmp_path):
@@ -90,27 +90,3 @@ def test_pdf_edits_retain_the_cited_version_and_older_operation_snapshots(tmp_pa
     assert service.collect_orphan_snapshots(token=token) == {'removed': []}
     assert service.resolve_reference(mid, 'report:v1', token=token)['original_text'] == 'First readable version'
     assert service.get_package(mid, token=token)['original_text'] == 'Second readable version'
-
-
-
-
-@pytest.mark.skipif(os.name != 'nt', reason='managed Windows snapshot identity boundary')
-def test_managed_reclamation_releases_enrolled_blob_for_reregistration(tmp_path, monkeypatch):
-    from hostrun.cleanup import initialize_layout, prepare_instance
-
-    monkeypatch.setenv('LOCALAPPDATA', str(tmp_path))
-    control = tmp_path / 'Horizon/test-instances'
-    control.mkdir(parents=True)
-    instance = prepare_instance(control)['instance_id']
-    initialize_layout(control, instance)
-    service = MaterialsService(control / instance / 'data', token='desktop')
-    command = dict(schema_version=1, operation_id='one', title='Original',
-                   text='Managed original', source_label='Public catalog')
-    result = service.register_text(command, token='desktop')
-    mid = result['material_id']
-    service.archive_material(mid, token='desktop')
-    impact = service.deletion_impact(mid, token='desktop')
-    service.delete_material(mid, impact['confirmation'], token='desktop')
-    assert service.collect_orphan_snapshots(token='desktop')['removed'] == [result['snapshot']['content_hash']]
-    repeated = service.register_text(dict(command, operation_id='two'), token='desktop')
-    assert service.get_package(repeated['material_id'], token='desktop')['original_text'] == command['text']

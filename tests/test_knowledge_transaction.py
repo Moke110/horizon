@@ -11,8 +11,8 @@ import json
 
 import pytest
 
-from hostrun.frontier import FrontierService
-from hostrun.knowledge_cards import KnowledgeCardService
+from library.pedia.frontier import FrontierService
+from library.pedia.knowledge_cards import KnowledgeCardService
 from hostrun.knowledge_themes import KnowledgeThemeService
 from hostrun.managed_database import database_connection
 
@@ -158,56 +158,10 @@ def test_delete_maps_to_archive_and_archive_is_the_same_receipt(tmp_path):
     assert (replayed_theme, theme_changed) == (archived_theme, False)
 
 
-def test_keeper_origin_is_a_trusted_keyword_and_receipts_stay_serialized(tmp_path):
+def test_retired_origin_cannot_write_a_card(tmp_path):
     cards = KnowledgeCardService(tmp_path, token=TOKEN)
-    themes = KnowledgeThemeService(tmp_path, token=TOKEN)
-
-    keeper_command = card_command("keeper-card")
-    with database_connection(tmp_path) as db:
-        db.execute("BEGIN IMMEDIATE")
-        keeper_card, _ = cards.apply_in_transaction(
-            db, "create", keeper_command, token=TOKEN, origin="keeper")
-        db.commit()
-    assert keeper_card["origin"] == "keeper"
-
-    with database_connection(tmp_path) as db:
-        request = db.execute(
-            "SELECT request FROM knowledge_card_operations WHERE operation_id=?",
-            ("keeper-card",)).fetchone()[0]
-    # Trusted attribution sits beside the command; replay keeps the same shape.
-    assert json.loads(request) == {"action": "create", "command": keeper_command,
-                                   "origin": "keeper"}
-    with database_connection(tmp_path) as db:
-        db.execute("BEGIN IMMEDIATE")
-        replayed, changed = cards.apply_in_transaction(
-            db, "create", keeper_command, token=TOKEN, origin="keeper")
-        db.commit()
-    assert (replayed, changed) == (keeper_card, False)
-
-    # A client-supplied command field cannot turn a manual write into Keeper's.
-    client_claimed = card_command("client-origin", origin="keeper")
-    with database_connection(tmp_path) as db:
-        db.execute("BEGIN IMMEDIATE")
-        manual_card, _ = cards.apply_in_transaction(
-            db, "create", client_claimed, token=TOKEN)
-        db.commit()
-    assert manual_card["origin"] == "manual"
-    with database_connection(tmp_path) as db:
-        manual_request = db.execute(
-            "SELECT request FROM knowledge_card_operations WHERE operation_id=?",
-            ("client-origin",)).fetchone()[0]
-    # The ordinary receipt keeps its old serialization; the command field is
-    # inert data and never becomes trusted attribution.
-    assert json.loads(manual_request) == {
-        "action": "create", "command": client_claimed}
-
-    keeper_theme_command = theme_command("keeper-theme")
-    with database_connection(tmp_path) as db:
-        db.execute("BEGIN IMMEDIATE")
-        keeper_theme, _ = themes.apply_in_transaction(
-            db, "create", keeper_theme_command, token=TOKEN, origin="keeper")
-        db.commit()
-    assert keeper_theme["origin"] == "keeper"
+    with cards._connect() as db, pytest.raises(ValueError):
+        cards.apply_in_transaction(db, 'create', card_command('rejected'), token=TOKEN, origin='keeper')
 
 
 def test_apply_in_transaction_requires_the_owner_token(tmp_path):

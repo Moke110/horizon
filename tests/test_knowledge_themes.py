@@ -16,9 +16,9 @@ import threading
 import pytest
 
 from hostrun.agent_service import CommandError
-from hostrun.knowledge_cards import KnowledgeCardService
+from library.pedia.knowledge_cards import KnowledgeCardService
 from hostrun.knowledge_themes import KnowledgeThemeService
-from hostrun.library_materials import MaterialsService
+from library.archive.library_materials import MaterialsService
 
 
 EXCERPT = "Calibrated optical sensors measure received radiation every day."

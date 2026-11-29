@@ -25,9 +25,8 @@ def record_event(home,event,**metadata):
     try:
         row={'schema_version':1,'time':datetime.now(timezone.utc).isoformat().replace('+00:00','Z'),'event':event,**_safe(metadata)}
         with _LOCK:
-            from hostrun.managed_diagnostics import append_managed_event
-            if append_managed_event(home, (json.dumps(row)+'\n').encode('utf-8'), limit=LIMIT):
-                return
+            from hostrun.workspace_home import source_home
+            home = source_home(home)
             folder=Path(home)/'diagnostics';folder.mkdir(parents=True,exist_ok=True)
             path=folder/'events.jsonl'
             if path.exists() and path.stat().st_size>=LIMIT:
@@ -37,27 +36,9 @@ def record_event(home,event,**metadata):
         pass  # Diagnostics must never prevent application recovery.
 
 def _desktop_report(home, *, code, tasks):
-    from hostrun.cleanup import _lexical_home, control_directory, instance_lock, InstanceBusy
-    home = _lexical_home(home)
-    control = control_directory() if os.name == 'nt' else None
-    if control is None or home.parent.parent != control:
-        return export_report(home, home / 'diagnostics' / 'reports', code=code, tasks=tasks)
-    from hostrun.windows_cleanup import pin_ancestors, PinnedEntry
-    with instance_lock(home) as available:
-        if not available:
-            raise InstanceBusy('instance_busy')
-        # Reports are retained siblings of test-instances, never cleanup inventory.
-        with pin_ancestors(control.parent):
-            root = control.parent / 'test-reports'
-            root.mkdir(exist_ok=True)
-            with pin_ancestors(root):
-                output = root / home.parent.name
-                output.mkdir(exist_ok=True)
-                with pin_ancestors(output):
-                    with closing(PinnedEntry(output)) as parent:
-                        folder = output / _report_name()
-                        with closing(PinnedEntry(folder, create_parent=parent)):
-                            return _write_report(home, folder, code=code, tasks=tasks)
+    from hostrun.workspace_home import source_home
+    home = source_home(home)
+    return export_report(home, home / 'diagnostics' / 'reports', code=code, tasks=tasks)
 
 
 def _report_name():
@@ -131,7 +112,7 @@ def _write_report(home, folder, *, code, tasks):
     (folder/'tasks.json').write_text(json.dumps(snapshot,indent=2),encoding='utf-8')
     build={'schema_version':1,'components':{}}
     if code:
-        for component in ('agent','desktop'):
+        for component in ('harness/base','electron'):
             try:
                 package=json.loads((Path(code)/component/'package.json').read_text(encoding='utf-8'))
                 version=package.get('version','unknown')

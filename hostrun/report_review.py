@@ -3,11 +3,11 @@ import hashlib
 import json
 
 from hostrun.agent_service import CommandError
-from hostrun.archive_documents import DOCUMENT_ID
+from library.archive.archive_documents import DOCUMENT_ID
 from hostrun.article_work import ArticleMaterials
 from hostrun.report_reconciliation import VisibleReportText
 from hostrun.managed_database import database_connection
-from hostrun.task_cache import TaskCache
+from cache.task_cache import TaskCache
 
 
 def initialize(db):
@@ -66,7 +66,7 @@ def record_review(db, envelope, instances, child_id):
     row = db.execute("SELECT data FROM role_task_cache WHERE ref=? AND media_type='text/html'", (draft["cache_ref"],)).fetchone()
     if not row:
         raise CommandError("cache_unavailable", "待审稿件的缓存原文不可用")
-    from hostrun.knowledge_cards import KnowledgeCardService
+    from library.pedia.knowledge_cards import KnowledgeCardService
     validate_feedback(instances[0]["value"], visible_text(row[0]),
                       lambda key: KnowledgeCardService.read_in_transaction(db, key))
     digest = hashlib.sha256(row[0]).hexdigest()
@@ -122,8 +122,8 @@ class ArticleReview(ArticleMaterials):
         self.terms = {}
 
     def context(self, event):
-        from hostrun.editor_preferences import PreferenceService
-        from hostrun.writer_reference import list_examples, open_example
+        from library.writer_reference.editor_preferences import PreferenceService
+        from library.writer_reference.writer_reference import list_examples, open_example
         action = event.get("action")
         if action == "draft":
             if self.text is None:

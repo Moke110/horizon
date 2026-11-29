@@ -88,8 +88,8 @@ def test_fresh_desktop_home_can_inspect_embedded_runtime(tmp_path):
     code = tmp_path / 'installation'
     (code / 'runtime').mkdir(parents=True)
     (code / 'runtime/node.exe').touch()
-    (code / 'agent/dist').mkdir(parents=True)
-    (code / 'agent/dist/main.js').touch()
+    (code / 'harness/base/dist').mkdir(parents=True)
+    (code / 'harness/base/dist/main.js').touch()
     facts = embedded_agent.runtime(tmp_path / 'fresh-data', code=code)
     assert facts['ok']
     assert facts['configured'] is False
@@ -157,7 +157,7 @@ def test_existing_tasks_gain_session_identity_without_losing_messages(tmp_path):
 def test_child_results_are_isolated_replayable_and_persistent(tmp_path):
     service = AgentService(tmp_path, token='s')
     task = service.create_task({'schema_version':1,'operation_id':'p','title':'parent'},token='s')
-    cmd = {'schema_version':1,'operation_id':'c1','task_id':task['task_id'],'role':'development_reader','input_text':'read contract','input_version':1}
+    cmd = {'schema_version':1,'operation_id':'c1','task_id':task['task_id'],'role':'char-retriever','input_text':'read contract','input_version':1}
     child = service.start_child(cmd,token='s')
     assert child['parent_session_id'] == task['session_id']
     assert child['session_id'] != task['session_id']
@@ -165,7 +165,7 @@ def test_child_results_are_isolated_replayable_and_persistent(tmp_path):
     with pytest.raises(ValueError):
         service.finish_child({'schema_version':1,'operation_id':'stale-finish','child_id':child['child_id'],'expected_version':0,'status':'succeeded'}, token='s')
     done = service.finish_child({'schema_version':1,'operation_id':'f1','expected_version':1,'child_id':child['child_id'],'status':'succeeded','result':'read complete'},token='s')
-    other = service.start_child({**cmd,'operation_id':'c2','role':'development_summarizer'},token='s')
+    other = service.start_child({**cmd,'operation_id':'c2','role':'char-reviewer'},token='s')
     service.finish_child({'schema_version':1,'operation_id':'f2','expected_version':1,'child_id':other['child_id'],'status':'failed','error':'provider failed'},token='s')
     reopened = AgentService(tmp_path,token='new')
     children = reopened.list_children(task['task_id'],token='new')
@@ -184,7 +184,7 @@ def test_child_commit_fault_replay_preserves_single_result(tmp_path,phase,commit
     def interrupt(point):
         if point==phase: raise RuntimeError('interrupted')
     faulty=AgentService(tmp_path,token='s',transaction_observer=interrupt)
-    command={'schema_version':1,'operation_id':'c','task_id':task['task_id'],'role':'development_reader','input_text':'read','input_version':1}
+    command={'schema_version':1,'operation_id':'c','task_id':task['task_id'],'role':'char-retriever','input_text':'read','input_version':1}
     with pytest.raises(RuntimeError): faulty.start_child(command,token='s')
     reopened=AgentService(tmp_path,token='s')
     assert len(reopened.list_children(task['task_id'],token='s'))==int(committed)
@@ -249,7 +249,7 @@ def test_turn_dto_and_unfinished_child_snapshot_refresh(tmp_path):
     observed=service.attempt_turn(attempt,token='s')
     assert observed['operation_id']=='attempt' and observed['entity_id']=='turn'
     assert service.attempt_turn(attempt,token='s')==observed
-    child=service.start_child({'schema_version':1,'operation_id':'child','task_id':task['task_id'],'input_version':2,'role':'development_reader','input_text':'read','snapshots':{'knowledge':{'version':1}}},token='s')
+    child=service.start_child({'schema_version':1,'operation_id':'child','task_id':task['task_id'],'input_version':2,'role':'char-retriever','input_text':'read','snapshots':{'knowledge':{'version':1}}},token='s')
     child=service.attempt_child({'schema_version':1,'operation_id':'retry','child_id':child['child_id'],'expected_version':1,'snapshots':{'knowledge':{'version':2}}},token='s')
     assert child['operation_id']=='retry'
     assert service.attempt_child({'schema_version':1,'operation_id':'retry','child_id':child['child_id'],'expected_version':1,'snapshots':{'knowledge':{'version':2}}},token='s') == child
@@ -268,7 +268,7 @@ def test_pause_resume_cancel_persist_and_reject_late_results(tmp_path):
     service=AgentService(tmp_path,token='s')
     task=service.create_task({'schema_version':1,'operation_id':'p','title':'p'},token='s')
     turn=service.begin_turn({'schema_version':1,'operation_id':'t','task_id':task['task_id'],'expected_version':1,'text':'work'},token='s')
-    child=service.start_child({'schema_version':1,'operation_id':'c','task_id':task['task_id'],'input_version':2,'role':'development_reader','input_text':'read'},token='s')
+    child=service.start_child({'schema_version':1,'operation_id':'c','task_id':task['task_id'],'input_version':2,'role':'char-retriever','input_text':'read'},token='s')
     paused=service.transition_turn({'schema_version':1,'operation_id':'pause','turn_id':'t','expected_version':1,'action':'pause'},token='s')
     assert not AgentService(tmp_path,token='new').recoverable_turns(token='new')
     with pytest.raises(ValueError): service.finish_child({'schema_version':1,'operation_id':'late','child_id':child['child_id'],'expected_version':1,'status':'succeeded','result':'late'},token='s')
@@ -287,7 +287,7 @@ def test_manual_resume_keeps_completed_child_and_retries_failed_child(tmp_path):
     turn=service.begin_turn({'schema_version':1,'operation_id':'t','task_id':task['task_id'],'expected_version':1,'text':'work'},token='s')
     children=[]
     for index,status in enumerate(('succeeded','failed')):
-        c=service.start_child({'schema_version':1,'operation_id':f'c{index}','task_id':task['task_id'],'input_version':2,'role':'development_reader','input_text':str(index)},token='s')
+        c=service.start_child({'schema_version':1,'operation_id':f'c{index}','task_id':task['task_id'],'input_version':2,'role':'char-retriever','input_text':str(index)},token='s')
         children.append(service.finish_child({'schema_version':1,'operation_id':f'f{index}','child_id':c['child_id'],'expected_version':1,'status':status,'result':'retained' if index==0 else ''},token='s'))
     failed=service.commit_turn({'schema_version':1,'operation_id':'fail','turn_id':'t','expected_version':1,'status':'recovery_required','error':'quota','failure':{'category':'quota','retryable':False,'attempts':1,'message':'quota'}},token='s')
     assert failed['failure']['category']=='quota'
@@ -382,3 +382,23 @@ def test_bound_context_rejects_incompatible_extra_requirement(tmp_path, role, in
     assert not service.list_children(parent["task_id"],token="s")
     envelope["requiredTypes"] = [output]
     assert service.start_child({**cmd, "input_text":json.dumps(envelope)},token="s")["status"] == "running"
+
+
+def test_historical_editor_stays_readable_but_cannot_deliver_as_current_editor(tmp_path):
+    import json
+    import sqlite3
+    from hostrun.agent_service import CommandError
+
+    service = AgentService(tmp_path, token='s')
+    task = service.create_task({'schema_version': 1, 'operation_id': 'parent', 'title': 'History'}, token='s')
+    historical = {'child_id': 'old-editor', 'task_id': task['task_id'], 'role': 'editor',
+                  'version': 1, 'input_version': 1, 'status': 'running'}
+    with sqlite3.connect(tmp_path / 'horizon.sqlite3') as db:
+        db.execute('INSERT INTO agent_children VALUES(?,?,?)',
+                   (historical['child_id'], task['task_id'], json.dumps(historical)))
+    reopened = AgentService(tmp_path, token='s')
+    assert reopened.list_children(task['task_id'], token='s') == [historical]
+    with pytest.raises(CommandError, match='Retired role'):
+        reopened.finish_child({'schema_version': 1, 'operation_id': 'forge', 'child_id': 'old-editor',
+                               'expected_version': 1, 'status': 'succeeded', 'result': 'review'}, token='s')
+    assert reopened.list_children(task['task_id'], token='s') == [historical]

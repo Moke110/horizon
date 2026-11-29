@@ -43,8 +43,8 @@ def _config(
     if dsh:
         (home / "runtime").mkdir(exist_ok=True)
         (home / "runtime" / "node.exe").write_text("")
-        (home / "agent" / "dist").mkdir(parents=True, exist_ok=True)
-        (home / "agent" / "dist" / "main.js").write_text("")
+        (home / "harness" / "base" / "dist").mkdir(parents=True, exist_ok=True)
+        (home / "harness" / "base" / "dist" / "main.js").write_text("")
         embedded_agent.configure(home, provider="test", model="test", api_key="test")
     if dsh_args is not None:
         config["agent_run"]["dsh_args"] = dsh_args
@@ -124,7 +124,7 @@ def test_agent_argv_uses_only_bundled_runtime_and_no_external_agent(tmp_path):
     home = _home(tmp_path)
     _config(home, dsh="unused-legacy-path")
     argv = embedded_agent.argv(home, "the task", kind="intent_judgement")
-    assert argv[:2] == [str(home / "runtime/node.exe"), str(home / "agent/dist/main.js")]
+    assert argv[:2] == [str(home / "runtime/node.exe"), str(home / "harness/base/dist/main.js")]
     assert argv[-4:] == ["--kind", "intent_judgement", "--task", "the task"]
 
 

@@ -2,9 +2,9 @@ from pathlib import Path
 import sqlite3
 
 from hostrun.agent_service import AgentService
-from hostrun.knowledge_cards import KnowledgeCardService
+from library.pedia.knowledge_cards import KnowledgeCardService
 from hostrun.librarian import Librarian
-from hostrun.schedule_runtime import ScheduleRuntime
+from automation.schedule_runtime import ScheduleRuntime
 
 
 def test_library_and_scheduler_ignore_retired_private_storage(tmp_path):

@@ -2,7 +2,7 @@ import pytest
 
 from hostrun.agent_service import CommandError
 from hostrun.librarian import Librarian
-from hostrun.knowledge_cards import KnowledgeCardService
+from library.pedia.knowledge_cards import KnowledgeCardService
 
 
 def test_existing_terms_remain_readable_until_the_origin_confirms(tmp_path):

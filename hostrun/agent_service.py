@@ -53,10 +53,10 @@ class AgentService:
                     operation_id TEXT UNIQUE NOT NULL, event TEXT NOT NULL);
             ''')
 
-        from hostrun.agent_scheduling import initialize as initialize_scheduling
+        from automation.agent_scheduling import initialize as initialize_scheduling
         initialize_scheduling(db)
 
-        from hostrun.hpedia import migrate_legacy_themes
+        from library.pedia.hpedia import migrate_legacy_themes
         db.execute('BEGIN IMMEDIATE')
         migrate_legacy_themes(db)
         for task_id, encoded in db.execute('SELECT task_id,result FROM agent_tasks').fetchall():
@@ -109,11 +109,11 @@ class AgentService:
         return result
 
     def schedule_command(self, command, *, token):
-        from hostrun.agent_scheduling import command as execute
+        from automation.agent_scheduling import command as execute
         return execute(self, command, token=token)
 
     def list_schedules(self, *, token):
-        from hostrun.agent_scheduling import list_schedules
+        from automation.agent_scheduling import list_schedules
         return list_schedules(self, token=token)
 
     def list_tasks(self, *, token):
@@ -213,24 +213,16 @@ class AgentService:
     def start_child(self, command, *, token):
         return self._child_command(command, token=token, finishing=False)
 
-    def start_keeper_child(self, command, *, token):
-        """Trusted host dispatch only: keeper is never selectable by model tools."""
-        return self._child_command(command, token=token, finishing=False, keeper=True)
-
     def attempt_child(self, command, *, token):
         return self._child_command(command, token=token, finishing=True, attempting=True)
 
     def finish_child(self, command, *, token):
         return self._child_command(command, token=token, finishing=True)
 
-    def _child_command(self, command, *, token, finishing, attempting=False, keeper=False):
+    def _child_command(self, command, *, token, finishing, attempting=False):
         self._authorize(token)
         if not isinstance(command, dict):
             raise CommandError('invalid_command', 'Command must be an object')
-        if keeper:
-            if command.get('role') not in (None, 'keeper'):
-                raise CommandError('invalid_command', 'Keeper role is host-assigned')
-            command = {**command, 'role': 'keeper'}
         if type(command.get('schema_version')) is not int or command['schema_version'] != 1:
             raise CommandError('unsupported_schema', 'Unsupported schema_version')
         operation = command.get('operation_id')
@@ -250,8 +242,7 @@ class AgentService:
                 if not isinstance(value, str) or len(value) > 100000:
                     raise CommandError('invalid_command', 'Child result exceeds bounded context')
         else:
-            roles = ('development_reader', 'development_summarizer', 'keeper') if keeper else (
-                'development_reader', 'development_summarizer', 'editor', *self._business_children())
+            roles = self._business_children()
             if command.get('role') not in roles:
                 raise CommandError('invalid_command', 'Unsupported child role')
             text = command.get('input_text')
@@ -274,7 +265,9 @@ class AgentService:
                     raise CommandError('not_found', 'Unknown child_id')
                 result = json.loads(row[0])
                 parent_turns = [json.loads(r[0]) for r in db.execute('SELECT result FROM agent_turns WHERE task_id=?',(result['task_id'],))]
-                if result.get('role') != 'keeper' and any(t['input_version'] == result['input_version'] and t['status'] != 'running' for t in parent_turns):
+                if result['role'] not in self._business_children():
+                    raise CommandError('invalid_command', 'Retired role cannot execute or deliver')
+                if any(t['input_version'] == result['input_version'] and t['status'] != 'running' for t in parent_turns):
                     raise CommandError('version_conflict','Parent execution is not running')
                 if type(command.get('expected_version')) is not int or command['expected_version'] != result['version']:
                     raise CommandError('version_conflict', 'expected_version conflicts with child version')
@@ -299,14 +292,10 @@ class AgentService:
                 if not row:
                     raise CommandError('not_found', 'Unknown task_id')
                 parent = json.loads(row[0])
-                if keeper:
-                    if type(command.get('input_version')) is not int or not 1 <= command['input_version'] <= parent['version']:
-                        raise CommandError('version_conflict', 'input_version must not exceed the current task version')
-                else:
-                    if type(command.get('input_version')) is not int or command['input_version'] != parent['version']:
-                        raise CommandError('version_conflict', 'input_version conflicts with current task version')
-                    if any(json.loads(r[0])['status'] != 'running' for r in db.execute('SELECT result FROM agent_turns WHERE task_id=?',(identity,)) if json.loads(r[0])['input_version'] == command['input_version']):
-                        raise CommandError('version_conflict','Parent execution is not running')
+                if type(command.get('input_version')) is not int or command['input_version'] != parent['version']:
+                    raise CommandError('version_conflict', 'input_version conflicts with current task version')
+                if any(json.loads(r[0])['status'] != 'running' for r in db.execute('SELECT result FROM agent_turns WHERE task_id=?',(identity,)) if json.loads(r[0])['input_version'] == command['input_version']):
+                    raise CommandError('version_conflict','Parent execution is not running')
                 child_id = str(uuid.uuid4())
                 result = {'schema_version':1,'operation_id':operation,'entity_id':child_id,'child_id':child_id,
                           'task_id':identity,'session_id':str(uuid.uuid4()),'parent_session_id':parent['session_id'],

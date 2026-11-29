@@ -4,10 +4,10 @@ import pytest
 
 from hostrun.agent_service import AgentService, CommandError
 from hostrun.desktop_bridge import librarian_question_command
-from hostrun.knowledge_cards import KnowledgeCardService
+from library.pedia.knowledge_cards import KnowledgeCardService
 from hostrun.knowledge_themes import KnowledgeThemeService
 from hostrun.librarian import Librarian
-from hostrun.library_materials import MaterialsService
+from library.archive.library_materials import MaterialsService
 
 
 TOKEN = "acceptance"
@@ -78,7 +78,7 @@ def test_agent_hpedia_question_is_confirmed_in_its_own_conversation(tmp_path):
     import queue
 
     from hostrun.desktop_worker import DesktopWorker
-    from hostrun.knowledge_cards import KnowledgeCardService
+    from library.pedia.knowledge_cards import KnowledgeCardService
     from hostrun.librarian import Librarian
 
     token = "desktop"
@@ -113,8 +113,7 @@ def test_legacy_uuid_and_reference_survive_reopening_librarian(tmp_path):
     with sqlite3.connect(tmp_path / "horizon.sqlite3") as db:
         db.execute("UPDATE knowledge_cards SET card_id=?, result=?", (old,json.dumps({**term,"card_id":old})))
         db.execute("UPDATE knowledge_card_operations SET result=replace(result,?,?)", (term["card_id"],old))
-        from hostrun.keeper import KeeperService
-        KeeperService.initialize_database(db)
+        db.execute("CREATE TABLE keeper_proposals(proposal_id TEXT PRIMARY KEY, request TEXT, result TEXT)")
         proposal = {"changes":[{"kind":"card","id":old,"before":{"card_id":old}}]}
         db.execute("INSERT INTO keeper_proposals VALUES('proposal','request',?)", (json.dumps(proposal),))
         db.execute("INSERT INTO library_material_references VALUES('material',?,'hash',NULL)", ("card:"+old+":hash",))

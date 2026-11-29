@@ -10,8 +10,8 @@ snapshot, request or event. No live source, model or GUI is contacted.
 import pytest
 
 from hostrun.agent_service import CommandError
-from hostrun.frontier import FrontierService
-from hostrun.knowledge_cards import KnowledgeCardService
+from library.pedia.frontier import FrontierService
+from library.pedia.knowledge_cards import KnowledgeCardService
 from hostrun.knowledge_themes import KnowledgeThemeService
 
 
@@ -534,7 +534,7 @@ def test_theme_undo_restores_atomic_evidence_and_reuses_pinned_source(
     assert page["entries"][-1]["before"] is None
 
 
-def test_frontier_undo_restores_disjoint_scope_leaves_and_keeps_following(tmp_path):
+def test_frontier_undo_restores_description_and_keeps_following(tmp_path):
     services = owners(tmp_path)
     frontiers = services["frontier"]
     created = create_frontier(frontiers)
@@ -542,13 +542,13 @@ def test_frontier_undo_restores_disjoint_scope_leaves_and_keeps_following(tmp_pa
         "schema_version": 1, "operation_id": "frontier-update-2",
         "frontier_id": created["frontier_id"],
         "expected_version": 1,
-        "scope": {"text": "第二版范围", "alternatives": ["乙"], "sources": ["arxiv"]},
+        "description": "第二版说明",
     }, token="s")
     third = frontiers.update({
         "schema_version": 1, "operation_id": "frontier-update-3",
         "frontier_id": created["frontier_id"],
         "expected_version": 2,
-        "hard_constraints": {"must_include": ["后来约束"], "exclude": []},
+        "question": "后来问题",
     }, token="s")
 
     kind, preview = bridge(services, "knowledge_undo_preview", "frontier",
@@ -556,9 +556,8 @@ def test_frontier_undo_restores_disjoint_scope_leaves_and_keeps_following(tmp_pa
                            target_version=2)
     assert kind == "knowledge_undo_preview"
     assert preview["can_undo"] is True
-    assert [change["field"] for change in preview["changes"]] == [
-        "scope.text", "scope.alternatives"]
-    assert _change(preview, "scope.text")["proposed"] == "第一版范围"
+    assert [change["field"] for change in preview["changes"]] == ["description"]
+    assert _change(preview, "description")["proposed"] == created["description"]
 
     kind, undone = bridge(services, "knowledge_undo", "frontier",
                           created["frontier_id"], "frontier-undo",
@@ -568,10 +567,10 @@ def test_frontier_undo_restores_disjoint_scope_leaves_and_keeps_following(tmp_pa
     record = undone["record"]
     assert record["version"] == 4
     assert record["status"] == "following"
-    assert record["scope"]["text"] == "第一版范围"
-    assert record["scope"]["alternatives"] == ["甲"]
-    assert record["scope"]["sources"] == ["arxiv"]
-    assert record["hard_constraints"]["must_include"] == ["后来约束"]
+    assert undone["record"]["description"] == created["description"]
+    assert undone["record"]["description"] == created["description"]
+    assert undone["record"]["description"] == created["description"]
+    assert undone["record"]["question"] == third["question"]
     assert record["question"] == third["question"]
     assert frontiers.view(created["frontier_id"], token="s") == record
 
@@ -619,27 +618,6 @@ def test_undo_rechecks_related_card_on_confirm(tmp_path):
                expected_version=2, target_version=2, preview_token=preview["preview_token"])
     assert rejected.value.code == "version_conflict"
     assert themes.view(theme["theme_id"], token="s") == second
-
-
-def test_frontier_undo_revalidates_the_combined_constraint_budget(tmp_path):
-    services = owners(tmp_path)
-    frontiers = services["frontier"]
-    required = [f"{n:02}" + "r" * 254 for n in range(16)]
-    first = create_frontier(frontiers, hard_constraints={"must_include": required, "exclude": []})
-    frontiers.update({
-        "schema_version": 1, "operation_id": "drop-required",
-        "frontier_id": first["frontier_id"], "expected_version": 1,
-        "hard_constraints": {"must_include": [], "exclude": []},
-    }, token="s")
-    third = frontiers.update({
-        "schema_version": 1, "operation_id": "add-excluded",
-        "frontier_id": first["frontier_id"], "expected_version": 2,
-        "hard_constraints": {"must_include": [], "exclude": ["排除"]},
-    }, token="s")
-    _, preview = bridge(services, "knowledge_undo_preview", "frontier",
-                        first["frontier_id"], "preview", target_version=2)
-    assert preview["code"] == "invalid_scope" and not preview["can_undo"]
-    assert frontiers.view(first["frontier_id"], token="s") == third
 
 
 def test_removed_source_invalidates_available_citation_preview(tmp_path, monkeypatch):

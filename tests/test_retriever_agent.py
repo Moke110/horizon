@@ -9,23 +9,23 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import pytest
 
 from hostrun import embedded_agent
-from hostrun.agent_scheduling import command
+from automation.agent_scheduling import command
 from hostrun.agent_service import AgentService
 from hostrun.desktop_worker import DesktopWorker
-from hostrun.schedule_runtime import ScheduleRuntime
+from automation.schedule_runtime import ScheduleRuntime
 
 
 ROOT = Path(__file__).resolve().parents[1]
 
 
-@pytest.mark.skipif(not shutil.which("node") or not (ROOT / "agent/dist/main.js").exists(), reason="build Pi first")
+@pytest.mark.skipif(not shutil.which("node") or not (ROOT / "harness/base/dist/main.js").exists(), reason="build Pi first")
 @pytest.mark.parametrize("entry,choice", [
     ("manual", "default"), ("schedule", "default"),
     ("manual", "explicit"), ("schedule", "explicit"), ("manual", "empty"),
     ("manual", "recover"), ("manual", "removed"),
 ])
 def test_retriever_search_uses_selected_sources_and_keeps_provider_failures_local(tmp_path, monkeypatch, entry, choice):
-    from retriever import operations, registry
+    from information_sources import operations, registry
 
     catalog = [
         {"id": "alpha", "name": "Alpha", "trusted": True, "enabled": choice != "empty"},

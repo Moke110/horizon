@@ -4,7 +4,7 @@ import re
 from importlib.metadata import version
 from urllib.parse import parse_qsl, urljoin
 
-from retriever.public_fetch import fetch_public, public_address as validate_https
+from information_sources.public_fetch import fetch_public, public_address as validate_https
 
 MAX_TEXT_BYTES = 2 * 1024 * 1024
 
