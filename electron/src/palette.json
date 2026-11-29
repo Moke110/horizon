@@ -1,0 +1,4 @@
+{
+  "light": {"surface-0":"#FFFCF8","surface-1":"#EEEAE5","text-1":"#545459","text-2":"#24242C","accent":"#26C6DA","danger":"#DF505C"},
+  "dark": {"surface-0":"#282831","surface-1":"#363641","text-1":"#C6C5CE","text-2":"#F7F5F3","accent":"#26C6DA","danger":"#DF505C"}
+}

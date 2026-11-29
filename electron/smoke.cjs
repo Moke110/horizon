@@ -1,4 +1,4 @@
-const {app, dialog} = require('electron');
+const {app, dialog, nativeTheme} = require('electron');
 const fs = require('node:fs');
 const net = require('node:net');
 const path = require('node:path');
@@ -128,10 +128,19 @@ server.listen(0, '127.0.0.1', () => {
   require('./dist/main.cjs');
 });
 
+app.on('browser-window-created', (_, win) => {
+  win.webContents.on('console-message', details => {
+    if (details.level === 'error') fs.appendFileSync(process.env.HORIZON_SMOKE_RESULT+'.log', details.message+'\n');
+  });
+});
 app.on('browser-window-created', (_, win) => win.webContents.once('did-finish-load', async () => {
   try {
     win.webContents.setBackgroundThrottling(false);
-    const result = await win.webContents.executeJavaScript(`(async () => {
+    const expectedAppearance = process.env.HORIZON_SMOKE_INITIAL_APPEARANCE || 'system';
+    if (nativeTheme.themeSource !== expectedAppearance) throw Error('Unexpected initial appearance '+nativeTheme.themeSource);
+    const expectedColor = nativeTheme.shouldUseDarkColors ? '#282831' : '#fffcf8';
+    if (win.getBackgroundColor().toLowerCase() !== expectedColor) throw Error('Unexpected native window background '+win.getBackgroundColor());
+    const result = await win.webContents.executeJavaScript(`(async () => { try {
       const wait = async (get) => {
         for (let i = 0; i < 50; i++) {
           const value = get();
@@ -142,6 +151,32 @@ app.on('browser-window-created', (_, win) => win.webContents.once('did-finish-lo
       };
       const toggle = await wait(() => document.querySelector('button[aria-controls="workspace-navigation"]'));
       const navigation = document.getElementById('workspace-navigation');
+      const sessionSearchButton = navigation.querySelector('button[aria-label="搜索会话"]');
+      sessionSearchButton.click();
+      const sessionSearch = await wait(() => navigation.querySelector('input[aria-label="按会话标题搜索"]'));
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(sessionSearch,'Smoke');
+      sessionSearch.dispatchEvent(new Event('input',{bubbles:true}));
+      navigation.querySelector('button[aria-label="选项"]').click();
+      const appearance = await wait(() => [...document.querySelectorAll('[role="menuitem"]')].find(item => item.textContent === '外观'));
+      appearance.click();
+      const appearancePicker = await wait(() => document.querySelector('select[aria-label="外观模式"]'));
+      await wait(() => appearancePicker.value === ${JSON.stringify(expectedAppearance)});
+      const finalMode = ${JSON.stringify(process.env.HORIZON_SMOKE_FINAL_APPEARANCE || 'system')};
+      for (const mode of ['light', 'dark', 'system', finalMode]) {
+        appearancePicker.value = mode;
+        appearancePicker.dispatchEvent(new Event('change', {bubbles:true}));
+        if (mode !== 'system') {
+          await wait(() => matchMedia('(prefers-color-scheme: '+mode+')').matches);
+          const expected = mode === 'dark' ? 'rgb(40, 40, 49)' : 'rgb(255, 252, 248)';
+          if (getComputedStyle(document.body).backgroundColor !== expected) throw Error('Window and workspace appearance disagree');
+        }
+      }
+      document.querySelector('#appearance-options').hidePopover();
+      await wait(() => document.activeElement === navigation.querySelector('button[aria-label="选项"]'));
+      if (sessionSearch.value !== 'Smoke' || !sessionSearch.isConnected) throw Error('Appearance change lost the current search');
+      sessionSearch.focus();
+      sessionSearch.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}));
+      await wait(() => document.activeElement === sessionSearchButton && !sessionSearch.isConnected);
       const wide = navigation.getBoundingClientRect().width;
       toggle.click();
       await wait(() => navigation.getBoundingClientRect().width < wide);
@@ -421,7 +456,7 @@ app.on('browser-window-created', (_, win) => win.webContents.once('did-finish-lo
       handoff.click();
       await wait(() => page.querySelector('textarea[name="note"]')?.getBoundingClientRect().height > 0);
       if (!main.contains(report)) throw Error('The report launcher did not stay in the main panel');
-      return 'Desktop smoke passed: dictionary input sizing, alias and source editing, related Terms, modal cancellation, Library navigation, question review, caption overlay, HTML snapshot, PDF rendering, report disclosure and form controls, panel resize and close';
+      return 'Desktop smoke passed: appearance choices, native background and workspace palette, dictionary input sizing, alias and source editing, related Terms, modal cancellation, Library navigation, question review, caption overlay, HTML snapshot, PDF rendering, report disclosure and form controls, panel resize and close'; } catch(error) {console.error(String(error)); throw error;}
     })()`);
     const renderer = script => win.webContents.executeJavaScript(script);
     await renderer("document.querySelector('button[aria-label=白板]').click()");

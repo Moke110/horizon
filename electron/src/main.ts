@@ -1,4 +1,5 @@
-import {app,BrowserWindow,dialog,ipcMain,Tray,Menu,nativeImage,shell} from 'electron';
+import {loadAppearance,saveAppearance,windowColors,updateWindow,modes} from './appearance';
+import {app,BrowserWindow,dialog,ipcMain,Tray,Menu,nativeTheme,nativeImage,shell} from 'electron';
 import {join,basename,extname} from 'node:path';
 import {open,writeFile} from 'node:fs/promises';
 import {randomUUID} from 'node:crypto';
@@ -45,6 +46,15 @@ function optionsItems(): Electron.MenuItemConstructorOptions[] {
 }
 ipcMain.on('command',async(event,value)=>{
  if(event.sender!==win.webContents||event.senderFrame!==win.webContents.mainFrame||value?.action==='materials_pdf_register'||value?.action==='source_register_file'||value?.action==='source_restore_file'||value?.action==='materials_pending_resolve'&&value?.decision==='supplement')return;
+ if(value?.action==='appearance_get') {send({kind:'appearance',data:nativeTheme.themeSource});return;}
+ if(value?.action==='appearance_set'){
+   if(modes.includes(value.mode)){
+     try {saveAppearance(value.mode);updateWindow(win);}
+     catch {send({kind:'notice',data:'无法保存外观设置。'});}
+     send({kind:'appearance',data:nativeTheme.themeSource});
+   }
+   return;
+ }
  if(value?.action==='choose_archive_source'||value?.action==='choose_archive_restore'){
   const selected=await dialog.showOpenDialog(win,{properties:['openFile'],filters:[{name:'源文档',extensions:Object.keys(documentTypes)}]});
   if(selected.canceled)return;
@@ -99,12 +109,13 @@ ipcMain.on('command',async(event,value)=>{
   }catch{send({kind:'notice',data:'请选择可读取且不超过 10 MiB 的 PDF 文件。'});return;}
  }
  bridge.write(JSON.stringify(value)+'\n');});
-app.whenReady().then(()=>{serveReader();win=new BrowserWindow({
+app.whenReady().then(()=>{loadAppearance();const colors=windowColors();serveReader();win=new BrowserWindow({
   ...(process.platform === 'win32' ? {
     titleBarStyle: 'hidden' as const,
-    titleBarOverlay: {color: '#1d1d20', symbolColor: '#e8e8eb', height: 44},
+    titleBarOverlay: {color: colors.caption, symbolColor: colors.symbol, height: 44},
   } : {}),
-  width:1440,height:940,minWidth:900,minHeight:620,backgroundColor:'#141416',title:'Horizon',autoHideMenuBar:true,webPreferences:{preload:join(__dirname,'preload.cjs'),contextIsolation:true,nodeIntegration:false,sandbox:true}});
+  width:1440,height:940,minWidth:900,minHeight:620,backgroundColor:colors.backgroundColor,title:'Horizon',autoHideMenuBar:true,webPreferences:{preload:join(__dirname,'preload.cjs'),contextIsolation:true,nodeIntegration:false,sandbox:true}});
+nativeTheme.on('updated',()=>updateWindow(win));
 tray=new Tray(nativeImage.createFromBitmap(Buffer.from(Array.from({length:16*16},()=>[200,135,105,255]).flat()),{width:16,height:16}));tray.setToolTip('Horizon');tray.setContextMenu(Menu.buildFromTemplate([{label:'打开 Horizon',click:showWindow},{type:'separator'},...optionsItems()]));tray.on('double-click',()=>{win.show();win.focus();});
 let minimizedAt:number|null=null;
 win.on('minimize',()=>{minimizedAt??=Date.now();});

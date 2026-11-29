@@ -127,6 +127,13 @@ const openSettings=()=>{setProvider(state.provider||state.providers[0]?.id||'dee
 useEffect(()=>window.horizon.subscribe(event=>{
   if(event.kind==='open_settings') openSettings();
 }),[state.provider,state.providers]);
+const [appearance,setAppearance]=useState('system');
+const appearanceMenu=useRef<HTMLDivElement>(null);
+useEffect(()=>{
+  const unsubscribe=window.horizon.subscribe(event=>{if(event.kind==='appearance')setAppearance(event.data);});
+  window.horizon.send({action:'appearance_get'});
+  return unsubscribe;
+},[]);
 const optionsMenu = useRef<HTMLDivElement>(null);
 function chooseOption(action: () => void) {
   optionsMenu.current?.hidePopover();
@@ -172,17 +179,17 @@ const navigation:[string,React.ReactNode,string][]=[
 ];
 return <div className={'shell'+(navCollapsed?' navigation-collapsed':'')}>
   <div className="window-bar">
-    <button className="navigation-toggle" aria-controls="workspace-navigation" aria-expanded={!navCollapsed}
-      aria-label={navCollapsed?'展开导航':'折叠导航'} onClick={()=>setNavCollapsed(value=>!value)}></button>
+    <Button className="navigation-toggle" aria-controls="workspace-navigation" aria-expanded={!navCollapsed}
+      aria-label={navCollapsed?'展开导航':'折叠导航'} onClick={()=>setNavCollapsed(value=>!value)}></Button>
   </div>
   <aside id="workspace-navigation">
     <div className="brand"><span className="mark">◈</span><span className="nav-label">horizon</span><small>RESEARCH</small></div>
-    <button className="new" aria-label="新会话" title="新会话" disabled={state.busy} onClick={()=>{send({action:'new',operation_id:crypto.randomUUID()});navigate('chat');}}>⊕ <span className="nav-label">新会话</span></button>
+    <Button variant="primary" className="new" aria-label="新会话" title="新会话" disabled={state.busy} onClick={()=>{send({action:'new',operation_id:crypto.randomUUID()});navigate('chat');}}>⊕ <span className="nav-label">新会话</span></Button>
     <nav className="nav" aria-label="工作区">
-      {navigation.map(([id,icon,label])=><button key={id} title={label} aria-label={label}
+      {navigation.map(([id,icon,label])=><Button key={id} title={label} aria-label={label}
         aria-current={tab===id||undefined} onClick={()=>navigate(id)}>
         <span aria-hidden="true">{icon}</span><span className="nav-label">{label}</span>
-      </button>)}
+      </Button>)}
     </nav>
     <div className="section">会话
       <Button type="button" ref={sessionSearchButton} aria-label="搜索会话" aria-pressed={sessionSearchOpen}
@@ -191,15 +198,15 @@ return <div className={'shell'+(navCollapsed?' navigation-collapsed':'')}>
       </Button></div>
     {sessionSearchOpen&&!navCollapsed&&<TextInput className="session-search" autoFocus type="search" aria-label="按会话标题搜索" placeholder="搜索会话标题" value={sessionQuery} onChange={e=>setSessionQuery(e.target.value)}
       onKeyDown={e=>{if(e.key==='Escape'){e.preventDefault();setSessionSearchOpen(false);setSessionQuery('');sessionSearchButton.current?.focus();}}}/>}
-    <div className="sessions">{matchingSessions.length===0&&<p role="status">没有匹配的会话</p>}{matchingSessions.map(({chat:c,index:i})=><button disabled={state.busy} key={c.task_id} aria-label={c.title}
+    <div className="sessions">{matchingSessions.length===0&&<p role="status">没有匹配的会话</p>}{matchingSessions.map(({chat:c,index:i})=><Button disabled={state.busy} key={c.task_id} aria-label={c.title}
       aria-current={conversationOpen && i===state.current || undefined} title={c.title}
       className={conversationOpen && i===state.current?'selected':''}
       onClick={()=>{send({action:'select',task_id:c.task_id});navigate('chat');}}>
       <span className="session-icon" aria-hidden="true">◌</span><span className="nav-label">{c.title}</span>
-    </button>)}</div>
-    <button className="settings" aria-label="选项" title="选项" aria-haspopup="menu" popoverTarget="horizon-options">
+    </Button>)}</div>
+    <Button className="settings" aria-label="选项" title="选项" aria-haspopup="menu" popoverTarget="horizon-options">
       <span>⚙ <span className="nav-label">选项</span></span>
-    </button>
+    </Button>
 <div id="horizon-options" popover="auto" ref={optionsMenu} role="menu" aria-label="选项"
   onToggle={event=>{
     if(event.newState==='open') event.currentTarget.querySelector('button')?.focus();
@@ -212,12 +219,18 @@ return <div className={'shell'+(navCollapsed?' navigation-collapsed':'')}>
       items[(index+(event.key==='ArrowDown'?1:-1)+items.length)%items.length].focus();
     }
   }}>
+  <button role="menuitem" onClick={()=>chooseOption(()=>appearanceMenu.current?.showPopover())}>外观</button>
   <button role="menuitem" onClick={()=>chooseOption(openSettings)}>模型设置</button>
   <button role="menuitem" onClick={()=>chooseOption(()=>navigate('feishu'))}>飞书适配器</button>
   <button role="menuitem" onClick={()=>chooseOption(()=>navigate('test-cleanup'))}>清理测试内容</button>
   <button role="menuitem" onClick={()=>chooseOption(()=>send({action:'export_diagnostics'}))}>导出诊断</button>
   <button role="menuitem" onClick={()=>chooseOption(()=>send({action:'exit'}))}>退出Horizon</button>
-</div></aside><div className="workzone" ref={workzone}><main>{conversationOpen && <><header><strong>{chat?.title||'新会话'}</strong></header><div className="tabs"><button className={tab==='chat'?'active':''} onClick={()=>navigate('chat')}>对话</button><button className={tab==='trace'?'active':''} onClick={()=>navigate('trace')}>轨迹</button></div></>}{notice&&<div className="notice" role="alert">{notice}<button onClick={()=>setNotice('')}>×</button></div>}
+</div><div id="appearance-options" popover="auto" ref={appearanceMenu} onToggle={event=>{
+  if(event.newState==='open') event.currentTarget.querySelector('select')?.focus();
+  else document.querySelector<HTMLButtonElement>('button.settings')?.focus();
+}}><label>外观模式 <select aria-label="外观模式" value={appearance} onChange={e=>send({action:'appearance_set',mode:e.target.value})}>
+  <option value="system">跟随系统</option><option value="light">浅色</option><option value="dark">深色</option>
+</select></label></div></aside><div className="workzone" ref={workzone}><main>{conversationOpen && <><header><strong>{chat?.title||'新会话'}</strong></header><div className="tabs"><button className={tab==='chat'?'active':''} onClick={()=>navigate('chat')}>对话</button><button className={tab==='trace'?'active':''} onClick={()=>navigate('trace')}>轨迹</button></div></>}{notice&&<div className="notice" role="alert">{notice}<button onClick={()=>setNotice('')}>×</button></div>}
 {state.migration_reviews?.map(review=><MigrationReviewCard key={review.id} review={review} decide={target=>send({action:'hpedia_migration_decide',review_id:review.id,target})}/>)}
 {state.gui_term_confirmations?.map(card=><TermConfirmationCard key={card.operation_id} card={card} terms={state.cards||[]} sources={state.archive_sources||[]}
   decide={choice=>send({action:card.entity==='question'?'question_confirm':card.entity==='source'?'source_confirm':card.entity==='frontier'?'frontier_confirm':card.entity==='progress'?'progress_confirm':card.entity==='test_cleanup'?'test_cleanup_confirm':'card_confirm',operation_id:card.operation_id,choice})}/>)}

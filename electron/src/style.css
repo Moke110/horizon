@@ -103,9 +103,9 @@ select{font:inherit;background:#202024;color:#eee;border:1px solid #44444d;borde
 
 /* Session selection and message composition in the main window. */
 .shell {
-  --control-edge: #565963;
-  --control-surface: #28292f;
-  --control-focus: #9ab5ff;
+  --control-edge: color-mix(in srgb,var(--surface-1),var(--text-2) 38%);
+  --control-surface: var(--surface-1);
+  --control-focus: var(--accent);
 }
 .shell > aside { min-height: 0; overflow-y: auto; }
 .shell > aside .sessions { flex: 1 0 5rem; }
@@ -127,8 +127,8 @@ select{font:inherit;background:#202024;color:#eee;border:1px solid #44444d;borde
 .shell > main > header button:enabled:hover,
 .suggestions button:enabled:hover,
 .compose-footer button:not(.send):enabled:hover {
-  background: #393c46;
-  border-color: #8991a3;
+  background: var(--hover);
+  border-color: var(--control-edge);
 }
 .shell > aside button:focus-visible,
 .shell > main > header button:focus-visible,
@@ -176,7 +176,7 @@ select{font:inherit;background:#202024;color:#eee;border:1px solid #44444d;borde
 .shell > aside .nav button[aria-current="true"],
 .shell > aside :is(.nav, .sessions) button:enabled:hover,
 .compose-footer button:not(.send):enabled:hover {
-  background: #393c46;
+  background: var(--hover);
   border-color: transparent;
 }
 .compose-wrap .composer:has(textarea:focus-visible) {
@@ -208,7 +208,7 @@ select{font:inherit;background:#202024;color:#eee;border:1px solid #44444d;borde
   border: 0;
   border-radius: 6px;
 }
-#horizon-options button:hover { background: #393c46; }
+#horizon-options button:hover { background: var(--hover); }
 
 .window-bar {
   grid-column: 1 / -1;
@@ -638,3 +638,32 @@ button[popovertarget]::after { margin-inline-start: 8px; }
 .entry-validity { flex: 0 0 8px; height: 8px; border-radius: 50%; background: #62c387; }
 .entry-validity[data-validity="questionable"] { background: #e8be4c; }
 .module-card-container .module-card-list button[data-result][data-tracked="true"] { border-color: #e8be4c; }
+:root {
+  color-scheme: light dark;
+  --hover:color-mix(in srgb,var(--surface-1),var(--text-2) 8%);
+  --pressed:color-mix(in srgb,var(--surface-1),var(--text-2) 16%);
+}
+body, .shell main {background:var(--surface-0);color:var(--text-1)}
+.shell {--sidebar-background:var(--surface-1)}
+.shell aside,.shell .window-bar,#horizon-options,#appearance-options {background:var(--surface-1);color:var(--text-2)}
+#appearance-options {padding:16px;border:1px solid var(--text-1);border-radius:8px}
+.shell aside button {color:var(--text-2);min-height:36px}
+.shell aside button:hover {background:var(--hover)}
+.shell aside button:active,.shell aside button.selected {background:var(--pressed)}
+.shell aside input,.shell aside select {background:var(--surface-0);color:var(--text-2)}
+.shell :is(button,input,select,textarea):focus-visible {outline:2px solid var(--accent);outline-offset:1px;box-shadow:0 0 0 1px #24242c}
+
+.shell button.gui-button-primary,.shell .new {background:var(--accent);color:#24242c;border-color:var(--accent)}
+.shell button.gui-button-primary:hover:enabled {background:color-mix(in srgb,var(--accent),white 12%)}
+.shell button.gui-button-primary:active:enabled {background:color-mix(in srgb,var(--accent),black 12%)}
+.shell button.gui-button-primary:disabled {background:var(--surface-1);color:var(--text-1);opacity:.65}
+.shell .nav button[aria-current],#horizon-options button:hover {background:var(--pressed)}
+.shell aside :is(.section,.workspace,.brand small) {color:var(--text-1)}
+.shell :is(button.gui-button, input, select, textarea):focus-visible {outline:2px solid var(--accent);outline-offset:1px;box-shadow:0 0 0 1px #24242c}
+
+.shell .mark {color:var(--accent)}
+.shell > aside :is(.nav,.sessions) button[aria-current=true] {background:var(--pressed);border-color:var(--control-edge)}
+.shell > aside button.gui-button:enabled:active {background:var(--pressed)}
+.shell > aside button.gui-button-primary:enabled:hover {background:color-mix(in srgb,var(--accent),white 12%)}
+.shell :is(.notice,.knowledge-history-warning) {color:var(--text-1);background:var(--surface-1)}
+.shell :is(.notice,.knowledge-history-warning)::before {content:"⚠ ";color:var(--danger)}
