@@ -993,8 +993,8 @@ def _serve(resolved, executable, managed):
                         if cancel:cancel.set()
                     elif action in ('retriever_sources', 'retriever_configure', 'retriever_toggle',
                                     'retriever_test', 'retriever_refresh', 'retriever_tavily_budget', 'retriever_trust'):
-                        from retriever.connection import refresh_sources, test_connection
-                        from retriever.registry import (
+                        from information_sources.connection import refresh_sources, test_connection
+                        from information_sources.registry import (
                             configure_source, discover_sources, invalidate_connection, list_sources, toggle_source, trust_source,
                         )
                         source = cmd.get('source')
@@ -1009,7 +1009,7 @@ def _serve(resolved, executable, managed):
                             elif action == 'retriever_toggle':
                                 toggle_source(service.home, source, cmd.get('enabled'))
                             elif action == 'retriever_tavily_budget':
-                                from retriever.registry import configure_tavily_budget
+                                from information_sources.registry import configure_tavily_budget
                                 configure_tavily_budget(service.home,
                                     cmd.get('paygo_disabled'), cmd.get('monthly_limit'),
                                 )

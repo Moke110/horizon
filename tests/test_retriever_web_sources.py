@@ -6,7 +6,7 @@ from urllib.request import OpenerDirector
 
 import pytest
 
-from retriever.registry import configure_source, list_sources, search_source, set_connection
+from information_sources.registry import configure_source, list_sources, search_source, set_connection
 
 
 QUERY = "SQLite write ahead logging"
@@ -85,7 +85,7 @@ def test_tavily_uses_existing_free_budget_provider(tmp_path, monkeypatch):
         assert payload["query"] == QUERY and payload["search_depth"] == "basic"
         return {"results": [{"url": URL, "title": TITLE}], "usage": {"credits": 1}}
 
-    monkeypatch.setattr("retriever.tavily_provider.TavilyProvider._request", request)
+    monkeypatch.setattr("information_sources.tavily_provider.TavilyProvider._request", request)
     result = search_source(tmp_path, "tavily", QUERY)
     assert requests == ["usage", "search"]
     assert result["source"] == "tavily"
@@ -117,7 +117,7 @@ def test_serpapi_reports_actual_provider_and_engine_results(tmp_path, monkeypatc
 def test_retired_searxng_is_hidden_without_deleting_historical_configuration(tmp_path):
     from common import read_json, write_json
     from hostrun.embedded_agent import load_source_configuration, save_source_key
-    from retriever.registry import discover_sources
+    from information_sources.registry import discover_sources
 
     previous_url = "http://127.0.0.1:8123"
     save_source_key(tmp_path, "searxng", previous_url)

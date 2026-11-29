@@ -5,7 +5,7 @@ from urllib.parse import parse_qs, urlsplit
 
 import pytest
 
-from retriever.registry import configure_source, list_sources, search_source
+from information_sources.registry import configure_source, list_sources, search_source
 
 
 class Response(BytesIO):

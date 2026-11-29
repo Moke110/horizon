@@ -2,8 +2,8 @@ from io import BytesIO
 import json
 from urllib.parse import parse_qs, urlsplit
 
-from retriever.doi_providers import OpenAlexProvider
-from retriever.registry import configure_source, list_sources, search_source, set_connection, toggle_source
+from information_sources.doi_providers import OpenAlexProvider
+from information_sources.registry import configure_source, list_sources, search_source, set_connection, toggle_source
 
 
 def test_openalex_discovery_exposes_configuration_without_credentials(tmp_path, monkeypatch):
@@ -72,8 +72,8 @@ def test_registered_adapter_returns_openalex_provenance_without_credentials(tmp_
 
 def test_refresh_tracks_new_sources_and_probes_disabled_and_failed_cards(tmp_path, monkeypatch):
     from types import SimpleNamespace
-    from retriever import registry
-    from retriever.connection import refresh_sources
+    from information_sources import registry
+    from information_sources.connection import refresh_sources
 
     definitions = tmp_path / "sources"
     home = tmp_path / "profile"
