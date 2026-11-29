@@ -9,6 +9,7 @@ type Source = {
   key_label:string|null;
   monthly_limit?:number|null;
   enabled:boolean;
+  trusted:boolean;
   connection:string;
 };
 
@@ -38,7 +39,7 @@ function TavilyBudget({limit,disabled,send}:{
   </form>;
 }
 
-export function RetrieverPanel({send,onOpenHistory}:{send:typeof window.horizon.send;onOpenHistory:()=>void}) {
+export function RetrieverPanel({send}:{send:typeof window.horizon.send}) {
   const [sources,setSources]=useState<Source[]>([]);
   const [error,setError]=useState('');
   const [testing,setTesting]=useState<string|null>(null);
@@ -68,7 +69,6 @@ export function RetrieverPanel({send,onOpenHistory}:{send:typeof window.horizon.
   },[send]);
   return <section ref={panel} aria-label="检索器" aria-busy={!!testing}>
     <h2>检索器</h2>
-    <button type="button" onClick={onOpenHistory}>检索历史</button>
     <button type="button" disabled={!!testing} onClick={()=>{
       setTesting('all');
       send({action:'retriever_refresh'});
@@ -98,6 +98,8 @@ export function RetrieverPanel({send,onOpenHistory}:{send:typeof window.horizon.
       </form>}
       {source.id==='tavily'&&source.configuration==='saved'&&
         <TavilyBudget key={source.monthly_limit??'unset'} limit={source.monthly_limit} disabled={!!testing} send={send}/>}
+      <label><input type="checkbox" checked={source.trusted} disabled={!!testing}
+        onChange={event=>send({action:'retriever_trust',source:source.id,trusted:event.target.checked})}/>允许 Retriever 运行此信息源</label>
       <label><input type="checkbox" checked={source.enabled} disabled={!!testing}
         onChange={event=>send({action:'retriever_toggle',source:source.id,enabled:event.target.checked})}/>启用</label>
       <button type="button" disabled={!!testing} onClick={()=>{

@@ -1,4 +1,4 @@
-# Desktop bridge, Agent tasks, Voyager retrieval, local knowledge and Keeper decisions
+# Desktop bridge, Agent tasks, trusted source retrieval, local knowledge and Keeper decisions
 
 | File | Responsibility |
 |---|---|
@@ -12,6 +12,7 @@
 | [archive_reports.py](archive_reports.py) | Cache Newsroom drafts and register immutable reports and their HTML originals. |
 | [archive_sources.py](archive_sources.py) | Library source records and references to Archive documents or existing material records. |
 | [archive_index.py](archive_index.py) | The archive index: a code-directory ledger of the material files. |
+| [article_work.py](article_work.py) | Bind Editor selections and Writer drafts to assigned source materials. |
 | [audit.py](audit.py) | Existing-data audit: compare the cloud libraries with the migration baseline. |
 | [base.py](base.py) | Config, Base-client factory and executable resolution for host runs. |
 | [cleanup.py](cleanup.py) | Preparation of isolated test instances; existing installations are never adopted. |
@@ -85,29 +86,20 @@
 | [pi_session.py](pi_session.py) | Bounded pipe guardian for one managed Pi session; EOF releases all handles. |
 | [release.py](release.py) | Release identity, the release index and artifact checks (spec #92, ticket #98). |
 | [runtime_inventory.py](runtime_inventory.py) | Deterministic inventory of the runtime bytes and dependency metadata shipped. |
+| [role_communication.py](role_communication.py) | Validate role assignments, typed deliveries and bound contexts. |
 | [schedule_runtime.py](schedule_runtime.py) | Desktop scheduler runtime. Persistent claims own task identity; workers own processes. |
 | [update_kb.py](update_kb.py) | ``/horizon-update-kb`` read side: copy, shard, read and report (ADR 0009 §8). |
 | [update_kb_review.py](update_kb_review.py) | ``/horizon-update-kb`` review side: one key per candidate, then write (ADR 0009 §8). |
-| [voyager_child.py](voyager_child.py) | The read-only evidence supplied to a Voyager child session. |
-| [voyager_doi_sources.py](voyager_doi_sources.py) | Voyager discovery of DOI records. |
-| [voyager_fulltext.py](voyager_fulltext.py) | Resolve and snapshot open academic full texts for reserved Voyager candidates. |
-| [voyager_late_fulltext.py](voyager_late_fulltext.py) | Coverage-neutral follow-up work for a scheduled task's late full text. |
-| [voyager_material_lifecycle.py](voyager_material_lifecycle.py) | Archive, immutable citation bindings and exact-snapshot reclamation. |
-| [voyager_materials.py](voyager_materials.py) | Offline user-input materials and immutable, content-addressed text snapshots. |
-| [voyager_pending.py](voyager_pending.py) | Resolve academic material waiting for a full text. |
-| [voyager_relevance.py](voyager_relevance.py) | Explain Voyager selection from retrieved metadata and explicit scope terms. |
-| [voyager_service.py](voyager_service.py) | Voyager-owned explicit scopes, retrieval budgets and durable public results. |
-| [voyager_sources.py](voyager_sources.py) | Bounded academic discovery providers for the Voyager public service. |
-| [voyager_subscriptions.py](voyager_subscriptions.py) | Persistent Voyager feed and bounded section subscriptions. |
-| [voyager_tavily.py](voyager_tavily.py) | Free-plan-only Tavily discovery with durable precharged credits. |
-| [voyager_web.py](voyager_web.py) | Public web page acquisition and immutable, paragraph-addressable extraction. |
-| [voyager_web_renderer.py](voyager_web_renderer.py) | Package-only Chromium execution for public dynamic document capture. |
 | [windows_cleanup.py](windows_cleanup.py) | Delete through pinned Windows handles, never a re-resolved pathname. |
 | [windows_process_cleanup.py](windows_process_cleanup.py) | Exact Windows process handles for stopping an enrolled desktop owner. |
 | [windows_protection.py](windows_protection.py) | Current-user Windows DPAPI integrity protection; never enables machine scope. |
 | [windows_shortcut.py](windows_shortcut.py) | Serialize a native ShellLink to memory without creating a pathname. |
 | [workspace.py](workspace.py) | Installation workspace: code, data root, private uv/Python and the run skill. |
+| [report_reconciliation.py](report_reconciliation.py) | Compare an assigned published report with encyclopedia questions and frontiers. |
+| [report_review.py](report_review.py) | Validate Reviewer findings and bind publication to the reviewed original. |
+| [task_cache.py](task_cache.py) | Store and page temporary artifacts shared by Horizon roles. |
+| [writer_reference.py](writer_reference.py) | Copy, list and read independent writing examples. |
 
 ## Verification
 
-For Voyager, follow [VoyagerService](voyager_service.py) and run its public behavior tests from the checkout root with `python -X utf8 -m pytest tests/test_voyager_service.py` and a per-run temporary directory under `tmp/`.
+Verify the desktop owner, library and Retriever at their public seams with the relevant tests under `tests/`.

@@ -2,7 +2,7 @@
 
 A Knowledge Card is the Explorer's manually maintained unit of concept, method
 or knowledge point. It lives in the stable data home (the same
-``horizon.sqlite3`` as Voyager, Frontier and AgentService). K2 supports manual
+``horizon.sqlite3`` as Frontier and AgentService). K2 supports manual
 creation, editing and archiving with an ``expected_version`` guard.
 
 Known state is not inferred from reading, retrieval or ratings. Only a card
@@ -13,7 +13,7 @@ stored with ``provenance: user_statement`` and ``source_pending: true``; callers
 cannot relabel it as externally supported. ``questionable`` is a separate
 explicit flag and never turns an unsourced statement into an external fact.
 
-``query`` is the read-only public seam for Voyager and the Editor: it returns
+``query`` is the read-only public seam for read-only consumers: it returns
 full committed cards with their versions so a caller can pin what it read.
 """
 
@@ -30,7 +30,7 @@ from hostrun.library_tags import new_test_tags, visible_tags
 from hostrun.convergence import attributes, compatibility_state, current as current_convergence, validate as validate_convergence
 from hostrun.knowledge_history import set_path, validate_reason
 from hostrun.managed_database import database_connection
-from hostrun.voyager_materials import MaterialsService
+from hostrun.library_materials import MaterialsService
 
 # Bounded budgets keep a card editable in the desktop form and printable in a
 # list without turning the knowledge base into a document store.
@@ -144,7 +144,7 @@ class KnowledgeCardService:
 
     @staticmethod
     def initialize_database(db):
-        # Keep executescript() out of the transaction path: Frontier/Voyager may
+        # Keep executescript() out of the transaction path: Frontier may
         # resolve knowledge inside their own BEGIN IMMEDIATE.
         db.execute("CREATE TABLE IF NOT EXISTS knowledge_cards(card_id TEXT PRIMARY KEY,result TEXT NOT NULL)")
         db.execute("CREATE TABLE IF NOT EXISTS knowledge_card_operations(operation_id TEXT PRIMARY KEY,request TEXT NOT NULL,result TEXT NOT NULL)")
@@ -461,7 +461,7 @@ class KnowledgeCardService:
         return [self._summary(self._project_sources(card, removed)) for card in cards]
 
     def query(self, *, token, card_ids=None, include_archived=False):
-        """Read committed cards for Voyager and the Editor, carrying versions.
+        """Read committed cards for read-only consumers, carrying versions.
 
         ``card_ids`` pins an exact set of cards (unknown ids raise ``not_found``);
         omitting it returns every committed card. Archived cards are mixed in

@@ -84,6 +84,8 @@ def test_cleanup_revalidates_new_archive_report_coverage(tmp_path):
         token=TOKEN, origin=AGENT)
     source, = librarian.decide("doc", "confirm", token=TOKEN, origin=AGENT)["results"]
     assert librarian.request_test_cleanup("clean", token=TOKEN, origin=GUI)["status"] == "pending"
+    from reviewed_draft import review_draft
+    review_draft(tmp_path, "<p>Genuine report</p>", [source["source_id"]])
     draft = librarian.stage_report("<p>Genuine report</p>", token=TOKEN, origin=AGENT)
     librarian.request_report("create", {"operation_id": "report", "title": "Genuine report",
         "summary": "Evidence", "draft_id": draft["draft_id"], "covered_docs": [source["source_id"]]},

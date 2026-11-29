@@ -9,7 +9,7 @@ import sys
 import tempfile
 import shutil
 
-from hostrun.voyager_web_renderer import chromium_descriptor, file_sha256
+from hostrun.library_web_renderer import chromium_descriptor, file_sha256
 
 
 def prepare(destination):

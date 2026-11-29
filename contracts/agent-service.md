@@ -54,11 +54,10 @@ The authenticated desktop bridge queries provider model catalogs in the backend.
 
 ### Child sessions
 
-`start_child` accepts schema_version, operation_id, parent task_id, input_version, bounded input_text and a whitelisted role (`development_reader`, `development_summarizer`, or `voyager`). `finish_child` requires the child expected_version and commits status succeeded/failed, result and error under a new operation_id. Child identity, parent session, role, input version and stable agent-child:<child_id> artifact reference remain in the Agent-owned SQLite ledger. `list_children(task_id)` returns only that task's committed children. Operation replay never replaces successful sibling results.
+`start_child` accepts schema_version, operation_id, parent task_id, input_version, bounded input_text and a whitelisted role from the role manifest or a bounded development role. `finish_child` requires the child expected_version and commits status succeeded/failed, result and error under a new operation_id. Child identity, parent session, role, input version and stable agent-child:<child_id> artifact reference remain in the Agent-owned SQLite ledger. `list_children(task_id)` returns only that task's committed children. Operation replay never replaces successful sibling results.
 
 The primary Pi delegate tool sends a structured request to its trusted Python owner; the owner invokes these public commands and starts an independent Pi session. Children cannot delegate or access generic business CLI, write tools, credentials, databases or sibling transcripts. Development roles expose development-only read tools. Child JSONL is model context, not business completion evidence. Full cancellation/lifecycle acceptance remains in #133.
 
-For `delegate(role=voyager)`, `input` is the retrieval UUID. The Python owner resolves an explicit temporary retrieval, or a retrieval whose persisted scope snapshot is a committed Frontier, bound to the same task after its retrieval segment ends. A Frontier-bound child accepts only the same task's authenticated committed scope; the legacy explicit temporary scope remains available alongside it. The owner passes bounded candidate metadata, captured material/snapshot identifiers and anchor locators, coverage gaps and limitation fields to the independent child over private standard input. The child exposes only `voyager_context`. The committed artifact carries the owner-supplied evidence projection alongside model analysis. The material reader is the entry point for source text and claim verification.
 
 Delegation operation identities are scoped by parent task, committed input version and provider tool-call identity. Repeating a call in one turn returns its existing child result; reusing a provider call identifier in a later turn creates a separate child.
 
@@ -84,3 +83,41 @@ or recovery-required work with `unfinished_turn`; the user must continue or aban
 that turn first. Resume rejects a turn when its task history has advanced or a
 later/concurrent turn exists. Receipt replay still precedes these guards. Abandon
 retains successful child artifacts and permits a new turn.
+
+## Business role assignments
+
+The role and type manifest is shared between the desktop owner and the embedded Pi communication tools. A main session may dispatch multiple assignments with the same prompt. Each persisted parent tool-call identity owns a separate child session and receipt. The desktop owner may return completed receipts out of order within the configured child capacity.
+
+An assignment carries a prompt, ordered typed instances, and optional required return types. The receiving role validates the instances against its declared types. A child submits typed results through its delivery tool. Successful completion requires the declared return types. The parent can select an original value by inbox index and path when forming another assignment. The receiving tool checks the selected value against its destination type.
+
+See the [role manifest](../skills/horizon-run/communication.json) and [communication tool guide](../skills/horizon-run/references/communication.md).
+
+## Role-bound business tools
+
+The desktop owner binds each tool request to the role of the session it launched. A role field supplied in a tool payload cannot grant access. All declared business roles can inspect the library, the tracked encyclopedia view, source catalog and scheduled tasks. Library changes require the Librarian role and pass through the target module's validation and confirmation rules.
+
+Task artifacts use `cache:` references. A role can store content, page through an artifact and share the reference. Clearing the cache expires task artifacts and staging data. Archive originals and report registrations remain available. The Librarian can register a source directly from its cache reference.
+
+### Information sources
+
+The desktop owner binds `retriever_operation` to the caller's role. Every role may list source IDs, display names, trust and enabled settings. Explorer sets adapter trust and credentials in the Retriever panel. Main may set a trusted source's enabled state. Retriever may probe or search a trusted, registered adapter by ID. Probing from a role leaves the enabled state unchanged.
+
+A search accepts up to five queries. Outcomes retain query order and associate each candidate with its title and URL. A downloaded original includes a temporary `cache_ref`. An unavailable original yields `download_failed`, an empty result yields `not_found`, and a failed adapter yields `search_failed`. Other queries and candidates can still succeed.
+
+### Writing references
+
+The Librarian's `writer_reference(add_example)` operation takes a title and a task `cache_ref`. Registration copies the bytes and media type into durable library storage. Repeating a successful registration with its original operation ID returns the same example, including after cache cleanup. The public reference identifies only this copy.
+
+All business roles can list examples alongside writing preferences and page through an example with `open_example`. Text uses character offsets and binary content uses byte offsets. Report coverage accepts Archive source IDs only.
+
+## Assigned report comparison
+
+A `report-reconciliation-request` binds a Librarian child to one published Archive report. Its context exposes the verified report original and a read-only snapshot of Hpedia questions and frontiers, paged independently. The owner rejects other business calls for that child. Its `report-reconciliation` return must identify the assigned report. Each match contains the candidate kind and ID, a quotation found in the report's visible text and an answer or progress finding. An empty match set carries the explicit outcome `no_match`. Unavailable report originals fail the assignment. Publication and import do not launch a comparison.
+
+## Article selection and drafting
+
+A `material-list` assigned to Editor binds the available source IDs and cache references. Each `article-selection` includes a distinct topic and an ordered list of materials with selection reasons and summaries. The same original may appear in different articles. Writer receives one complete selection and can open its originals, examples, preferences and named published references. PDF originals support indexed page text reads.
+
+The Writer stages HTML in TaskCache with indices identifying the source materials actually used. The resulting `article-draft` contains its topic, cache reference and covered material references in the recorded order. Examples and earlier reports used for style do not enter coverage. The alternate `evidence-gap` return sends a question to the main agent. A writer assignment has no delegation tool. Drafting and material readiness are scoped to the individual article.
+
+A successful Reviewer assignment for an article draft records its immutable HTML digest and ordered material identities in the same transaction as the child result. New report registration and corrections require matching review evidence. Archive IDs match by identity and cache materials by the digest of their registered original. Importing an existing report retains the original identity and digest without this prerequisite.

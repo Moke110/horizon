@@ -297,3 +297,88 @@ def test_manual_resume_keeps_completed_child_and_retries_failed_child(tmp_path):
     assert latest[1]['child_id']==children[1]['child_id'] and latest[1]['status']=='running'
     assert latest[1]['version']>children[1]['version']
     assert resumed['turn_id']==turn['turn_id'] and len(service.list_tasks(token='s')[0]['messages'])==1
+
+def test_retriever_assignments_with_same_prompt_keep_distinct_results(tmp_path):
+    service = AgentService(tmp_path, token='s')
+    parent = service.create_task({'schema_version': 1, 'operation_id': 'p', 'title': 'parent'}, token='s')
+    assignment = {'schema_version': 1, 'task_id': parent['task_id'], 'role': 'char-retriever',
+                  'input_text': 'same search', 'input_version': 1}
+    children = [service.start_child({**assignment, 'operation_id': key}, token='s') for key in ('a', 'b')]
+    for child in reversed(children):
+        label = child['start_operation_id']
+        service.finish_child({'schema_version': 1, 'operation_id': 'finish-' + label,
+                              'expected_version': 1, 'child_id': child['child_id'], 'status': 'succeeded',
+                              'result': label}, token='s')
+    assert {row['start_operation_id']: row['result'] for row in service.list_children(
+        parent['task_id'], token='s')} == {'a': 'a', 'b': 'b'}
+
+def test_required_child_delivery_rejects_text_and_wrong_typed_values(tmp_path):
+    import json
+    service = AgentService(tmp_path, token='s')
+    parent = service.create_task({'schema_version': 1, 'operation_id': 'p', 'title': 'parent'}, token='s')
+    envelope = {'prompt':'find the material', 'instances':[], 'requiredTypes':['material-list']}
+    child = service.start_child({'schema_version':1, 'operation_id':'find', 'task_id':parent['task_id'],
+                                 'input_version':1, 'role':'char-retriever', 'input_text':json.dumps(envelope)}, token='s')
+    finish = {'schema_version':1,'operation_id':'return','expected_version':1,'child_id':child['child_id'],
+              'status':'succeeded','result':'Found it'}
+    for instances in ([], [{'type':'material-list','value':{'ids':[1]}}]):
+        with pytest.raises(ValueError):
+            service.finish_child({**finish,'instances':instances}, token='s')
+    instances = [{'type':'material-list','value':{'ids':['M2','M1']}}]
+    assert service.finish_child({**finish,'instances':instances}, token='s')['instances'] == instances
+
+def test_unsolicited_reconciliation_cannot_be_committed_as_a_librarian_delivery(tmp_path):
+    import json
+    service = AgentService(tmp_path, token='s')
+    parent = service.create_task({'schema_version':1,'operation_id':'p','title':'parent'}, token='s')
+    child = service.start_child({'schema_version':1,'operation_id':'child','task_id':parent['task_id'],
+        'input_version':1,'role':'char-librarian','input_text':json.dumps({'prompt':'Read a term','instances':[]})},token='s')
+    data = {'report_id':'r-sample','outcome':'no_match','matches':[]}
+    with pytest.raises(ValueError, match='assigned'):
+        service.finish_child({'schema_version':1,'operation_id':'f','expected_version':1,'child_id':child['child_id'],
+            'status':'succeeded','result':'No match','instances':[{'type':'report-reconciliation','value':data}]}, token='s')
+
+def test_mutually_exclusive_writer_outcomes_are_rejected_before_child_creation(tmp_path):
+    import json
+    service = AgentService(tmp_path, token='s')
+    parent = service.create_task({'schema_version':1,'operation_id':'p','title':'parent'}, token='s')
+    item = {'type':'article-selection', 'value':{'topic':'One','materials':[]}}
+    envelope = {'prompt':'Write', 'instances':[item], 'requiredTypes':['article-draft','evidence-gap']}
+    cmd = {'schema_version':1,'operation_id':'child','task_id':parent['task_id'],
+           'input_version':1,'role':'char-writer','input_text':json.dumps(envelope)}
+    with pytest.raises(ValueError, match="article-draft or evidence-gap"):
+        service.start_child(cmd,token='s')
+    assert service.list_children(parent['task_id'], token='s') == []
+    for index, required in enumerate([[], ['article-draft'], ['evidence-gap']]):
+        envelope['requiredTypes'] = required
+        service.start_child({**cmd,'operation_id':str(index),'input_text':json.dumps(envelope)},token='s')
+
+def test_dispatch_rejects_reserved_result_without_its_context(tmp_path):
+    import json
+    service = AgentService(tmp_path, token="s")
+    task = service.create_task({"schema_version":1,"operation_id":"p","title":"Parent"},token="s")
+    for role, result, required_input in [("char-writer","article-draft","article-selection"),
+                                         ("char-editor","article-review","char-reviewer.*article-draft")]:
+        envelope = {"prompt":"Deliver the result","instances":[],"requiredTypes":[result]}
+        with pytest.raises(ValueError, match=required_input):
+            service.start_child({"schema_version":1,"operation_id":role,"task_id":task["task_id"],
+                "input_version":1,"role":role,"input_text":json.dumps(envelope)},token="s")
+    assert service.list_children(task["task_id"],token="s") == []
+
+
+@pytest.mark.parametrize("role,instance,output", [
+    ("char-editor", {"type":"material-list","value":{"ids":[]}}, "article-selection"),
+    ("char-reviewer", {"type":"article-draft","value":{"topic":"Report","cache_ref":"cache:x","covered_materials":[]}}, "article-review"),
+    ("char-librarian", {"type":"report-reconciliation-request","value":{"report_id":"r-sample"}}, "report-reconciliation"),
+])
+def test_bound_context_rejects_incompatible_extra_requirement(tmp_path, role, instance, output):
+    import json
+    service = AgentService(tmp_path, token="s")
+    parent = service.create_task({"schema_version":1,"operation_id":"p","title":"Task"}, token="s")
+    cmd = {"schema_version":1,"operation_id":"c","task_id":parent["task_id"],"input_version":1,"role":role}
+    envelope = {"prompt":"Proceed", "instances":[instance],"requiredTypes":[output,"evidence-gap"]}
+    with pytest.raises(ValueError, match="only " + output):
+        service.start_child({**cmd, "input_text":json.dumps(envelope)},token="s")
+    assert not service.list_children(parent["task_id"],token="s")
+    envelope["requiredTypes"] = [output]
+    assert service.start_child({**cmd, "input_text":json.dumps(envelope)},token="s")["status"] == "running"

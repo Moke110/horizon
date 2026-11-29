@@ -1,7 +1,7 @@
 """Local Themes (命题) with applicability conditions and directional evidence.
 
 A Theme is the Explorer's claim across sources, maintained beside Knowledge
-Cards, Voyager, Frontier and AgentService in the stable data home's
+Cards, Frontier and AgentService in the stable data home's
 ``horizon.sqlite3``. It records a judgement, its applicability conditions,
 related Knowledge Card versions and directional evidence. A single-sided or
 empty evidence set is valid and stays readable; it is derived as
@@ -33,7 +33,7 @@ from hostrun.agent_service import CommandError
 from hostrun.knowledge_cards import KnowledgeCardService
 from hostrun.knowledge_history import set_path, validate_reason
 from hostrun.managed_database import database_connection
-from hostrun.voyager_materials import MaterialsService
+from hostrun.library_materials import MaterialsService
 
 _JUDGEMENT_BYTES = 4000
 _CONDITION_BYTES = 2000
@@ -201,7 +201,7 @@ class KnowledgeThemeService:
 
     @staticmethod
     def initialize_database(db):
-        # Keep executescript() out of the transaction path: Frontier/Voyager may
+        # Keep executescript() out of the transaction path: Frontier may
         # resolve knowledge inside their own BEGIN IMMEDIATE.
         db.execute("CREATE TABLE IF NOT EXISTS knowledge_themes(theme_id TEXT PRIMARY KEY,result TEXT NOT NULL)")
         db.execute("CREATE TABLE IF NOT EXISTS knowledge_theme_operations(operation_id TEXT PRIMARY KEY,request TEXT NOT NULL,result TEXT NOT NULL)")

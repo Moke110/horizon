@@ -14,8 +14,7 @@ from hostrun.cleanup import InstanceBusy, InstanceInvalid
 from hostrun.layout import archive_for_runtime
 from hostrun.library_tags import new_test_tags
 from hostrun.managed_import import managed_paths, store, _blocks
-from hostrun.voyager_subscriptions import fetch_public
-from hostrun.voyager_web import public_address
+from retriever.public_fetch import fetch_public, public_address
 
 MAX_SOURCE_BYTES = 10 * 1024 * 1024
 EXTENSIONS = {
@@ -26,6 +25,27 @@ EXTENSIONS = {
 MEDIA_TYPES = {suffix: media_type for media_type, suffix in EXTENSIONS.items()}
 DOCUMENT_ID = re.compile(r"d-[0-9a-f]{32}")
 SHA256 = re.compile(r"[0-9a-f]{64}")
+
+
+def fetch_original(url):
+    try:
+        for _ in range(5):
+            public_address(url)
+            status, headers, data = fetch_public(
+                url, {"Accept": ", ".join(EXTENSIONS)}, byte_limit=MAX_SOURCE_BYTES,
+            )
+            headers = {key.lower(): value for key, value in headers.items()}
+            if status in (301, 302, 303, 307, 308) and headers.get("location"):
+                url = urljoin(url, headers["location"])
+                continue
+            if status == 200:
+                media_type = headers.get("content-type", "").split(";")[0].strip().lower()
+                if media_type in EXTENSIONS and data:
+                    return data, media_type
+            break
+    except (OSError, ValueError, HTTPException):
+        pass
+    raise CommandError("source_unavailable", "无法下载公开的源文档")
 
 
 class ArchiveDocuments:
@@ -49,22 +69,7 @@ class ArchiveDocuments:
         return {"file_id": file_id, "sha256": digest, "media_type": media_type, "byte_length": len(data)}
 
     def download(self, url):
-        try:
-            for _ in range(5):
-                public_address(url)
-                status, headers, data = fetch_public(
-                    url, {"Accept": ", ".join(EXTENSIONS)}, byte_limit=MAX_SOURCE_BYTES,
-                )
-                headers = {key.lower(): value for key, value in headers.items()}
-                if status in (301, 302, 303, 307, 308) and headers.get("location"):
-                    url = urljoin(url, headers["location"])
-                    continue
-                if status == 200:
-                    return self.cache_original(data, headers.get("content-type", "").split(";")[0].strip().lower())
-                break
-        except (OSError, ValueError, HTTPException):
-            pass
-        raise CommandError("source_unavailable", "无法下载公开的源文档")
+        return self.cache_original(*fetch_original(url))
 
     @staticmethod
     def _text(command, field, limit, *, optional=False):

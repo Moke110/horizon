@@ -101,19 +101,6 @@
 | [test_trigger.py](test_trigger.py) | Behavioral checks for trigger. |
 | [test_under_review.py](test_under_review.py) | Behavioral checks for under review. |
 | [test_update_cards.py](test_update_cards.py) | Behavioral checks for update cards. |
-| [test_voyager_archive.py](test_voyager_archive.py) | Behavioral checks for voyager archive. |
-| [test_voyager_child.py](test_voyager_child.py) | Behavioral checks for voyager child. |
-| [test_voyager_doi_sources.py](test_voyager_doi_sources.py) | Behavioral checks for voyager doi sources. |
-| [test_voyager_fulltext.py](test_voyager_fulltext.py) | Behavioral checks for voyager fulltext. |
-| [test_voyager_materials.py](test_voyager_materials.py) | Behavioral checks for voyager materials. |
-| [test_voyager_pdf.py](test_voyager_pdf.py) | Behavioral checks for voyager pdf. |
-| [test_voyager_pending.py](test_voyager_pending.py) | Behavioral checks for voyager pending. |
-| [test_voyager_service.py](test_voyager_service.py) | Behavioral checks for voyager service. |
-| [test_voyager_sources.py](test_voyager_sources.py) | Behavioral checks for voyager sources. |
-| [test_voyager_subscriptions.py](test_voyager_subscriptions.py) | Behavioral checks for voyager subscriptions. |
-| [test_voyager_tavily.py](test_voyager_tavily.py) | Behavioral checks for voyager tavily. |
-| [test_voyager_web.py](test_voyager_web.py) | Behavioral checks for voyager web. |
-| [test_voyager_web_renderer.py](test_voyager_web_renderer.py) | Behavioral checks for voyager web renderer. |
 | [test_windows_acceptance.py](test_windows_acceptance.py) | Behavioral checks for windows acceptance. |
 | [test_writer_proposals.py](test_writer_proposals.py) | Behavioral checks for writer proposals. |
 

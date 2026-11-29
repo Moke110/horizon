@@ -7,7 +7,7 @@ from hostrun.desktop_bridge import librarian_question_command
 from hostrun.knowledge_cards import KnowledgeCardService
 from hostrun.knowledge_themes import KnowledgeThemeService
 from hostrun.librarian import Librarian
-from hostrun.voyager_materials import MaterialsService
+from hostrun.library_materials import MaterialsService
 
 
 TOKEN = "acceptance"
@@ -117,7 +117,7 @@ def test_legacy_uuid_and_reference_survive_reopening_librarian(tmp_path):
         KeeperService.initialize_database(db)
         proposal = {"changes":[{"kind":"card","id":old,"before":{"card_id":old}}]}
         db.execute("INSERT INTO keeper_proposals VALUES('proposal','request',?)", (json.dumps(proposal),))
-        db.execute("INSERT INTO voyager_material_references VALUES('material',?,'hash',NULL)", ("card:"+old+":hash",))
+        db.execute("INSERT INTO library_material_references VALUES('material',?,'hash',NULL)", ("card:"+old+":hash",))
     librarian = Librarian(cards, token=TOKEN)
     expected = "t-" + old.lower().replace("-", "")
     assert librarian.view(expected,token=TOKEN)["title"] == "old"
@@ -127,7 +127,7 @@ def test_legacy_uuid_and_reference_survive_reopening_librarian(tmp_path):
     with sqlite3.connect(tmp_path / "horizon.sqlite3") as db:
         proposal = json.loads(db.execute("SELECT result FROM keeper_proposals").fetchone()[0])
         assert proposal["changes"] == [{"kind":"card","id":expected,"before":{"card_id":expected}}]
-        assert db.execute("SELECT owner_id FROM voyager_material_references").fetchone() == ("card:"+expected+":hash",)
+        assert db.execute("SELECT owner_id FROM library_material_references").fetchone() == ("card:"+expected+":hash",)
     assert Librarian(cards,token=TOKEN).list(token=TOKEN)[0]["card_id"] == expected
 
 def test_ambiguous_legacy_term_stays_pending_until_librarian_choice(tmp_path):

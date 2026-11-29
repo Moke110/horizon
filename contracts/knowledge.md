@@ -93,7 +93,7 @@ Every mutation requires `schema_version: 1` and a nonempty `operation_id`; after
 
 An identical operation replay returns its original committed result before version checks. Reusing an operation ID with different content fails with `operation_conflict`. Other stable errors include `invalid_scope`, `invalid_status` and `not_found`. Mutations commit the Frontier, its operation receipt and its event together.
 
-The desktop bridge exposes `frontier_create`, `frontier_open`, `frontier_list`, `frontier_update`, `frontier_delete` and `frontier_confirm`. Writes return `frontier_confirmation`; a confirmed write or open also returns the committed `frontier_view`. `frontier_tracking` includes progress and the recent Voyager requests for that Frontier.
+The desktop bridge exposes `frontier_create`, `frontier_open`, `frontier_list`, `frontier_update`, `frontier_delete` and `frontier_confirm`. Writes return `frontier_confirmation`; a confirmed write or open also returns the committed `frontier_view`. `frontier_tracking` includes progress for that Frontier.
 
 For a Frontier command error, the bridge's `command_error` carries the failed `operation_id` together with its `code` and `message`. It includes no committed view; an error is never a successful save and must not clear an edit draft.
 
@@ -104,7 +104,7 @@ For a Frontier command error, the bridge's `command_error` carries the failed `o
 - A draft is cleared only after a successful `frontier_view` whose `operation_id` matches the save operation. Errors keep the draft.
 - Status can be chosen while creating or editing among following, paused and resolved. Explicit pause, resolve, re-follow and delete controls remain available from the list.
 - Deleted Frontiers show no edit action. Deleting while an edit is open exits the edit and keeps the history message.
-- Frontier and progress saves go through a Librarian confirmation. Voyager scheduling and execution retain their own boundaries.
+- Frontier and progress saves go through a Librarian confirmation.
 
 ## Knowledge Cards
 
@@ -148,16 +148,6 @@ Related cards are resolved through `KnowledgeCardService.read_in_transaction` on
 A stale Theme edit returns `version_conflict` with `kind: "theme"`, expected and current versions, current Theme, submitted fields and differing field names. An archived Theme rejects edits with `invalid_transition`. Other stable errors include `invalid_theme`, `invalid_query`, `invalid_relation`, `invalid_status` and `not_found`. An identical replay returns the original committed result before version checks; reusing an operation ID with different content fails with `operation_conflict`.
 
 The desktop bridge exposes `theme_create`, `theme_update`, `theme_archive`, `theme_open`, `theme_list`, `theme_query` and `theme_source`. It emits `theme_view` after a mutation or open, `theme_list` for listings, `theme_query` for reads and `theme_source` for citation opening. State carries `themes`, and a committed mutation emits `theme_changed` so the desktop can refresh.
-
-## Voyager scope and snapshots
-
-Desktop plan creation uses the descriptor `scope: {frontier_id, expected_version?}`. The knowledge provider resolves the committed Frontier into a persisted snapshot with `kind: "frontier"`, `frontier_id`, `frontier_version`, `text`, `alternatives`, `must_include`, `exclude` and `sources`. A bare scope object remains the backward-compatible `kind: "temporary_explicit"` path for the manual 范围检索 panel.
-
-- Only a `following` Frontier accepts a new retrieval plan or a subsequent provider execution. Pausing, resolving or deleting stops future retrieval with `frontier_inactive`; already produced requests, candidates and materials stay readable and are never rewritten.
-- A Voyager request records its own scope snapshot. Later Frontier edits do not change an existing request's text or `frontier_version`.
-- Creating a plan and running source retrieval are separate actions. Creation records the request and queries but does not contact a provider; `voyager_execute` performs actual source access under the request budgets.
-- Retrieval does not depend on model configuration.
-- When a desktop task is available, `voyager_create` may include its `task_id`. Task binding validates that the task exists and never accepts an unauthenticated or other task's Frontier for a Voyager child. The legacy explicit temporary scope remains available alongside the same-task committed Frontier scope.
 
 ## Acceptance boundary
 

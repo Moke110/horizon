@@ -2,11 +2,11 @@
 
 A Frontier is the Explorer's focus question and retrieval scope with hard
 constraints and a following/paused/resolved/deleted status. It lives in the
-stable data home (the same ``horizon.sqlite3`` as Voyager and AgentService), not
+stable data home (the same ``horizon.sqlite3`` as AgentService), not
 in any cloud Base. K1 keeps relations empty; later slices add cards and themes.
 
 ``FrontierService`` owns Frontier persistence beneath the Library. A following
-Frontier resolves to a durable ``frontier:`` scope identity for Voyager. Pausing,
+Frontier resolves to a durable ``frontier:`` scope identity. Pausing,
 resolving or deleting it stops future retrieval while retaining existing
 retrieval records and materials. The Librarian reviews desktop and Agent writes.
 """
@@ -29,8 +29,7 @@ from hostrun.managed_database import database_connection
 FRONTIER_STATUSES = ("following", "paused", "resolved", "deleted")
 ACTIVE_STATUS = "following"
 
-# Byte budgets mirror Voyager's explicit-scope bounds so a Frontier's scope can
-# always be handed to Voyager without re-validation drift.
+# Bounds on persisted Frontier scope fields.
 _QUESTION_BYTES = 1000
 _TEXT_BYTES = 4096
 _ALTERNATIVE_BYTES = 512
@@ -123,7 +122,7 @@ def _validate_relations(relations):
 
 
 def resolve_frontier_scope(frontier, *, expected_version=None):
-    """Map a persisted Frontier to Voyager's explicit-scope shape.
+    """Map a persisted Frontier to a bounded retrieval scope.
 
     This is the single mapping the "real knowledge provider" and
     ``FrontierService.resolve_scope`` share, so an edited scope changes actual
@@ -179,7 +178,7 @@ class FrontierService:
     @staticmethod
     def initialize_database(db):
         # Execute statements one at a time: executescript() implicitly commits
-        # the caller's transaction, which would break Frontier/Voyager atomicity
+        # the caller's transaction, which would break Frontier atomicity
         # when resolution runs inside a BEGIN IMMEDIATE.
         db.execute("CREATE TABLE IF NOT EXISTS frontiers(frontier_id TEXT PRIMARY KEY,result TEXT NOT NULL)")
         db.execute("CREATE TABLE IF NOT EXISTS frontier_operations(operation_id TEXT PRIMARY KEY,request TEXT NOT NULL,result TEXT NOT NULL)")

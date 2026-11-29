@@ -20,11 +20,18 @@ def config_path(home: Path) -> Path:
 
 def load_model_config(home):
     data = _model_snapshot(home)[0]
-    return {key: value for key, value in data.items() if key != 'voyagerKeys'}
+    return {key: value for key, value in data.items() if key not in ('sourceKeys','voyagerKeys')}
+
+
+def _registered_keys(data):
+    # Older installs kept the shared Retriever credentials under the previous field name.
+    keys = data.get("sourceKeys", data.get("voyagerKeys", {}))
+    return {name: value for name, value in keys.items()
+            if name in {"openalex","ncbi","semanticscholar","serpapi","tavily","brave","exa","searxng"}}
 
 
 def load_source_configuration(home):
-    keys = dict(_model_snapshot(home)[0].get('voyagerKeys', {}))
+    keys = _registered_keys(_model_snapshot(home)[0])
     tavily = keys.get('tavily')
     if isinstance(tavily, dict):
         keys['tavily'] = tavily['key']
@@ -35,17 +42,18 @@ def load_source_configuration(home):
 def save_source_key(home, source, key):
     snapshot = _model_snapshot(home)
     data = dict(snapshot[0])
-    source_keys = dict(data.get('voyagerKeys', {}))
+    source_keys = _registered_keys(data)
     if key is None:
         source_keys.pop(source, None)
     else:
         previous = source_keys.get(source)
         if not isinstance(previous, dict) or key != previous.get('key'):
             source_keys[source] = key
+    data.pop('voyagerKeys', None)
     if source_keys:
-        data['voyagerKeys'] = source_keys
+        data['sourceKeys'] = source_keys
     else:
-        data.pop('voyagerKeys', None)
+        data.pop('sourceKeys', None)
     if data != snapshot[0]:
         _save_model_config(home, data, expected=snapshot)
 
@@ -53,14 +61,15 @@ def save_source_key(home, source, key):
 def save_tavily_budget(home, monthly_limit):
     snapshot = _model_snapshot(home)
     data = dict(snapshot[0])
-    keys = dict(data.get('voyagerKeys', {}))
+    keys = _registered_keys(data)
     current = keys.get('tavily')
     key = current['key'] if isinstance(current, dict) else current
     if not key:
         return False
     keys['tavily'] = key if monthly_limit is None else {'key': key, 'monthlyLimit': monthly_limit}
-    if keys != data['voyagerKeys']:
-        data['voyagerKeys'] = keys
+    if keys != data.get('sourceKeys'):
+        data.pop('voyagerKeys', None)
+        data['sourceKeys'] = keys
         _save_model_config(home, data, expected=snapshot)
     return True
 

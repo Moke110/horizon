@@ -26,7 +26,8 @@ class ArchiveSources:
             return
         db.execute("""CREATE TABLE library_archive_sources(
             source_id TEXT PRIMARY KEY, record TEXT NOT NULL)""")
-        rows = db.execute("SELECT result FROM voyager_materials ORDER BY rowid").fetchall()
+
+        rows = db.execute("SELECT result FROM library_materials ORDER BY rowid").fetchall()
         for (payload,) in rows:
             material = json.loads(payload)
             identity = material["material_id"]
@@ -72,7 +73,7 @@ class ArchiveSources:
                 pdf = self._materials.pdf_original(material_id, token=token) if include_pdf and package.get("pdf") else None
                 return package, pdf
             except CommandError as error:
-                if error.code != "not_found" or not reference["url"]:
+                if error.code != "not_found":
                     raise
         return {"source_url": reference["url"]}, None
 
@@ -171,7 +172,7 @@ class ArchiveSources:
             material_id = record["material_id"]
             self._drop_references(db, owner)
             if material_id:
-                (payload,) = db.execute("SELECT result FROM voyager_materials WHERE material_id=?",
+                (payload,) = db.execute("SELECT result FROM library_materials WHERE material_id=?",
                                         (material_id,)).fetchone()
                 self._materials._bind_reference(db, json.loads(payload), owner[:-1])
         record["version"] += 1
@@ -186,7 +187,7 @@ class ArchiveSources:
 
     @staticmethod
     def _drop_references(db, owner):
-        db.execute("DELETE FROM voyager_material_references WHERE owner_id GLOB ?", (owner + "*",))
+        db.execute("DELETE FROM library_material_references WHERE owner_id GLOB ?", (owner + "*",))
 
     @staticmethod
     def _validated(db, record):
@@ -198,7 +199,7 @@ class ArchiveSources:
         material_id = record.get("material_id")
         if material_id is not None and (
             not isinstance(material_id, str)
-            or not db.execute("SELECT 1 FROM voyager_materials WHERE material_id=?", (material_id,)).fetchone()
+            or not db.execute("SELECT 1 FROM library_materials WHERE material_id=?", (material_id,)).fetchone()
         ):
             raise CommandError("not_found", "未找到所引用的原文文件")
         url = record.get("url")

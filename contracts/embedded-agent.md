@@ -22,7 +22,7 @@ Tool policies:
 | `kb_read` | `read_file`; extracted source text only, no mutations |
 | Legacy business runs without a persisted desktop turn ID | `read_file`, `write_file`, `horizon_cli`, `delegate` |
 | Persisted desktop Explorer turn | `read_file`, `delegate`, `dictionary`, `hpedia_question`, `archive_source`, `archive_report`, `frontier_tracking`, `library_test_cleanup` |
-| Editor, Voyager and Keeper children | Only their own read-only context tool |
+| Editor and Keeper children | Only their own read-only context tool |
 
 `horizon_cli` spawns an allowlisted business module with argv, without a shell.
 The Python validators and user-review gates remain authoritative. File tools
@@ -44,12 +44,6 @@ for the downloaded PDF, image, or HTML original. `create` takes `title`,
 Confirmation publishes the verified original and its document entry. Use the
 entry's permanent `d-` ID to view or open it. Register a separate entry to
 retain a different original.
-
-For a scheduled follow-up whose turn has a bound supplemental PDF,
-`late_fulltext` returns its first text page and cached original `file_id`.
-Read subsequent pages using the returned `next_offset`. The tool takes the
-source from the current turn and accepts no external material ID. Registration
-and report publication keep their existing Explorer confirmations.
 
 `import` takes an existing entry in `document` with its `source_id`, `sha256`,
 `title`, and `summary`, plus optional `citation` and `media_type`. Its file is

@@ -48,17 +48,6 @@ libraryState.frontiers=['following','paused'].map(status=>({frontier_id:status,v
 for(const [prompt,validity] of [['q2','valid'],['q3','questionable']]) {
   libraryState.questions.push({question_id:prompt,prompt,answer:'',term_ids:[],validity,tracked:true});
 }
-const archivedSearch = {
-  request_id:'archived-search', version:2, status:'complete',
-  scope:{kind:'frontier', frontier_id:'following', frontier_version:1, text:'Archived scope snapshot',
-    must_include:['scope marker'], exclude:[], sources:['arxiv']},
-  window:{from_at:1700000000,until_at:1700100000,basis:'published',mode:'initial'},
-  used:{seconds:1,queries:1,candidates:1,fulltexts:0}, limits:{seconds:20,queries:4,candidates:10,fulltexts:2},
-  successful_cursors:{}, queries:[], gaps:[], gap_count:0, candidate_count:1,
-  candidate_groups:[{identity:'archived-source',change:'new',candidate_indexes:[0],is_new:true,scope_links:[]}],
-  candidates:[{title:'Archived source citation',source:'arxiv',source_id:'2301.00001',
-    url:'https://arxiv.org/abs/2301.00001',query_ids:[],missing_fields:[]}],
-};
 let unexpectedDraftPlans = 0;
 let submittedFrontierSearch = false;
 const pdfFileName = 'chooser-fixture.pdf';
@@ -73,12 +62,9 @@ const server = net.createServer(socket => socket.on('data', chunk => {
       submittedFrontierSearch = true;
       socket.write(JSON.stringify({kind:'agent',data:{type:'tool_call',name:'arxiv_search'}})+'\n');
     }
-    if(line.includes('"action":"voyager_open"')){
-      socket.write(JSON.stringify({kind:'voyager_view',data:archivedSearch})+'\n');
-    }
     if(line.includes('"action":"frontier_tracking"')){
       socket.write(JSON.stringify({kind:'frontier_tracking',data:{frontier_id:JSON.parse(line).frontier_id,
-        progress:[],history:[{request_id:archivedSearch.request_id,scope_text:archivedSearch.scope.text}]}})+'\n');
+        progress:[]}})+'\n');
     }
     if(line.includes('"action":"frontier_open"')){
       socket.write(JSON.stringify({kind:'frontier_view',data:{...libraryState.frontiers[0],
@@ -493,21 +479,7 @@ app.on('browser-window-created', (_, win) => win.webContents.once('did-finish-lo
     })()`);
     await renderer("document.querySelector('button[aria-label=白板]').click()");
     await renderer("document.querySelector('.bulletin-panel [data-result]').click()");
-    await renderer(`(async()=>{
-      for(let n=0;n<100;n++){
-        const old=[...document.querySelectorAll('.detail-body button')]
-          .find(button=>button.textContent.includes('Archived scope snapshot'));
-        if(old){old.click();break;}
-        await new Promise(r=>setTimeout(r,25));
-      }
-      for(let n=0;n<100;n++){
-        const main=document.querySelector('main')?.textContent||'';
-        if(['检索历史','Archived scope snapshot','前沿版本 1','Archived source citation','arxiv.org/abs/2301.00001']
-          .every(marker=>main.includes(marker)))return;
-        await new Promise(r=>setTimeout(r,25));
-      }
-      throw Error('Old Frontier search scope or provenance unavailable');
-    })()`);
+    await renderer(`(()=>{if(document.querySelector('main')?.textContent.includes('最近 50 条检索记录'))throw Error('Retired history visible');})()`);
     if(!submittedFrontierSearch||unexpectedDraftPlans)throw Error('Frontier Agent submission used the wrong command');
     await renderer("document.querySelector('button[aria-label=白板]').click()");
     await chooseType('term');

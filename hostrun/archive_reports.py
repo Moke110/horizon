@@ -93,17 +93,17 @@ class ArchiveReports:
         fields = {"operation_id", "draft_id", "title", "summary", "covered_docs"}
         if replace:
             fields.add("replaces_report_id")
-        if set(command) != fields:
+        if set(command) - {"review_id"} != fields:
             raise CommandError("invalid_report", "报道登记需要标题、简介、缓存稿件和被报道文档")
         covered = command["covered_docs"]
         if (not isinstance(covered, list) or not covered
                 or any(not isinstance(item, str) or not DOCUMENT_ID.fullmatch(item) for item in covered)
                 or len(set(covered)) != len(covered)):
             raise CommandError("invalid_report", "需要一项或多项不同的被报道文档 ID")
-        for identity in covered:
-            self.sources.read_in_transaction(db, identity)
+        sources = [self.sources.read_in_transaction(db, identity) for identity in covered]
         draft_id = command["draft_id"]
         original = self.read_draft(db, origin, draft_id)
+        from hostrun.report_review import require_review
         identity = uuid.uuid5(uuid.NAMESPACE_URL, f"horizon:archive-report:{command['operation_id']}:{draft_id}")
         report_id = "r-" + identity.hex
         record = self.entry(report_id, draft_id, command, covered, self.path(report_id))
@@ -115,6 +115,7 @@ class ArchiveReports:
                           (old_id, origin)).fetchone():
                 raise CommandError("correction_requires_new_task", "请另起任务更正报道")
             record["replaces_report_id"] = old_id
+        record["review_id"] = require_review(db, draft_id, sources, command.get("review_id"))
         self.register(db, record, original, origin=origin, publish=publish)
         if publish:
             if old is not None:

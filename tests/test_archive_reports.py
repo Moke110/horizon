@@ -1,3 +1,4 @@
+from reviewed_draft import review_draft
 import hashlib
 import os
 from pathlib import Path
@@ -32,6 +33,7 @@ def document(service):
 def test_confirming_completed_report_publishes_one_reopenable_original(tmp_path):
     service = librarian(tmp_path)
     covered = document(service)
+    review_draft(tmp_path, HTML, [covered])
     draft = service.stage_report(HTML, token=TOKEN, origin=ORIGIN)
     request = {
         "operation_id": "publish-report", "draft_id": draft["draft_id"],
@@ -58,6 +60,7 @@ def test_confirming_completed_report_publishes_one_reopenable_original(tmp_path)
 def test_drafts_and_rejected_reports_do_not_escape_their_task_or_cache(tmp_path):
     service = librarian(tmp_path)
     covered = document(service)
+    review_draft(tmp_path, HTML, [covered])
     draft = service.stage_report(HTML, token=TOKEN, origin=ORIGIN)
     request = {
         "operation_id": "interrupted", "draft_id": draft["draft_id"],
@@ -80,6 +83,7 @@ def test_drafts_and_rejected_reports_do_not_escape_their_task_or_cache(tmp_path)
 def test_registered_report_rejects_in_place_changes(tmp_path):
     service = librarian(tmp_path)
     covered = document(service)
+    review_draft(tmp_path, HTML, [covered])
     draft = service.stage_report(HTML, token=TOKEN, origin=ORIGIN)
     request = {
         "operation_id": "publish-report", "draft_id": draft["draft_id"],
@@ -101,6 +105,7 @@ def test_registered_report_rejects_in_place_changes(tmp_path):
 def test_correcting_report_publishes_new_identity_and_retires_old_original(tmp_path, monkeypatch, substituted):
     service = librarian(tmp_path)
     covered = document(service)
+    review_draft(tmp_path, HTML, [covered])
     draft = service.stage_report(HTML, token=TOKEN, origin=ORIGIN)
     request = {
         "operation_id": "original", "draft_id": draft["draft_id"],
@@ -116,6 +121,7 @@ def test_correcting_report_publishes_new_identity_and_retires_old_original(tmp_p
 
     origin = "agent:correction"
     corrected_html = "<h1>Corrected finding</h1>"
+    review_draft(tmp_path, corrected_html, [covered])
     draft = service.stage_report(corrected_html, token=TOKEN, origin=origin)
     correction = {
         **request, "operation_id": "bad-correction", "draft_id": draft["draft_id"],
@@ -165,6 +171,7 @@ def test_correcting_report_publishes_new_identity_and_retires_old_original(tmp_p
 def test_interrupted_file_publication_is_recovered_before_retrying_a_correction(tmp_path, monkeypatch):
     service = librarian(tmp_path)
     covered = document(service)
+    review_draft(tmp_path, HTML, [covered])
     draft = service.stage_report(HTML, token=TOKEN, origin=ORIGIN)
     request = {"operation_id": "original", "draft_id": draft["draft_id"], "title": "Finding",
                "summary": "Evidence", "covered_docs": [covered]}
@@ -172,6 +179,7 @@ def test_interrupted_file_publication_is_recovered_before_retrying_a_correction(
     old, = service.decide("original", "confirm", token=TOKEN, origin=ORIGIN)["results"]
     correction_origin = "agent:separate-correction"
     corrected_html = "<h1>Corrected original</h1>"
+    review_draft(tmp_path, corrected_html, [covered])
     draft = service.stage_report(corrected_html, token=TOKEN, origin=correction_origin)
     service.request_report("replace", {**request, "operation_id": "correction", "draft_id": draft["draft_id"],
         "replaces_report_id": old["report_id"]}, token=TOKEN, origin=correction_origin)
@@ -294,6 +302,7 @@ def test_import_retains_correction_provenance_and_requires_a_new_task_to_correct
 def test_confirmed_reassessment_changes_the_projection_without_rewriting_the_report(tmp_path):
     service = librarian(tmp_path)
     covered = document(service)
+    review_draft(tmp_path, HTML, [covered])
     draft = service.stage_report(HTML, token=TOKEN, origin=ORIGIN)
     service.request_report("create", {
         "operation_id": "publication", "draft_id": draft["draft_id"],
@@ -336,3 +345,137 @@ def test_confirmed_reassessment_changes_the_projection_without_rewriting_the_rep
         }
     assert reopened.decide("reassessment", "confirm", token=TOKEN, origin=ORIGIN)["results"][0]["assessment"] == assessment
     assert len(reopened.list_reports(token=TOKEN)) == 1
+
+def test_clearing_role_cache_preserves_archive_originals(tmp_path):
+    from hostrun.task_cache import TaskCache
+    cache = TaskCache(tmp_path)
+    original = b"<p>Source evidence.</p>"
+    ref = cache.put(original, "text/html")["cache_ref"]
+    assert cache.read(ref) == (original, "text/html")
+    service = librarian(tmp_path)
+    covered = document(service)
+    review_draft(tmp_path, HTML, [covered])
+    draft = service.stage_report(HTML, token=TOKEN, origin=ORIGIN)
+    service.request_report("create", {"operation_id":"publish", "draft_id":draft["draft_id"],
+        "title":"Report", "summary":"Summary", "covered_docs":[covered]}, token=TOKEN, origin=ORIGIN)
+    report = service.decide("publish", "confirm", token=TOKEN, origin=ORIGIN)["results"][0]
+    cache.clear()
+    with pytest.raises(CommandError) as unavailable:
+        cache.read(ref)
+    assert unavailable.value.code == "cache_unavailable"
+    assert service.open_report(report["report_id"], token=TOKEN)["html"] == HTML
+    assert Path(service.view_source(covered, token=TOKEN)["file_path"]).read_bytes() == original
+
+def test_assigned_report_reconciliation_checks_original_quotes_and_keeps_hpedia_read_only(tmp_path):
+    from hostrun.report_reconciliation import Reconciliation
+    service = librarian(tmp_path)
+    covered = document(service)
+    review_draft(tmp_path, HTML, [covered])
+    draft = service.stage_report(HTML, token=TOKEN, origin=ORIGIN)
+    service.request_report("create", {"operation_id":"publish","draft_id":draft["draft_id"],"title":"Finding",
+                           "summary":"Overview","covered_docs":[covered]}, token=TOKEN, origin=ORIGIN)
+    report = service.decide("publish","confirm",token=TOKEN,origin=ORIGIN)["results"][0]
+    service.request_frontier("create", {"schema_version":1,"operation_id":"focus","question":"Research progress?"},
+                             token=TOKEN, origin=ORIGIN)
+    frontier = service.decide("focus","confirm",token=TOKEN,origin=ORIGIN)["results"][0]
+    before = service.list_frontiers(token=TOKEN)
+    request = [{"type":"report-reconciliation-request","value":{"report_id":report["report_id"]}}]
+    review = Reconciliation(tmp_path, TOKEN, request)
+    context = review.context({})
+    assert "Confirmed research." in context["text"]
+    assert any(row["id"] == frontier["frontier_id"] for row in context["candidates"])
+    value = {"report_id":report["report_id"],"outcome":"matched","matches":[{
+        "kind":"frontier","id":frontier["frontier_id"],"quote":"Confirmed research.","finding":"Research confirmed."}]}
+    review.validate([{"type":"report-reconciliation","value":value}])
+    review.validate([{"type":"report-reconciliation","value":{**value,"outcome":"no_match","matches":[]}}])
+    with pytest.raises(CommandError):
+        review.validate([{"type":"report-reconciliation","value":{**value,"matches":[{**value["matches"][0],"quote":"Invented"}]}}])
+    assert service.list_frontiers(token=TOKEN) == before
+
+def test_editor_returns_two_article_selections_that_share_one_material(tmp_path):
+    from hostrun.article_work import ArticleSelection
+    from hostrun.task_cache import TaskCache
+    ref = TaskCache(tmp_path).put(b"Material original", "text/plain")["cache_ref"]
+    editor = ArticleSelection(tmp_path, TOKEN, [{"type":"material-list","value":{"ids":[ref]}}])
+    assert editor.context({"action":"read_material","index":0})["text"] == "Material original"
+    item = {"material_ref":ref,"reason":"Direct evidence","summary":"Observed result"}
+    articles = [{"type":"article-selection","value":{"topic":topic,"materials":[item]}} for topic in ("Method","Results")]
+    editor.validate(articles)
+    with pytest.raises(CommandError):
+        editor.validate([{"type":"article-selection","value":{"topic":"Bad","materials":[{**item,"material_ref":"example-else"}]}}])
+
+def test_writer_stages_one_ready_article_and_returns_other_article_gap(tmp_path):
+    from hostrun.article_work import ArticleWriting
+    from hostrun.task_cache import TaskCache
+    cache = TaskCache(tmp_path)
+    ref = cache.put(b"Original data", "text/html")["cache_ref"]
+    material = {"material_ref":ref,"reason":"First-hand evidence","summary":"Original data"}
+    def writer(topic):
+        return ArticleWriting(tmp_path,TOKEN,[{"type":"article-selection","value":{"topic":topic,"materials":[material]}}])
+    ready, waiting = writer("Ready"), writer("Needs evidence")
+    assert ready.context({"action":"read_material","index":0})["text"] == "Original data"
+    stage = ready.context({"action":"stage_draft","html":"<p>Ready report</p>","coveredIndices":[0],"requestId":"stage"})
+    ready.validate(stage["instances"])
+    draft = stage["instances"][0]["value"]
+    assert draft["topic"] == "Ready" and draft["covered_materials"] == [ref]
+    assert cache.read(draft["cache_ref"]) == (b"<p>Ready report</p>","text/html")
+    waiting.validate([{"type":"evidence-gap","value":{"question":"Need replication data"}}])
+    with pytest.raises(CommandError):
+        waiting.validate(stage["instances"])
+
+def test_new_report_rejects_unreviewed_draft_while_existing_import_opens(tmp_path):
+    service = librarian(tmp_path)
+    covered = document(service)
+    draft = service.stage_report(HTML, token=TOKEN, origin=ORIGIN)
+    submission = {"operation_id":"new","draft_id":draft["draft_id"],"title":"Report","summary":"Summary",
+                  "covered_docs":[covered]}
+    with pytest.raises(CommandError) as denied:
+        service.request_report("create", submission, token=TOKEN, origin=ORIGIN)
+    assert denied.value.code == "review_required"
+    prior = {"report_id":"r-"+"7"*32,"sha256":draft["sha256"],"title":"Existing","summary":"Summary","covered_docs":[covered]}
+    service.request_report("import", {"operation_id":"import","report":prior,"draft_id":draft["draft_id"]},
+                           token=TOKEN,origin=ORIGIN)
+    service.decide("import","confirm",token=TOKEN,origin=ORIGIN)
+    assert service.open_report(prior["report_id"], token=TOKEN)["html"] == HTML
+
+def test_reviewer_distinguishes_requested_changes_from_terms_and_definition_conflicts(tmp_path):
+    from hostrun.report_review import ArticleReview
+    from hostrun.task_cache import TaskCache
+    cache = TaskCache(tmp_path)
+    text = "<p>Each sample doubled.</p><p>Flux means flow.</p><p>Thermal yield means output.</p>"
+    draft = cache.put(text.encode(), "text/html")["cache_ref"]
+    cards = KnowledgeCardService(tmp_path,token=TOKEN)
+    term = cards.create({"schema_version":1,"operation_id":"term","title":"Thermal yield","content":"The fraction recovered."},token=TOKEN)
+    reviewer = ArticleReview(tmp_path,TOKEN,[{"type":"article-draft","value":{"topic":"Results","cache_ref":draft,"covered_materials":[]}}])
+    assert reviewer.context({"action":"draft"})["text"].startswith("Each sample")
+    assert reviewer.context({"action":"term","termId":term["card_id"]})["content"]=="The fraction recovered."
+    result = {"draft_ref":draft,"issues":[{"kind":"fact","sentence":"Each sample doubled.","basis":"Only one sample was measured.","change":"Limit the claim."}],
+              "explained_terms":[{"term":"Flux","sentence":"Flux means flow."}],
+              "definition_conflicts":[{"term":"Thermal yield","sentence":"Thermal yield means output.",
+                                       "pedia_id":term["card_id"],"pedia_quote":"The fraction recovered."}]}
+    reviewer.validate([{"type":"article-review","value":result}])
+    assert cache.read(draft)[0].decode()==text
+    assert cards.view(term["card_id"],token=TOKEN)["version"] == 1
+    with pytest.raises(CommandError):
+        reviewer.validate([{"type":"article-review","value":{**result,"issues":[{**result["issues"][0],"sentence":"Invented."}]}}])
+
+
+def test_reviewed_publication_replays_after_clearing_cache(tmp_path):
+    from queue import Queue
+    from hostrun.desktop_worker import DesktopWorker
+    from hostrun.task_cache import TaskCache
+
+    service = librarian(tmp_path)
+    source_id = document(service)
+    review_id = review_draft(tmp_path, HTML, [source_id])
+    owner = DesktopWorker()
+    owner.home, owner.task_id, owner.events = tmp_path, "report-task", Queue()
+    fields = {"review_id": review_id, "title": "Review", "summary": "Finding"}
+    event = {"requestId": "accepted-report", "fields": fields}
+    owner._report_request(service, "publish_reviewed", event, token=TOKEN)
+    confirmed = service.decide(event["requestId"], "confirm", token=TOKEN, origin=ORIGIN)
+    TaskCache(tmp_path).clear()
+    assert owner._report_request(service, "publish_reviewed", event, token=TOKEN) == confirmed
+    with pytest.raises(CommandError) as error:
+        owner._report_request(service, "publish_reviewed", {**event, "fields": {**fields, "title": "Different"}}, token=TOKEN)
+    assert error.value.code == "operation_conflict"

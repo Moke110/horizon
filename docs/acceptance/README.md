@@ -773,3 +773,59 @@ The production Windows Electron desktop, embedded Pi Agent, and Librarian ran ag
 The scheduled late-full-text check seeded a PDF and confirmed registration in Archive without creating legacy Editor rows. Review regressions covered the replacement journal, offline import, cleanup, and Archive ownership. A forced operating-system termination can leave a hidden `.pending-*` staging file without registering a partial report.
 
 The reviewed integration at `cbf3d0a` passed 1,786 Windows Python tests with 15 skips and two pre-existing warnings. Desktop type checking and build passed, along with the embedded Agent build and runtime check.
+
+## Role assignments in Electron — 2026-11-29
+
+Accepted [Ticket 14-1](https://github.com/Moke110/horizon/issues/297) on candidate `0b20ddb` using Electron and the configured DeepSeek Flash model. Task `2019302d-b68f-45d5-9a5c-44ad23a727fd` dispatched two Retriever sessions for `ORBIT297`. Events 22 and 24 started the assignments. Events 26 and 27 recorded the second and first returns respectively. Both receipts preserved the ordered material-list and evidence-gap instances belonging to their own assignment (SECOND297 and FIRST297). Event 28 committed the parent turn.
+
+The Pi integration checks also exercised text-only completion, refusal of text when a typed return was required, restricted child tools, and forwarding whole instances and nested values with the original ID order.
+
+## Role access to the library and cache — 2026-11-29
+
+[Ticket 14-2](https://github.com/Moke110/horizon/issues/298) passed on Windows Electron with an isolated database, synthetic records and a loopback model. The renderer completed the parent turn. Pi child session `0ffc896a-da51-457e-9672-09634fcab827` recorded eight tool results. The Writer read the tracked encyclopedia term from the board, wrote and read a draft, received `role_forbidden` on a writing-reference mutation, cleared the cache, received `cache_unavailable` on the expired reference, and reopened the registered document and report.
+
+Service checks exercised all six roles, rejected role impersonation, checked invalid Librarian inputs and verified successful Librarian writes to each library module. Replaying an acknowledged cache clear preserved later artifacts.
+
+## Trusted information sources, 2026-11-29
+
+The candidate Electron Retriever panel saved a synthetic Brave API key and granted trust in an isolated Windows desktop profile. After exit the trust setting persisted and exactly one profile file contained the key. A real Pi runtime exercised manual and scheduled desktop-owner turns with a scripted model and provider. Model requests, tool replies and failure messages excluded the synthetic source key. Downloaded originals returned readable temporary cache references. The same retrieval reported an unavailable original, an empty query and a failed source separately. The Retriever probe left source selection unchanged. The final cross-module live-source run is tracked in #306.
+
+## Scheduled main-agent sessions — 2026-11-29
+
+[Ticket 14-4](https://github.com/Moke110/horizon/issues/300) passed in Windows Electron with an isolated database and a loopback model. The GUI created schedule `aab69786-d5c2-489f-b7a3-7e09cf992136`. Its first session `d79c0f50-bf50-50d4-b6b4-135c9bcd9460` edited the task. Six seconds later, session `5b190090-7f02-54fc-b5e0-7d89bc881bc7` received the updated prompt and paused the schedule. Both turns completed without a chat submission or child-agent start. The renderer displayed the paused state. Service tests checked main-only maintenance, simultaneous sessions up to the configured limit and versioned edits.
+
+## Independent writing references, 2026-11-29
+
+An isolated Windows Electron session used the embedded Pi runtime with a scripted model. Librarian saved a writing example and a length preference. After modifying the Archive original and clearing the task cache, Writer and Reviewer each listed the same example ID and preference and opened the original example text. The renderer finished the task and all three child sessions succeeded. Desktop-owner tests also verified registration replay after cache cleanup and rejected a reference ID used as report coverage.
+
+## Published report reconciliation — 2026-11-29
+
+[Ticket 14-8](https://github.com/Moke110/horizon/issues/304) passed in Windows Electron with an isolated workspace and a loopback model. Publishing two synthetic reports created no Agent task. Desktop task `31592017-0386-4c8d-9061-af6f825ce245` explicitly dispatched both comparisons. Child `ee738bd2-c176-4a55-b82e-7eaa430ab728` returned a question and a frontier, each with its ID, original quotation and finding. Child `900fcd50-7d71-44ca-b423-c38bc2c370e6` returned `no_match` and an empty list for the unrelated report. The renderer completed the parent turn. Reopening the encyclopedia records confirmed their contents and versions matched the pre-run snapshots.
+
+## Per-article drafting — 2026-11-29
+
+[Ticket 14-6](https://github.com/Moke110/horizon/issues/302) passed in Windows Electron with the embedded Pi and an isolated loopback model. Task `14817431-038e-48be-ace6-011472ad23c0` returned two selections with distinct topics, reasons and summaries, sharing one original. The first Writer opened that original, the saved preference, a writing example and a prior published report. The independent Retriever was still awaiting a result when the Writer staged the HTML. Cache reference `cache:b33bb601b6854b429df0a16eaaafc79f` reopened with the expected content and the recorded coverage contained only the selected source. The other Writer returned an evidence gap to the main role. The library still contained only the original reference report.
+
+## Spec 14 reviewed publication (#303)
+
+On 2026-11-29, isolated Windows Electron task `43afe33f-3085-4e0b-a685-ba8cd7295668` ran the embedded Pi with a scripted loopback provider. Reviewer child `5d31b6d8-ee91-4d99-bc9a-35336df299db` returned quoted fact, wording and style findings, one explained term and a paired encyclopedia definition. Librarian requested registration with the successful review receipt. Explorer confirmed through the renderer and Archive wrote `r-b120fb796a395f3495162616ea023b08` with the reviewed HTML and its single covered document. Regression checks also cover importing an existing report and rejecting an unreviewed new draft.
+## Voyager retirement, 2026-11-29
+
+A previous checkout populated an isolated Windows workspace with an Archive original, an immutable report covering it, a Pedia entry and a private Voyager material. The new Electron application returned the same document, report, coverage and term IDs. It displayed the Retriever without legacy search navigation. A SQLite authorizer observed zero attempts to access any Voyager table during startup, rendering, scheduling and exit. Post-exit inspection found the private material still on disk and the registered original byte-for-byte intact.
+
+## Spec 14 scheduled desktop research (#306)
+
+On 2026-11-29, Windows Electron created an isolated scheduled task about JWST galaxy observations. Plan `d9a36e1e-3a2a-46f0-a860-45add8c7b19c` started task `9481dd52-0f43-5a3a-a2fa-ee2be31987d0` and turn `a7aeb6a4-fb82-5893-91de-163b34734f3a` with the configured model and embedded Pi. Crossref and arXiv returned six files. Four Crossref downloads failed and five downloaded files were off-topic. Retriever returned the file references and an evidence gap. A source-less search was rejected. After confirmation in Electron, Librarian registered the relevant original as `d-ca7520122ead57189479157e4aea2527`.
+
+Editor split the source into two article assignments. Writer produced distinct 22,252- and 23,304-byte HTML originals; both covered the registered document. Reviewers issued 11 and 13 comments. Writers returned revisions of 19,408 and 16,541 bytes. Reopening the scheduled task retained the registered source, completed children and cached files. The navigation and the isolated database showed no Voyager entry or tables. The earlier retirement run above independently verifies preservation of pre-existing Archive and Pedia records, original bytes and private storage.
+
+The acceptance harness used the product's configuration pipe with the configured provider and isolated the business data, sessions, source trust, cache and Archive. Windows regression at `5665f8f` passed 1,765 tests. The follow-up assignment validation at `22afa3b` passed 33 Python and three Node tests. [Live retrieval and initial drafts](https://github.com/Moke110/horizon/issues/306#issuecomment-7250907576)
+
+The final live run used a fresh desktop with the fixes for bound output types at `df94e27` (36 Python and four Node tests). Plan `ef57a724-b86d-4a43-aca2-f9afb556e734` triggered task `031f3523-def6-590a-956a-554f4f5f3710`, turn `e42643b7-b582-515f-89a9-03a37a49ca01`. Retriever downloaded real arXiv sources. Electron confirmations registered two originals, then approved the two independently written and reviewed articles.
+
+| Published report | Covered original | HTML bytes | SHA-256 prefix |
+| --- | --- | ---: | --- |
+| `r-355f693f4ec4571183b9de478fd23401` | `d-65e618f680455f089c9f27bba04d6729` | 280 | `81f7179bb1195e13` |
+| `r-045ad0960bdd5495b495cb1811cdb4b7` | `d-b183699499f351838e040d6065548f04` | 310 | `2f3561e443e9582a` |
+
+After the task completed, both Archive originals were byte-identical to the files referenced by the Writer and Reviewer. An independent check also verified each full digest and covered document ID. Assigned Librarian child `bf68684a-ca97-4589-b12a-6f1223b8290c` reconciled the second published report against the empty fixture Hpedia and returned `no_match` with zero matches. Scheduled coverage advanced. [Final live audit](https://github.com/Moke110/horizon/issues/306#issuecomment-7251288260)

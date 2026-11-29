@@ -22,8 +22,6 @@
 | [README.md](README.md) | horizon 原型 · 文件契约 |
 | [release-record.schema.json](release-record.schema.json) | Stores release record.schema fields including $schema, title, description, type. |
 | [release.md](release.md) | 发布流水线与发布索引 |
-| [voyager-materials.md](voyager-materials.md) | Offline material snapshots |
-| [voyager-service.md](voyager-service.md) | Voyager explicit scope service |
 | [windows-test-cleanup.md](windows-test-cleanup.md) | Windows test-instance cleanup primitives |
 
 ## Verification
