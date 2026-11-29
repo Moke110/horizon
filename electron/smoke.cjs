@@ -5,8 +5,11 @@ const path = require('node:path');
 
 if (process.env.HORIZON_SMOKE_PROFILE) app.setPath('userData', process.env.HORIZON_SMOKE_PROFILE);
 
+let finished = false;
 const timeout = setTimeout(() => finish('Timed out', 1), 30000);
 function finish(result, code) {
+  if (finished) return;
+  finished = true;
   clearTimeout(timeout);
   fs.writeFileSync(process.env.HORIZON_SMOKE_RESULT, result);
   server.close();
@@ -127,6 +130,7 @@ server.listen(0, '127.0.0.1', () => {
 
 app.on('browser-window-created', (_, win) => win.webContents.once('did-finish-load', async () => {
   try {
+    win.webContents.setBackgroundThrottling(false);
     const result = await win.webContents.executeJavaScript(`(async () => {
       const wait = async (get) => {
         for (let i = 0; i < 50; i++) {
@@ -399,13 +403,9 @@ app.on('browser-window-created', (_, win) => win.webContents.once('did-finish-lo
       }
       reportsSummary.click();
       if (!reportsSummary.parentElement.open) throw Error('The report disclosure did not open');
-      const synthesis = Array.from(reportsSummary.parentElement.querySelectorAll('summary'))
-        .find(summary => summary.textContent === '综合多份资料');
-      synthesis.click();
-      const expand = synthesis.parentElement.querySelector('input[type="checkbox"]');
-      const checked = expand.checked;
-      expand.closest('label').querySelector('span').click();
-      if (checked === expand.checked) throw Error('The report checkbox label did not toggle its value');
+      if (reportsSummary.textContent !== '历史报道' || reportsSummary.parentElement.textContent.includes('综合多份资料')) {
+        throw Error('Historical reports exposed an obsolete synthesis action');
+      }
       const report = await wait(() => Array.from(document.querySelectorAll('.messages button'))
         .find(button => button.textContent.includes('打开报道')));
       report.click();
@@ -577,8 +577,8 @@ app.on('browser-window-created', (_, win) => win.webContents.once('did-finish-lo
       fs.writeFileSync(process.env.HORIZON_SMOKE_SCREENSHOT, (await win.webContents.capturePage()).toPNG());
     }
     if (!registeredPdf) throw Error('PDF chooser did not send the selected PDF through the bridge');
-    finish(result + '; PDF picker and registration, saved HTML formatting, all board detail links, Frontier Agent retrieval, historical search provenance and native minimize/restore threshold', 0);
+    finish(result + '; PDF picker and registration, saved HTML formatting, all board detail links, Frontier tracking without a retrieval action and native minimize/restore threshold', 0);
   } catch (error) {
-    finish(String(error), 1);
+    finish(error.stack || String(error), 1);
   }
 }));
