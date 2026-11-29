@@ -1,3 +1,4 @@
+import {Button} from './gui/elements/Button';
 import {TextInput} from './gui/elements/FormElements';
 import {Collapsible} from './gui/elements/Collapsible';
 import React, {useEffect, useState} from 'react';
@@ -48,7 +49,7 @@ export function FeishuSetup({send, close}: {send:(command:unknown)=>void; close:
   const installed = filesVerified && install?.runtime==='ready';
   const configured = state?.credentials==='configured';
   return <section className="messages" aria-label="飞书适配器">
-    <header><h1>飞书适配器</h1><button onClick={close}>返回对话</button></header>
+    <header><h1>飞书适配器</h1><Button onClick={close}>返回对话</Button></header>
     {error && <p role="alert">{error}</p>}
     {busy && <p role="status">处理中…</p>}
     <section>
@@ -57,7 +58,7 @@ export function FeishuSetup({send, close}: {send:(command:unknown)=>void; close:
         ? install.runtime==='failed'?'文件完整，启动自检失败':'文件完整，启动待校验'
         : install.status==='invalid'?'本地安装校验失败':'未安装'}</p>}
       {install && <Collapsible title="来源与校验值"><p>{install.source}</p><p>ZIP SHA-256 <code>{install.archive_sha256}</code></p></Collapsible>}
-      <button disabled={busy} onClick={()=>run('feishu_install')}>{filesVerified?'校验启动':'安装或重试'}</button>
+      <Button disabled={busy} onClick={()=>run('feishu_install')}>{filesVerified?'校验启动':'安装或重试'}</Button>
     </section>
     <section>
       <h2>应用凭据</h2>
@@ -73,24 +74,26 @@ export function FeishuSetup({send, close}: {send:(command:unknown)=>void; close:
       }}>
         <label>App ID <TextInput name="appId" required autoComplete="off" disabled={!installed || busy}/></label>
         <label>App Secret <TextInput name="secret" required type="password" autoComplete="off" disabled={!installed || busy}/></label>
-        <button type="submit" disabled={!installed || busy}>保存应用凭据</button>
+        <Button type="submit" disabled={!installed || busy}>保存应用凭据</Button>
       </form>
     </section>
     <section>
       <h2>权限</h2>
       <p>打开开发者后台，在应用的「开发配置 → 权限管理」申请下列应用权限并发布版本。</p>
       <ul>{state?.required_scopes.map(scope=><li key={scope}><code>{scope}</code></li>)}</ul>
-      {state?.console_url && <p>授权入口 <code>{state.console_url}</code> <button onClick={()=>
-        navigator.clipboard.writeText(state.console_url).catch(()=>setError('无法复制链接，可选择上方文字复制。'))}>复制链接</button></p>}
-      <button disabled={!installed || busy} onClick={()=>run('feishu_qr')}>显示授权二维码</button>
+      {state?.console_url && <p>授权入口 <code>{state.console_url}</code> <Button onClick={()=>
+        navigator.clipboard.writeText(state.console_url).catch(()=>setError('无法复制链接，可选择上方文字复制。'))}>复制链接</Button></p>}
+      <Button disabled={!installed || busy} onClick={()=>run('feishu_qr')}>显示授权二维码</Button>
       {authorization?.url===state?.console_url && authorization && <p><img src={`data:image/png;base64,${authorization.png}`} width={192} height={192} alt="飞书开发者后台授权入口二维码"/></p>}
-      <button disabled={!installed || !configured || busy} onClick={()=>run('feishu_check')}>检查机器人身份</button>
+      <Button disabled={!installed || !configured || busy} onClick={()=>run('feishu_check')}>检查机器人身份</Button>
       {permission?.status==='bot_verified' && <p>已确认机器人身份。事件接收和消息发送权限仍需按实际使用验证。</p>}
       {permission?.status==='unverified' && <p>机器人身份待验证。检查凭据、应用发布状态和网络后重试。</p>}
       {permission?.status==='missing_scopes' && <p>需在权限管理中开通并发布 <code>{permission.missing_scopes.join(' · ')}</code></p>}
     </section>
+    <Collapsible title="订阅、回调与私聊绑定说明">
     <section><h2>消息订阅</h2><p>待验证。在「事件与回调 → 事件配置」选择长连接，添加 <code>im.message.receive_v1</code>。</p></section>
     <section><h2>卡片回调</h2><p>待验证。在「事件与回调 → 回调配置」选择长连接，添加 <code>card.action.trigger</code>。</p></section>
     <section><h2>私聊绑定</h2><p>待绑定。将应用可用范围限制为使用该 Horizon 的探索者，并使用机器人的单人私聊。</p></section>
+    </Collapsible>
   </section>;
 }

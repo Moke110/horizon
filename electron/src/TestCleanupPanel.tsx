@@ -1,3 +1,4 @@
+import {Button} from './gui/elements/Button';
 import React,{useEffect,useState} from 'react';
 
 type CleanupReference={kind:string;id:string;title:string;effect:'removed'|'retained'|'blocked'};
@@ -44,13 +45,13 @@ export function TestCleanupPanel({send,pending}:{send:(command:unknown)=>void;pe
   },[]);
   return <section className="trace" aria-label="测试内容清理">
     <h2>清理测试内容</h2>
-    <button type="button" onClick={()=>send({action:'test_cleanup_preview'})}>刷新清理预览</button>
+    <Button type="button" onClick={()=>send({action:'test_cleanup_preview'})}>刷新清理预览</Button>
     {plan&&<>
       <CleanupEntries plan={plan}/>
-      <button type="button" disabled={pending||!plan.entries.some(entry=>!entry.blocked)} onClick={()=>send({
+      <Button type="button" disabled={pending||!plan.entries.some(entry=>!entry.blocked)} onClick={()=>send({
         action:'test_cleanup_request',operation_id:crypto.randomUUID(),
         selection:plan.entries.map(entry=>[entry.kind,entry.id]),
-      })}>提交清理审核</button>
+      })}>提交清理审核</Button>
     </>}
   </section>;
 }

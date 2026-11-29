@@ -62,15 +62,25 @@ export function VariableList({label, items, onAdd, onEdit, onDelete, adding, edi
   </div>;
 }
 
-export function MainPanelDialog({title, onCancel, onSave, children}: {
+export function MainPanelDialog({title, onCancel, onSave, onOutsideClick, children}: {
   title: string;
   onCancel: () => void;
   onSave: () => void;
+  onOutsideClick?: () => void;
   children: React.ReactNode;
 }) {
   const titleId = useId();
   const layer = useRef<HTMLDivElement>(null);
   const host = document.querySelector('main');
+  useEffect(()=>{
+    if(!onOutsideClick)return;
+    const outside=(event:MouseEvent)=>{
+      const form=layer.current?.querySelector('form');
+      if(form && event.target instanceof Node && !form.contains(event.target))onOutsideClick();
+    };
+    document.addEventListener('click',outside,true);
+    return ()=>document.removeEventListener('click',outside,true);
+  },[onOutsideClick]);
   useLayoutEffect(() => {
     if (!host) return;
     const opener = document.activeElement;

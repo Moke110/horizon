@@ -31,7 +31,7 @@ export function BulletinBoard({kind,changeKind,links,terms,deleted={},selected,o
       </FixedSelect></label>)}
     <ResultCards label="白板结果">{visible.map(link=><ResultCard key={link.kind+':'+link.id}
       title={<>{termLinkLabels(link.title,terms,deleted)} <TestTag tags={link.tags}/></>}
-      summary={termLinkLabels(link.summary,terms,deleted)} status="追踪中"
+      summary={termLinkLabels(link.summary,terms,deleted)} entry={{tracked:true,validity:link.kind==='frontier'?undefined:link.validity||'valid'}}
       selected={selected?.kind===link.kind&&selected.id===link.id} onOpen={()=>onOpen(link)}/>)}</ResultCards>
   </section>;
 }

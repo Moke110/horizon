@@ -39,7 +39,7 @@ export function FrontierTracking({frontiers,terms,deleted={},matches,createReque
 }){
   const [selection,setSelection]=useState<Selection|null>(()=>boardFrontier?{kind:'open',id:boardFrontier.frontier_id,version:boardFrontier.version,nonce:crypto.randomUUID()}:null);
   const [tracking,setTracking]=useState<Tracking|null>(null);
-  const [draft,setDraft]=useState<Progress|'new'|null>(null);
+  const [draft,setDraft]=useState<Progress|'new'>('new');
   const selectedId=selection?.kind==='open'?selection.id:null;
   const requested=useRef<string|null>(null);
   const sending=useRef(send);
@@ -59,7 +59,7 @@ export function FrontierTracking({frontiers,terms,deleted={},matches,createReque
   const show=(next:Selection)=>{
     setSelection(next);
     setTracking(null);
-    setDraft(null);
+    setDraft('new');
     openDetail();
   };
   useEffect(()=>{if(lookup)show({kind:"open",...lookup});},[lookup]);
@@ -89,8 +89,8 @@ export function FrontierTracking({frontiers,terms,deleted={},matches,createReque
         onCommitted={(id,version)=>setSelection(current=>current?{kind:'open',id,version,nonce:current.nonce}:current)}/>
       {selectedId&&tracking?.frontier_id===selectedId&&<section aria-label="前沿进展">
         <h3>进展</h3>
-        {selected?.status!=='deleted'&&<button type="button" onClick={()=>setDraft('new')}>新增进展</button>}
-        {draft&&<form key={draft==='new'?'new':draft.progress_id} onSubmit={event=>{
+        {draft!=='new' && <button type="button" onClick={()=>setDraft('new')}>新增进展</button>}
+        {selected?.status!=='deleted'&&<form key={draft==='new'?'new':draft.progress_id} onSubmit={event=>{
           event.preventDefault();
           const fields=new FormData(event.currentTarget);
           const checked=fields.getAll('source_ids').map(String);
@@ -100,7 +100,8 @@ export function FrontierTracking({frontiers,terms,deleted={},matches,createReque
             operation_id:crypto.randomUUID(),frontier_id:selectedId,
             ...(draft==='new'?{}:{progress_id:draft.progress_id,expected_version:draft.version}),
             content:fields.get('content'),source_ids:sourceIds});
-          setDraft(null);
+          event.currentTarget.reset();
+          setDraft('new');
         }}>
           <label>进展内容<MultilineInput name="content" required maxLength={12000} defaultValue={draft==='new'?'':draft.content}/></label>
           <fieldset><legend>文档和来源</legend>{sources.map(source=><Checkbox key={source.source_id} name="source_ids" value={source.source_id}
@@ -115,7 +116,7 @@ export function FrontierTracking({frontiers,terms,deleted={},matches,createReque
             报道已删除
           </Checkbox>)}</fieldset>
           <button type="submit">提交进展审核</button>
-          <button type="button" onClick={()=>setDraft(null)}>取消</button>
+          <button type="reset" onClick={()=>setDraft('new')}>取消</button>
         </form>}
         {progress.length===0?<p>尚无进展。</p>:progress.map(item=><article key={item.progress_id}>
           <p>{item.content} <TestTag tags={item.tags}/></p>

@@ -1,6 +1,8 @@
+import {ModuleHeading} from './ModuleHeading';
+import {Button} from './gui/elements/Button';
 import {TextInput, MultilineInput} from './gui/elements/FormElements';
-import {Collapsible} from './gui/elements/Collapsible';
-import {Checkbox, FilePicker, NativeFilePicker} from './gui/elements/ChoiceElements';
+
+import {Checkbox, FilePicker, FixedSelect, NativeFilePicker} from './gui/elements/ChoiceElements';
 import {createPortal} from 'react-dom';
 import {PdfReader,type PdfInfo} from './PdfReader';
 import React,{useState} from 'react';
@@ -20,6 +22,7 @@ export function MaterialsPanel({jobs,materials,selectedPackage,taskId,onCommand,
  const [url,setUrl]=useState(''),[dynamic,setDynamic]=useState(false);
  const [title,setTitle]=useState(''),[label,setLabel]=useState('用户粘贴'),[text,setText]=useState('');
  const [archived,setArchived]=useState<MaterialSummary[]>([]);
+ const [listScope,setListScope]=useState("active");
  const [impact,setImpact]=useState<DeletionImpact|null>(null);
  React.useEffect(()=>{
   const unsubscribe=window.horizon.subscribe(e=>{
@@ -31,12 +34,12 @@ export function MaterialsPanel({jobs,materials,selectedPackage,taskId,onCommand,
  },[]);
  const materialId=selectedPackage?.material_id;
  const confirmation=impact?.material_id===materialId&&impact?.version===selectedPackage?.version?impact:null;
- return <>{showList&&<div className="trace materials-file-list"><h2>原文文件</h2><p>粘贴原文可离线登记，不会自动联网或生成摘要。</p>
+ return <>{showList&&<div className="trace materials-file-list"><ModuleHeading title="原文文件" icon={null}/><p>粘贴原文可离线登记，不会自动联网或生成摘要。</p>
  <form onSubmit={e=>{e.preventDefault();onCommand({action:'materials_web',schema_version:1,operation_id:crypto.randomUUID(),url,dynamic});}}>
  <label>网页原链接<TextInput required type="url" pattern="https://.+" value={url} onChange={e=>setUrl(e.target.value)}/></label>
  <Checkbox checked={dynamic} onChange={e=>setDynamic(e.target.checked)}>使用浏览器渲染公开动态页</Checkbox>
- <button disabled={jobs.length>0}>获取网页正文</button></form>
- {jobs.map(id=><button key={id} onClick={()=>onCommand({action:'materials_web_cancel',operation_id:id})}>取消网页获取</button>)}
+ <Button disabled={jobs.length>0}>获取网页正文</Button></form>
+ {jobs.map(id=><Button key={id} onClick={()=>onCommand({action:'materials_web_cancel',operation_id:id})}>取消网页获取</Button>)}
  <div className="html-picker">导入 PDF
   <NativeFilePicker label="导入 PDF" onBrowse={pickerId=>onCommand({action:'choose_pdf',pickerId})}/>
  </div>
@@ -51,21 +54,22 @@ export function MaterialsPanel({jobs,materials,selectedPackage,taskId,onCommand,
   <label>资料标题<TextInput required maxLength={500} value={title} onChange={e=>setTitle(e.target.value)}/></label>
   <label>来源说明<TextInput required maxLength={2000} value={label} onChange={e=>setLabel(e.target.value)}/></label>
   <label>原文<MultilineInput required aria-label="资料原文" value={text} onChange={e=>setText(e.target.value)}/></label>
-  <button type="submit">离线登记资料</button>
+  <Button type="submit">离线登记资料</Button>
  </form>
- <section aria-label="资料列表"><h3>已登记资料</h3>{!materials.length&&<p>尚无资料。</p>}{materials.map(m=><button key={m.material_id} onClick={()=>onCommand({action:'materials_open',material_id:m.material_id,task_id:taskId})}>{m.title} · {m.source.label}</button>)}</section>
- <Collapsible title="已归档资料">{!archived.length&&<p>尚无归档资料。</p>}{archived.map(m=><button key={m.material_id} onClick={()=>onCommand({action:'materials_open',material_id:m.material_id,task_id:taskId})}>{m.title} · {m.source.label}</button>)}
- <button onClick={()=>onCommand({action:'materials_collect_orphans'})}>回收无引用快照</button></Collapsible>
+ <label>资料范围<FixedSelect value={listScope} onChange={event=>setListScope(event.target.value)}><option value="active">已登记资料</option><option value="archived">已归档资料</option></FixedSelect></label>
+ {listScope==="active"?<section aria-label="资料列表"><h3>已登记资料</h3>{!materials.length&&<p>尚无资料。</p>}{materials.map(m=><Button key={m.material_id} onClick={()=>onCommand({action:'materials_open',material_id:m.material_id,task_id:taskId})}>{m.title} · {m.source.label}</Button>)}</section>
+ :<section aria-label="已归档资料"><h3>已归档资料</h3>{!archived.length&&<p>尚无归档资料。</p>}{archived.map(m=><Button key={m.material_id} onClick={()=>onCommand({action:'materials_open',material_id:m.material_id,task_id:taskId})}>{m.title} · {m.source.label}</Button>)}
+ <Button onClick={()=>onCommand({action:'materials_collect_orphans'})}>回收无引用快照</Button></section>}
  </div>}
  {selectedPackage&&detailHost&&createPortal(<article><h3>{selectedPackage.title}</h3>
  {selectedPackage.archived?<><p>已归档</p>
- <button onClick={()=>onCommand({action:'materials_delete_impact',material_id:materialId})}>查看永久删除影响</button>
+ <Button onClick={()=>onCommand({action:'materials_delete_impact',material_id:materialId})}>查看永久删除影响</Button>
  {confirmation&&<section aria-label="永久删除影响"><p>受影响的引用 {confirmation.references.length} 条</p>
  <ul>{confirmation.references.map(reference=><li key={reference.owner_id}>{reference.owner_id} · {reference.content_hash}</li>)}</ul>
  {confirmation.retrievals.length>0&&<p>关联检索 {confirmation.retrievals.join('、')}</p>}
  <p>当前快照 {confirmation.content_hash}</p>{confirmation.original_hash&&<p>原文件 {confirmation.original_hash}</p>}
- <button onClick={()=>{onCommand({action:'materials_delete',material_id:materialId,confirmation:confirmation.confirmation});setImpact(null);}}>确认永久删除</button>
- <button onClick={()=>setImpact(null)}>取消</button></section>}</>:<button onClick={()=>onCommand({action:'materials_archive',material_id:materialId})}>归档资料</button>}
+ <Button onClick={()=>{onCommand({action:'materials_delete',material_id:materialId,confirmation:confirmation.confirmation});setImpact(null);}}>确认永久删除</Button>
+ <Button onClick={()=>setImpact(null)}>取消</Button></section>}</>:<Button onClick={()=>onCommand({action:'materials_archive',material_id:materialId})}>归档资料</Button>}
  <section aria-label="来源身份"><h4>来源</h4><p>{selectedPackage.web?'网页来源':'用户输入'} · {selectedPackage.source.label}</p>{selectedPackage.source.received_at&&<p>登记时间：{selectedPackage.source.received_at}</p>}<p>来源 ID：{selectedPackage.source.source_id}</p>{selectedPackage.snapshot.snapshot_id&&<p>快照 ID：{selectedPackage.snapshot.snapshot_id}</p>}<p>SHA-256：{selectedPackage.snapshot.content_hash}</p><p>提取版本：{selectedPackage.snapshot.extraction_version}</p></section>
  {selectedPackage.web?<section><h4>网页正文快照</h4><p>{selectedPackage.web.url}</p>{selectedPackage.web.metadata.author&&<p>作者：{selectedPackage.web.metadata.author}</p>}{selectedPackage.web.metadata.date&&<p>发表日期：{selectedPackage.web.metadata.date}</p>}{selectedPackage.web.status==='unavailable'?<p role="alert">未取得正文：{webReasons[selectedPackage.web.reason||""]||selectedPackage.web.reason}</p>:selectedPackage.web.anchors.map(a=><p key={a.id} id={a.id}><strong>{a.id}</strong> {webText.slice(a.start,a.end).join('')}</p>)}</section>:selectedPackage.pdf?<PdfReader key={'pdf:'+selectedPackage.material_id} id={selectedPackage.material_id} info={selectedPackage.pdf} text={selectedPackage.original_text} version={selectedPackage.version} send={onCommand}/>:<section aria-label="资料原文"><h4>原文</h4><pre style={{whiteSpace:'pre-wrap',overflowWrap:'anywhere'}}>{selectedPackage.original_text}</pre></section>}
  <section aria-label="生成摘要"><h4>生成摘要</h4><p>{selectedPackage.summary===null?'尚未生成摘要':selectedPackage.summary}</p></section></article>,detailHost)}
