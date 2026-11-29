@@ -62,6 +62,10 @@ dialog.showSaveDialog=async()=>({canceled:false,filePath:exportedHpedia});
 let registeredPdf = false;
 const server = net.createServer(socket => socket.on('data', chunk => {
   for (const line of chunk.toString().trim().split('\n')) {
+    if(line.includes('"action":"schedule_command"')){
+      const cmd=JSON.parse(line);
+      socket.write(JSON.stringify({kind:'command_error',data:{operation_id:cmd.operation_id,code:'version_conflict',message:'Schedule changed'}})+'\n');
+    }
     if(line.includes('"action":"hpedia_export"'))socket.write(JSON.stringify({kind:'hpedia_export',data:{items:[],blocked:[]}})+'\n');
     if(line.includes('"action":"hpedia_import"')||line.includes('"action":"hpedia_import_decide"')){
       const command=JSON.parse(line);
@@ -217,6 +221,14 @@ app.on('browser-window-created', (_, win) => win.webContents.once('did-finish-lo
       createPlan.click();
       const plan = await wait(()=>document.querySelector('form[aria-label="计划配置"]'));
       if(plan.querySelectorAll('input').length!==4) throw Error('Schedule edit fields must be directly available together');
+      const titleField=plan.querySelector('input');
+      const inputSetter=Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set;
+      for(const [field,value] of [[titleField,'Preserved plan'],[plan.querySelectorAll('input')[1],'Test task']]){
+        inputSetter.call(field,value);field.dispatchEvent(new Event('input',{bubbles:true}));
+      }
+      plan.requestSubmit();
+      await wait(()=>document.querySelector('[role=alert]')?.textContent.includes('Schedule changed'));
+      if(!plan.isConnected || titleField.value!=='Preserved plan' || titleField.matches(':disabled'))throw Error('Schedule conflict lost or locked draft');
       plan.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}));
       await wait(()=>document.activeElement===createPlan && !plan.isConnected);
       navigation.querySelector('.sessions button').click();
@@ -368,17 +380,19 @@ app.on('browser-window-created', (_, win) => win.webContents.once('did-finish-lo
       let dialog = await openTermList('别名');
       let aliasInput=dialog.querySelector('input');
       setField(aliasInput,'Term alias');
-      press(aliasInput,'Enter');
+      dialog.closest('.gui-dialog-layer').click();
       await wait(()=>!dialog.isConnected);
       dialog=await openTermList('别名');
       if(dialog.querySelector('input').value!=='Term alias')throw Error('Alias did not reach the draft');
+      press(dialog.querySelector('input'),'Enter');
+      await wait(()=>!dialog.isConnected);
+      dialog=await openTermList('别名');
       setField(dialog.querySelector('input'),'Discarded');
       press(dialog.querySelector('input'),'Escape');
       await wait(()=>!dialog.isConnected);
       dialog=await openTermList('别名');
       if(dialog.querySelector('input').value!=='Term alias')throw Error('Esc changed the alias');
-      setField(dialog.querySelector('input'),'');
-      buttonByText(dialog,'保存').click();
+      buttonByText(dialog,'删除别名').click();
       await wait(()=>!dialog.isConnected);
       dialog=await openTermList('来源');
       const darkPanel=matchMedia('(prefers-color-scheme: dark)').matches;
@@ -403,9 +417,7 @@ app.on('browser-window-created', (_, win) => win.webContents.once('did-finish-lo
       await wait(()=>!dialog.isConnected);
       dialog=await openTermList('来源');
       if(existing(dialog).options.length!==2)throw Error('Cancel appended a draft source');
-      setField(sourceMaterial(dialog),'');
-      setField(dialog.querySelector('input'),'');
-      buttonByText(dialog,'保存').click();
+      buttonByText(dialog,'删除来源').click();
       await wait(()=>!dialog.isConnected);
       dialog=await openTermList('关联术语');
       setField(dialog.querySelector('select[aria-label="关联术语"]'),'related-term');
@@ -413,7 +425,7 @@ app.on('browser-window-created', (_, win) => win.webContents.once('did-finish-lo
       await wait(()=>!dialog.isConnected);
       dialog=await openTermList('关联术语');
       if(dialog.querySelector('select[aria-label="关联术语"]').value!=='related-term')throw Error('Related term missing');
-      press(dialog.querySelector('select'),'Escape');
+      buttonByText(dialog,'删除关联术语').click();
       await wait(()=>!dialog.isConnected);
       buttonByText(termForm,'创建术语').click();
       const termReview=await wait(()=>document.querySelector('article[aria-label="术语变更确认"]'));

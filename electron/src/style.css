@@ -100,7 +100,6 @@ select{font:inherit;background:var(--field-rest);color:var(--text-2);border:1px 
 .workbench-pending-intro h2{margin-bottom:8px}
 .workbench-pending-intro p{max-width:760px}
 
-
 /* Session selection and message composition in the main window. */
 .shell {
   --control-edge: var(--border-visible);
@@ -467,7 +466,7 @@ label.gui-checkbox {
   color: var(--text-2);
   padding-inline: 12px;
 }
-.shell button.gui-button-primary:hover:enabled { background: var(--action-active); }
+
 .shell button.gui-button-primary:disabled { background: var(--theme); color: var(--text-2); border-color: var(--border-visible); }
 .shell button.gui-button-archive { border-color: var(--border-visible); background: var(--action-rest); color: var(--text-2); }
 .shell button.gui-button-archive:hover:enabled { background: var(--action-active); }
@@ -647,8 +646,7 @@ body, .shell main {background:var(--surface-0);color:var(--text-1)}
 .shell :is(button,input,select,textarea):focus-visible {outline:2px solid var(--theme);outline-offset:1px;box-shadow:0 0 0 1px var(--on-theme)}
 
 .shell button.gui-button-primary,.shell .new {background:var(--theme);color:var(--on-theme);border-color:var(--theme)}
-.shell button.gui-button-primary:hover:enabled {background:var(--action-active)}
-.shell button.gui-button-primary:active:enabled {background:var(--action-active)}
+
 .shell button.gui-button-primary:disabled {background:var(--surface-1);color:var(--text-1);opacity:.65}
 .shell .nav button[aria-current],#horizon-options button:hover {background:var(--pressed)}
 .shell aside :is(.section,.workspace,.brand small) {color:var(--text-1)}
@@ -657,7 +655,7 @@ body, .shell main {background:var(--surface-0);color:var(--text-1)}
 .shell .mark {color:var(--theme)}
 .shell > aside :is(.nav,.sessions) button[aria-current=true] {background:var(--pressed);border-color:var(--control-edge)}
 .shell > aside button.gui-button:enabled:active {background:var(--pressed)}
-.shell > aside button.gui-button-primary:enabled:hover {background:var(--action-active)}
+
 .shell :is(.notice,.knowledge-history-warning) {color:var(--text-1);background:var(--surface-1)}
 .shell :is(.notice,.knowledge-history-warning)::before {content:"⚠ ";color:var(--warning)}
 
@@ -685,7 +683,8 @@ body, .shell main {background:var(--surface-0);color:var(--text-1)}
 }
 
 .shell .modal-actions button:last-child {color:var(--on-theme)}
-.shell button.gui-button-primary:is(:hover,:active):enabled,.shell > aside button.gui-button-primary:enabled:hover {color:var(--text-2)}
+.shell button.gui-button-primary:enabled:is(:hover,:active,[aria-selected=true],[aria-current=true]),
+.shell > aside button.gui-button-primary:enabled:is(:hover,:active,[aria-selected=true],[aria-current=true]) {background:var(--action-active);color:var(--text-2)}
 dialog.modal::backdrop {background:var(--surface-0);opacity:.65}
 dialog.modal {position:fixed;inset:0;margin:auto;color:var(--text-1)}
 .modal :is(input,select),.console :is(input,select) {background:var(--field-rest);color:var(--text-2);border-color:var(--border-visible)}
