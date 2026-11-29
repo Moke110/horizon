@@ -7,6 +7,7 @@
 | English | 中文 | Meaning |
 |---|---|---|
 | Horizon | 地平线 | The software |
+| Appearance mode | 外观模式 | The Explorer’s choice to display Horizon in light or dark colors or follow the Windows appearance setting. |
 | Library | 图书馆 | Archive, Pedia and Writer Reference. Every role can read Library data; only the Librarian can write it. |
 | Term | 术语 | One vocabulary entry and its definition, corresponding to one existing Knowledge Card |
 | Pedia | 百科 | The Library collection of Terms, Questions and Frontiers, previously called Hpedia. |
