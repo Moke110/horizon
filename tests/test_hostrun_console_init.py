@@ -58,8 +58,8 @@ def make_home(tmp_path: Path, *, service: str = "stopped", permissions: dict | N
     (home / "install").mkdir(parents=True)
     (code / "runtime").mkdir(parents=True)
     (code / "runtime/node.exe").write_text("")
-    (code / "agent/dist").mkdir(parents=True)
-    (code / "agent/dist/main.js").write_text("")
+    (code / "harness/base/dist").mkdir(parents=True)
+    (code / "harness/base/dist/main.js").write_text("")
     from hostrun.embedded_agent import configure
     configure(home, provider="test", model="test-model", api_key="test-only")
     cli = home / "bin" / ("lark-cli.cmd" if os.name == "nt" else "lark-cli")
@@ -456,7 +456,7 @@ def test_a_missing_dsh_blocks_the_agent_step_without_recording_it(tmp_path):
     home = make_home(tmp_path)
     config_path = home / "install" / "config.json"
     config = json.loads(config_path.read_text(encoding="utf-8"))
-    (home.parent / "agent/dist/main.js").unlink()
+    (home.parent / "harness/base/dist/main.js").unlink()
     write_json(config_path, config)
 
     result, rendered = init_run(home, [""])

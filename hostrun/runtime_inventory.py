@@ -75,7 +75,7 @@ def write_inventory(package):
         components.append({'name': component['name'], 'version': component['version'],
                            'location': executable.relative_to(package.resolve()).as_posix(),
                            'license': 'See bundled notices', 'license_files': sorted(licenses)})
-    for root in (package / 'agent/node_modules', package / 'electron/node_modules'):
+    for root in (package / 'harness/base/node_modules', package / 'electron/node_modules'):
         if not root.exists():
             continue
         for metadata in sorted(root.rglob('package.json')):

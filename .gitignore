@@ -12,7 +12,7 @@ pytest-of-*/
 # Retired development agent: keep regenerated local metadata out of Git.
 .workbuddy/
 node_modules/
-/agent/dist/
+/harness/base/dist/
 .pytest-pi-*/
 /.build-pi/
 

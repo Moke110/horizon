@@ -152,16 +152,16 @@ Use Python 3.13 and Node.js >=22.19.0. From the repository root:
 ```powershell
 python -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt pytest
-npm --prefix agent ci --ignore-scripts
-npm --prefix agent run build
-node agent/node_modules/@larksuite/cli/scripts/install.js
+npm --prefix harness/base ci --ignore-scripts
+npm --prefix harness/base run build
+node harness/base/node_modules/@larksuite/cli/scripts/install.js
 .\.venv\Scripts\python.exe -m hostrun.cli console install
 .\bin\horizon-console.cmd
 ```
 
 The TypeScript agent uses the Pi SDK and explicit tools to call existing Python business modules.
 Python retains validation, storage and PDF processing. Check the agent with
-`node agent/dist/main.js --check`; run regression tests with `python -X utf8 -m pytest -q`.
+`node harness/base/dist/main.js --check`; run regression tests with `python -X utf8 -m pytest -q`.
 Release builds require the compiled agent and both bundled runtimes.
 
 

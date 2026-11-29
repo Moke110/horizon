@@ -114,7 +114,7 @@ def runtime(home: Path, *, code: Path | None = None) -> dict:
     code = Path(code or cfg["paths"]["repo"]).resolve()
     bundled = code / "runtime" / "node.exe"
     node = str(bundled) if bundled.is_file() else shutil.which("node") or ""
-    entry = code / "agent" / "dist" / "main.js"
+    entry = code / "harness/base" / "dist" / "main.js"
     problems = []
     try:
         model = load_model_config(home)
@@ -124,7 +124,7 @@ def runtime(home: Path, *, code: Path | None = None) -> dict:
     if not node:
         problems.append("内置 Node.js 运行时缺失；开发环境需要 Node.js >=22.19")
     if not entry.is_file():
-        problems.append("内置 Agent 未构建；开发环境请在 agent 目录运行 npm ci 和 npm run build")
+        problems.append("内置 Agent 未构建；开发环境请在 harness/base 目录运行 npm ci 和 npm run build")
     return {"ok": not problems, "node": node, "entry": str(entry),
             "problems": problems, "configured": bool(model.get("apiKey") and model.get("model")),
             "provider": model.get("provider", ""), "model": model.get("model", ""), "models": model.get("models", [model["model"]] if model.get("model") else [])}

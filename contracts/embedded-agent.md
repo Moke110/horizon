@@ -3,7 +3,7 @@
 Horizon owns the Agent lifecycle. The TypeScript implementation in `agent/`
 embeds the pinned Pi SDK and loads `skills/horizon-run/SKILL.md` from the Horizon code directory. Python modules retain business rules, validation, storage, rendering and PDF extraction.
 
-The console launches the packaged `runtime/node.exe` and `agent/dist/main.js`.
+The console launches the packaged `runtime/node.exe` and `harness/base/dist/main.js`.
 Source checkouts may resolve Node from PATH. The console passes the runtime
 directory and task kind, and supplies its own Python interpreter through
 `HORIZON_PYTHON`. Model keys never appear in argv. Pi resources are isolated

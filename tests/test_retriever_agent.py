@@ -18,7 +18,7 @@ from hostrun.schedule_runtime import ScheduleRuntime
 ROOT = Path(__file__).resolve().parents[1]
 
 
-@pytest.mark.skipif(not shutil.which("node") or not (ROOT / "agent/dist/main.js").exists(), reason="build Pi first")
+@pytest.mark.skipif(not shutil.which("node") or not (ROOT / "harness/base/dist/main.js").exists(), reason="build Pi first")
 @pytest.mark.parametrize("entry,choice", [
     ("manual", "default"), ("schedule", "default"),
     ("manual", "explicit"), ("schedule", "explicit"), ("manual", "empty"),

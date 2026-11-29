@@ -261,14 +261,14 @@ def test_child_handoff_persists_success_and_failure(tmp_path, monkeypatch):
         def wait(self): return 0
         def poll(self): return 0
     monkeypatch.setattr(module.subprocess, 'Popen', lambda *a, **kw: Process())
-    first = app.delegate({'requestId':'one','role':'development_reader','input':'Read contract'})
+    first = app.delegate({'requestId':'one','role':'char-retriever','input':'Read contract'})
     assert first['status'] == 'succeeded' and first['result'] == 'verified'
     assert first['artifact_ref'].startswith('agent-child:')
     def fail(*a, **kw): raise RuntimeError('spawn failed')
     monkeypatch.setattr(module.subprocess, 'Popen', fail)
-    second = app.delegate({'requestId':'two','role':'development_summarizer','input':'Summarize'})
+    second = app.delegate({'requestId':'two','role':'char-reviewer','input':'Summarize'})
     assert second['status'] == 'failed'
-    assert app.delegate({'requestId':'one','role':'development_reader','input':'Read contract'}) == first
+    assert app.delegate({'requestId':'one','role':'char-retriever','input':'Read contract'}) == first
     restored = AgentService(tmp_path, token='new')
     assert len(restored.list_children(task['task_id'], token='new')) == 2
 
@@ -286,7 +286,7 @@ def test_child_empty_result_is_failed_and_retains_prior_results(tmp_path, monkey
         def wait(self): return 0
         def poll(self): return 0
     monkeypatch.setattr(module.subprocess, 'Popen', lambda *a, **kw: Process())
-    result = app.delegate({'requestId':'empty','role':'development_reader','input':'read'})
+    result = app.delegate({'requestId':'empty','role':'char-retriever','input':'read'})
     assert result['status'] == 'failed'
     with pytest.raises(ValueError): app.delegate({'requestId':'bad','role':'keeper','input':'write'})
     assert len(app.service.list_children(app.task_id, token='launch')) == 1
@@ -306,7 +306,7 @@ def test_child_tool_ids_are_scoped_to_parent_turn(tmp_path, monkeypatch):
         def wait(self): return 0
         def poll(self): return 0
     monkeypatch.setattr(module.subprocess, 'Popen', lambda *a, **kw: Process())
-    event = {'requestId':'call_0','role':'development_reader','input':'read'}
+    event = {'requestId':'call_0','role':'char-retriever','input':'read'}
     first = app.delegate(event)
     assert app.delegate(event) == first
     task = app.service.append_message({'schema_version':1,'operation_id':'next-turn','task_id':app.task_id,'expected_version':task['version'],'role':'You','text':'again'}, token='launch')
@@ -392,8 +392,8 @@ def test_manual_continue_replays_successful_child_and_retries_failed_child(tmp_p
         spawned.append(a)
         return Process(*next(responses))
     monkeypatch.setattr(module.subprocess, 'Popen', spawn)
-    first_call = {'requestId':'entry-1:call-0','role':'development_reader','input':'first'}
-    second_call = {'requestId':'entry-2:call-0','role':'development_reader','input':'second'}
+    first_call = {'requestId':'entry-1:call-0','role':'char-retriever','input':'first'}
+    second_call = {'requestId':'entry-2:call-0','role':'char-retriever','input':'second'}
     first = app.delegate(first_call)
     failed = app.delegate(second_call)
     assert failed['status'] == 'failed' and failed['failure']['category'] == 'quota'

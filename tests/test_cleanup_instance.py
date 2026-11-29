@@ -1707,7 +1707,7 @@ def test_node_agent_rejects_replaced_managed_credentials(tmp_path):
     config = instance['home'] / 'agent' / 'model.json'
     config.rename(config.with_suffix('.retained'))
     config.write_text('{"provider":"test","model":"first","apiKey":"REPLACED"}')
-    process = subprocess.run([shutil.which('node'), 'agent/dist/main.js', '--home', str(instance['home']),
+    process = subprocess.run([shutil.which('node'), 'harness/base/dist/main.js', '--home', str(instance['home']),
                               '--task', 'hello', '--kind', 'intent_judgement'],
                              env={**os.environ, 'HORIZON_PYTHON': sys.executable}, capture_output=True,
                              text=True, encoding='utf-8', timeout=15)
@@ -1726,7 +1726,7 @@ def test_managed_node_does_not_duplicate_credentials_in_pi_auth(tmp_path):
     instance = prepare_instance(tmp_path)
     initialize_layout(tmp_path, instance['instance_id'])
     configure(instance['home'], provider='test', model='first', api_key='SECRET')
-    process = subprocess.run([shutil.which('node'), 'agent/dist/main.js', '--home', str(instance['home']),
+    process = subprocess.run([shutil.which('node'), 'harness/base/dist/main.js', '--home', str(instance['home']),
                               '--task', 'hello', '--kind', 'intent_judgement'],
                              env={**os.environ, 'HORIZON_PYTHON': sys.executable}, capture_output=True,
                              text=True, encoding='utf-8', timeout=15)
@@ -2877,7 +2877,7 @@ def test_managed_install_supports_deep_package_staging_without_changing_inventor
     from hostrun.distribution import build
     from hostrun.cleanup import initialize_layout, install_test_package, preview, cleanup_instance
     from hostrun.windows_cleanup import io_path
-    relative = 'agent/node_modules/' + 'segment-' * 7 + '/deep_module.json'
+    relative = 'harness/base/node_modules/' + 'segment-' * 7 + '/deep_module.json'
     source = _write_tree(tmp_path.parent / 'source', {**PACKAGE_FILES, relative: '{"owned":true}'})
     package = build(source=source, out=tmp_path.parent / 'package', version='0.2.0', channel='stable', commit='test', compat=_host_compat())
     instance = prepare_instance(tmp_path)
@@ -2902,7 +2902,7 @@ def test_public_upgrade_handles_deep_installed_code_and_rollback(tmp_path, schem
     from hostrun.agent_service import AgentService
     from hostrun.desktop_upgrade import upgrade
     from hostrun.windows_cleanup import io_path
-    relative = 'agent/node_modules/' + 'segment-' * 9 + '/' + 'deep-' * 8 + 'module.json'
+    relative = 'harness/base/node_modules/' + 'segment-' * 9 + '/' + 'deep-' * 8 + 'module.json'
     module = (Path(__file__).resolve().parents[1] / 'hostrun/agent_service.py').read_text(encoding='utf-8')
     packages = tmp_path.parents[2] / ('packages-' + str(schema_failure))
     def package(name, version, payload, target):

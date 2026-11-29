@@ -120,15 +120,15 @@ API Key 保存在本机 `.horizon/agent/model.json`，请保护此文件；安�
 ```powershell
 python -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt pytest
-npm --prefix agent ci --ignore-scripts
-npm --prefix agent run build
-node agent/node_modules/@larksuite/cli/scripts/install.js
+npm --prefix harness/base ci --ignore-scripts
+npm --prefix harness/base run build
+node harness/base/node_modules/@larksuite/cli/scripts/install.js
 .\.venv\Scripts\python.exe -m hostrun.cli console install
 .\bin\horizon-console.cmd
 ```
 
 TypeScript Agent 使用 Pi SDK，通过明确的工具接口调用现有 Python 业务模块。
-Python 保留现有校验、存储和 PDF 处理。用 `node agent/dist/main.js --check` 检查 Agent，
+Python 保留现有校验、存储和 PDF 处理。用 `node harness/base/dist/main.js --check` 检查 Agent，
 用 `python -X utf8 -m pytest -q` 运行回归测试。构建发行包前需构建 Agent 并准备两种内置运行时。
 
 

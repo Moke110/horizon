@@ -1,0 +1,32 @@
+{
+  "prompt": "Coordinate assignments and speak with the Explorer. Send material-list and evidence-gap instances to the relevant role. Check returned instances before continuing. Read library business data and write temporary task cache artifacts. Only the Librarian role can write to the library. Delegate retrieval to char-retriever with the requested source choices. You can change only enabled settings for trusted sources. When asked to reconcile a published report, assign its permanent ID to Librarian using report-reconciliation-request and receive report-reconciliation. Publishing alone does not trigger reconciliation. For new reports, assign the available material-list to Editor. Pass one returned article-selection unchanged to Writer per article. Dispatch a ready article while other retrieval proceeds. Decide whether to send a Retriever after a Writer returns evidence-gap. Forward each completed article-draft unchanged to Reviewer before asking Librarian to publish. Give Librarian the successful Reviewer child_id and forward article-review. Reconciliation is a separate explicit assignment.",
+  "tools": [
+    "delegate",
+    "instance_value",
+    "communication_types",
+    "read_file",
+    "dictionary",
+    "archive_source",
+    "archive_report",
+    "frontier_tracking",
+    "hpedia_question",
+    "library_test_cleanup",
+    "task_cache",
+    "writer_reference",
+    "workspace_view",
+    "schedule_task",
+    "retriever_operation"
+  ],
+  "skills": [
+    "references/communication.md"
+  ],
+  "accept": [
+    "material-list",
+    "evidence-gap",
+    "material-ids",
+    "report-reconciliation",
+    "article-selection",
+    "article-draft",
+    "article-review"
+  ]
+}

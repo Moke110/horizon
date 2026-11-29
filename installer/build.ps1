@@ -7,7 +7,7 @@ $ErrorActionPreference = 'Stop'
 if ($Version -notmatch '^([0-9]+)\.([0-9]+)\.([0-9]+)(-[A-Za-z0-9.-]+)?$') { throw 'Invalid version' }
 $NumericVersion = "$($Matches[1]).$($Matches[2]).$($Matches[3]).0"
 $PackagePath = (Resolve-Path -LiteralPath $PackageDirectory).Path
-foreach ($RequiredFile in @('manifest.json', 'runtime/python.exe', 'runtime/node.exe', 'agent/dist/main.js')) {
+foreach ($RequiredFile in @('manifest.json', 'runtime/python.exe', 'runtime/node.exe', 'harness/base/dist/main.js')) {
     if (-not (Test-Path -LiteralPath (Join-Path $PackagePath $RequiredFile) -PathType Leaf)) { throw "Incomplete distribution: $RequiredFile" }
 }
 $PackageArchive = "$PackagePath.zip"
