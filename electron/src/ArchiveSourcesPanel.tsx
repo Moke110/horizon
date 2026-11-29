@@ -1,3 +1,6 @@
+import {Collapsible} from './gui/elements/Collapsible';
+import {ModuleHeading} from './ModuleHeading';
+import {Button} from './gui/elements/Button';
 import {MultilineInput,TextInput} from './gui/elements/FormElements';
 import {TestTag} from './TestCleanupPanel';
 import React,{useState} from 'react';
@@ -36,16 +39,16 @@ export const ArchiveDocumentView=React.memo(function ArchiveDocumentView({entry,
   return <section aria-label="文档条目">
     <h3>{document.title}</h3>
     <p>{document.summary}</p>
-    <dl style={{overflowWrap:'anywhere'}}>
+    <Collapsible title="条目信息"><dl style={{overflowWrap:'anywhere'}}>
       <dt>文档 ID</dt><dd>{document.source_id}</dd>
       <dt>SHA-256</dt><dd>{document.sha256}</dd>
       {document.file_path&&<><dt>文件地址</dt><dd>{document.file_path}</dd></>}
       {document.citation&&<><dt>学术引用</dt><dd>{document.citation}</dd></>}
-    </dl>
+    </dl></Collapsible>
     {available?<article className="local-html" aria-label="文档原文">{preview}</article>:<>
       <p role="status">原文不可用</p>
-      <button type="button" onClick={()=>send({action:'choose_archive_restore',source_id:document.source_id,
-        expected_version:document.version})}>选择原文恢复访问</button>
+      <Button type="button" onClick={()=>send({action:'choose_archive_restore',source_id:document.source_id,
+        expected_version:document.version})}>选择原文恢复访问</Button>
     </>}
   </section>;
 });
@@ -61,9 +64,9 @@ export function ArchiveSourcesPanel({sources,onOpen,send}:{
   const [importError,setImportError]=useState('');
   const close=()=>{setEditing(null);setCreating(false);setImporting(false);setImportError('');};
   return <section className="archive-sources" aria-label="资料库来源">
-    <h2>资料库</h2>
-    <button type="button" onClick={()=>{close();setCreating(true);}}>登记文档</button>
-    <button type="button" onClick={()=>{close();setImporting(true);}}>导入离线文档</button>
+    <ModuleHeading title="资料库" icon={null}/>
+    <Button type="button" onClick={()=>{close();setCreating(true);}}>登记文档</Button>
+    <Button type="button" onClick={()=>{close();setImporting(true);}}>导入离线文档</Button>
     {importing&&<form onSubmit={event=>{
       event.preventDefault();
       const raw=new FormData(event.currentTarget).get('document');
@@ -76,8 +79,8 @@ export function ArchiveSourcesPanel({sources,onOpen,send}:{
       <label>文档条目 JSON<MultilineInput name="document" required maxLength={10000}
         placeholder={'{"source_id":"d-…","sha256":"…","title":"…","summary":"…"}'}/></label>
       {importError&&<p role="alert">{importError}</p>}
-      <button type="submit">提交审核</button>
-      <button type="button" onClick={close}>取消</button>
+      <Button type="submit">提交审核</Button>
+      <Button type="button" onClick={close}>取消</Button>
     </form>}
     {(editing||creating)&&<form key={editing?.source_id??'new-source'} onSubmit={event=>{
       event.preventDefault();
@@ -96,16 +99,16 @@ export function ArchiveSourcesPanel({sources,onOpen,send}:{
         <label>简介<TextInput name="summary" required maxLength={2000}/></label>
         <label>学术引用<TextInput name="citation" maxLength={2000}/></label>
       </>}
-      <button type="submit">{editing?'提交审核':'选择原文并提交审核'}</button>
-      <button type="button" onClick={close}>取消</button>
+      <Button type="submit">{editing?'提交审核':'选择原文并提交审核'}</Button>
+      <Button type="button" onClick={close}>取消</Button>
     </form>}
     {sources.length===0?<p>尚无来源。</p>:<ul>
       {sources.map(source=><li key={source.source_id}>
-        <button type="button" onClick={()=>onOpen(source)}>{source.title} <TestTag tags={source.tags}/> · {source.sha256?'打开文档':'打开原文'}</button>
+        <Button type="button" onClick={()=>onOpen(source)}>{source.title} <TestTag tags={source.tags}/> · {source.sha256?'打开文档':'打开原文'}</Button>
         <span>{source.label}</span>
-        {!source.sha256&&<button type="button" onClick={()=>{close();setEditing(source);}}>编辑</button>}
-        <button type="button" onClick={()=>send({action:'source_delete',operation_id:crypto.randomUUID(),
-          source_id:source.source_id,expected_version:source.version})}>删除来源</button>
+        {!source.sha256&&<Button type="button" onClick={()=>{close();setEditing(source);}}>编辑</Button>}
+        <Button type="button" onClick={()=>send({action:'source_delete',operation_id:crypto.randomUUID(),
+          source_id:source.source_id,expected_version:source.version})}>删除来源</Button>
       </li>)}
     </ul>}
   </section>;

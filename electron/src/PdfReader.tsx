@@ -1,3 +1,4 @@
+import {Button} from './gui/elements/Button';
 import {MultilineInput} from './gui/elements/FormElements';
 import React,{useEffect,useRef,useState} from 'react';
 import type {PDFDocumentLoadingTask, RenderTask, PDFWorker} from 'pdfjs-dist';
@@ -36,15 +37,15 @@ export function PdfReader({id,info,text='',version,send}:{id:string;info?:PdfInf
  const resolve=(decision:string)=>send({action:'materials_pdf_resolve',decision,material_id:id,expected_version:version,schema_version:1,operation_id:crypto.randomUUID(),...(decision==='supplement'?{text:supplement}:{})});
  const anchor=info?.anchors.find(a=>a.page===page);
  if(!info)return <section><h4>PDF 原页</h4>
-  <button type="button" disabled={page<=1} onClick={()=>setPage(page-1)}>上一页</button>
+  <Button type="button" disabled={page<=1} onClick={()=>setPage(page-1)}>上一页</Button>
   <span>第 {page} 页</span>
-  <button type="button" disabled={page>=pageCount} onClick={()=>setPage(page+1)}>下一页</button>
+  <Button type="button" disabled={page>=pageCount} onClick={()=>setPage(page+1)}>下一页</Button>
   {error?<p role="alert">{error}</p>:<canvas aria-label={'PDF 第 '+page+' 页'} ref={canvas} style={{maxWidth:'100%',height:'auto'}}/>}
  </section>;
  return <section><h4>PDF 原页</h4><p>{reasons[info.reason]||info.reason}</p>
- {info.anchors.map(a=><button key={a.page} aria-pressed={a.page===page} onClick={()=>setPage(a.page)}>第 {a.page} 页</button>)}
+ {info.anchors.map(a=><Button key={a.page} aria-pressed={a.page===page} onClick={()=>setPage(a.page)}>第 {a.page} 页</Button>)}
  {error?<p role="alert">{error}</p>:<canvas aria-label={'PDF 第 '+page+' 页'} ref={canvas} style={{maxWidth:'100%',height:'auto'}}/>}
  {info.status==='supplemented'?<><h4>补充文本</h4><pre style={{whiteSpace:'pre-wrap'}}>{text}</pre></>:anchor&&<><h4>第 {page} 页提取文本</h4><pre style={{whiteSpace:'pre-wrap'}}>{Array.from(text).slice(anchor.start,anchor.end).join('')}</pre></>}
- {info.status==='pending_text'&&<><label>补充文本<MultilineInput value={supplement} onChange={e=>setSupplement(e.target.value)}/></label><button disabled={!supplement.trim()} onClick={()=>resolve('supplement')}>保存补充文本</button><button onClick={()=>resolve('abandon')}>放弃补充</button></>}
+ {info.status==='pending_text'&&<><label>补充文本<MultilineInput value={supplement} onChange={e=>setSupplement(e.target.value)}/></label><Button disabled={!supplement.trim()} onClick={()=>resolve('supplement')}>保存补充文本</Button><Button onClick={()=>resolve('abandon')}>放弃补充</Button></>}
  {info.status==='abandoned'&&<p>已放弃补充文本。</p>}</section>;
 }

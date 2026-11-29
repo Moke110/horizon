@@ -429,8 +429,17 @@ app.on('browser-window-created', (_, win) => win.webContents.once('did-finish-lo
       const pdf = Array.from(document.querySelectorAll('[aria-label="资料列表"] button'))
         .find(button => button.textContent.includes('Test PDF'));
       if (!pdf) throw Error('Missing PDF launcher');
+      const expectedAction = getComputedStyle(document.documentElement).getPropertyValue('--action-rest').trim();
+      const swatch = document.createElement('span'); swatch.style.backgroundColor = expectedAction; document.body.append(swatch);
+      if (getComputedStyle(pdfPicker.querySelector('button')).backgroundColor !== getComputedStyle(swatch).backgroundColor) throw Error('PDF picker does not use the current theme action fill');
+      swatch.remove();
+      pdf.focus();
       pdf.click();
       await wait(() => document.querySelector('[aria-label="工作区详情"] canvas')?.height === 300);
+      document.querySelector('[aria-label="关闭详情"]').focus();
+      document.querySelector('[aria-label="关闭详情"]').click();
+      await wait(() => !document.querySelector('[aria-label="工作区详情"]'));
+      if (document.activeElement !== pdf) throw Error('Closing the PDF should restore focus to its launcher');
       navigation.querySelector('button[aria-label="百科"]').click();
       (await wait(() => document.querySelector('#hpedia-create [value=question]'))).click();
       const question = await wait(() => document.querySelector('form.hpedia-form'));
