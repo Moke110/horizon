@@ -14,15 +14,12 @@ from hostrun.agent_service import CommandError
 
 
 SCHEMA = """
-CREATE TABLE IF NOT EXISTS voyager_material_references(
+CREATE TABLE IF NOT EXISTS library_material_references(
     material_id TEXT NOT NULL, owner_id TEXT NOT NULL, content_hash TEXT NOT NULL, original_hash TEXT,
     PRIMARY KEY(material_id, owner_id)
 );
-CREATE TABLE IF NOT EXISTS voyager_removed_materials(
+CREATE TABLE IF NOT EXISTS library_removed_materials(
     material_id TEXT PRIMARY KEY, confirmation TEXT NOT NULL
-);
-CREATE TABLE IF NOT EXISTS voyager_removed_academic_versions(
-    identity TEXT PRIMARY KEY, entity_id TEXT NOT NULL, version INTEGER NOT NULL
 );
 """
 _BLOB_NAME = re.compile(r'[0-9a-f]{64}\.txt')
@@ -61,7 +58,7 @@ def serialized_material_write(method):
 
 
 def _record(db, material_id):
-    row = db.execute('SELECT result FROM voyager_materials WHERE material_id=?', (material_id,)).fetchone()
+    row = db.execute('SELECT result FROM library_materials WHERE material_id=?', (material_id,)).fetchone()
     if row is None:
         raise CommandError('not_found', 'Unknown material')
     return json.loads(row[0])
@@ -71,7 +68,7 @@ def _impact(db, record):
     mid = record['material_id']
     refs = [dict(owner_id=owner, content_hash=digest, original_hash=original)
             for owner, digest, original in db.execute('SELECT owner_id, content_hash, original_hash '
-            'FROM voyager_material_references WHERE material_id=? ORDER BY owner_id', (mid,))]
+            'FROM library_material_references WHERE material_id=? ORDER BY owner_id', (mid,))]
     snapshot = record['snapshot']
     impact = dict(material_id=mid, version=record['version'], references=refs,
                   content_hash=snapshot['content_hash'], original_hash=snapshot.get('original_hash'),
@@ -89,7 +86,7 @@ class MaterialLifecycle:
             record = _record(db, material_id)
             if not record.get('archived'):
                 record['archived'] = True
-                db.execute('UPDATE voyager_materials SET result=? WHERE material_id=?',
+                db.execute('UPDATE library_materials SET result=? WHERE material_id=?',
                            (json.dumps(record), material_id))
         return record
 
@@ -101,7 +98,7 @@ class MaterialLifecycle:
         with self._connect() as db:
             db.execute('BEGIN IMMEDIATE')
             record = _record(db, material_id)
-            previous = db.execute('SELECT content_hash FROM voyager_material_references '
+            previous = db.execute('SELECT content_hash FROM library_material_references '
                                   'WHERE material_id=? AND owner_id=?', (material_id, owner_id)).fetchone()
             if previous and previous[0] != content_hash:
                 raise CommandError('reference_conflict', 'Citation owner is already bound to a different snapshot')
@@ -113,7 +110,7 @@ class MaterialLifecycle:
             original_hash = record['snapshot'].get('original_hash')
             if original_hash and original_hash != content_hash:
                 self._read_blob(original_hash)
-            db.execute('INSERT INTO voyager_material_references VALUES(?,?,?,?)',
+            db.execute('INSERT INTO library_material_references VALUES(?,?,?,?)',
                        (material_id, owner_id, content_hash, original_hash))
         return dict(material_id=material_id, owner_id=owner_id, content_hash=content_hash)
 
@@ -121,11 +118,11 @@ class MaterialLifecycle:
     def resolve_reference(self, material_id, owner_id, *, token):
         self._authorize(token)
         with self._connect() as db:
-            row = db.execute('SELECT content_hash FROM voyager_material_references '
+            row = db.execute('SELECT content_hash FROM library_material_references '
                              'WHERE material_id=? AND owner_id=?', (material_id, owner_id)).fetchone()
             if row is None:
                 raise CommandError('not_found', 'Unknown material reference')
-            removed = db.execute('SELECT 1 FROM voyager_removed_materials WHERE material_id=?',
+            removed = db.execute('SELECT 1 FROM library_removed_materials WHERE material_id=?',
                                  (material_id,)).fetchone()
         return dict(material_id=material_id, owner_id=owner_id, content_hash=row[0],
                     status='removed' if removed else 'available',
@@ -147,7 +144,7 @@ class MaterialLifecycle:
             raise CommandError('confirmation_required', '请核对并确认删除影响')
         with self._connect() as db:
             db.execute('BEGIN IMMEDIATE')
-            previous = db.execute('SELECT confirmation FROM voyager_removed_materials WHERE material_id=?',
+            previous = db.execute('SELECT confirmation FROM library_removed_materials WHERE material_id=?',
                                   (material_id,)).fetchone()
             if previous:
                 if hmac.compare_digest(confirmation, previous[0]):
@@ -156,17 +153,11 @@ class MaterialLifecycle:
             record = _record(db, material_id)
             if not record.get('archived') or not hmac.compare_digest(confirmation, _impact(db, record)['confirmation']):
                 raise CommandError('confirmation_required', '删除影响已变更，请重新核对')
-            db.execute('INSERT INTO voyager_removed_materials VALUES(?,?)', (material_id, confirmation))
-            academic_identity = record.get('academic', {}).get('identity')
-            if academic_identity:
-                db.execute('INSERT INTO voyager_removed_academic_versions VALUES(?,?,?) '
-                           'ON CONFLICT(identity) DO UPDATE SET version=excluded.version '
-                           'WHERE excluded.version>voyager_removed_academic_versions.version',
-                           (academic_identity, record['entity_id'], record['version']))
-            db.execute("UPDATE voyager_material_operations SET request='removed', result=? "
+            db.execute('INSERT INTO library_removed_materials VALUES(?,?)', (material_id, confirmation))
+            db.execute("UPDATE library_material_operations SET request='removed', result=? "
                        "WHERE json_extract(result,'$.material_id')=?", (json.dumps({'material_id': material_id,
                            'academic': {'status': 'removed'}}), material_id))
-            db.execute('DELETE FROM voyager_materials WHERE material_id=?', (material_id,))
+            db.execute('DELETE FROM library_materials WHERE material_id=?', (material_id,))
         return {'material_id': material_id, 'status': 'removed'}
 
     @serialized_material_write
@@ -178,13 +169,13 @@ class MaterialLifecycle:
         with self._connect() as db:
             live = {value for row in db.execute("""
                 SELECT json_extract(result,'$.snapshot.content_hash'),
-                       json_extract(result,'$.snapshot.original_hash') FROM voyager_materials
+                       json_extract(result,'$.snapshot.original_hash') FROM library_materials
                 UNION SELECT json_extract(op.result,'$.snapshot.content_hash'),
                              json_extract(op.result,'$.snapshot.original_hash')
-                      FROM voyager_material_operations op JOIN voyager_materials m
+                      FROM library_material_operations op JOIN library_materials m
                       ON m.material_id=json_extract(op.result,'$.material_id')
                 UNION SELECT r.content_hash, r.original_hash
-                      FROM voyager_material_references r JOIN voyager_materials m
+                      FROM library_material_references r JOIN library_materials m
                       ON m.material_id=r.material_id
             """) for value in row if value}
         removed = []

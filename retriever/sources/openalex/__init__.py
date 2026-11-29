@@ -1,7 +1,7 @@
 import os
 
 from hostrun.embedded_agent import load_source_configuration
-from hostrun.voyager_doi_sources import OpenAlexProvider
+from retriever.doi_providers import OpenAlexProvider
 
 NAME = "OpenAlex"
 KEY_LABEL = "OpenAlex API Key"

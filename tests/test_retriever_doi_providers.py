@@ -1,11 +1,11 @@
-from hostrun.voyager_doi_sources import OpenAlexProvider
+from retriever.doi_providers import OpenAlexProvider
 
 
 def test_crossref_keeps_score_order_when_requesting_next_page(tmp_path, monkeypatch):
     import io
     import json
     from urllib.parse import parse_qs, urlsplit
-    from hostrun.voyager_doi_sources import CrossrefProvider
+    from retriever.doi_providers import CrossrefProvider
 
     class Response(io.BytesIO):
         status = 200
@@ -71,26 +71,3 @@ def test_openalex_records_partial_reference_ids_without_leaking_key(monkeypatch)
     assert (row['doi'], row['reference_count'], row['cited_by_count']) == ('10.1000/abc',3,10)
     assert row['reference_ids'] == ['https://openalex.org/W9']
     assert result['next_cursor'] == 'page2' and 'private-test-key' not in json.dumps(result)
-
-def test_same_doi_from_two_sources_keeps_both_reference_receipts(tmp_path):
-    from hostrun.voyager_service import VoyagerService
-
-    class Catalog:
-        def __init__(self, name, source_id, doi):
-            self.row = dict(source=name, source_id=source_id, doi=doi, title='Solar irradiance',
-                            url='https://doi.org/10.1000/abc', published_at=150, discovered_at=150,
-                            reference_ids=['10.1000/ref'], reference_count=2, cited_by_count=None)
-
-        def search(self, actual_query):
-            return dict(candidates=[self.row], receipt='fixture', next_cursor=None, exhausted=True)
-
-    providers = {'openalex':Catalog('openalex','W1','https://doi.org/10.1000/ABC'),
-                 'crossref':Catalog('crossref','10.1000/abc','10.1000/abc')}
-    service = VoyagerService(tmp_path,token='s',providers=providers)
-    plan = service.create(dict(schema_version=1,operation_id='plan',scope=dict(text='solar',sources=list(providers)),
-                         window=dict(mode='incremental',basis='published',from_at=100,until_at=200,overlap_seconds=0)), token='s')
-    result = service.execute(dict(schema_version=1,request_id=plan['request_id'],expected_version=1,operation_id='run'),token='s')
-    rows = VoyagerService(tmp_path,token='s').view(result['request_id'],token='s')['candidates']
-    assert [(row['source'],row['source_id']) for row in rows] == [('openalex','W1'),('crossref','10.1000/abc')]
-    assert {row['canonical_id'] for row in rows} == {'doi:10.1000/abc'}
-    assert all(row['reference_count']==2 and row['reference_ids']==['10.1000/ref'] for row in rows)

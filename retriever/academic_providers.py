@@ -1,4 +1,4 @@
-"""Bounded academic discovery providers for the Voyager public service."""
+"""Bounded academic discovery providers for registered information sources."""
 from pathlib import Path
 import tempfile
 from common import file_lock

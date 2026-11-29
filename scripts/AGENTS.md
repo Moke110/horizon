@@ -14,8 +14,6 @@
 | [prepare_cleanup_tool.py](prepare_cleanup_tool.py) | Offline development artifact, not the complete Windows acceptance kit. |
 | [prepare_runtime.py](prepare_runtime.py) | Assemble the bundled CPython runtime a release package ships. |
 | [prepare_windows_acceptance.py](prepare_windows_acceptance.py) | Assemble a local, manually transferred Windows installation test kit. |
-| [probe_voyager_academic.py](probe_voyager_academic.py) | Run with python -m scripts.probe_voyager_academic from the source checkout. |
-| [probe_voyager_web.py](probe_voyager_web.py) | Verify four live public source types through the Materials service. |
 | [update_release_index.py](update_release_index.py) | Merge one release into ``releases/index.json`` deterministically. |
 
 ## Subdirectories

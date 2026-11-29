@@ -12,8 +12,7 @@ import uuid
 from contextlib import ExitStack
 from hostrun.diagnostics import record_event, export_report
 from hostrun.agent_delivery import DeliveryService
-from hostrun.voyager_materials import MaterialsService
-from hostrun.voyager_service import VoyagerService
+from hostrun.library_materials import MaterialsService
 from hostrun.frontier import FrontierService
 from hostrun.knowledge_cards import KnowledgeCardService
 from hostrun.librarian import Librarian
@@ -498,7 +497,7 @@ def task_snapshot(service, selected_task_id, *, token):
 
 
 def material_command(materials, command, *, token):
-    """Route authenticated desktop material actions through Voyager's public API."""
+    """Route authenticated desktop material actions through the library material store."""
     if command.get('action') == 'materials_register':
         value=materials.register_text({k:v for k,v in command.items() if k!='action'},token=token)
         return materials.get_package(value['material_id'],token=token)
@@ -510,9 +509,6 @@ def material_command(materials, command, *, token):
         decision['action'] = command.get('decision')
         value = materials.resolve_pdf(decision, token=token)
         return materials.get_package(value['material_id'], token=token)
-    if command.get('action') == 'materials_pending_resolve':
-        from hostrun.voyager_pending import resolve
-        return materials.get_package(resolve(materials, command, token=token), token=token, task_id=command.get('task_id'))
     if command.get('action') == 'materials_open':
         return materials.get_package(command.get('material_id'), token=token, task_id=command.get('task_id'))
     if command.get('action') == 'materials_archive':
@@ -697,28 +693,6 @@ def knowledge_history_command(services, command, *, token):
     raise CommandError("invalid_command", "Unknown knowledge history action")
 
 
-def voyager_command(voyager, command, *, token, fulltext=None, cancelled=None):
-    """Route desktop scope commands through Voyager's authenticated public seam."""
-    action=command.get('action')
-    if action=='voyager_source_settings':
-        return 'voyager_source_settings', voyager.source_settings(token=token)
-    if action=='voyager_save_source_key' and 'key' in command:
-        return 'voyager_source_settings', voyager.save_source_setting(command.get('source'), command['key'], token=token)
-    if action=='voyager_save_tavily_budget' and 'monthly_limit' in command:
-        return 'voyager_source_settings', voyager.save_tavily_budget_setting(
-            command.get('paygo_disabled'), command['monthly_limit'], token=token)
-    if action=='voyager_fulltext' and fulltext is not None:
-        return 'voyager_view', fulltext.acquire({k:v for k,v in command.items() if k!='action'},
-                                                token=token, cancelled=cancelled)
-    if action=='voyager_page':return 'voyager_page',voyager.recent(token=token,before=command.get('before'))
-    if action=='voyager_history':return 'voyager_history',voyager.query_history(command.get('request_id'),command.get('query_id'),token=token,offset=command.get('offset',0))
-    if action=='voyager_open':return 'voyager_view',voyager.view(command.get('request_id'),token=token)
-    methods={'voyager_create':voyager.create,'voyager_execute':voyager.execute,'voyager_cancel':voyager.cancel}
-    if action not in methods:raise CommandError('invalid_command','Unknown Voyager action')
-    value=methods[action]({k:v for k,v in command.items() if k!='action'},token=token)
-    return 'voyager_view',voyager.view(value['request_id'],token=token)
-
-
 def serve(resolved):
     from hostrun.cleanup import InstanceInvalid, _lexical_home, control_directory
     code = _lexical_home(resolved['code'])
@@ -785,7 +759,6 @@ def _serve(resolved, executable, managed):
     materials = MaterialsService(service.home,token=token)
     reports = ReportService(service.home, token=token)
     preferences = PreferenceService(service.home, token=token)
-    voyager = VoyagerService(service.home,token=token,on_change=lambda event:app.events.put(('voyager_changed',event['request_id'])))
     frontier = FrontierService(service.home,token=token,on_change=lambda event:app.events.put(('frontier_changed',event['frontier_id'])))
     knowledge_cards = KnowledgeCardService(service.home,token=token,materials=materials,on_change=lambda event:app.events.put(('card_changed',event['card_id'])))
     librarian = Librarian(knowledge_cards, token=token, frontiers=frontier)
@@ -802,20 +775,12 @@ def _serve(resolved, executable, managed):
             keeper_service = KeeperService(service, materials, knowledge_cards,
                                            knowledge_themes, frontier, token=token)
         return keeper_service
-    from hostrun.voyager_fulltext import FulltextService
-    fulltext = FulltextService(voyager, materials)
-    voyager_current = None
-    from hostrun.voyager_subscriptions import Subscriptions
-    subscriptions = Subscriptions(service.home)
-    subscription_busy = set()
     web_jobs = {}
-    voyager_busy = set()
-    fulltext_jobs = {}
     from hostrun.context_versions import query_versions
     app.version_provider = query_versions
     from hostrun.schedule_runtime import ScheduleRuntime
     from hostrun import agent_scheduling
-    scheduler = ScheduleRuntime(service, token, resolved, app.version_provider, materials=materials)
+    scheduler = ScheduleRuntime(service, token, resolved, app.version_provider)
     chats = service.list_tasks(token=token)
     current, response = 0, ''
     lock = threading.Lock()
@@ -895,7 +860,7 @@ def _serve(resolved, executable, managed):
     def state():
         with dispatch_lock:
             facts = embedded_agent.runtime(app.home, code=code)
-            emit('state', {'chats': chats, 'current': current, 'busy': app.busy,'voyager_requests':voyager.recent(token=token),'voyager_busy':list(voyager_busy),'web_jobs':list(web_jobs),'subscriptions':subscriptions.summaries(),'subscription_busy':list(subscription_busy),'materials':materials.list_summaries(token=token,include_version=True),'frontiers':librarian.list_frontiers(token=token),'cards':librarian.list(token=token),'questions':librarian.list_questions(token=token),'bulletin_links':librarian.bulletin_links(token=token),'themes':knowledge_themes.list(token=token),
+            emit('state', {'chats': chats, 'current': current, 'busy': app.busy,'web_jobs':list(web_jobs),'materials':materials.list_summaries(token=token,include_version=True),'frontiers':librarian.list_frontiers(token=token),'cards':librarian.list(token=token),'questions':librarian.list_questions(token=token),'bulletin_links':librarian.bulletin_links(token=token),'themes':knowledge_themes.list(token=token),
                             'term_confirmations':librarian.confirmations(token=token,origin='agent:'+chats[current]['task_id']) if chats else [],
                             'migration_reviews':librarian.migration_reviews(token=token),
                             'hpedia_deleted':librarian.deleted_entries(token=token),
@@ -906,6 +871,21 @@ def _serve(resolved, executable, managed):
                                 for card in librarian.confirmations(token=token,origin=origin)
                                 if card['status']=='pending'],
                            'deliveries':deliveries.list(chats[current]['task_id'],token=token) if chats else [], 'delivery_enabled':deliveries.channel is not None, 'schedules':service.list_schedules(token=token), 'schedule_limits':agent_scheduling.get_limits(service,token=token), 'configuring': configuring.is_set(), 'model': facts['model'], 'provider': facts['provider'], 'configured': facts['configured'], 'models': facts.get('models', []), 'providers': providers(), 'turns': service.list_turns(chats[current]['task_id'], token=token) if chats else [], 'children': service.list_children(chats[current]['task_id'], token=token) if chats else []})
+    def capture_web(command, cancelled):
+        try:
+            result = materials.register_web(command,token=token,cancel=cancelled)
+            with dispatch_lock:
+                if not cancelled.is_set() and not exiting.is_set():
+                    package = materials.get_package(result['material_id'],token=token)
+                    emit('private_pdf',None)
+                    emit('web_material',package)
+        except Exception:
+            if not cancelled.is_set():emit('notice','网页获取失败，请检查原链接')
+        finally:
+            with dispatch_lock:
+                web_jobs.pop(command['operation_id'],None)
+                if not exiting.is_set():state()
+
     def start_turn(turn):
         nonlocal current, response
         refresh_chats()
@@ -938,51 +918,8 @@ def _serve(resolved, executable, managed):
         finally:
             state()
 
-    def execute_voyager(command):
-        try:
-            cancel = fulltext_jobs.get(command.get('request_id'))
-            kind,data=voyager_command(voyager,command,token=token,fulltext=fulltext,
-                                      cancelled=cancel.is_set if cancel else None)
-            with dispatch_lock:
-                if voyager_current==command.get('request_id'):emit(kind,data)
-        except CommandError as exc:
-            emit('command_error',{'schema_version':1,'operation_id':command.get('operation_id'),'code':exc.code,'message':str(exc)})
-        except Exception:emit('notice','检索未能完成，已保留执行预算与缺口，请核实后继续。')
-        finally:
-            with dispatch_lock:
-                voyager_busy.discard(command.get('request_id'))
-                fulltext_jobs.pop(command.get('request_id'), None)
-                if not exiting.is_set():
-                    state()
-                    if voyager_current==command.get('request_id'):emit('voyager_view',voyager.view(voyager_current,token=token))
-
-    def capture_web(command, cancelled):
-        try:
-            result = materials.register_web(command,token=token,cancel=cancelled)
-            with dispatch_lock:
-                if not cancelled.is_set() and not exiting.is_set():
-                    package = materials.get_package(result['material_id'],token=token)
-                    emit('private_pdf',None)
-                    emit('web_material',package)
-        except Exception:
-            if not cancelled.is_set():emit('notice','网页获取失败，请检查原链接')
-        finally:
-            with dispatch_lock:
-                web_jobs.pop(command['operation_id'],None)
-                if not exiting.is_set():state()
-
-    def update_subscription(identity):
-        try:
-            subscriptions.refresh(identity)
-        except Exception:
-            emit('notice', '订阅刷新失败')
-        finally:
-            with dispatch_lock:
-                subscription_busy.discard(identity)
-                state()
-
     def commands():
-        nonlocal current, response, voyager_current
+        nonlocal current, response
         for line in incoming:
             with dispatch_lock:
                 try:
@@ -1054,16 +991,6 @@ def _serve(resolved, executable, managed):
                     elif action=='materials_web_cancel':
                         cancel=web_jobs.get(cmd.get('operation_id'))
                         if cancel:cancel.set()
-                    elif action=='subscription_add':
-                        subscriptions.configure(cmd['kind'],cmd['url'])
-                        state()
-                    elif action=='subscription_refresh':
-                        identity=cmd['id']
-                        subscriptions.get(identity)
-                        if identity not in subscription_busy and not exiting.is_set():
-                            subscription_busy.add(identity)
-                            threading.Thread(target=update_subscription,args=(identity,),daemon=True).start()
-                            state()
                     elif action in ('retriever_sources', 'retriever_configure', 'retriever_toggle',
                                     'retriever_test', 'retriever_refresh', 'retriever_tavily_budget', 'retriever_trust'):
                         from retriever.connection import refresh_sources, test_connection
@@ -1082,8 +1009,9 @@ def _serve(resolved, executable, managed):
                             elif action == 'retriever_toggle':
                                 toggle_source(service.home, source, cmd.get('enabled'))
                             elif action == 'retriever_tavily_budget':
-                                voyager.save_tavily_budget_setting(
-                                    cmd.get('paygo_disabled'), cmd.get('monthly_limit'), token=token,
+                                from retriever.registry import configure_tavily_budget
+                                configure_tavily_budget(service.home,
+                                    cmd.get('paygo_disabled'), cmd.get('monthly_limit'),
                                 )
                                 invalidate_connection(service.home, 'tavily')
                             elif action in ('retriever_test', 'retriever_refresh'):
@@ -1106,36 +1034,11 @@ def _serve(resolved, executable, managed):
                         except Exception:
                             emit('retriever_error', '无法读取或更新信息源，请重试。')
                         continue
-                    elif action in ('voyager_source_settings', 'voyager_save_source_key', 'voyager_save_tavily_budget'):
-                        try:
-                            kind, data = voyager_command(voyager, cmd, token=token)
-                            emit(kind, data)
-                        except CommandError as exc:
-                            emit('voyager_source_settings_error', str(exc))
-                        except Exception:
-                            emit('voyager_source_settings_error', '无法读取或保存本机检索来源配置，请重试。')
-                        continue
-                    elif action in ('voyager_execute','voyager_fulltext'):
-                        if exiting.is_set():raise CommandError('exiting','Desktop is exiting')
-                        if cmd.get('request_id') in voyager_busy:raise CommandError('execution_busy','Retrieval request is already running')
-                        voyager_current=cmd.get('request_id');voyager_busy.add(voyager_current)
-                        if action=='voyager_fulltext':
-                            fulltext_jobs[voyager_current]=threading.Event()
-                        threading.Thread(target=execute_voyager,args=(dict(cmd),),daemon=True).start()
-                        state()
-                    elif action in ('voyager_create','voyager_open','voyager_cancel','voyager_history','voyager_page'):
-                        if exiting.is_set():raise CommandError('exiting','Desktop is exiting')
-                        kind,data=voyager_command(voyager,cmd,token=token)
-                        if action=='voyager_cancel' and cmd.get('request_id') in fulltext_jobs:
-                            fulltext_jobs[cmd['request_id']].set()
-                        if kind=='voyager_view':voyager_current=data['request_id']
-                        emit(kind,data)
                     elif action == 'frontier_tracking':
                         if exiting.is_set():raise CommandError('exiting','Desktop is exiting')
                         frontier_id = cmd.get('frontier_id')
                         emit('frontier_tracking', {"frontier_id": frontier_id,
-                             "progress": librarian.list_progress(frontier_id, token=token),
-                             "history": voyager.recent(token=token, frontier_id=frontier_id)})
+                             "progress": librarian.list_progress(frontier_id, token=token)})
                     elif action in ('frontier_open', 'frontier_list', 'frontier_create', 'frontier_update',
                                     'frontier_delete', 'progress_create', 'progress_update', 'progress_delete',
                                     'frontier_confirm', 'progress_confirm'):
@@ -1151,8 +1054,7 @@ def _serve(resolved, executable, managed):
                                     else:
                                         frontier_id = result['frontier_id']
                                         emit('frontier_tracking', {"frontier_id": frontier_id,
-                                             "progress": librarian.list_progress(frontier_id, token=token),
-                                             "history": voyager.recent(token=token, frontier_id=frontier_id)})
+                                             "progress": librarian.list_progress(frontier_id, token=token)})
                             state()
                     elif action in ('card_create','card_update','card_archive','card_delete',
                                     'card_open','card_list','card_query','card_confirm','card_batch'):
@@ -1322,7 +1224,7 @@ def _serve(resolved, executable, managed):
                         else:
                             emit('notice', f"已整理 {len(result['removed'])} 个无引用快照")
                     elif action in ('materials_register','materials_open','materials_pdf_register','materials_pdf_resolve',
-                                    'materials_pending_resolve','materials_archive'):
+                                    'materials_archive'):
                         if exiting.is_set():raise CommandError('exiting','Desktop is exiting')
                         package = material_command(materials,cmd,token=token)
                         if package.get('pdf'):
@@ -1362,9 +1264,8 @@ def _serve(resolved, executable, managed):
                         report = export_report(service.home, code=code, tasks=service.list_turns(token=token))
                         emit('notice', '诊断报告已导出：' + str(report))
                     elif action == 'exit':
-                        exiting.set()
                         for cancel in web_jobs.values():cancel.set()
-                        for cancel in fulltext_jobs.values():cancel.set()
+                        exiting.set()
                         keeper_runtime.stop()
                         lark_adapter.stop()
                         scheduler.stopped=True
@@ -1444,11 +1345,6 @@ def _serve(resolved, executable, managed):
                 emit('activate')
             try: kind, data = app.events.get(timeout=.1)
             except queue.Empty: continue
-            if kind == 'voyager_changed':
-                with dispatch_lock:
-                    state()
-                    if voyager_current==data:emit('voyager_view',voyager.view(data,token=token))
-                continue
             if kind == 'frontier_changed':
                 with dispatch_lock:
                     state()

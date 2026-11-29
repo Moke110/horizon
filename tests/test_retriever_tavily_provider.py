@@ -1,4 +1,4 @@
-from hostrun.voyager_tavily import TavilyProvider
+from retriever.tavily_provider import TavilyProvider
 from unittest.mock import patch
 import pytest
 
@@ -70,39 +70,11 @@ def test_manual_confirmation_only_covers_explicit_null_limits(tmp_path, section,
         }
         assert [call.args[0] for call in request.call_args_list] == ['usage']
 
-def test_saved_budget_is_used_without_reentry_and_cleared_on_key_rotation(tmp_path):
-    from hostrun.desktop_bridge import voyager_command
-    from hostrun.voyager_service import VoyagerService
-
-    def action(service, action_name, **values):
-        return voyager_command(service, dict(action=action_name, **values), token='desktop')[1]
-
-    service = VoyagerService(tmp_path, token='desktop')
-    action(service, 'voyager_save_source_key', source='tavily', key='private-marker')
-    action(service, 'voyager_save_tavily_budget', paygo_disabled=True, monthly_limit=5)
-    service = VoyagerService(tmp_path, token='desktop')
-    assert action(service, 'voyager_source_settings') == {
-        'openalex': 'missing', 'tavily': 'saved', 'tavily_monthly_limit': 5,
-    }
-    planned = action(service, 'voyager_create', operation_id='plan', schema_version=1,
-        scope=dict(text='photometry', sources=['tavily']),
-        window=dict(mode='incremental', basis='discovered', from_at=1, until_at=2, overlap_seconds=0))
-    unreported = usage()
-    unreported['account'].update(plan_limit=1000, paygo_limit=None)
-    unreported['key']['limit'] = None
-    with patch.object(TavilyProvider, '_request', side_effect=[unreported, {'usage': {'credits': 1}, 'results': []}]) as request:
-        result = action(service, 'voyager_execute', operation_id='run', schema_version=1,
-                        request_id=planned['request_id'], expected_version=1)
-    assert result['status'] == 'complete'
-    assert [call.args[0] for call in request.call_args_list] == ['usage', 'search']
-    assert action(service, 'voyager_save_source_key', source='tavily', key='replacement') == {
-        'openalex': 'missing', 'tavily': 'saved',
-    }
 
 def test_redirect_handler_never_creates_off_origin_request():
     import urllib.request
     import urllib.error
-    from hostrun.voyager_tavily import RejectRedirects
+    from retriever.tavily_provider import RejectRedirects
     request=urllib.request.Request('https://api.tavily.com/usage',headers={'Authorization':'Bearer secret'})
     with pytest.raises(urllib.error.URLError):
         RejectRedirects().redirect_request(request,None,302,'redirect',{},'https://evil.example/collect')
@@ -112,29 +84,3 @@ def test_corrupt_negative_reservation_fails_closed(tmp_path):
     with patch.object(TavilyProvider,'_request',return_value=usage()) as request:
         assert TavilyProvider(tmp_path,key='secret').search(query())=={'error_code':'budget_unknown'}
         assert request.call_count==1
-
-def test_rejected_tavily_key_leaves_other_source_usable(tmp_path):
-    import io
-    from urllib.error import HTTPError
-    from hostrun.voyager_service import VoyagerService
-
-    class EmptyCatalog:
-        def search(self, actual_query):
-            return dict(candidates=[], receipt='empty-catalog', next_cursor=None, exhausted=True)
-
-    service = VoyagerService(tmp_path, token='local', providers={
-        'tavily': TavilyProvider(tmp_path, key='fixture-key'), 'catalog': EmptyCatalog(),
-    })
-    planned = service.create(dict(schema_version=1, operation_id='plan',
-        scope=dict(text='photometry', sources=['tavily', 'catalog']),
-        window=dict(mode='incremental', basis='discovered', from_at=1, until_at=2,
-                    overlap_seconds=0)), token='local')
-    denied = HTTPError('https://api.tavily.com/usage', 401, 'fixture-key', {}, io.BytesIO())
-    with patch.object(TavilyProvider, '_request', side_effect=denied) as request:
-        view = service.execute(dict(schema_version=1, operation_id='run',
-            request_id=planned['request_id'], expected_version=1), token='local')
-    assert request.call_count == 1
-    assert view['status'] == 'partial'
-    assert view['gaps'][0]['reason'] == 'authentication'
-    assert view['queries'][1]['status'] == 'complete'
-    assert 'fixture-key' not in str(service.get(planned['request_id'], token='local'))

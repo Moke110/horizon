@@ -250,8 +250,8 @@ class AgentService:
                 if not isinstance(value, str) or len(value) > 100000:
                     raise CommandError('invalid_command', 'Child result exceeds bounded context')
         else:
-            roles = ('development_reader', 'development_summarizer', 'voyager', 'keeper') if keeper else (
-                'development_reader', 'development_summarizer', 'voyager', 'editor', *self._business_children())
+            roles = ('development_reader', 'development_summarizer', 'keeper') if keeper else (
+                'development_reader', 'development_summarizer', 'editor', *self._business_children())
             if command.get('role') not in roles:
                 raise CommandError('invalid_command', 'Unsupported child role')
             text = command.get('input_text')

@@ -1,4 +1,4 @@
-# Desktop bridge, Agent tasks, Voyager retrieval, local knowledge and Keeper decisions
+# Desktop bridge, Agent tasks, trusted source retrieval, local knowledge and Keeper decisions
 
 | File | Responsibility |
 |---|---|
@@ -88,20 +88,6 @@
 | [schedule_runtime.py](schedule_runtime.py) | Desktop scheduler runtime. Persistent claims own task identity; workers own processes. |
 | [update_kb.py](update_kb.py) | ``/horizon-update-kb`` read side: copy, shard, read and report (ADR 0009 §8). |
 | [update_kb_review.py](update_kb_review.py) | ``/horizon-update-kb`` review side: one key per candidate, then write (ADR 0009 §8). |
-| [voyager_child.py](voyager_child.py) | The read-only evidence supplied to a Voyager child session. |
-| [voyager_doi_sources.py](voyager_doi_sources.py) | Voyager discovery of DOI records. |
-| [voyager_fulltext.py](voyager_fulltext.py) | Resolve and snapshot open academic full texts for reserved Voyager candidates. |
-| [voyager_late_fulltext.py](voyager_late_fulltext.py) | Coverage-neutral follow-up work for a scheduled task's late full text. |
-| [voyager_material_lifecycle.py](voyager_material_lifecycle.py) | Archive, immutable citation bindings and exact-snapshot reclamation. |
-| [voyager_materials.py](voyager_materials.py) | Offline user-input materials and immutable, content-addressed text snapshots. |
-| [voyager_pending.py](voyager_pending.py) | Resolve academic material waiting for a full text. |
-| [voyager_relevance.py](voyager_relevance.py) | Explain Voyager selection from retrieved metadata and explicit scope terms. |
-| [voyager_service.py](voyager_service.py) | Voyager-owned explicit scopes, retrieval budgets and durable public results. |
-| [voyager_sources.py](voyager_sources.py) | Bounded academic discovery providers for the Voyager public service. |
-| [voyager_subscriptions.py](voyager_subscriptions.py) | Persistent Voyager feed and bounded section subscriptions. |
-| [voyager_tavily.py](voyager_tavily.py) | Free-plan-only Tavily discovery with durable precharged credits. |
-| [voyager_web.py](voyager_web.py) | Public web page acquisition and immutable, paragraph-addressable extraction. |
-| [voyager_web_renderer.py](voyager_web_renderer.py) | Package-only Chromium execution for public dynamic document capture. |
 | [windows_cleanup.py](windows_cleanup.py) | Delete through pinned Windows handles, never a re-resolved pathname. |
 | [windows_process_cleanup.py](windows_process_cleanup.py) | Exact Windows process handles for stopping an enrolled desktop owner. |
 | [windows_protection.py](windows_protection.py) | Current-user Windows DPAPI integrity protection; never enables machine scope. |
@@ -110,4 +96,4 @@
 
 ## Verification
 
-For Voyager, follow [VoyagerService](voyager_service.py) and run its public behavior tests from the checkout root with `python -X utf8 -m pytest tests/test_voyager_service.py` and a per-run temporary directory under `tmp/`.
+Verify the desktop owner, library and Retriever at their public seams with the relevant tests under `tests/`.

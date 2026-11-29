@@ -439,7 +439,7 @@ def test_editor_handoff_persists_report_after_the_child_reads_its_evidence(tmp_p
     from hostrun.editor_reports import ReportService
     from hostrun.editor_preferences import PreferenceService
     from hostrun.frontier import FrontierService
-    from hostrun.voyager_materials import MaterialsService
+    from hostrun.library_materials import MaterialsService
     from hostrun import desktop_worker as module
 
     app = worker(tmp_path)
@@ -506,47 +506,6 @@ def test_editor_handoff_persists_report_after_the_child_reads_its_evidence(tmp_p
     assert reports.get(report_id, app.task_id, token=token, version=1)["context_versions"]["writing_frontier_id"] == frontier_id
 
 
-def test_old_late_fulltext_turn_resumes_through_newsroom_instead_of_editor(tmp_path, monkeypatch):
-    import json
-    from hostrun import desktop_worker as module
-    from hostrun.agent_service import AgentService
-
-    app = worker(tmp_path)
-    app.service = AgentService(tmp_path, token='s')
-    app.service_token = 's'
-    task = app.service.create_task({'schema_version':1,'operation_id':'task','title':'Late PDF'}, token='s')
-    app.task_id = task['task_id']
-    turn = app.service.begin_turn({'schema_version':1,'operation_id':'late','task_id':app.task_id,
-        'expected_version':1,'text':'A queued follow-up'}, token='s')
-    app.turn = {**turn, 'late_editor_input': 'captured-material-id'}
-    app.input_version = turn['input_version']
-    app.version_provider = lambda: {}
-    def agent_argv(home, prompt, **kwargs):
-        return ["node", prompt]
-
-    class Process:
-        stdin = io.StringIO()
-        stdout = io.StringIO(json.dumps({"type": "final", "text": "Awaiting Explorer review"}) + "\n")
-        stderr = io.StringIO()
-
-        def wait(self):
-            return 0
-
-    prompts = []
-
-    def launch(argv, **kwargs):
-        prompts.append(argv[1])
-        return Process()
-
-    monkeypatch.setattr(module.embedded_agent, 'argv', agent_argv)
-    monkeypatch.setattr(module.subprocess, 'Popen', launch)
-    monkeypatch.setattr(app, 'delegate', lambda event: pytest.fail('Delegated to legacy Editor'))
-    app.run_agent(turn['text'], turn['session_id'])
-    prompt, = prompts
-    assert all(word in prompt for word in ("Newsroom", "late_fulltext", "archive_report", "captured-material-id"))
-    committed, = app.service.list_turns(app.task_id, token='s')
-    assert committed['status'] == 'completed'
-    assert committed['result'] == 'Awaiting Explorer review'
 
 def test_desktop_turn_exposes_retriever_catalog_without_configuration(tmp_path, monkeypatch):
     import json

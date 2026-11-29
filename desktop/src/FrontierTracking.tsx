@@ -10,16 +10,15 @@ import {createPortal} from 'react-dom';
 import {KnowledgePanel,type Frontier,type FrontierCommandError,type FrontierSummary,type FrontierViewEvent} from './KnowledgePanel';
 import type {ArchiveSource} from './ArchiveSourcesPanel';
 import type {ArchiveReport} from './ArchiveReportsPanel';
-import type {VoyagerSummary} from './VoyagerPanel';
 
 type Progress={tags?:string[];progress_id:string;frontier_id:string;version:number;content:string;source_ids:string[]};
 type Selection={kind:'create';nonce:string}|{kind:'open';nonce:string;id:string;version:number};
-type Tracking={frontier_id:string;progress:Progress[];history:VoyagerSummary[]};
+type Tracking={frontier_id:string;progress:Progress[]};
 
 const statusText:Record<string,string>={following:'关注中',paused:'已暂停',resolved:'已解决',deleted:'已删除'};
 
 export function FrontierTracking({frontiers,terms,deleted={},matches,createRequest,sources,reports,frontier,viewEvent,error,detailHost,openDetail,
-  send,openSource,openReport,openVoyager,onRetrieve,lookup,boardFrontier}:{
+  send,openSource,openReport,onRetrieve,lookup,boardFrontier}:{
   lookup?:{id:string;version:number;nonce:string};
   boardFrontier?:FrontierSummary;
   frontiers:FrontierSummary[];
@@ -37,7 +36,6 @@ export function FrontierTracking({frontiers,terms,deleted={},matches,createReque
   send:(command:Record<string,unknown>)=>void;
   openSource:(source:ArchiveSource)=>void;
   openReport:(reportId:string)=>void;
-  openVoyager:(requestId:string)=>void;
   onRetrieve:(frontier:Frontier)=>void;
 }){
   const [selection,setSelection]=useState<Selection|null>(()=>boardFrontier?{kind:'open',id:boardFrontier.frontier_id,version:boardFrontier.version,nonce:crypto.randomUUID()}:null);
@@ -75,7 +73,6 @@ export function FrontierTracking({frontiers,terms,deleted={},matches,createReque
   },[createRequest]);
   const selected=selection?.kind==='create'||frontier?.frontier_id===selectedId?frontier:null;
   const progress=tracking?.frontier_id===selectedId?tracking.progress:[];
-  const history=tracking?.frontier_id===selectedId?tracking.history:[];
   const visibleFrontiers=frontiers.filter(item=>{
     const text=termLinkLabels(item.question+' '+item.scope_text,terms,deleted);
     return item.status!=='deleted' && matches(text,item.status,item.term_ids||[],item.tracked??(item.status==='following'));
@@ -139,12 +136,6 @@ export function FrontierTracking({frontiers,terms,deleted={},matches,createReque
               operation_id:crypto.randomUUID()})}>删除进展</button>
           </>}
         </article>)}
-      </section>}
-      {selectedId&&tracking?.frontier_id===selectedId&&<section aria-label="前沿检索历史">
-        <h3>最近 50 条检索记录</h3>
-        {history.length===0?<p>尚无检索记录。</p>:<ul>{history.map(row=><li key={row.request_id}>
-          <button type="button" onClick={()=>openVoyager(row.request_id)}>查看检索记录 · {row.scope_text}</button>
-        </li>)}</ul>}
       </section>}
     </div>,detailHost)}
   </section>;

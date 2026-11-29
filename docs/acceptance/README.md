@@ -805,3 +805,7 @@ An isolated Windows Electron session used the embedded Pi runtime with a scripte
 ## Per-article drafting — 2026-11-29
 
 [Ticket 14-6](https://github.com/Moke110/horizon/issues/302) passed in Windows Electron with the embedded Pi and an isolated loopback model. Task `14817431-038e-48be-ace6-011472ad23c0` returned two selections with distinct topics, reasons and summaries, sharing one original. The first Writer opened that original, the saved preference, a writing example and a prior published report. The independent Retriever was still awaiting a result when the Writer staged the HTML. Cache reference `cache:b33bb601b6854b429df0a16eaaafc79f` reopened with the expected content and the recorded coverage contained only the selected source. The other Writer returned an evidence gap to the main role. The library still contained only the original reference report.
+
+## Voyager retirement, 2026-11-29
+
+A previous checkout populated an isolated Windows workspace with an Archive original, an immutable report covering it, a Pedia entry and a private Voyager material. The new Electron application returned the same document, report, coverage and term IDs. It displayed the Retriever without legacy search navigation. A SQLite authorizer observed zero attempts to access any Voyager table during startup, rendering, scheduling and exit. Post-exit inspection found the private material still on disk and the registered original byte-for-byte intact.

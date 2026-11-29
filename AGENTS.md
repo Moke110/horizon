@@ -95,7 +95,7 @@ Desktop process changes must follow [desktop process ownership](contracts/deskto
 - [editor](editor/AGENTS.md) — Editorial selection and review of research items.
 - [fixtures](fixtures/AGENTS.md) — Offline research records and reproducible input examples.
 - [horizon](horizon/AGENTS.md) — Research orchestration CLI and shared domain model.
-- [hostrun](hostrun/AGENTS.md) — Desktop bridge, Agent tasks, Voyager retrieval, local knowledge and Keeper decisions.
+- [hostrun](hostrun/AGENTS.md) — Desktop bridge, Agent tasks, trusted source retrieval, local knowledge and Keeper decisions.
 - [initial_build](initial_build/AGENTS.md) — Initial local knowledge construction and review.
 - [installer](installer/AGENTS.md) — Windows installation, cleanup and native runtime inputs.
 - [knowledge](knowledge/AGENTS.md) — Knowledge CLI and Feishu Bitable adapter.
@@ -113,6 +113,6 @@ Desktop process changes must follow [desktop process ownership](contracts/deskto
 
 ## Verification
 
-Follow [hostrun](hostrun/AGENTS.md) to the Voyager service and its public tests, or [desktop](desktop/AGENTS.md) to the Electron build and window entry.
+Follow [hostrun](hostrun/AGENTS.md) to role-bound library and retrieval operations, or [desktop](desktop/AGENTS.md) to the Electron build and window entry.
 
 Generated output trees are outside this directory guide. The tracked historical push and figures in `outbox/` are examples of writer output. The same exclusion applies to local temporary runs, virtual environments, downloaded dependencies, build output and Git metadata.

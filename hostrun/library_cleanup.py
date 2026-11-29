@@ -81,16 +81,6 @@ def plan(db, selection=None):
             references[key].append({"kind": "original", "id": item["material_id"],
                                     "title": "原文文件", "effect": "retained"})
 
-    if db.execute("SELECT 1 FROM sqlite_master WHERE name='voyager_requests'").fetchone():
-        for identity, frontier_id in db.execute("""
-            SELECT request_id, json_extract(result,'$.scope.frontier_id') FROM voyager_requests
-            WHERE json_extract(result,'$.scope.kind')='frontier'
-        """):
-            key = ("frontier", frontier_id)
-            if key in marked:
-                references[key].append({"kind": "retrieval", "id": identity, "title": "Voyager 检索记录",
-                                        "effect": "retained"})
-
     removable = set(marked)
     while True:
         blocked = {key for key in removable if incoming[key] - removable}

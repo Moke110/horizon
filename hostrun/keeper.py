@@ -8,7 +8,7 @@ material snapshot. Pending proposals therefore leave known and search state
 unchanged until the later approval slice.
 
 Only a trusted server-side principal may submit. The command carries no role;
-the principal is supplied beside it and a Voyager or untrusted role is refused.
+the principal is supplied beside it and an untrusted role is refused.
 The Agent report is a committed completed turn: its ``turn_id`` and ``version``
 are pinned with the task and its current version. The report body and task
 messages stay private; callers see only bounded pins and proposal projections.

@@ -85,7 +85,7 @@ def test_tavily_uses_existing_free_budget_provider(tmp_path, monkeypatch):
         assert payload["query"] == QUERY and payload["search_depth"] == "basic"
         return {"results": [{"url": URL, "title": TITLE}], "usage": {"credits": 1}}
 
-    monkeypatch.setattr("hostrun.voyager_tavily.TavilyProvider._request", request)
+    monkeypatch.setattr("retriever.tavily_provider.TavilyProvider._request", request)
     result = search_source(tmp_path, "tavily", QUERY)
     assert requests == ["usage", "search"]
     assert result["source"] == "tavily"

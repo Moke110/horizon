@@ -4,7 +4,7 @@ import re
 from importlib.metadata import version
 from urllib.parse import parse_qsl, urljoin
 
-from hostrun.voyager_subscriptions import fetch_public, public_address as validate_https
+from retriever.public_fetch import fetch_public, public_address as validate_https
 
 MAX_TEXT_BYTES = 2 * 1024 * 1024
 
@@ -71,7 +71,7 @@ def acquire(url, *, dynamic=False, cancel=None):
     if article=='restricted':
         return unavailable('restricted_page',current)
     if dynamic:
-        from hostrun.voyager_web_renderer import render_public
+        from hostrun.library_web_renderer import render_public
         try:
             body=render_public(current,body,cancel=cancel.is_set if cancel is not None else None)
         except (FileNotFoundError,ImportError):
