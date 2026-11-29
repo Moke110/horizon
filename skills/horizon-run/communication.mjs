@@ -52,6 +52,9 @@ export function validateAssignment(role, instances, requiredTypes) {
   if (alternatives && (new Set(requiredTypes).size > 1 || requiredTypes.some(name => !alternatives.includes(name)))) {
     throw Error("Choose one of " + alternatives.join(" or ") + ", or omit requiredTypes to let the child decide.");
   }
+  if (profile && !alternatives && requiredTypes.some(type => !profile.requiredTypes.includes(type))) {
+    throw Error("This assignment returns only " + profile.requiredTypes.join(", ") + ". Remove the extra required types.");
+  }
   return profile;
 }
 

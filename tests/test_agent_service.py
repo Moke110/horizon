@@ -364,3 +364,21 @@ def test_dispatch_rejects_reserved_result_without_its_context(tmp_path):
             service.start_child({"schema_version":1,"operation_id":role,"task_id":task["task_id"],
                 "input_version":1,"role":role,"input_text":json.dumps(envelope)},token="s")
     assert service.list_children(task["task_id"],token="s") == []
+
+
+@pytest.mark.parametrize("role,instance,output", [
+    ("char-editor", {"type":"material-list","value":{"ids":[]}}, "article-selection"),
+    ("char-reviewer", {"type":"article-draft","value":{"topic":"Report","cache_ref":"cache:x","covered_materials":[]}}, "article-review"),
+    ("char-librarian", {"type":"report-reconciliation-request","value":{"report_id":"r-sample"}}, "report-reconciliation"),
+])
+def test_bound_context_rejects_incompatible_extra_requirement(tmp_path, role, instance, output):
+    import json
+    service = AgentService(tmp_path, token="s")
+    parent = service.create_task({"schema_version":1,"operation_id":"p","title":"Task"}, token="s")
+    cmd = {"schema_version":1,"operation_id":"c","task_id":parent["task_id"],"input_version":1,"role":role}
+    envelope = {"prompt":"Proceed", "instances":[instance],"requiredTypes":[output,"evidence-gap"]}
+    with pytest.raises(ValueError, match="only " + output):
+        service.start_child({**cmd, "input_text":json.dumps(envelope)},token="s")
+    assert not service.list_children(parent["task_id"],token="s")
+    envelope["requiredTypes"] = [output]
+    assert service.start_child({**cmd, "input_text":json.dumps(envelope)},token="s")["status"] == "running"
