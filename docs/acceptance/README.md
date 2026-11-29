@@ -797,3 +797,7 @@ The candidate Electron Retriever panel saved a synthetic Brave API key and grant
 ## Independent writing references, 2026-11-29
 
 An isolated Windows Electron session used the embedded Pi runtime with a scripted model. Librarian saved a writing example and a length preference. After modifying the Archive original and clearing the task cache, Writer and Reviewer each listed the same example ID and preference and opened the original example text. The renderer finished the task and all three child sessions succeeded. Desktop-owner tests also verified registration replay after cache cleanup and rejected a reference ID used as report coverage.
+
+## Published report reconciliation — 2026-11-29
+
+[Ticket 14-8](https://github.com/Moke110/horizon/issues/304) passed in Windows Electron with an isolated workspace and a loopback model. Publishing two synthetic reports created no Agent task. Desktop task `31592017-0386-4c8d-9061-af6f825ce245` explicitly dispatched both comparisons. Child `ee738bd2-c176-4a55-b82e-7eaa430ab728` returned a question and a frontier, each with its ID, original quotation and finding. Child `900fcd50-7d71-44ca-b423-c38bc2c370e6` returned `no_match` and an empty list for the unrelated report. The renderer completed the parent turn. Reopening the encyclopedia records confirmed their contents and versions matched the pre-run snapshots.

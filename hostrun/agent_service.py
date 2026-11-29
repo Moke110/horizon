@@ -289,7 +289,7 @@ class AgentService:
                     result.update(status=command['status'], result=command.get('result',''), error=command.get('error',''),failure=command.get('failure'),version=result['version']+1,operation_id=operation)
                     if result['role'] in self._business_children() and command['status'] == 'succeeded':
                         envelope = role_communication.assignment(result['input_text'])
-                        role_communication.validate_delivery('char-main', command.get('instances', []), envelope.get('requiredTypes', []))
+                        role_communication.validate_child_delivery(result['role'], envelope, command.get('instances', []))
                     if 'instances' in command:
                         result['instances'] = command['instances']
                     event_type = 'agent.child_finished'
