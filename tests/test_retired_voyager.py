@@ -35,8 +35,10 @@ def test_retirement_preserves_registered_document_term_and_links(tmp_path):
     term = KnowledgeCardService(tmp_path,token=token).create({'schema_version':1,'operation_id':'term','title':'Terminology',
                                  'content':'Stable definition'},token=token)
     draft = owner.stage_report('<p>Report</p>', token=token, origin='agent:test')
-    owner.request_report('create', {'operation_id':'report','title':'Report','summary':'Summary',
-                         'draft_id':draft['draft_id'],'covered_docs':[source['source_id']]},token=token,origin='agent:test')
+    existing = {'report_id':'r-' + 'a' * 32,'title':'Report','summary':'Summary',
+                'sha256':draft['sha256'],'covered_docs':[source['source_id']]}
+    owner.request_report('import', {'operation_id':'report','report':existing,'draft_id':draft['draft_id']},
+                         token=token,origin='agent:test')
     report = owner.decide('report','confirm',token=token,origin='agent:test')['results'][0]
     with sqlite3.connect(tmp_path / 'horizon.sqlite3') as db:
         db.execute('CREATE TABLE voyager_materials(material_id TEXT, result TEXT)')
