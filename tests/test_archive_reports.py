@@ -458,3 +458,24 @@ def test_reviewer_distinguishes_requested_changes_from_terms_and_definition_conf
     assert cards.view(term["card_id"],token=TOKEN)["version"] == 1
     with pytest.raises(CommandError):
         reviewer.validate([{"type":"article-review","value":{**result,"issues":[{**result["issues"][0],"sentence":"Invented."}]}}])
+
+
+def test_reviewed_publication_replays_after_clearing_cache(tmp_path):
+    from queue import Queue
+    from hostrun.desktop_worker import DesktopWorker
+    from hostrun.task_cache import TaskCache
+
+    service = librarian(tmp_path)
+    source_id = document(service)
+    review_id = review_draft(tmp_path, HTML, [source_id])
+    owner = DesktopWorker()
+    owner.home, owner.task_id, owner.events = tmp_path, "report-task", Queue()
+    fields = {"review_id": review_id, "title": "Review", "summary": "Finding"}
+    event = {"requestId": "accepted-report", "fields": fields}
+    owner._report_request(service, "publish_reviewed", event, token=TOKEN)
+    confirmed = service.decide(event["requestId"], "confirm", token=TOKEN, origin=ORIGIN)
+    TaskCache(tmp_path).clear()
+    assert owner._report_request(service, "publish_reviewed", event, token=TOKEN) == confirmed
+    with pytest.raises(CommandError) as error:
+        owner._report_request(service, "publish_reviewed", {**event, "fields": {**fields, "title": "Different"}}, token=TOKEN)
+    assert error.value.code == "operation_conflict"

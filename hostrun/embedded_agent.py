@@ -27,7 +27,7 @@ def _registered_keys(data):
     # Older installs kept the shared Retriever credentials under the previous field name.
     keys = data.get("sourceKeys", data.get("voyagerKeys", {}))
     return {name: value for name, value in keys.items()
-            if name in {"openalex","ncbi","semanticscholar","serpapi","tavily","brave","exa"}}
+            if name in {"openalex","ncbi","semanticscholar","serpapi","tavily","brave","exa","searxng"}}
 
 
 def load_source_configuration(home):

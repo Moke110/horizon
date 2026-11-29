@@ -144,10 +144,15 @@ def toggle_source(home, source, enabled):
         write_json(Path(home) / "retriever-settings.json", settings)
 
 
+def _credential_forms(key):
+    from urllib.parse import quote, quote_plus
+    return {key, quote(key, safe=""), quote_plus(key)} if key else set()
+
+
 def echoes_source_key(home, source, data):
     module = _module(source)
     key = module.configuration(home)[0] if module else None
-    return bool(key and key.encode("utf-8") in data)
+    return any(value.encode("utf-8") in data for value in _credential_forms(key))
 
 
 def search_source(home, source, query):
@@ -162,8 +167,7 @@ def search_source(home, source, query):
         return {"error_code": "provider_failed", "message": "信息源调用失败。"}
     key, _ = module.configuration(home)
     if key:
-        from urllib.parse import quote, quote_plus
-        secrets = {key, quote(key, safe=""), quote_plus(key)}
+        secrets = _credential_forms(key)
         def sanitized(value):
             if isinstance(value, str):
                 for secret in secrets:
