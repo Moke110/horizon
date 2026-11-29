@@ -1,8 +1,4 @@
-import {ModuleHeading} from './ModuleHeading';
 import {Button} from './gui/elements/Button';
-import {TextInput, MultilineInput} from './gui/elements/FormElements';
-
-import {Checkbox, FilePicker, FixedSelect, NativeFilePicker} from './gui/elements/ChoiceElements';
 import {createPortal} from 'react-dom';
 import {PdfReader,type PdfInfo} from './PdfReader';
 import React,{useState} from 'react';
@@ -17,50 +13,18 @@ type DeletionImpact={material_id:string;version:number;content_hash:string;origi
 const webReasons:Record<string,string>={redirect_limit:'网页重定向次数过多',redirect_refused:'目标地址不符合公开页面要求',login_required:'需要登录',payment_required:'需要订阅或付费',access_denied:'来源拒绝访问',restricted_page:'来源要求登录或付费',not_html:'该链接不是 HTML 网页',no_article_body:'未发现可提取的正文',no_bounded_article_body:'正文为空或超过限制',fetch_failed:'网页获取失败',browser_unavailable:'动态页面浏览器未就绪',dynamic_capture_failed:'动态页面获取失败'};
 const academicStage:Record<string,string>={native:'来源原生全文',openalex:'OpenAlex 开放位置',unpaywall:'Unpaywall 开放位置',openalex_open_location:'OpenAlex 正文链接',unpaywall_open_location:'Unpaywall 正文链接',landing:'落地页'};
 const academicOutcome:Record<string,string>={received:'已取得',redirected:'重定向',unavailable:'不可用',body_not_verified:'未能验证正文',redirect_limit:'重定向次数过多',unconfigured:'来源未配置',no_open_location:'未发现开放位置',location_found:'找到开放位置',pdf_text_unavailable:'PDF 文本待获取'};
-export function MaterialsPanel({jobs,materials,selectedPackage,taskId,onCommand,detailHost,showList,onOpenHtml}:{jobs:string[];materials:MaterialSummary[];selectedPackage?:MaterialPackage|null;taskId?:string;detailHost:HTMLDivElement|null;showList:boolean;onOpenHtml:(file:File)=>void;onCommand:(command:unknown)=>void}){
+export function MaterialsPanel({selectedPackage,onCommand,detailHost}:{selectedPackage?:MaterialPackage|null;detailHost:HTMLDivElement|null;onCommand:(command:unknown)=>void}){
  const webText=React.useMemo(()=>selectedPackage?.web?Array.from(selectedPackage.original_text):[],[selectedPackage]);
- const [url,setUrl]=useState(''),[dynamic,setDynamic]=useState(false);
- const [title,setTitle]=useState(''),[label,setLabel]=useState('用户粘贴'),[text,setText]=useState('');
- const [archived,setArchived]=useState<MaterialSummary[]>([]);
- const [listScope,setListScope]=useState("active");
  const [impact,setImpact]=useState<DeletionImpact|null>(null);
  React.useEffect(()=>{
   const unsubscribe=window.horizon.subscribe(e=>{
-   if(e.kind==='material_archive_list')setArchived(e.data);
    if(e.kind==='material_deletion_impact')setImpact(e.data);
   });
-  window.horizon.send({action:'materials_archive_list'});
   return unsubscribe;
  },[]);
  const materialId=selectedPackage?.material_id;
  const confirmation=impact?.material_id===materialId&&impact?.version===selectedPackage?.version?impact:null;
- return <>{showList&&<div className="trace materials-file-list"><ModuleHeading title="原文文件" icon={null}/><p>粘贴原文可离线登记，不会自动联网或生成摘要。</p>
- <form onSubmit={e=>{e.preventDefault();onCommand({action:'materials_web',schema_version:1,operation_id:crypto.randomUUID(),url,dynamic});}}>
- <label>网页原链接<TextInput required type="url" pattern="https://.+" value={url} onChange={e=>setUrl(e.target.value)}/></label>
- <Checkbox checked={dynamic} onChange={e=>setDynamic(e.target.checked)}>使用浏览器渲染公开动态页</Checkbox>
- <Button disabled={jobs.length>0}>获取网页正文</Button></form>
- {jobs.map(id=><Button key={id} onClick={()=>onCommand({action:'materials_web_cancel',operation_id:id})}>取消网页获取</Button>)}
- <div className="html-picker">导入 PDF
-  <NativeFilePicker label="导入 PDF" onBrowse={pickerId=>onCommand({action:'choose_pdf',pickerId})}/>
- </div>
- <div className="html-picker">打开 HTML
-  <FilePicker aria-label="打开 HTML" accept=".html,.htm,text/html" onChange={event=>{
-   const file=event.currentTarget.files?.[0];
-   if(file)onOpenHtml(file);
-   event.currentTarget.value='';
-  }}/>
- </div>
- <form onSubmit={e=>{e.preventDefault();onCommand({action:'materials_register',schema_version:1,operation_id:crypto.randomUUID(),title,source_label:label,text});}}>
-  <label>资料标题<TextInput required maxLength={500} value={title} onChange={e=>setTitle(e.target.value)}/></label>
-  <label>来源说明<TextInput required maxLength={2000} value={label} onChange={e=>setLabel(e.target.value)}/></label>
-  <label>原文<MultilineInput required aria-label="资料原文" value={text} onChange={e=>setText(e.target.value)}/></label>
-  <Button type="submit">离线登记资料</Button>
- </form>
- <label>资料范围<FixedSelect value={listScope} onChange={event=>setListScope(event.target.value)}><option value="active">已登记资料</option><option value="archived">已归档资料</option></FixedSelect></label>
- {listScope==="active"?<section aria-label="资料列表"><h3>已登记资料</h3>{!materials.length&&<p>尚无资料。</p>}{materials.map(m=><Button key={m.material_id} onClick={()=>onCommand({action:'materials_open',material_id:m.material_id,task_id:taskId})}>{m.title} · {m.source.label}</Button>)}</section>
- :<section aria-label="已归档资料"><h3>已归档资料</h3>{!archived.length&&<p>尚无归档资料。</p>}{archived.map(m=><Button key={m.material_id} onClick={()=>onCommand({action:'materials_open',material_id:m.material_id,task_id:taskId})}>{m.title} · {m.source.label}</Button>)}
- <Button onClick={()=>onCommand({action:'materials_collect_orphans'})}>回收无引用快照</Button></section>}
- </div>}
+ return <>
  {selectedPackage&&detailHost&&createPortal(<article><h3>{selectedPackage.title}</h3>
  {selectedPackage.archived?<><p>已归档</p>
  <Button onClick={()=>onCommand({action:'materials_delete_impact',material_id:materialId})}>查看永久删除影响</Button>

@@ -1,6 +1,5 @@
 import type {ArchiveSource} from './ArchiveSourcesPanel';
 import {Collapsible} from './gui/elements/Collapsible';
-import {ModuleHeading} from './ModuleHeading';
 import {Button} from './gui/elements/Button';
 import React from 'react';
 import {renderLocalHtml} from './LocalHtml';
@@ -25,20 +24,6 @@ export type ArchiveReport = {
 };
 
 export type ArchiveReportOriginal = {report: ArchiveReport; html: string | null};
-
-export function ArchiveReportsPanel({reports, onOpen}: {
-  reports: ArchiveReport[];
-  onOpen: (reportId: string) => void;
-}) {
-  return <section aria-label="资料库报道">
-    <ModuleHeading title="报道" icon={null}/>
-    {reports.length === 0 ? <p>尚无报道。</p> : <ul>{reports.map(report =>
-      <li key={report.report_id}>
-        <Button type="button" onClick={() => onOpen(report.report_id)}>{report.title} · 打开报道</Button>
-        <span>{assessmentDecisions[report.assessment?.decision ?? report.status]}</span>
-      </li>)}</ul>}
-  </section>;
-}
 
 export function ArchiveReportView({entry, assessment, onCorrect, sources, onOpenSource}: {
   sources: ArchiveSource[]; onOpenSource: (source: ArchiveSource) => void;

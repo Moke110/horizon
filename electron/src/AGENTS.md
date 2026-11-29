@@ -2,8 +2,8 @@
 
 | File | Responsibility |
 |---|---|
-| [ArchiveReportsPanel.tsx](ArchiveReportsPanel.tsx) | Lists registered reports and opens their archived HTML. |
-| [ArchiveSourcesPanel.tsx](ArchiveSourcesPanel.tsx) | Opens Archive document originals and submits document registrations for Librarian confirmation. |
+| [ArchiveReportsPanel.tsx](ArchiveReportsPanel.tsx) | Displays a published report, its original HTML and covered documents. |
+| [ArchiveSourcesPanel.tsx](ArchiveSourcesPanel.tsx) | Opens Archive document originals and restores access to offline documents. |
 | [app.tsx](app.tsx) | Routes the renderer between task, knowledge and material workspaces. |
 | [DeliveryPanel.tsx](DeliveryPanel.tsx) | Shows delivery attempts and guides recovery when the outcome is unknown. |
 | [EditorFeedbackPreview.tsx](EditorFeedbackPreview.tsx) | Report feedback shown with its original task, version and paragraph at the owning workflow. |
@@ -17,7 +17,8 @@
 | [KnowledgePanel.tsx](KnowledgePanel.tsx) | Creates and changes Frontier scope and status. |
 | [KnowledgeWorkbench.tsx](KnowledgeWorkbench.tsx) | Searches and filters local knowledge and opens the selected record. |
 | [main.ts](main.ts) | Owns native windows, tray behavior, IPC and shutdown. |
-| [MaterialsPanel.tsx](MaterialsPanel.tsx) | Lists materials and opens their snapshots and archive actions. |
+| [LibraryPanel.tsx](LibraryPanel.tsx) | Searches and opens document and report cards. |
+| [MaterialsPanel.tsx](MaterialsPanel.tsx) | Displays legacy material snapshots opened through references. |
 | [pdfProtocol.ts](pdfProtocol.ts) | Resolves approved PDF resources for the Electron reader. |
 | [PdfReader.tsx](PdfReader.tsx) | Displays the selected PDF snapshot and evidence page. |
 | [preload.ts](preload.ts) | Exposes the approved IPC bridge to the renderer. |
