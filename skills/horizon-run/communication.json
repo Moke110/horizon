@@ -232,6 +232,7 @@
             "deliver"
           ],
           "requiredTypes": [],
+          "alternativeTypes": ["article-draft", "evidence-gap"],
           "reservedTypes": [
             "article-draft"
           ],
