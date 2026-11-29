@@ -38,6 +38,15 @@ export function assignmentProfile(role, instances) {
   return selected.length ? declarations[selected[0].type] : undefined;
 }
 
+export function validateAssignment(role, instances, requiredTypes) {
+  const profile = assignmentProfile(role, instances);
+  const alternatives = profile?.alternativeTypes;
+  if (alternatives && (new Set(requiredTypes).size > 1 || requiredTypes.some(name => !alternatives.includes(name)))) {
+    throw Error("Choose one of " + alternatives.join(" or ") + ", or omit requiredTypes to let the child decide.");
+  }
+  return profile;
+}
+
 export function validateChildDelivery(role, assignment, instances) {
   delivery("char-main", instances);
   const profile = assignmentProfile(role, assignment.instances ?? []);
