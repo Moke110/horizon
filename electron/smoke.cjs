@@ -415,8 +415,17 @@ app.on('browser-window-created', (_, win) => win.webContents.once('did-finish-lo
       const pdf = Array.from(document.querySelectorAll('[aria-label="资料列表"] button'))
         .find(button => button.textContent.includes('Test PDF'));
       if (!pdf) throw Error('Missing PDF launcher');
+      const expectedAction = getComputedStyle(document.documentElement).getPropertyValue('--action-rest').trim();
+      const swatch = document.createElement('span'); swatch.style.backgroundColor = expectedAction; document.body.append(swatch);
+      if (getComputedStyle(pdfPicker.querySelector('button')).backgroundColor !== getComputedStyle(swatch).backgroundColor) throw Error('PDF picker does not use the current theme action fill');
+      swatch.remove();
+      pdf.focus();
       pdf.click();
       await wait(() => document.querySelector('[aria-label="工作区详情"] canvas')?.height === 300);
+      document.querySelector('[aria-label="关闭详情"]').focus();
+      document.querySelector('[aria-label="关闭详情"]').click();
+      await wait(() => !document.querySelector('[aria-label="工作区详情"]'));
+      if (document.activeElement !== pdf) throw Error('Closing the PDF should restore focus to its launcher');
       navigation.querySelector('button[aria-label="百科"]').click();
       (await wait(() => Array.from(main.querySelectorAll('button')).find(button => button.textContent === '创建'))).click();
       (await wait(() => document.querySelector('#hpedia-create [value=question]'))).click();
@@ -588,7 +597,7 @@ app.on('browser-window-created', (_, win) => win.webContents.once('did-finish-lo
     await new Promise(resolve => setTimeout(resolve, 80));
     if (!await win.webContents.executeJavaScript(`(() => {
       const option = document.querySelector('${termPicker}').options[1];
-      return option.matches(':hover') && getComputedStyle(option).backgroundColor === 'rgb(55, 55, 66)';
+      return option.matches(':hover') && getComputedStyle(option).backgroundColor === (matchMedia('(prefers-color-scheme: light)').matches ? 'rgb(218, 212, 206)' : 'rgb(53, 53, 67)');
     })()`)) throw Error('The hovered option did not highlight');
     win.webContents.sendInputEvent({type:'keyDown', keyCode:'Escape'});
     win.webContents.sendInputEvent({type:'keyUp', keyCode:'Escape'});

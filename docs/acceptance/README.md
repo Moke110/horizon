@@ -862,3 +862,9 @@ On Windows, the installed Horizon Electron runtime ran the worktree's built app 
 The Explorer confirmed the cold-start first frame and caption symbols and the live Windows appearance change in system and fixed modes.
 
 After the palette revision, a Windows Electron regression first reproduced the incorrect dark canvas and the history/composer fill mismatch. The passing run verified the revised canvas, two distinct control fills, suggestion and placeholder text in both themes using computed colors on the visible controls. The window, navigation and PDF checks also passed.
+
+### Library and reader appearance (#321)
+
+The installed Windows Electron runtime ran the ticket build in isolated light and dark profiles. Each run registered a PDF through the picker, rendered a PDF page and formatted HTML, opened a historical report, resized the details pane and closed it. A regression first reproduced keyboard focus loss after closing the PDF and the dark file-picker fill in light mode. Both runs checked the computed picker fill and returned focus to the original PDF launcher. Typecheck and build passed. A separate run of the existing alias picker intermittently timed out during consecutive launches; independent launches passed.
+
+The source/document and report lists open their details at level three. Open document metadata at level four or open a report's covered document directly from its detail. File paths and hashes are in the metadata disclosure. Real host confirmation of document registration, source URL opening and covered-document navigation still need end-to-end evidence. The desktop smoke uses fixtures for these host boundaries.
