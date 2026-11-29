@@ -613,10 +613,15 @@ def serve(resolved):
                             receipt = librarian.decide(cmd.get('operation_id'), cmd.get('choice'),
                                                        token=token, origin='gui', expected_entity='source')
                             show_librarian_return(receipt)
+                        elif action == 'source_register_file':
+                            librarian.request_document_file(cmd.get('path'), {
+                                'operation_id':cmd.get('operation_id'), 'title':cmd.get('title'),
+                                'summary':cmd.get('summary'), 'citation':cmd.get('citation'),
+                            }, token=token, origin='gui', expected_hash=cmd.get('sha256'))
                         else:
                             payload = {k:v for k,v in cmd.items() if k!='action'}
                             operation = action.removeprefix('source_')
-                            if action in ('source_register_file', 'source_restore_file'):
+                            if action == 'source_restore_file':
                                 import base64
                                 encoded = payload.pop('original_base64', None)
                                 if not isinstance(encoded, str) or len(encoded) > 14 * 1024 * 1024:
@@ -626,12 +631,8 @@ def serve(resolved):
                                 except ValueError as error:
                                     raise CommandError('invalid_document', '需要一份有效的源文件') from error
                                 cached = librarian.cache_source(original, payload.pop('media_type', None), token=token)
-                                if action == 'source_restore_file':
-                                    operation = 'restore'
-                                    payload['file_id'] = cached['file_id']
-                                else:
-                                    operation = 'register'
-                                    payload['source_files'] = [cached['file_id']]
+                                operation = 'restore'
+                                payload['file_id'] = cached['file_id']
                             elif action == 'source_create':
                                 operation = 'register'
                             librarian.request_source(operation, payload, token=token, origin='gui')

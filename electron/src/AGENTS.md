@@ -17,7 +17,7 @@
 | [KnowledgePanel.tsx](KnowledgePanel.tsx) | Creates and changes Frontier scope and status. |
 | [KnowledgeWorkbench.tsx](KnowledgeWorkbench.tsx) | Searches and filters local knowledge and opens the selected record. |
 | [main.ts](main.ts) | Owns native windows, tray behavior, IPC and shutdown. |
-| [LibraryPanel.tsx](LibraryPanel.tsx) | Searches and opens document and report cards. |
+| [LibraryPanel.tsx](LibraryPanel.tsx) | Selects a local original for review and searches document and report cards. |
 | [MaterialsPanel.tsx](MaterialsPanel.tsx) | Displays legacy material snapshots opened through references. |
 | [pdfProtocol.ts](pdfProtocol.ts) | Resolves approved PDF resources for the Electron reader. |
 | [PdfReader.tsx](PdfReader.tsx) | Displays the selected PDF snapshot and evidence page. |

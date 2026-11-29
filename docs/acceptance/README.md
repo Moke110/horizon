@@ -908,3 +908,7 @@ The Windows Electron renderer passed the desktop smoke at normal and narrow widt
 ### Library search and detail cards — 2026-11-29 ([#327](https://github.com/Moke110/horizon/issues/327))
 
 The source-built Windows Electron app connected to the normal desktop bridge with an isolated Library containing a document and report both titled “Source” plus a legacy URL record. The default list showed exactly two cards. Filtering by type opened the document's HTML evidence and the report's distinct HTML original. With the report filter active, searching its title retained the report and an unmatched keyword showed the empty state. The same check on the pre-change build found the old separate lists and no type filter.
+
+### Local document intake ([#328](https://github.com/Moke110/horizon/issues/328)) — 2026-11-29
+
+A source-built Windows Electron app and the desktop bridge opened five native file dialogs against an isolated Library. Cancelling the picker, cancelling the metadata form, declining confirmation and moving the original before submission produced zero document cards and zero published originals. The accepted file remained unpublished during review. After confirmation, the card opened the original. Reopening the Library returned one document and one file with the selected title, summary, citation and SHA-256 `21e695d6b0ef8672551f1e27e5024d444435333e3f9422dce3aefba8dc48c10a`. Screenshots and structured results are in the checkout’s local `tmp/tests/s17-328-native/a1/`. The 35 focused Library and report checks passed, including hash-matched restoration.

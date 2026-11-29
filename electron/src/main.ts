@@ -2,7 +2,7 @@ import {loadAppearance,saveAppearance,windowColors,updateWindow,modes} from './a
 import {app,BrowserWindow,dialog,ipcMain,Tray,Menu,nativeTheme,nativeImage,shell} from 'electron';
 import {join,basename,extname} from 'node:path';
 import {open,writeFile} from 'node:fs/promises';
-import {randomUUID} from 'node:crypto';
+import {createHash,randomUUID} from 'node:crypto';
 import {appOrigin,selectOriginal,serveReader} from './pdfProtocol';
 import {createInterface} from 'node:readline';
 import {connect} from 'node:net';
@@ -44,6 +44,7 @@ function optionsItems(): Electron.MenuItemConstructorOptions[] {
     {label:'退出Horizon',click:requestExit},
   ];
 }
+let selectedDocument:{id:string;path:string;sha256:string}|null=null;
 ipcMain.on('command',async(event,value)=>{
  if(event.sender!==win.webContents||event.senderFrame!==win.webContents.mainFrame||value?.action==='materials_pdf_register'||value?.action==='source_register_file'||value?.action==='source_restore_file'||value?.action==='materials_pending_resolve'&&value?.decision==='supplement')return;
  if(value?.action==='appearance_get') {send({kind:'appearance',data:nativeTheme.themeSource});return;}
@@ -55,10 +56,22 @@ ipcMain.on('command',async(event,value)=>{
    }
    return;
  }
+ if(value?.action==='discard_document_selection'){
+  if(selectedDocument?.id===value.selectionId)selectedDocument=null;
+  return;
+ }
+ if(value?.action==='review_selected_document'){
+  const selection=selectedDocument;
+  if(!selection || selection.id!==value.selectionId){send({kind:'notice',data:'请重新选择本地原件。'});return;}
+  selectedDocument=null;
+  bridge.write(JSON.stringify({action:'source_register_file',operation_id:randomUUID(),
+    path:selection.path,sha256:selection.sha256,title:value.title,summary:value.summary,citation:value.citation})+'\n');
+  return;
+ }
  if(value?.action==='choose_archive_source'||value?.action==='choose_archive_restore'){
-  const selected=await dialog.showOpenDialog(win,{properties:['openFile'],filters:[{name:'源文档',extensions:Object.keys(documentTypes)}]});
-  if(selected.canceled)return;
   try{
+   const selected=await dialog.showOpenDialog(win,{properties:['openFile'],filters:[{name:'源文档',extensions:Object.keys(documentTypes)}]});
+   if(selected.canceled)return;
    const filePath=selected.filePaths[0];
    const mediaType=documentTypes[extname(filePath).slice(1).toLowerCase()];
    if(!mediaType)throw Error('Unsupported source file');
@@ -67,13 +80,21 @@ ipcMain.on('command',async(event,value)=>{
     const status=await source.stat();
     if(!status.isFile()||status.size===0||status.size>10*1024*1024)throw Error('Invalid source file');
     const data=Buffer.alloc(status.size);
-    const {bytesRead}=await source.read(data);
-    if(bytesRead!==status.size||(await source.stat()).size!==status.size)throw Error('Source file changed');
-    const request=value.action==='choose_archive_restore'
-      ? {action:'source_restore_file',source_id:value.source_id,expected_version:value.expected_version}
-      : {action:'source_register_file',title:value.title,summary:value.summary,citation:value.citation};
-    bridge.write(JSON.stringify({...request,operation_id:randomUUID(),media_type:mediaType,
-      original_base64:data.toString('base64')})+'\n');
+    let read=0;
+    while(read<data.length){
+     const {bytesRead}=await source.read(data,read,data.length-read,read);
+     if(!bytesRead)throw Error('Source file changed');
+     read+=bytesRead;
+    }
+    if((await source.stat()).size!==status.size)throw Error('Source file changed');
+    if(value.action==='choose_archive_restore'){
+     bridge.write(JSON.stringify({action:'source_restore_file',source_id:value.source_id,
+       expected_version:value.expected_version,operation_id:randomUUID(),media_type:mediaType,
+       original_base64:data.toString('base64')})+'\n');
+    }else{
+     selectedDocument={id:randomUUID(),path:filePath,sha256:createHash('sha256').update(data).digest('hex')};
+     send({kind:'document_selected',data:{selectionId:selectedDocument.id,fileName:basename(filePath)}});
+    }
    }finally{await source.close();}
   }catch{send({kind:'notice',data:'请选择可读取且不超过 10 MiB 的源文档。'});}
   return;
