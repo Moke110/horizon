@@ -62,7 +62,7 @@ class Reconciliation:
             for q in questions if q.get("status") != "deleted"
         ]
         candidates.extend(
-            {"kind":"frontier","id":f["frontier_id"],"question":f["question"],"context":f["scope"]["text"]}
+            {"kind":"frontier","id":f["frontier_id"],"question":f["question"],"context":f["description"]}
             for f in frontiers if f["status"] != "deleted")
         self.text, self.candidates = text, candidates
 
