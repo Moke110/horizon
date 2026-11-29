@@ -98,3 +98,9 @@ See the [role manifest](../skills/horizon-run/communication.json) and [communica
 The desktop owner binds each tool request to the role of the session it launched. A role field supplied in a tool payload cannot grant access. All declared business roles can inspect the library, the tracked encyclopedia view, source catalog and scheduled tasks. Library changes require the Librarian role and pass through the target module's validation and confirmation rules.
 
 Task artifacts use `cache:` references. A role can store content, page through an artifact and share the reference. Clearing the cache expires task artifacts and staging data. Archive originals and report registrations remain available. The Librarian can register a source directly from its cache reference.
+
+### Information sources
+
+The desktop owner binds `retriever_operation` to the caller's role. Every role may list source IDs, display names, trust and enabled settings. Explorer sets adapter trust and credentials in the Retriever panel. Main may set a trusted source's enabled state. Retriever may probe or search a trusted, registered adapter by ID. Probing from a role leaves the enabled state unchanged.
+
+A search accepts up to five queries. Outcomes retain query order and associate each candidate with its title and URL. A downloaded original includes a temporary `cache_ref`. An unavailable original yields `download_failed`, an empty result yields `not_found`, and a failed adapter yields `search_failed`. Other queries and candidates can still succeed.

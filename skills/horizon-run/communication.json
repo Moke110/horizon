@@ -14,7 +14,7 @@
   },
   "roles": {
     "char-main": {
-      "prompt": "Coordinate assignments and speak with the Explorer. Send material-list and evidence-gap instances to the relevant role. Check returned instances before continuing. Read library business data and write temporary task cache artifacts. Only the Librarian role can write to the library.",
+      "prompt": "Coordinate assignments and speak with the Explorer. Send material-list and evidence-gap instances to the relevant role. Check returned instances before continuing. Read library business data and write temporary task cache artifacts. Only the Librarian role can write to the library. Delegate retrieval to char-retriever with the requested source choices. You can change only enabled settings for trusted sources.",
       "tools": [
         "delegate",
         "instance_value",
@@ -26,10 +26,10 @@
         "frontier_tracking",
         "hpedia_question",
         "library_test_cleanup",
-        "retriever_sources",
         "task_cache",
         "writer_reference",
-        "workspace_view"
+        "workspace_view",
+        "retriever_operation"
       ],
       "skills": [
         "references/communication.md"
@@ -41,7 +41,7 @@
       ]
     },
     "char-retriever": {
-      "prompt": "Resolve search assignments. Return material-list for found materials and evidence-gap for missing evidence. Read library business data and write temporary task cache artifacts. Only the Librarian role can write to the library.",
+      "prompt": "Resolve search assignments. Return material-list for found materials and evidence-gap for missing evidence. Read library business data and write temporary task cache artifacts. Only the Librarian role can write to the library. Use retriever_operation to list, test and search trusted sources. Use enabled trusted sources by default. Report downloaded cache references in material-list and describe download failures and missing results in evidence-gap.",
       "tools": [
         "instance_value",
         "deliver",
@@ -53,7 +53,8 @@
         "hpedia_question",
         "task_cache",
         "writer_reference",
-        "workspace_view"
+        "workspace_view",
+        "retriever_operation"
       ],
       "skills": [
         "references/communication.md"
@@ -77,7 +78,8 @@
         "hpedia_question",
         "task_cache",
         "writer_reference",
-        "workspace_view"
+        "workspace_view",
+        "retriever_operation"
       ],
       "skills": [
         "references/communication.md"
@@ -101,7 +103,8 @@
         "hpedia_question",
         "task_cache",
         "writer_reference",
-        "workspace_view"
+        "workspace_view",
+        "retriever_operation"
       ],
       "skills": [
         "references/communication.md"
@@ -125,7 +128,8 @@
         "hpedia_question",
         "task_cache",
         "writer_reference",
-        "workspace_view"
+        "workspace_view",
+        "retriever_operation"
       ],
       "skills": [
         "references/communication.md"
@@ -149,7 +153,8 @@
         "hpedia_question",
         "task_cache",
         "writer_reference",
-        "workspace_view"
+        "workspace_view",
+        "retriever_operation"
       ],
       "skills": [
         "references/communication.md"
