@@ -628,3 +628,22 @@ def test_librarian_writes_each_module_and_reviewers_read_results(tmp_path):
          fields={"key":"length","value":"concise","expected_version":0})
     result = call("char-reviewer", "writer_reference_request", "list")
     assert result["preferences"][0]["value"] == "concise"
+
+def test_only_main_can_maintain_timers_and_every_role_can_read_them(tmp_path):
+    from hostrun.agent_service import AgentService, CommandError
+    worker_instance = worker(tmp_path)
+    worker_instance.service_token = 's'
+    worker_instance.service = AgentService(tmp_path, token='s')
+    event = {'type':'schedule_request','action':'create','requestId':'timer','fields':{
+        'title':'Check updates','scope':'Summarize reports','interval_seconds':600,'next_at':3000}}
+    for role in ('char-writer','char-librarian','char-reviewer','char-editor','char-retriever'):
+        with pytest.raises(CommandError) as denied:
+            worker_instance._role_request(role, {**event, 'role':'char-main'})
+        assert denied.value.code == 'role_forbidden'
+    plan = worker_instance._role_request('char-main', event)
+    assert plan['scope_kind'] == 'main_task'
+    assert worker_instance._role_request('char-editor', {'type':'workspace_view_request','module':'schedules'}) == [plan]
+    edit = {**event, 'action':'edit','requestId':'edit','fields':{'schedule_id':plan['schedule_id'],
+            'expected_version':plan['version'], 'scope':'Review new sources','next_at':4000}}
+    changed = worker_instance._role_request('char-main', edit)
+    assert (changed['scope'], changed['next_at']) == ('Review new sources', 4000)

@@ -167,3 +167,37 @@ def test_initial_empty_boundary_does_not_create_or_hold_run(tmp_path):
     assert list_schedules(service,token='s')[0]['active_run'] is None
     run=tick(service,now=160,token='s')[0]
     assert (run['from_at'],run['until_at'])==(100,160)
+
+def test_each_timer_occurrence_runs_the_requested_prompt_in_a_new_main_session(tmp_path):
+    from hostrun.agent_scheduling import bind_run, tick
+    from hostrun.schedule_runtime import ScheduleRuntime
+    service = AgentService(tmp_path, token='s')
+    plan = command(service, {'schema_version':1,'operation_id':'timer','scope_kind':'main_task',
+                   'title':'Updates','scope':'Summarize new reports','interval_seconds':60,
+                   'start_at':100,'next_at':160}, token='s')
+    runtime = ScheduleRuntime(service, 's', {}, lambda:{})
+    runtime.stopped = True
+    sessions = []
+    for expected in (160, 220):
+        run, = tick(service, now=220, token='s')
+        assert run['until_at'] == expected
+        turn = bind_run(service, run, token='s')
+        assert turn['text'] == 'Summarize new reports'
+        assert turn['trigger'] == {'kind':'schedule','schedule_id':plan['schedule_id'],'at':expected}
+        sessions.append(turn['session_id'])
+        service.commit_turn({'schema_version':1,'operation_id':'done-'+str(expected),'turn_id':turn['turn_id'],
+                             'expected_version':1,'status':'completed','result':'Finished.','error':''}, token='s')
+        runtime.step(now=220)
+    assert len(set(sessions)) == 2
+    assert not tick(service, now=220, token='s')
+
+def test_next_timer_session_can_start_while_previous_is_running(tmp_path):
+    from hostrun.agent_scheduling import bind_run, tick
+    service = AgentService(tmp_path, token='s')
+    command(service, {'schema_version':1,'operation_id':'timer','scope_kind':'main_task',
+            'title':'Each minute','scope':'Review changes','interval_seconds':60,
+            'start_at':0,'next_at':60}, token='s')
+    first = bind_run(service, tick(service, now=60, token='s')[0], token='s')
+    second = bind_run(service, tick(service, now=120, token='s')[0], token='s')
+    assert first['session_id'] != second['session_id']
+    assert not tick(service, now=180, token='s')

@@ -1,4 +1,4 @@
-"""Public persistent schedule commands: explicit development scopes only."""
+"""Persistent main-agent timers and legacy execution-coverage schedules."""
 import json
 import uuid
 from hostrun.agent_service import CommandError
@@ -34,7 +34,10 @@ def command(service, value, *, token):
             result=json.loads(row[0])
             if type(value.get('expected_version')) is not int or value['expected_version']!=result['version']: raise CommandError('version_conflict','Schedule changed')
         else:
-            result={'schema_version':1,'schedule_id':str(uuid.uuid4()),'version':0,'status':'active','scope_kind':'development_explicit','covered_until':value.get('start_at'),'active_run':None}
+            kind = value.get('scope_kind', 'development_explicit')
+            if kind not in ('main_task', 'development_explicit'):
+                raise CommandError('invalid_command', 'Unknown schedule kind')
+            result={'schema_version':1,'schedule_id':str(uuid.uuid4()),'version':0,'status':'active','scope_kind':kind,'covered_until':value.get('start_at',value.get('next_at')),'active_run':None}
         for field in ('title','scope','interval_seconds','next_at'):
             if field in value: result[field]=value[field]
         if value.get('action')=='abandon_run':
@@ -67,19 +70,24 @@ def tick(service, *, now, token, occupied=0):
         limit=json.loads(settings[0])['main'] if settings else 2
         turns={json.loads(r[0])['turn_id']:json.loads(r[0]) for r in db.execute('SELECT result FROM agent_turns')}
         active=occupied+sum(bool((run:=json.loads(encoded)['active_run'])) and turns.get(run.get('turn_id'),{'status':'running'})['status']=='running' for _,encoded in rows)
+        active += sum(turn.get('trigger', {}).get('kind') == 'schedule' and turn['status'] == 'running'
+                      for turn in turns.values())
         late_active = {sid: turns.get(oid, {}).get('status') for sid, oid in late_rows
                        if turns.get(oid, {}).get('status') not in (None,'completed','cancelled')}
         active += sum(status == 'running' for status in late_active.values())
         for identity,encoded in rows:
             plan=json.loads(encoded)
             if plan['status']!='active' or identity in late_active or now<plan['next_at']:continue
-            until=plan['next_at']+((now-plan['next_at'])//plan['interval_seconds'])*plan['interval_seconds']
-            plan['pending_until']=max(plan.get('pending_until',plan['covered_until']),until)
+            timer = plan.get('scope_kind') == 'main_task'
+            if timer and plan['active_run']:
+                continue
+            until = plan['next_at'] if timer else plan['next_at']+((now-plan['next_at'])//plan['interval_seconds'])*plan['interval_seconds']
+            plan['pending_until'] = until if timer else max(plan.get('pending_until',plan['covered_until']),until)
             if plan['active_run'] is None and active>=limit: continue
             plan['next_at']=until+plan['interval_seconds']
-            if plan['active_run'] is None and plan['pending_until']>plan['covered_until']:
+            if plan['active_run'] is None and (timer or plan['pending_until']>plan['covered_until']):
                 active+=1
-                run={'run_id':str(uuid.uuid4()),'schedule_id':identity,'from_at':plan['covered_until'],'until_at':plan['pending_until'],'scope':plan['scope'],'status':'claimed'}
+                run={'run_id':str(uuid.uuid4()),'schedule_id':identity,'from_at':min(plan['covered_until'], until) if timer else plan['covered_until'],'until_at':plan['pending_until'],'scope':plan['scope'],'status':'claimed'}
                 plan['active_run']=run;claimed.append(run)
             plan['version']+=1
             db.execute('UPDATE agent_schedules SET result=? WHERE schedule_id=?',(json.dumps(plan),identity))
@@ -104,7 +112,8 @@ def finish_run(service, run_id, *, covered_until, token, defer_remainder=False):
             plan['version']+=1
             db.execute('UPDATE agent_schedules SET result=? WHERE schedule_id=?',(json.dumps(plan),identity))
             event_id=str(uuid.uuid5(uuid.UUID(run_id),'covered'))
-            db.execute('INSERT INTO agent_events(operation_id,event) VALUES(?,?)',(event_id,json.dumps({'schema_version':1,'type':'agent.schedule_covered','schedule_id':identity,'covered_until':covered_until,'operation_id':event_id})))
+            event_type = 'agent.schedule_finished' if plan.get('scope_kind') == 'main_task' else 'agent.schedule_covered'
+            db.execute('INSERT INTO agent_events(operation_id,event) VALUES(?,?)',(event_id,json.dumps({'schema_version':1,'type':event_type,'schedule_id':identity,'covered_until':covered_until,'operation_id':event_id})))
             return plan
         raise CommandError('not_found','Unknown active run')
 
@@ -135,6 +144,14 @@ def bind_run(service, run, *, token):
         row=db.execute('SELECT result FROM agent_schedules WHERE schedule_id=?',(run['schedule_id'],)).fetchone()
         if not row:raise CommandError('not_found','Unknown schedule')
         plan=json.loads(row[0]);current=plan['active_run']
+        timer = plan.get('scope_kind') == 'main_task'
+        if timer:
+            bound = str(uuid.uuid5(uuid.UUID(run['run_id']), 'turn'))
+            prior = db.execute('SELECT result FROM agent_turns WHERE turn_id=?', (bound,)).fetchone()
+            if prior:
+                turn = json.loads(prior[0])
+                if turn.get('trigger', {}).get('schedule_id') == plan['schedule_id']:
+                    return turn
         if not current or current['run_id']!=run['run_id']:raise CommandError('version_conflict','Claim changed')
         if current.get('turn_id'):
             return json.loads(db.execute('SELECT result FROM agent_turns WHERE turn_id=?',(current['turn_id'],)).fetchone()[0])
@@ -142,11 +159,22 @@ def bind_run(service, run, *, token):
         identity=uuid.UUID(run['run_id'])
         task_id=str(uuid.uuid5(identity,'task'));turn_id=str(uuid.uuid5(identity,'turn'));session_id=str(uuid.uuid5(identity,'session'))
         text=f"开发阶段显式范围：{run['scope']}\n仅执行 UTC 秒区间 [{run['from_at']}, {run['until_at']})。\n最终输出严格 JSON：{{\"schema_version\":1,\"result\":\"执行结果\",\"coverage\":{{\"from_at\":{run['from_at']},\"until_at\":{run['until_at']},\"covered_until\":实际完成前缀终点整数,\"status\":\"complete 或 partial 或 uncovered\"}}}}。这是开发阶段执行覆盖声明，不是来源检索证据；不可声称未执行时段已覆盖。"
+        if timer:
+            text = run['scope']
         task={'schema_version':1,'operation_id':task_id,'task_id':task_id,'entity_id':task_id,'session_id':session_id,'version':2,'title':f"{plan['title']} · UTC {run['from_at']}–{run['until_at']}",'messages':[{'role':'You','text':text}]}
         turn={'schema_version':1,'turn_id':turn_id,'operation_id':turn_id,'entity_id':turn_id,'task_id':task_id,'session_id':session_id,'input_version':2,'version':1,'status':'running','text':text,'result':'','error':'','attempts':[]}
+        if timer:
+            task['title'] = plan['title']
+            turn['trigger'] = {'kind':'schedule','schedule_id':plan['schedule_id'],'at':run['until_at']}
+            task['trigger'] = turn['trigger']
         db.execute('INSERT INTO agent_tasks VALUES(?,?)',(task_id,json.dumps(task)))
         db.execute('INSERT INTO agent_turns VALUES(?,?,?)',(turn_id,task_id,json.dumps(turn)))
-        plan['active_run'].update(task_id=task_id,turn_id=turn_id);plan['version']+=1
+        if timer:
+            plan['last_trigger_at'] = run['until_at']
+            plan['active_run'] = None
+        else:
+            plan['active_run'].update(task_id=task_id,turn_id=turn_id)
+        plan['version'] += 1
         db.execute('UPDATE agent_schedules SET result=? WHERE schedule_id=?',(json.dumps(plan),run['schedule_id']))
         db.execute('INSERT INTO agent_events(operation_id,event) VALUES(?,?)',(turn_id,json.dumps({'schema_version':1,'type':'agent.schedule_run_bound','task_id':task_id,'turn_id':turn_id,'schedule_id':run['schedule_id']})))
     return turn

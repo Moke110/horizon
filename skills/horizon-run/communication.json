@@ -29,7 +29,8 @@
         "retriever_sources",
         "task_cache",
         "writer_reference",
-        "workspace_view"
+        "workspace_view",
+        "schedule_task"
       ],
       "skills": [
         "references/communication.md"
