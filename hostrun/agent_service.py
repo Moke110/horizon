@@ -53,7 +53,7 @@ class AgentService:
                     operation_id TEXT UNIQUE NOT NULL, event TEXT NOT NULL);
             ''')
 
-        from hostrun.agent_scheduling import initialize as initialize_scheduling
+        from automation.agent_scheduling import initialize as initialize_scheduling
         initialize_scheduling(db)
 
         from library.pedia.hpedia import migrate_legacy_themes
@@ -109,11 +109,11 @@ class AgentService:
         return result
 
     def schedule_command(self, command, *, token):
-        from hostrun.agent_scheduling import command as execute
+        from automation.agent_scheduling import command as execute
         return execute(self, command, token=token)
 
     def list_schedules(self, *, token):
-        from hostrun.agent_scheduling import list_schedules
+        from automation.agent_scheduling import list_schedules
         return list_schedules(self, token=token)
 
     def list_tasks(self, *, token):

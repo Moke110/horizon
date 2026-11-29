@@ -2,7 +2,7 @@
 import queue
 import threading
 import time
-from hostrun import agent_scheduling as schedules
+from automation import agent_scheduling as schedules
 from hostrun.desktop_worker import DesktopWorker
 
 class ScheduleRuntime:

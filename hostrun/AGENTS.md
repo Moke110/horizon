@@ -6,7 +6,6 @@
 | [agent_capacity.py](agent_capacity.py) | Process-local execution slots shared by all contained desktop workers. |
 | [agent_delivery.py](agent_delivery.py) | Agent-owned durable delivery ledger; channels never own task state. |
 | [agent_run.py](agent_run.py) | Run the bundled Horizon Pi agent with bounded execution, events and leases. |
-| [agent_scheduling.py](agent_scheduling.py) | Public persistent schedule commands: explicit development scopes only. |
 | [agent_service.py](agent_service.py) | Agent-owned persistent commands and queries for authenticated desktop clients. |
 | [article_work.py](article_work.py) | Bind Editor selections and Writer drafts to assigned source materials. |
 | [audit.py](audit.py) | Existing-data audit: compare the cloud libraries with the migration baseline. |
@@ -82,7 +81,6 @@
 | [release.py](release.py) | Release identity, the release index and artifact checks (spec #92, ticket #98). |
 | [runtime_inventory.py](runtime_inventory.py) | Deterministic inventory of the runtime bytes and dependency metadata shipped. |
 | [role_communication.py](role_communication.py) | Validate role assignments, typed deliveries and bound contexts. |
-| [schedule_runtime.py](schedule_runtime.py) | Desktop scheduler runtime. Persistent claims own task identity; workers own processes. |
 | [update_kb.py](update_kb.py) | ``/horizon-update-kb`` read side: copy, shard, read and report (ADR 0009 §8). |
 | [update_kb_review.py](update_kb_review.py) | ``/horizon-update-kb`` review side: one key per candidate, then write (ADR 0009 §8). |
 | [windows_cleanup.py](windows_cleanup.py) | Delete through pinned Windows handles, never a re-resolved pathname. |
@@ -92,7 +90,6 @@
 | [workspace.py](workspace.py) | Installation workspace: code, data root, private uv/Python and the run skill. |
 | [report_reconciliation.py](report_reconciliation.py) | Compare an assigned published report with encyclopedia questions and frontiers. |
 | [report_review.py](report_review.py) | Validate Reviewer findings and bind publication to the reviewed original. |
-| [task_cache.py](task_cache.py) | Store and page temporary artifacts shared by Horizon roles. |
 
 ## Verification
 
