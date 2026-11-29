@@ -773,3 +773,9 @@ The production Windows Electron desktop, embedded Pi Agent, and Librarian ran ag
 The scheduled late-full-text check seeded a PDF and confirmed registration in Archive without creating legacy Editor rows. Review regressions covered the replacement journal, offline import, cleanup, and Archive ownership. A forced operating-system termination can leave a hidden `.pending-*` staging file without registering a partial report.
 
 The reviewed integration at `cbf3d0a` passed 1,786 Windows Python tests with 15 skips and two pre-existing warnings. Desktop type checking and build passed, along with the embedded Agent build and runtime check.
+
+## Role assignments in Electron — 2026-11-29
+
+Accepted [Ticket 14-1](https://github.com/Moke110/horizon/issues/297) on candidate `0b20ddb` using Electron and the configured DeepSeek Flash model. Task `2019302d-b68f-45d5-9a5c-44ad23a727fd` dispatched two Retriever sessions for `ORBIT297`. Events 22 and 24 started the assignments. Events 26 and 27 recorded the second and first returns respectively. Both receipts preserved the ordered material-list and evidence-gap instances belonging to their own assignment (SECOND297 and FIRST297). Event 28 committed the parent turn.
+
+The Pi integration checks also exercised text-only completion, refusal of text when a typed return was required, restricted child tools, and forwarding whole instances and nested values with the original ID order.
