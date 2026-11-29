@@ -510,11 +510,11 @@ def test_librarian_writes_each_module_and_reviewers_read_results(tmp_path):
     def call(role, kind, action, **args):
         return app._role_request(role, {"type":kind, "action":action, **args})
 
-    ref = call("char-retriever", "task_cache_request", "write", mediaType="text/html",
-               text="<p>Shared source</p>", requestId="temporary")["cache_ref"]
+    original = call("char-retriever", "task_cache_request", "write", mediaType="text/html",
+               text="<p>Shared source</p>", requestId="temporary")["file_path"]
     for kind, key, fields in [
         ("term_request", "term", {"title":"Sample term", "content":"Definition"}),
-        ("source_request", "source", {"title":"Sample source", "summary":"Summary", "cache_ref":ref}),
+        ("source_request", "source", {"title":"Sample source", "summary":"Summary", "file_path":original}),
     ]:
         assert call("char-librarian", kind, "create", requestId=key, fields=fields)["status"] == "pending"
         owner.decide(key, "confirm", token=app.service_token, origin="agent:role-test")
@@ -553,10 +553,11 @@ def test_same_original_is_independent_writing_example_for_writer_and_reviewer(tm
     def call(role, kind, action, **args):
         return app._role_request(role, {"type":kind, "action":action, **args})
 
-    ref = call("char-writer","task_cache_request","write",requestId="original",
-               text="First edition",mediaType="text/html")["cache_ref"]
+    cached = call("char-writer","task_cache_request","write",requestId="original",
+               text="First edition",mediaType="text/html")
+    ref = cached["cache_ref"]
     call("char-librarian","source_request","create",requestId="evidence",
-         fields={"title":"Evidence","summary":"First","cache_ref":ref})
+         fields={"title":"Evidence","summary":"First","file_path":cached["file_path"]})
     source = owner.decide("evidence","confirm",token="desktop",origin="agent:sample")["results"][0]
     fields = {"title":"Style example","cache_ref":ref}
     example = call("char-librarian","writer_reference_request","add_example",requestId="example",fields=fields)
@@ -564,6 +565,7 @@ def test_same_original_is_independent_writing_example_for_writer_and_reviewer(tm
          fields={"key":"length","value":"concise","expected_version":0})
     Path(source["file_path"]).write_text("Updated original", encoding="utf-8")
     call("char-main","task_cache_request","clear",requestId="clear")
+    assert not Path(cached["file_path"]).exists()
     assert call("char-librarian","writer_reference_request","add_example",requestId="example",fields=fields) == example
     for role in ("char-writer","char-reviewer"):
         listed = call(role,"writer_reference_request","list")
@@ -600,3 +602,37 @@ def test_bound_librarian_cannot_open_other_reports_or_mutate_hpedia(tmp_path):
         result = app._role_result('char-librarian', event, context=context)
         assert result['error_code'] == 'role_forbidden'
     assert app._role_result('char-librarian', {'type':'assignment_context_request'}, context=context)['status'] == 'returned'
+
+@pytest.mark.parametrize("case", ["missing", "changed", "outside", "url", "text", "json", "cache_ref"])
+def test_librarian_requires_the_issued_local_original(tmp_path, case):
+    from hostrun.librarian import Librarian
+    from library.pedia.knowledge_cards import KnowledgeCardService
+
+    app = worker(tmp_path)
+    app.service_token, app.task_id = "desktop", "handoff-test"
+    cached = app._role_request("char-retriever", {
+        "type":"task_cache_request", "action":"write", "mediaType":"text/html",
+        "text":"<p>Evidence</p>", "requestId":"fixture",
+    })
+    path = Path(cached["file_path"])
+    fields = {"title":"Evidence", "summary":"Summary"}
+    if case in ("missing", "changed", "outside"):
+        fields["file_path"] = str(path)
+        if case == "missing":
+            path.unlink()
+        elif case == "changed":
+            path.write_bytes(b"<p>Different</p>")
+        else:
+            other = tmp_path / path.name
+            other.write_bytes(path.read_bytes())
+            fields["file_path"] = str(other)
+    else:
+        fields.update({"url":{"file_path":"https://example.com/source.html"}, "text":{"text":"body"},
+                       "json":{}, "cache_ref":{"cache_ref":cached["cache_ref"]}}[case])
+    result = app._role_result("char-librarian", {"type":"source_request", "action":"create",
+                                                "fields":fields, "requestId":"register"})
+    assert result["status"] == "returned"
+    owner = Librarian(KnowledgeCardService(tmp_path, token="desktop"), token="desktop")
+    assert owner.confirmations(token="desktop", origin="agent:handoff-test") == []
+    assert owner.list_sources(token="desktop") == []
+    assert not list((tmp_path / "archive" / "originals").rglob("*.*"))

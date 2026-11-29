@@ -29,12 +29,15 @@ This is an application tool boundary, not an operating-system sandbox.
 
 The Library tools use the owning Python desktop session and stable request IDs. Reads return committed records. Write tools return a review card in the current Explorer conversation and do not apply changes before confirmation. A settle operation can return a stable failure receipt when a reviewed change no longer applies. The Agent may not confirm its own cards. Use `testData: true` when creating development test content, and use `library_test_cleanup` to preview marked records and request a confirmed cleanup.
 
-For `archive_source`, `cache` takes a public HTTPS `url` and returns a `file_id`
-for the downloaded PDF, image, or HTML original. `create` takes `title`,
-`summary`, `source_files` with exactly one `file_id`, and optional `citation`.
-Confirmation publishes the verified original and its document entry. Use the
-entry's permanent `d-` ID to view or open it. Register a separate entry to
-retain a different original.
+A role with a local original hands its shared task-cache `file_path`, title,
+summary and optional citation to Librarian. Retriever supplies this path after a
+successful original download. Only Librarian calls `archive_source(create)`
+with those fields. The host verifies the file against the cache's stored bytes
+and submits it to the same Library confirmation operation as the desktop file
+picker. Confirmation returns the permanent `d-` ID and publishes the original.
+URLs, raw text, metadata-only JSON and paths outside the shared cache cannot
+create documents. Use `archive_source(cache)` to obtain a `file_id` for
+hash-matched restoration of an existing document.
 
 `import` takes an existing entry in `document` with its `source_id`, `sha256`,
 `title`, and `summary`, plus optional `citation` and `media_type`. Its file is

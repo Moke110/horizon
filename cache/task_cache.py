@@ -1,10 +1,15 @@
 """Temporary task artifacts shared by Horizon roles."""
 import base64
+import hashlib
+import os
+import tempfile
+from pathlib import Path
 import re
 import uuid
 
 from hostrun.agent_service import CommandError
 from hostrun.managed_database import database_connection
+from library.archive.archive_documents import EXTENSIONS
 
 MAX_ARTIFACT_BYTES = 10 * 1024 * 1024
 
@@ -35,8 +40,10 @@ class TaskCache:
     def initialize(db):
         db.execute("""CREATE TABLE IF NOT EXISTS role_task_cache(
             ref TEXT PRIMARY KEY, operation_id TEXT UNIQUE, media_type TEXT NOT NULL, data BLOB NOT NULL)""")
+        db.execute("""CREATE TABLE IF NOT EXISTS role_cache_originals(
+            ref TEXT PRIMARY KEY, sha256 TEXT NOT NULL)""")
 
-    def put(self, data, media_type, *, operation_id=None):
+    def put(self, data, media_type, *, operation_id=None, file_backed=False):
         if (not isinstance(data, bytes) or not 0 < len(data) <= MAX_ARTIFACT_BYTES
                 or not isinstance(media_type, str) or not re.fullmatch(r"[a-z0-9.+-]+/[a-z0-9.+-]+", media_type)):
             raise CommandError("invalid_cache_artifact", "需要有效的文件类型和不超过 10 MiB 的内容")
@@ -52,7 +59,43 @@ class TaskCache:
             else:
                 ref = "cache:" + uuid.uuid4().hex
                 db.execute("INSERT INTO role_task_cache VALUES(?,?,?,?)", (ref, operation_id, media_type, data))
-        return {"cache_ref":ref, "media_type":media_type, "byte_length":len(data)}
+            receipt = {"cache_ref":ref, "media_type":media_type, "byte_length":len(data)}
+            if file_backed and media_type in EXTENSIONS:
+                path = self._original_path(ref, media_type)
+                path.parent.mkdir(parents=True, exist_ok=True)
+                if not path.exists():
+                    descriptor, staged = tempfile.mkstemp(dir=path.parent)
+                    try:
+                        with os.fdopen(descriptor, "wb") as output:
+                            output.write(data)
+                        os.replace(staged, path)
+                    finally:
+                        Path(staged).unlink(missing_ok=True)
+                digest = hashlib.sha256(data).hexdigest()
+                db.execute("INSERT OR IGNORE INTO role_cache_originals VALUES(?, ?)", (ref, digest))
+                receipt.update(file_path=str(path), sha256=digest)
+        return receipt
+
+    def _original_path(self, ref, media_type):
+        path = Path(self.home).absolute() / "task-originals" / (ref[6:] + "." + EXTENSIONS[media_type])
+        if path.resolve() != path:
+            raise CommandError("invalid_cache_path", "缓存原件路径不可用")
+        return path
+
+    def original_for_handoff(self, supplied):
+        if not isinstance(supplied, str) or not supplied.strip():
+            raise CommandError("invalid_cache_path", "需要共享缓存中的本地原件路径")
+        path = Path(supplied)
+        if not re.fullmatch(r"[0-9a-f]{32}", path.stem):
+            raise CommandError("invalid_cache_path", "需要共享缓存中的本地原件路径")
+        ref = "cache:" + path.stem
+        with database_connection(self.home) as db:
+            self.initialize(db)
+            row = db.execute("""SELECT media_type, sha256 FROM role_task_cache
+                JOIN role_cache_originals USING(ref) WHERE ref=?""", (ref,)).fetchone()
+        if not row or path != self._original_path(ref, row[0]):
+            raise CommandError("invalid_cache_path", "只能提交已交接的缓存原件")
+        return path, row[1]
 
     def read(self, ref):
         if not isinstance(ref, str) or not re.fullmatch(r"cache:[0-9a-f]{32}", ref):
@@ -72,6 +115,10 @@ class TaskCache:
             previous = db.execute("SELECT removed FROM role_cache_clears WHERE operation_id=?", (operation_id,)).fetchone()
             if previous:
                 return {"cleared":previous[0]}
+            for ref, media_type in db.execute("""SELECT ref, media_type FROM role_task_cache
+                    JOIN role_cache_originals USING(ref)"""):
+                self._original_path(ref, media_type).unlink(missing_ok=True)
+            db.execute("DELETE FROM role_cache_originals")
             removed = db.execute("DELETE FROM role_task_cache").rowcount
             # Originals are published independently before their Archive records commit.
             for table in ("library_source_cache", "library_report_drafts"):

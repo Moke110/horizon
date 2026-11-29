@@ -53,7 +53,7 @@ def _retrieve(home, source, query, cache):
             data, media_type = fetch_original(item["url"])
             if echoes_source_key(home, source, data):
                 raise ValueError("private_source_response")
-            item["cache_ref"] = cache.put(data, media_type)["cache_ref"]
+            item.update(cache.put(data, media_type, file_backed=True))
             item["status"] = "downloaded"
         except Exception:
             item["status"] = "download_failed"
