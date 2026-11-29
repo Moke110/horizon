@@ -101,12 +101,6 @@ async function main() {
   const judgement = values.kind === "intent_judgement";
   const reading = values.kind === "kb_read";
   const skill = judgement ? "" : await readFile(join(code, "skills", "horizon-run", "SKILL.md"), "utf8");
-  type RetrieverSource = { id: string; name: string; enabled: boolean };
-  const sourceCatalog: RetrieverSource[] | undefined = process.env.HORIZON_RETRIEVER_SOURCES === undefined
-    ? undefined : JSON.parse(process.env.HORIZON_RETRIEVER_SOURCES);
-  const sources = sourceCatalog ?? [{ id: "openalex", name: "OpenAlex", enabled: true }];
-  const sourceNames = new Map(sources.map(source => [source.id, source.name]));
-  const sourceSummary = sources.map(({ id, name, enabled }) => ({ id, name, enabled }));
   const retrievalInstructions = "Delegate searches to char-retriever. Preserve named source choices. Without a named source, use enabled trusted sources. Report missing evidence and failed downloads.";
   const loader = new DefaultResourceLoader({ cwd: code, agentDir, settingsManager: settings,
     noExtensions: true, noSkills: true, noPromptTemplates: true, noThemes: true, noContextFiles: true,
@@ -337,65 +331,6 @@ Use read_file and write_file for task JSON and artifacts. Do not claim delivery 
       type: "term_request", testData: p.testData, action: p.action, termId: p.termId, fields: p.fields ? JSON.parse(p.fields) : {},
     }, signal),
   });
-  let selectedSources: Set<string> | undefined;
-  const sourceAttempts = new Map<string, string>();
-  const selectSources = defineTool({
-    name: "retriever_select_sources", label: "Retriever source selection",
-    description: "Start a read-only search turn. Pass exactly the source IDs explicitly requested by the Explorer, or an empty array for all enabled sources. Does not change any source settings.",
-    parameters: Type.Object({ sources: Type.Array(Type.String()) }),
-    execute: async (_callId, input) => {
-      if (selectedSources) return result(JSON.stringify({ selected: [...selectedSources] }));
-      const explicit = [...new Set(input.sources)];
-      const unknown = explicit.filter(id => !sourceNames.has(id));
-      if (unknown.length) {
-        return result(JSON.stringify({ error_code: "unknown_source", unknown, catalog: sourceSummary }));
-      }
-      selectedSources = new Set(explicit.length ? explicit : sources.filter(source => source.enabled).map(source => source.id));
-      return result(JSON.stringify(selectedSources.size ? { selected: [...selectedSources] } : {
-        selected: [], error_code: "no_enabled_sources", message: "请在检索器中启用需要的信息源后重试。",
-      }));
-    },
-  });
-  const searchTools = sources.map(source => defineTool({
-    name: source.id + "_search", label: source.name + " search",
-    description: "Submit a search expression to " + source.name + " and obtain source identifiers and links. Read-only.",
-    parameters: Type.Object({ query: Type.String({ minLength: 1, maxLength: 512 }) }),
-    execute: async (callId, input, signal) => {
-      if (sourceCatalog !== undefined && !selectedSources?.has(source.id)) {
-        return result(JSON.stringify({
-          error_code: "source_not_selected", message: "请先选择检索来源，并仅调用所选来源。",
-        }));
-      }
-      const reply = await requestLibrary(callId, {
-        type: "retriever_search_request", source: source.id, query: input.query,
-      }, signal);
-      trackSource(source.id, reply);
-      return reply;
-    },
-  }));
-  const searchToolSources = new Map(searchTools.map((tool, index) => [tool.name, sources[index].id]));
-  const retrieverToolNames = new Set([...searchToolSources.keys(), selectSources.name]);
-  function removedSourceForTool(toolName: string) {
-    return [...(selectedSources ?? [])].find(id => !sourceNames.has(id) && id + "_search" === toolName);
-  }
-  function retrieverResult(reply: { content: { type: string; text?: string }[]; isError?: boolean }):
-      { selected?: string[]; error_code?: string; message?: string } | undefined {
-    if (reply.isError) return;
-    const text = reply.content.find(part => part.type === "text")?.text;
-    if (!text) return;
-    try {
-      return JSON.parse(text);
-    } catch {
-      // Pi can persist non-JSON error text for a rejected tool call.
-      return;
-    }
-  }
-  function trackSource(source: string, reply: Parameters<typeof retrieverResult>[0]) {
-    const data = retrieverResult(reply);
-    if (!data || data.error_code === "source_not_selected") return;
-    if (!data.error_code) sourceAttempts.set(source, "");
-    else if (sourceAttempts.get(source) !== "") sourceAttempts.set(source, data.message || data.error_code);
-  }
   const archiveReport = defineTool({
     name: "archive_report", label: "Newsroom and Archive reports",
     description: "After all retrieval in this task is finished, author the final Newsroom HTML and cache it with stage. Submit create with JSON fields title, summary, draft_id, and covered_docs containing only the document IDs actually reported on. To correct a report, start a separate task and use replace with the same fields plus replaces_report_id. The previous report remains readable until the new report is confirmed and published. Import uses fields.report containing the original report_id, sha256, title, summary, and ordered covered_docs. An optional draft_id must identify cached HTML with the same hash. Assess takes reportId and fields decision, basis, reason and concrete evidence. Use questionable when the impact still needs verification, invalid when the main reading is confirmed unreliable, with basis methodology, integrity or interpretation. Use completed with basis correction to restore after a mistaken assessment. A conflicting opinion alone is insufficient. Create, replace, import and assess require Explorer confirmation. List or view registered reports; their originals and entries cannot be edited.",
@@ -493,7 +428,7 @@ Use read_file and write_file for task JSON and artifacts. Do not claim delivery 
   } else if (childRole) tools.push(defineTool({ name: "developer_context", label: "Development task context", description: "Read the bounded input and role assigned to this development test session. This is read-only and does not access business storage.", parameters: Type.Object({}), execute: async () => result(JSON.stringify({ role: childRole, input: values.task, schema_version: 1 })) }));
   else {
     tools.push(delegate);
-    if (values["turn-id"]) tools.push(...searchTools, ...(sourceCatalog === undefined ? [] : [selectSources]), dictionary, archiveSource, archiveReport, frontierTracking, hpediaQuestion, libraryTestCleanup);
+    if (values["turn-id"]) tools.push(dictionary, archiveSource, archiveReport, frontierTracking, hpediaQuestion, libraryTestCleanup);
   }
   if (profile && (childRole || values["turn-id"])) tools.push(defineTool({name:"communication_types", label:"Role communication types",
     description:"Read original value definitions and the types accepted by each role.", parameters:Type.Object({}),
@@ -505,7 +440,7 @@ Use read_file and write_file for task JSON and artifacts. Do not claim delivery 
     execute:async (_id,p) => result(JSON.stringify(originalValue(p.index,p.path,p.targetType))) }));
   if (profile && (childRole || values["turn-id"])) tools.push(retrieverOperations);
   const allowedTools = childRole && profile ? tools.filter(t => profile.tools.includes(t.name)) : keeper ? tools.filter(t => t.name === "keeper_context") : editor ? tools.filter(t => t.name === "editor_context") : voyager ? tools.filter(t => t.name === "voyager_context") :
-    values["turn-id"] && !childRole ? tools.filter(t => profile.tools.includes(t.name) || (profile.tools.includes("retriever_sources") && retrieverToolNames.has(t.name))) : childRole ? tools.filter(t => ["read_file", "developer_context"].includes(t.name)) : tools;
+    values["turn-id"] && !childRole ? tools.filter(t => profile.tools.includes(t.name)) : childRole ? tools.filter(t => ["read_file", "developer_context"].includes(t.name)) : tools;
   let sessionManager = SessionManager.inMemory();
   const sessionId = values["session-id"];
   if (sessionId) {
@@ -600,15 +535,6 @@ Use read_file and write_file for task JSON and artifacts. Do not claim delivery 
     }
     else sessionManager.appendCustomEntry("horizon.turn", { turnId: values["turn-id"] });
   }
-  for (const message of recoveredMessages) {
-    if (message.role !== "toolResult") continue;
-    if (message.toolName === selectSources.name) {
-      const data = retrieverResult(message);
-      if (Array.isArray(data?.selected)) selectedSources = new Set(data.selected);
-    }
-    const source = searchToolSources.get(message.toolName) ?? removedSourceForTool(message.toolName);
-    if (source) trackSource(source, message);
-  }
   if (!childRole) {
     for (const entry of sessionManager.getBranch()) {
       if (entry.type !== "message" || entry.message.role !== "toolResult" || entry.message.toolName !== "delegate") continue;
@@ -663,14 +589,13 @@ Use read_file and write_file for task JSON and artifacts. Do not claim delivery 
           const after = recoveredMessages.slice(recoveredMessages.lastIndexOf(lastAssistant) + 1);
           for (const call of calls) {
             if (after.some(message => message.role === "toolResult" && message.toolCallId === call.id)) continue;
-            const removed = removedSourceForTool(call.name);
+            const tool = session.agent.state.tools.find(tool => tool.name === call.name);
             let output;
-            if (removed) {
-              output = result(JSON.stringify({source: removed, error_code: "source_removed", message: "检索来源已移除。"}));
-              trackSource(removed, output);
+            if (!tool && (call.name === "retriever_select_sources" || call.name.endsWith("_search"))) {
+              // Older saved turns may contain a pending call to a retired main-agent search tool.
+              output = result(JSON.stringify({error_code:"tool_retired",message:"Delegate retrieval to char-retriever."}));
             } else {
-              const tool = session.agent.state.tools.find(tool => tool.name === call.name);
-              if (!tool || !(retrieverToolNames.has(call.name) || ["read_file", "communication_types", "instance_value", "delegate", "retriever_operation", "dictionary", "archive_source", "archive_report", "frontier_tracking", "hpedia_question", "library_test_cleanup", "developer_context", "voyager_context", "editor_context"].includes(call.name))) throw new Error("Unsafe pending tool cannot be recovered");
+              if (!tool || !["read_file", "communication_types", "instance_value", "delegate", "retriever_operation", "dictionary", "archive_source", "archive_report", "frontier_tracking", "hpedia_question", "library_test_cleanup", "developer_context", "voyager_context", "editor_context"].includes(call.name)) throw new Error("Unsafe pending tool cannot be recovered");
               output = await tool.execute(call.id, call.arguments, undefined);
             }
             sessionManager.appendMessage({ role: "toolResult", toolCallId: call.id, toolName: call.name, content: output.content, details: JSON.parse(JSON.stringify(output.details ?? {})), isError: false, timestamp: Date.now() });
@@ -680,17 +605,6 @@ Use read_file and write_file for task JSON and artifacts. Do not claim delivery 
         await session.agent.continue();
       }
     } else await session.prompt(values.task);
-    const unattempted = [...(selectedSources ?? [])].filter(source => !sourceAttempts.has(source));
-    const uncovered = unattempted.filter(source => sourceNames.has(source));
-    const removed = unattempted.filter(source => !sourceNames.has(source));
-    if ((uncovered.length || removed.length) && !failure && !delegateFailure) {
-      const guidance = ["Horizon Retriever: finish the selected retrieval before replying. Keep the current task response format."];
-      if (uncovered.length) guidance.push("Sources still requiring an attempt: " + uncovered.map(id => sourceNames.get(id) ?? id).join(", ") + ".");
-      if (removed.length) guidance.push("Report these selected sources as no longer available: " + removed.join(", ") + ".");
-      await session.prompt(guidance.join(" "));
-      const missing = uncovered.filter(source => !sourceAttempts.has(source));
-      if (missing.length && !failure) throw new Error("未完成信息源检索：" + missing.map(id => sourceNames.get(id) ?? id).join("、"));
-    }
     if (delegateFailure) {
       // Preserve the tool-call identity. Owner receipts return successful siblings
       // without executing them again when this pending call is resumed.

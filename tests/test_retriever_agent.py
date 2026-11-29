@@ -108,6 +108,7 @@ def test_retriever_search_uses_selected_sources_and_keeps_provider_failures_loca
     service = AgentService(tmp_path, token="s")
     embedded_agent.configure(tmp_path, provider="horizon-test", model="test-model",
                              api_key="local-only", base_url=f"http://127.0.0.1:{server.server_port}/v1")
+    registry.configure_source(tmp_path, "brave", "synthetic-source-secret")
     resolved = {"code": str(ROOT)}
     runtime = ScheduleRuntime(service, "s", resolved, lambda: {})
     scope = {
@@ -157,6 +158,9 @@ def test_retriever_search_uses_selected_sources_and_keeps_provider_failures_loca
         assert {"retriever_operation", "delegate"} <= main_tools
         assert not any(name.endswith("_search") for name in main_tools)
         assert "synthetic-source-secret" not in json.dumps(exchanges)
+        secret_files = [file for file in tmp_path.rglob("*")
+                        if file.is_file() and b"synthetic-source-secret" in file.read_bytes()]
+        assert secret_files == [tmp_path / "agent" / "model.json"]
         if choice != "empty":
             child_request = exchanges[steps.index("child_done")]
             child_tools = {tool["function"]["name"] for tool in child_request["tools"]}
