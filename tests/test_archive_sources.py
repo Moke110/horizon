@@ -1,4 +1,5 @@
 import base64
+import hashlib
 import re
 from io import BytesIO
 from pathlib import Path
@@ -199,3 +200,44 @@ def test_import_requires_a_document_identity_and_sha256(tmp_path):
         librarian.request_source("import", {"operation_id": "url-only",
             "document": {"title": "Only a title", "url": "https://example.com/"}}, token=token, origin="gui")
     assert librarian.list_sources(token=token) == []
+
+def test_file_backed_document_reviews_the_selected_bytes_before_publishing(tmp_path):
+    token = "desktop"
+    home = tmp_path / "home"
+    service = Librarian(KnowledgeCardService(home, token=token), token=token)
+    original = tmp_path / "original.html"
+    data = b"<h1>Original evidence</h1>"
+    original.write_bytes(data)
+    metadata = {"operation_id": "local-document", "title": "Edited title", "summary": "Evidence"}
+    card = service.request_document_file(original, metadata, token=token, origin="gui")
+    assert card["status"] == "pending"
+    assert service.list_sources(token=token) == []
+    original.write_bytes(b"<p>Changed after review</p>")
+    receipt = service.decide("local-document", "confirm", token=token, origin="gui")
+    document, = receipt["results"]
+    assert document["title"] == "Edited title"
+    assert document["sha256"] == hashlib.sha256(data).hexdigest()
+    assert Path(document["file_path"]).read_bytes() == data
+
+@pytest.mark.parametrize("case", ["missing", "changed", "url", "directory", "empty", "metadata-only"])
+def test_invalid_document_selection_has_no_review_or_published_original(tmp_path, case):
+    token = "desktop"
+    service = Librarian(KnowledgeCardService(tmp_path / "home", token=token), token=token)
+    original = tmp_path / "selected.html"
+    source = original
+    if case == "changed":
+        original.write_bytes(b"<h1>replacement</h1>")
+    elif case == "empty":
+        original.touch()
+    elif case == "directory":
+        original.mkdir()
+    elif case == "url":
+        source = "https://example.com/file.html"
+    elif case == "metadata-only":
+        source = None
+    metadata = {"operation_id": "unreadable", "title": "Title", "summary": "Summary"}
+    with pytest.raises(CommandError, match="本地|原件"):
+        service.request_document_file(source, metadata, token=token, origin="gui", expected_hash="a" * 64)
+    assert service.confirmations(token=token, origin="gui") == []
+    assert service.list_sources(token=token) == []
+    assert not list((tmp_path / "home" / "archive" / "originals").rglob("*.*"))
