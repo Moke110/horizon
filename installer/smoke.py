@@ -13,8 +13,8 @@ def check(package: Path) -> dict:
     env["PATH"] = ""
     commands = [
         [str(package / "runtime/python.exe"), "-B", "-X", "utf8", "-c", "import yaml, pypdf, hostrun.cli; print('business runtime ready')"],
-        [str(package / "runtime/node.exe"), str(package / "agent/dist/main.js"), "--check"],
-        [str(package / "agent/node_modules/@larksuite/cli/bin/lark-cli.exe"), "--version"],
+        [str(package / "runtime/node.exe"), str(package / "harness/base/dist/main.js"), "--check"],
+        [str(package / "harness/base/node_modules/@larksuite/cli/bin/lark-cli.exe"), "--version"],
     ]
     results = []
     for command in commands:

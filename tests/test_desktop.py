@@ -261,14 +261,14 @@ def test_child_handoff_persists_success_and_failure(tmp_path, monkeypatch):
         def wait(self): return 0
         def poll(self): return 0
     monkeypatch.setattr(module.subprocess, 'Popen', lambda *a, **kw: Process())
-    first = app.delegate({'requestId':'one','role':'development_reader','input':'Read contract'})
+    first = app.delegate({'requestId':'one','role':'char-retriever','input':'Read contract'})
     assert first['status'] == 'succeeded' and first['result'] == 'verified'
     assert first['artifact_ref'].startswith('agent-child:')
     def fail(*a, **kw): raise RuntimeError('spawn failed')
     monkeypatch.setattr(module.subprocess, 'Popen', fail)
-    second = app.delegate({'requestId':'two','role':'development_summarizer','input':'Summarize'})
+    second = app.delegate({'requestId':'two','role':'char-reviewer','input':'Summarize'})
     assert second['status'] == 'failed'
-    assert app.delegate({'requestId':'one','role':'development_reader','input':'Read contract'}) == first
+    assert app.delegate({'requestId':'one','role':'char-retriever','input':'Read contract'}) == first
     restored = AgentService(tmp_path, token='new')
     assert len(restored.list_children(task['task_id'], token='new')) == 2
 
@@ -286,7 +286,7 @@ def test_child_empty_result_is_failed_and_retains_prior_results(tmp_path, monkey
         def wait(self): return 0
         def poll(self): return 0
     monkeypatch.setattr(module.subprocess, 'Popen', lambda *a, **kw: Process())
-    result = app.delegate({'requestId':'empty','role':'development_reader','input':'read'})
+    result = app.delegate({'requestId':'empty','role':'char-retriever','input':'read'})
     assert result['status'] == 'failed'
     with pytest.raises(ValueError): app.delegate({'requestId':'bad','role':'keeper','input':'write'})
     assert len(app.service.list_children(app.task_id, token='launch')) == 1
@@ -306,7 +306,7 @@ def test_child_tool_ids_are_scoped_to_parent_turn(tmp_path, monkeypatch):
         def wait(self): return 0
         def poll(self): return 0
     monkeypatch.setattr(module.subprocess, 'Popen', lambda *a, **kw: Process())
-    event = {'requestId':'call_0','role':'development_reader','input':'read'}
+    event = {'requestId':'call_0','role':'char-retriever','input':'read'}
     first = app.delegate(event)
     assert app.delegate(event) == first
     task = app.service.append_message({'schema_version':1,'operation_id':'next-turn','task_id':app.task_id,'expected_version':task['version'],'role':'You','text':'again'}, token='launch')
@@ -392,8 +392,8 @@ def test_manual_continue_replays_successful_child_and_retries_failed_child(tmp_p
         spawned.append(a)
         return Process(*next(responses))
     monkeypatch.setattr(module.subprocess, 'Popen', spawn)
-    first_call = {'requestId':'entry-1:call-0','role':'development_reader','input':'first'}
-    second_call = {'requestId':'entry-2:call-0','role':'development_reader','input':'second'}
+    first_call = {'requestId':'entry-1:call-0','role':'char-retriever','input':'first'}
+    second_call = {'requestId':'entry-2:call-0','role':'char-retriever','input':'second'}
     first = app.delegate(first_call)
     failed = app.delegate(second_call)
     assert failed['status'] == 'failed' and failed['failure']['category'] == 'quota'
@@ -433,78 +433,11 @@ def test_selected_conversation_survives_background_schedule_insertion(tmp_path):
     assert chats[current]['messages'][-1]['text']=='old result'
 
 
-def test_editor_handoff_persists_report_after_the_child_reads_its_evidence(tmp_path, monkeypatch):
-    import json
-    from hostrun.agent_service import AgentService
-    from hostrun.editor_reports import ReportService
-    from library.writer_reference.editor_preferences import PreferenceService
-    from hostrun.frontier import FrontierService
-    from library.archive.library_materials import MaterialsService
-    from hostrun import desktop_worker as module
-
+@pytest.mark.parametrize('role', ['editor', 'keeper', 'development_reader', 'development_summarizer', 'char-main'])
+def test_retired_roles_cannot_be_dispatched_from_desktop(tmp_path, role):
     app = worker(tmp_path)
-    token = "launch"
-    app.service = AgentService(tmp_path, token=token)
-    app.service_token = token
-    task = app.service.create_task({"schema_version": 1, "operation_id": "parent",
-                                    "title": "Editor test"}, token=token)
-    app.task_id, app.input_version = task["task_id"], task["version"]
-    frontier = FrontierService(tmp_path, token=token).create(
-        {"schema_version": 1, "operation_id": "frontier", "question": "Observations?",
-         "scope": {"text": "Observations", "sources": ["arxiv"]}, "hard_constraints": {}}, token=token)
-    frontier_id = frontier["frontier_id"]
-    prefs = PreferenceService(tmp_path, token=token)
-    prefs.change({"action": "save", "key": "length", "value": "detailed", "frontier_id": frontier_id,
-                  "expected_version": 0, "operation_id": "scope-style"}, token=token)
-    prefs.change({"action": "save", "key": "length", "value": "concise",
-                  "expected_version": 0, "operation_id": "global-style"}, token=token)
-    body = "The original source recorded twelve observations."
-    material = MaterialsService(tmp_path, token=token).register_text(
-        {"schema_version": 1, "operation_id": "source", "title": "Observations",
-         "source_label": "Field notes", "text": body}, token=token)
-    monkeypatch.setattr(module.embedded_agent, "argv", lambda *a, **kw: ["node", "child"])
-
-    class OwnerInput(io.StringIO):
-        def close(self):
-            assert json.loads(self.getvalue())["source"]["locators"] == [{"locator": "p1", "text": body}]
-            super().close()
-
-    class Process:
-        def __init__(self, read):
-            answer = {"claims": [{"kind": "source", "text": "记录包含十二条观察。",
-                                  "citations": [{"locator": "p1", "excerpt": body}]}]}
-            self.stdin = OwnerInput()
-            self.stderr = io.StringIO()
-            events = [{"type": "tool_result", "name": "editor_context"}] if read else []
-            events.append({"type": "final", "text": "```json\n" + json.dumps(answer) + "\n```"})
-            self.stdout = io.StringIO("".join(json.dumps(event) + "\n" for event in events))
-
-        def wait(self):
-            return 0
-
-        def poll(self):
-            return 0
-
-    children = iter([Process(False), Process(True)])
-    monkeypatch.setattr(module.subprocess, "Popen", lambda *a, **kw: next(children))
-    request = {"role": "editor", "input": material["material_id"]}
-    assert app.delegate({**request, "requestId": "unread"})["status"] == "failed"
-    ask = {**request, "requestId": "read", "input": json.dumps(
-        {"material_id": material["material_id"], "frontier_id": frontier_id})}
-    saved = app.delegate(ask)
-    assert saved["status"] == "succeeded"
-    assert app.delegate(ask) == saved
-    report_id = json.loads(saved["result"])["report_id"]
-    assert ReportService(tmp_path, token=token).citation(report_id, task["task_id"], 0, 0, token=token)["segment"] == body
-    reports = ReportService(tmp_path, token=token)
-    base = {"report_id": report_id, "base_version": 1, "question": "Count the observations."}
-    with pytest.raises(ValueError, match="Invalid Editor input"):
-        app.delegate({**request, "requestId": "rewrite", "input": json.dumps(base)})
-    latest = reports.get(report_id, app.task_id, token=token)
-    assert latest["version"] == 1
-    assert latest["context_versions"]["preferences"][0]["value"] == "detailed"
-    assert reports.get(report_id, app.task_id, token=token, version=1)["context_versions"]["writing_frontier_id"] == frontier_id
-
+    with pytest.raises(ValueError, match='Unsupported child role'):
+        app._delegate({'requestId': 'retired', 'role': role, 'input': 'review'})
 
 
 def test_desktop_turn_exposes_retriever_catalog_without_configuration(tmp_path, monkeypatch):

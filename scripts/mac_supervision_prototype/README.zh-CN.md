@@ -112,7 +112,7 @@ shasum -a 256 mac-supervision-report-01.tar.gz
 - [ ] 在实际 Mac 连续运行两轮，检查报告及兜底回收字段。
 - [ ] 核对受控案例与忽略协议的负向对照的区别。
 - [ ] 验证 Python/Node/Electron 的真实工作负载如何接入登记与启动许可。
-- [ ] 检查 `hostrun/desktop_worker.py`、`hostrun/agent_run.py`、`agent/src/main.ts` 及外部工具启动路径。
+- [ ] 检查 `hostrun/desktop_worker.py`、`hostrun/agent_run.py`、`harness/base/src/main.ts` 及外部工具启动路径。
 - [ ] 证明第三方 fork/exec 无法绕开监管，或明确记录无法实现的边界；不能只包装 spawn 函数就宣称强制隔离。
 - [ ] 补齐真实 GUI、启动竞态、并发实例、无关进程隔离和 PID 重用验收。
 - [ ] #173 的完整条件通过后，再进入生产模块、安装器和最终安装—运行—日志汇总—卸载套件。

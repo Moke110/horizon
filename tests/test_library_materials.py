@@ -137,7 +137,7 @@ def test_real_pi_cannot_write_published_material_snapshot(tmp_path):
     from http.server import BaseHTTPRequestHandler
     from test_embedded_agent import local_model_server,ROOT
     from hostrun import embedded_agent
-    if not shutil.which('node') or not (ROOT/'agent/dist/main.js').exists():pytest.skip('requires built Pi')
+    if not shutil.which('node') or not (ROOT/'harness/base/dist/main.js').exists():pytest.skip('requires built Pi')
     s=service(tmp_path)
     value=s.register_text(dict(schema_version=1,operation_id='paste',title='source',text='immutable original',source_label='offline'),token='s')
     path=next((tmp_path/'snapshots/library-text').glob('*.txt'));requests=[]

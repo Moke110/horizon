@@ -25,7 +25,7 @@ from hostrun import cli, dist, distribution, workspace
 
 
 PACKAGE_FILES = {
-    "agent/dist/main.js": "// bundled agent fixture\n",
+    "harness/base/dist/main.js": "// bundled agent fixture\n",
     "common.py": "RUNTIME = True\n",
     "requirements.txt": "PyYAML>=6.0\n",
     "README.md": "# fixture horizon\n",

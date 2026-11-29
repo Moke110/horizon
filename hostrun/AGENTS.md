@@ -1,4 +1,4 @@
-# Desktop bridge, Agent tasks, trusted source retrieval, local knowledge and Keeper decisions
+# Desktop bridge, Agent tasks, trusted source retrieval, local knowledge and Librarian confirmations
 
 | File | Responsibility |
 |---|---|
@@ -28,7 +28,6 @@
 | [diagnostics.py](diagnostics.py) | Local, allowlisted diagnostics. Never copies configuration or conversation files. |
 | [dist.py](dist.py) | Install a distribution package and keep the installation's lock and evidence. |
 | [distribution.py](distribution.py) | Build the installable distribution package, its manifest and its digest. |
-| [editor_keeper.py](editor_keeper.py) | Evidence-linked Editor proposals and production Keeper request pins. |
 | [editor_reports.py](editor_reports.py) | Editor source context, report persistence and citation reading. |
 | [editor_synthesis.py](editor_synthesis.py) | Question-led Editor context, coverage gaps and confirmed background. |
 | [embedded_agent.py](embedded_agent.py) | Horizon-owned Pi runtime and model configuration (no external agent). |
@@ -44,14 +43,6 @@
 | [intent_judgement.py](intent_judgement.py) | Intent judgement and the one-time confirmation card (ADR 0009 §4, #83). |
 | [intents.py](intents.py) | Bounded host runs: one intent, one process, then exit. |
 | [kb.py](kb.py) | Knowledge base: create an empty one, or attach an existing one by link. |
-| [keeper.py](keeper.py) | Persistent Keeper requests and read-only, reviewable knowledge proposals. |
-| [keeper_decisions.py](keeper_decisions.py) | Decision planning for one whole-group Keeper approval or rejection. |
-| [keeper_evidence_policy.py](keeper_evidence_policy.py) | K7 rejection and duplicate policy for Keeper proposals. |
-| [keeper_group_undo.py](keeper_group_undo.py) | Whole-group undo of one approved Keeper proposal (K9 #213). |
-| [keeper_merge.py](keeper_merge.py) | Pure K9 helpers for merging one Knowledge Card into another. |
-| [keeper_revisions.py](keeper_revisions.py) | Revision planning for one Keeper proposal after real owner drift. |
-| [keeper_runtime.py](keeper_runtime.py) | Trusted host dispatch for an independent, bounded Keeper review child. |
-| [keeper_worker.py](keeper_worker.py) | Deterministic, offline Keeper reviewer. |
 | [knowledge_cards.py](knowledge_cards.py) | Local Knowledge Cards (知识卡片), independent of Feishu. |
 | [knowledge_history.py](knowledge_history.py) | Cross-owner knowledge history, undo preview and non-covering undo. |
 | [knowledge_themes.py](knowledge_themes.py) | Local Themes (命题) with applicability conditions and directional evidence. |

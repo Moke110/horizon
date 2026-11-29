@@ -61,7 +61,6 @@ The primary Pi delegate tool sends a structured request to its trusted Python ow
 
 Delegation operation identities are scoped by parent task, committed input version and provider tool-call identity. Repeating a call in one turn returns its existing child result; reusing a provider call identifier in a later turn creates a separate child.
 
-Keeper proposal revisions use the trusted Keeper dispatcher. The child's parent task and report version stay pinned to the original review even when the task accepts later turns. The child ledger records the proposal and review identifiers and the Explorer's bounded adjustment feedback for that task. A changed plan has a distinct review attempt identity, and replay of the same verified plan reuses its recorded child.
 
 ### Recoverable desktop turns
 

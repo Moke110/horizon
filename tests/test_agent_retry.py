@@ -8,7 +8,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 def test_retry_policy_classifies_and_bounds_delays():
     script = """
-    import { retryDecision } from './agent/dist/retry.js';
+    import { retryDecision } from './harness/base/dist/retry.js';
     console.log(JSON.stringify([
       retryDecision('429 rate limit', 1, '3', 0),
       retryDecision('timeout', 2),
@@ -31,7 +31,7 @@ def test_retry_policy_classifies_and_bounds_delays():
 
 def test_retry_fetch_exhaustion_permanent_and_abort():
     script = """
-    import { boundedFetch } from './agent/dist/retry.js';
+    import { boundedFetch } from './harness/base/dist/retry.js';
     const events = []; let requests = 0;
     const retry = boundedFetch(async () => { requests++; return new Response('busy', {status:503}); }, e => events.push(e));
     const response = await retry('http://localhost');
@@ -51,7 +51,7 @@ def test_retry_fetch_exhaustion_permanent_and_abort():
 def test_retry_fetch_real_http_retry_after_and_no_nested_attempts():
     script = """
     import http from 'node:http';
-    import { boundedFetch } from './agent/dist/retry.js';
+    import { boundedFetch } from './harness/base/dist/retry.js';
     let requests = 0; const events = [];
     const server = http.createServer((req,res) => {
       requests++; res.writeHead(requests < 3 ? 429 : 200, {'Retry-After':'0'}); res.end(requests < 3 ? 'rate limit' : 'ok');

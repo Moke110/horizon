@@ -3,7 +3,7 @@
 Horizon owns the Agent lifecycle. The TypeScript implementation in `agent/`
 embeds the pinned Pi SDK and loads `skills/horizon-run/SKILL.md` from the Horizon code directory. Python modules retain business rules, validation, storage, rendering and PDF extraction.
 
-The console launches the packaged `runtime/node.exe` and `agent/dist/main.js`.
+The console launches the packaged `runtime/node.exe` and `harness/base/dist/main.js`.
 Source checkouts may resolve Node from PATH. The console passes the runtime
 directory and task kind, and supplies its own Python interpreter through
 `HORIZON_PYTHON`. Model keys never appear in argv. Pi resources are isolated
@@ -22,7 +22,6 @@ Tool policies:
 | `kb_read` | `read_file`; extracted source text only, no mutations |
 | Legacy business runs without a persisted desktop turn ID | `read_file`, `write_file`, `horizon_cli`, `delegate` |
 | Persisted desktop Explorer turn | `read_file`, `delegate`, `dictionary`, `hpedia_question`, `archive_source`, `archive_report`, `frontier_tracking`, `library_test_cleanup` |
-| Editor and Keeper children | Only their own read-only context tool |
 
 `horizon_cli` spawns an allowlisted business module with argv, without a shell.
 The Python validators and user-review gates remain authoritative. File tools

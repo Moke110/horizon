@@ -21,10 +21,10 @@ def test_package_contains_verified_runtime_and_license_inventory(tmp_path):
                            'sha256': hashlib.sha256(binary.read_bytes()).hexdigest(),
                            'license_files': [name + '-LICENSE.txt']})
     (runtime / 'components.json').write_text(json.dumps({'schema_version': 1, 'components': components}))
-    metadata = source / 'agent/node_modules/example/package.json'
+    metadata = source / 'harness/base/node_modules/example/package.json'
     metadata.parent.mkdir(parents=True)
     metadata.write_text(json.dumps({'name': 'example', 'version': '2.4.6', 'license': 'MIT'}))
-    pi_metadata = source / 'agent/node_modules/@earendil-works/pi-coding-agent/package.json'
+    pi_metadata = source / 'harness/base/node_modules/@earendil-works/pi-coding-agent/package.json'
     pi_metadata.parent.mkdir(parents=True)
     pi_metadata.write_text(json.dumps({'name': '@earendil-works/pi-coding-agent',
                                        'version': '1.5.0', 'license': 'MIT'}))

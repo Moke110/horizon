@@ -125,7 +125,7 @@ print(json.dumps({'home':str(instance['home'])}))
         session = str(uuid.uuid4())
         repository = Path(__file__).resolve().parents[1]
         for prompt in ('Remember bytecode continuity', 'Continue'):
-            result = subprocess.run([shutil.which('node'), str(repository / 'agent/dist/main.js'), '--home', home,
+            result = subprocess.run([shutil.which('node'), str(repository / 'harness/base/dist/main.js'), '--home', home,
                                      '--task', prompt, '--kind', 'agent', '--session-id', session],
                                     cwd=output, env={**env, 'HORIZON_PYTHON': str(python)},
                                     capture_output=True, text=True, encoding='utf-8', timeout=30)

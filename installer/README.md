@@ -1,7 +1,7 @@
 # Building the Horizon installer
 
-Build the Pi Agent with `npm --prefix agent ci --ignore-scripts` and
-`npm --prefix agent run build`.
+Build the Pi Agent with `npm --prefix harness/base ci --ignore-scripts` and
+`npm --prefix harness/base run build`.
 Prepare bundled CPython and copy the pinned Node.js node.exe into that runtime directory.
 Record and verify the runtime versions and bundled notices with
 `python -m hostrun.runtime_inventory --runtime <runtime> --node-license scripts/licenses/node-24.16.0.txt`.
