@@ -1,5 +1,6 @@
 """Persistent main-agent timers and legacy execution-coverage schedules."""
 import json
+import time
 import uuid
 from hostrun.agent_service import CommandError
 
@@ -43,11 +44,18 @@ def command(service, value, *, token):
         if value.get('action')=='abandon_run':
             if not result['active_run'] or result['active_run']['status']!='coverage_pending':raise CommandError('version_conflict','Only a coverage review run can be abandoned')
             result['active_run']=None;result['status']='paused'
+        resuming_timer = (value.get('action') == 'resume' and result['status'] == 'paused'
+                          and result['scope_kind'] == 'main_task')
         if value.get('action') in ('pause','resume'): result['status']='paused' if value['action']=='pause' else 'active'
         if not all(isinstance(result.get(k),str) and result[k].strip() and len(result[k])<=16000 for k in ('title','scope')): raise CommandError('invalid_command','title and bounded explicit scope required')
         if type(result.get('interval_seconds')) is not int or result['interval_seconds']<1: raise CommandError('invalid_command','Positive interval required')
         for field in ('next_at','covered_until'):
             if type(result.get(field)) is not int or result[field]<0: raise CommandError('invalid_command','Nonnegative UTC epoch seconds required')
+        if resuming_timer:
+            overdue = int(time.time()) - result['next_at']
+            interval = result['interval_seconds']
+            if overdue > 0:
+                result['next_at'] += ((overdue + interval - 1) // interval) * interval
         result['version']+=1; result['operation_id']=operation
         encoded=json.dumps(result)
         db.execute('INSERT INTO agent_schedules VALUES(?,?) ON CONFLICT(schedule_id) DO UPDATE SET result=excluded.result',(result['schedule_id'],encoded))
@@ -156,6 +164,7 @@ def bind_run(service, run, *, token):
         if current.get('turn_id'):
             return json.loads(db.execute('SELECT result FROM agent_turns WHERE turn_id=?',(current['turn_id'],)).fetchone()[0])
         if plan['status']!='active':raise CommandError('version_conflict','Schedule paused')
+        run = current
         identity=uuid.UUID(run['run_id'])
         task_id=str(uuid.uuid5(identity,'task'));turn_id=str(uuid.uuid5(identity,'turn'));session_id=str(uuid.uuid5(identity,'session'))
         text=f"开发阶段显式范围：{run['scope']}\n仅执行 UTC 秒区间 [{run['from_at']}, {run['until_at']})。\n最终输出严格 JSON：{{\"schema_version\":1,\"result\":\"执行结果\",\"coverage\":{{\"from_at\":{run['from_at']},\"until_at\":{run['until_at']},\"covered_until\":实际完成前缀终点整数,\"status\":\"complete 或 partial 或 uncovered\"}}}}。这是开发阶段执行覆盖声明，不是来源检索证据；不可声称未执行时段已覆盖。"

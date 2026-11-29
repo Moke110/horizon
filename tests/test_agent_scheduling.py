@@ -201,3 +201,16 @@ def test_next_timer_session_can_start_while_previous_is_running(tmp_path):
     second = bind_run(service, tick(service, now=120, token='s')[0], token='s')
     assert first['session_id'] != second['session_id']
     assert not tick(service, now=180, token='s')
+
+def test_resuming_timer_skips_occurrences_while_paused(tmp_path):
+    import time
+    from hostrun.agent_scheduling import tick
+    service = AgentService(tmp_path, token='s')
+    now = int(time.time())
+    plan = command(service, {'schema_version':1,'operation_id':'create','scope_kind':'main_task',
+                   'title':'Timer','scope':'Task','next_at':now-300,'interval_seconds':60}, token='s')
+    update = {'schema_version':1, 'schedule_id':plan['schedule_id']}
+    paused = command(service, {**update,'operation_id':'pause','action':'pause','expected_version':1}, token='s')
+    resumed = command(service, {**update,'operation_id':'resume','action':'resume','expected_version':paused['version']}, token='s')
+    assert resumed['next_at'] >= now
+    assert tick(service, now=now-1, token='s') == []
