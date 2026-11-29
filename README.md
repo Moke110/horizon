@@ -38,8 +38,8 @@ git clone https://github.com/Moke110/horizon.git
 cd horizon
 uv venv --python 3.13 .venv
 uv pip install --python .venv\Scripts\python.exe -r requirements.txt
-npm ci --prefix agent
-npm --prefix agent run build
+npm ci --prefix harness/base
+npm --prefix harness/base run build
 npm ci --prefix electron
 npm --prefix electron run build
 .\Horizon.cmd
@@ -59,7 +59,6 @@ To correct an Archive report, open its detail and start a separate task. Confirm
 
 For a scheduled research run, name the question and any required sources in the plan scope. Trust those sources in **检索器**. The main agent can assign retrieval, split the selected evidence into separate article drafts, and send each draft for review. In the originating conversation, check the covered document IDs and confirm each final article for Archive. To check a published article later, identify the report and the question to investigate so the main agent can assign reconciliation.
 
-Saved Editor reports remain under **历史报道** in their original conversation, with their pinned citations and feedback. Existing Keeper proposals remain reviewable in the Knowledge Workbench.
 
 The Trace tab is currently empty. A completed response or rewrite does not authorize sending. When a delivery channel is configured, explicitly prepare and send a completed result. Uncertain delivery requires a lookup first; sending again requires acknowledging the risk of duplicate delivery. An unconfigured channel shows its status and does not send.
 
@@ -101,15 +100,12 @@ Open **知识库** in the desktop app. The left pane searches local knowledge an
 
 Select a record and open **版本历史** to see what changed, who changed it, when, and any reason supplied. To undo an edit, open its preview and check the proposed changes against the current version before confirming. An undo creates a new version, preserves earlier versions and leaves later changes to unrelated fields in place. If a later edit changed the same field, the preview shows the conflict and Horizon leaves the record as it is. History remains readable for archived or deleted records. The workbench uses local data and requires no Feishu account.
 
-Open **知识库 → 待确认** to review Keeper proposals. Each card groups related changes and shows the affected objects, before and after values, reasons, saved-source excerpts and the linked report version. Choose **批准整组** to apply all changes together, or **拒绝** to decline them. You can include a reason for either decision. If a target was edited after the card was prepared, Keeper checks the latest knowledge in the original task. The group remains unapplied. Compare the revised card with the earlier plan and approve the new revision when ready.
 
-Under **要求调整**, choose which proposed fields to leave at their current values or which changes to remove. Explain your request in the feedback field. Keeper receives the feedback on the original task and reviews the remaining changes. A revised plan needs its own approval. Recorded decisions remain available after restarting the app. Proposals labeled **测试请求** come from an explicit development test request.
 
 For a proposed Card merge, check the Card that will remain active, the content and sources it will retain, and the relationship changes before approving the group. A Theme proposal can keep both supporting and opposing evidence and explain where the judgement applies. To reverse an approved proposal, open it under **已批准** and choose **预览整组撤销**. Check the current versions and the proposed restoration before confirming. If anyone has since edited a target, the preview shows the differences and the group stays unchanged.
 
 ### Knowledge Base Frontiers
 
-Open **知识库** to create a Frontier: a focus question, original research scope, bilingual alternative queries, required and excluded terms, source identifiers, and an initial status of **关注中** (following), **已暂停** (paused) or **已解决** (resolved). Relations stay empty in this stage; an empty list is valid. Creating or editing a Frontier commits directly, without a Keeper approval step.
 
 **编辑（读取完整版本）** loads the full committed Frontier, not the truncated list summary. The form stays pinned to the version it loaded: if the Frontier changes elsewhere, saving reports a version conflict and keeps the draft for review. A draft is cleared only after the matching committed save succeeds; errors keep it. Deleted Frontiers cannot be edited. Use the status field or the explicit list controls to pause, resolve, re-follow or delete. Pausing, resolving and deleting stop future retrieval without destroying earlier retrieval records or materials.
 

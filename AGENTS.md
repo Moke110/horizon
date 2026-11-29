@@ -84,7 +84,7 @@ Desktop process changes must follow [desktop process ownership](contracts/deskto
 ## Subdirectories
 
 - [.github](.github/AGENTS.md) — GitHub Actions configuration.
-- [agent](agent/AGENTS.md) — Embedded Pi runtime and Node build configuration.
+- [harness](harness/base/AGENTS.md) — Embedded Pi runtime and character declarations.
 - [automation](automation/AGENTS.md) — Persistent schedules and admission of scheduled desktop tasks.
 - [archive](archive/AGENTS.md) — Read and migrate the local research archive.
 - [cache](cache/AGENTS.md) — Temporary artifacts shared by roles.

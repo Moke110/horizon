@@ -64,10 +64,6 @@ class Librarian:
     def query_frontiers_in_transaction(db):
         return Library.query_frontiers_in_transaction(db)
 
-    def apply_approved_frontier(self, db, action, command, *, token):
-        """Persist a Frontier change already approved as part of a Keeper group."""
-        return self.library.apply_frontier(db, action, command, token=token, now=self.clock(), origin="keeper")
-
     def notify_frontier(self, frontier):
         self.library.notify_frontier(frontier)
 
@@ -175,14 +171,6 @@ class Librarian:
     def term_relations(self, db, term_id, relations):
         return self.library.term_relations(db, term_id, relations)
 
-    def apply_in_transaction(self, db, action, command, *, token, origin):
-        """Apply a term change already approved through the Keeper workflow."""
-        if origin != "keeper":
-            raise ValueError("A reviewed Keeper proposal is required")
-        # Keeper's reviewed card removal archives the cited record for history and undo.
-        return self.library.apply(db, "archive" if action == "delete" else action,
-                                  command, token=token, origin=origin)
-
     def notify_committed(self, term):
         self.library.notify_committed(term)
 
@@ -194,41 +182,6 @@ class Librarian:
         db.execute("""DELETE FROM librarian_term_locks WHERE request_id IN (
             SELECT id FROM librarian_term_requests
             WHERE json_extract(result,'$.status')='expired')""")
-
-    def reserve_reviewed_terms(self, db, proposal):
-        """Enroll an evidence-reviewed Editor proposal in the shared lock ledger."""
-        changes = [change for change in proposal["changes"] if change["kind"] in ("card", "frontier")]
-        if proposal["provenance"] != "editor" or not changes:
-            return
-        now = self.clock()
-        self._expire(db, now)
-        request_id = "keeper:" + proposal["proposal_id"]
-        lock_keys = set()
-        for change in changes:
-            if change["action"] == "create":
-                continue
-            identity = change["id"]
-            if change["kind"] == "frontier":
-                self.library.check_frontier_lock(db, identity, now=now)
-                lock_keys.add("frontier:" + identity)
-            else:
-                self.library.check_write_lock(db, identity, now=now)
-                lock_keys.add(identity)
-        proposal["term_expires_at"] = now + self.confirmation_lifetime
-        card = {"operation_id": request_id, "status": "pending"}
-        db.execute("INSERT INTO librarian_term_requests VALUES(?,?,?,?,?)",
-                   (request_id, "keeper", "[]", proposal["term_expires_at"], json.dumps(card)))
-        db.executemany("INSERT INTO librarian_term_locks VALUES(?,?)",
-                       [(key, request_id) for key in sorted(lock_keys)])
-
-    def release_reviewed_terms(self, db, proposal):
-        request_id = "keeper:" + proposal["proposal_id"]
-        db.execute("DELETE FROM librarian_term_locks WHERE request_id=?", (request_id,))
-        db.execute("DELETE FROM librarian_term_requests WHERE id=?", (request_id,))
-
-    def reviewed_terms_expired(self, proposal):
-        expiry = proposal.get("term_expires_at")
-        return proposal["status"] == "pending" and expiry is not None and expiry <= self.clock()
 
     def confirmations(self, *, token, origin):
         self.library.authorize(token)

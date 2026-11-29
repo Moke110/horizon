@@ -3,7 +3,6 @@
 | File | Responsibility |
 |---|---|
 | [conftest.py](conftest.py) | Defines `cli_locations`, `kl_home`, `fixtures_dir`, `offline_home`. |
-| [keeper-proposal.test.cjs](keeper-proposal.test.cjs) | Node tests for Keeper proposal and undo rendering. |
 | [native_registration.py](native_registration.py) | Fault injection at the real Windows registration publication boundary. |
 | [test_agent_delivery.py](test_agent_delivery.py) | Behavioral checks for agent delivery. |
 | [test_agent_retry.py](test_agent_retry.py) | Behavioral checks for agent retry. |
@@ -17,7 +16,6 @@
 | [test_desktop_processes.py](test_desktop_processes.py) | Behavioral checks for desktop processes. |
 | [test_desktop_runtime.py](test_desktop_runtime.py) | Behavioral checks for desktop runtime. |
 | [test_diagnostics.py](test_diagnostics.py) | Behavioral checks for diagnostics. |
-| [test_editor_keeper.py](test_editor_keeper.py) | Production Editor-to-Keeper authority and Explorer approval. |
 | [test_editor_preferences.py](test_editor_preferences.py) | Writing style precedence and feedback adoption. |
 | [test_editor_reports.py](test_editor_reports.py) | Editor report persistence and original source reading. |
 | [test_dist_source.py](test_dist_source.py) | Behavioral checks for dist source. |
@@ -51,14 +49,6 @@
 | [test_hostrun_update_kb_review.py](test_hostrun_update_kb_review.py) | Behavioral checks for hostrun update kb review. |
 | [test_hostrun_workspace.py](test_hostrun_workspace.py) | Behavioral checks for hostrun workspace. |
 | [test_initial_build.py](test_initial_build.py) | Behavioral checks for initial build. |
-| [test_keeper.py](test_keeper.py) | Behavioral checks for keeper. |
-| [test_keeper_bridge_decide.py](test_keeper_bridge_decide.py) | Behavioral checks for keeper bridge decide. |
-| [test_keeper_decisions.py](test_keeper_decisions.py) | Behavioral checks for keeper decisions. |
-| [test_keeper_evidence_policy.py](test_keeper_evidence_policy.py) | Behavioral checks for keeper evidence policy. |
-| [test_keeper_group_undo.py](test_keeper_group_undo.py) | Behavioral checks for keeper group undo. |
-| [test_keeper_merge.py](test_keeper_merge.py) | Behavioral checks for keeper merge. |
-| [test_keeper_revisions.py](test_keeper_revisions.py) | Behavioral checks for keeper revisions. |
-| [test_keeper_runtime.py](test_keeper_runtime.py) | Behavioral checks for keeper runtime. |
 | [test_knowledge_cards.py](test_knowledge_cards.py) | Behavioral checks for knowledge cards. |
 | [test_knowledge_history.py](test_knowledge_history.py) | Behavioral checks for knowledge history. |
 | [test_knowledge_themes.py](test_knowledge_themes.py) | Behavioral checks for knowledge themes. |

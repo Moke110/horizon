@@ -7,7 +7,7 @@ def test_report_survives_malformed_event_and_build_shapes(tmp_path):
     (home / 'diagnostics/events.jsonl').write_text('{"event": []}\n', encoding='utf-8')
     code = tmp_path / 'code'
     (code / 'agent').mkdir(parents=True)
-    (code / 'agent/package.json').write_text('[]', encoding='utf-8')
+    (code / 'harness/base/package.json').write_text('[]', encoding='utf-8')
     (code / 'manifest.json').write_text('[]', encoding='utf-8')
     (code / 'runtime-components.json').write_text('{"components": [null]}', encoding='utf-8')
     report = export_report(home, tmp_path / 'out', code=code)

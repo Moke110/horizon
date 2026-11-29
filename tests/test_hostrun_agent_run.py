@@ -124,7 +124,7 @@ def test_agent_argv_uses_only_bundled_runtime_and_no_external_agent(tmp_path):
     home = _home(tmp_path)
     _config(home, dsh="unused-legacy-path")
     argv = embedded_agent.argv(home, "the task", kind="intent_judgement")
-    assert argv[:2] == [str(home / "runtime/node.exe"), str(home / "agent/dist/main.js")]
+    assert argv[:2] == [str(home / "runtime/node.exe"), str(home / "harness/base/dist/main.js")]
     assert argv[-4:] == ["--kind", "intent_judgement", "--task", "the task"]
 
 
