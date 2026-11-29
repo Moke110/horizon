@@ -230,6 +230,8 @@ Use read_file and write_file for task JSON and artifacts. Do not claim delivery 
             delegateFailureDetails ??= reply.result.failure;
             delegateFailure = reply.result.failure?.message || reply.result.error || 'Child failed';
             waiter.reject(new Error(delegateFailure));
+          } else if (reply.result?.status === "returned" && reply.result.error_code) {
+            waiter.reject(new Error(reply.result.error_code + ": " + reply.result.message));
           } else {
             if (Array.isArray(reply.result?.instances)) {
               communication.delivery("char-main", reply.result.instances);
@@ -295,7 +297,7 @@ Use read_file and write_file for task JSON and artifacts. Do not claim delivery 
     const entry = sessionManager.getBranch().findLast((candidate: any) =>
       candidate.type === "message" && candidate.message.role === "assistant" &&
       candidate.message.content.some((part: any) => part.type === "toolCall" && part.id === callId));
-    if (!entry || !values["turn-id"]) throw new Error("A persistent Explorer session is required");
+    if (!entry || !(values["turn-id"] || (childRole && profile))) throw new Error("A persistent role session is required");
     const requestId = createHash("sha256").update(JSON.stringify([entry.id, callId])).digest("hex");
     ensureInputReader();
     if (ownerInputClosed) throw new Error("The Horizon desktop disconnected");
@@ -336,7 +338,7 @@ Use read_file and write_file for task JSON and artifacts. Do not claim delivery 
     description: "After all retrieval in this task is finished, author the final Newsroom HTML and cache it with stage. Submit create with JSON fields title, summary, draft_id, and covered_docs containing only the document IDs actually reported on. To correct a report, start a separate task and use replace with the same fields plus replaces_report_id. The previous report remains readable until the new report is confirmed and published. Import uses fields.report containing the original report_id, sha256, title, summary, and ordered covered_docs. An optional draft_id must identify cached HTML with the same hash. Assess takes reportId and fields decision, basis, reason and concrete evidence. Use questionable when the impact still needs verification, invalid when the main reading is confirmed unreliable, with basis methodology, integrity or interpretation. Use completed with basis correction to restore after a mistaken assessment. A conflicting opinion alone is insufficient. Create, replace, import and assess require Explorer confirmation. List or view registered reports; their originals and entries cannot be edited.",
     parameters: Type.Object({
       action: Type.Union([Type.Literal("list"), Type.Literal("view"),
-        Type.Literal("stage"), Type.Literal("create"), Type.Literal("import"), Type.Literal("assess"), Type.Literal("replace")]),
+        Type.Literal("open"), Type.Literal("stage"), Type.Literal("create"), Type.Literal("import"), Type.Literal("assess"), Type.Literal("replace")]),
       reportId: Type.Optional(Type.String()),
       fields: Type.Optional(Type.String({maxLength: 24000})),
       html: Type.Optional(Type.String({maxLength: 10 * 1024 * 1024})),
@@ -392,6 +394,33 @@ Use read_file and write_file for task JSON and artifacts. Do not claim delivery 
       fields: p.fields ? JSON.parse(p.fields) : {},
     }, signal),
   });
+  const workspaceView = defineTool({
+    name: "workspace_view", label: "Workspace business data",
+    description: "Read tracked encyclopedia entries on the board, public source catalog, or schedules.",
+    parameters: Type.Object({module:Type.Union([Type.Literal("board"), Type.Literal("sources"), Type.Literal("schedules")])}),
+    execute: (id, params, signal) => requestLibrary(id, {type:"workspace_view_request", ...params}, signal),
+  });
+  const taskCache = defineTool({
+    name: "task_cache", label: "Shared task cache",
+    description: "Write temporary text or HTML and return a cache_ref. Read a reference in pages. Clear removes temporary artifacts from all tasks.",
+    parameters: Type.Object({
+      action: Type.Union([Type.Literal("write"), Type.Literal("read"), Type.Literal("clear")]),
+      mediaType: Type.Optional(Type.String()), text: Type.Optional(Type.String()),
+      cacheRef: Type.Optional(Type.String()), offset: Type.Optional(Type.Integer({minimum:0})),
+    }),
+    execute: (id, params, signal) => requestLibrary(id, {type:"task_cache_request", ...params}, signal),
+  });
+  const writerReference = defineTool({
+    name: "writer_reference", label: "Library writing reference",
+    description: "List writing preferences. Librarian may save or update preferences using key, value and expected_version.",
+    parameters: Type.Object({
+      action: Type.Union([Type.Literal("list"),Type.Literal("save"),Type.Literal("disable"),
+        Type.Literal("enable"),Type.Literal("delete"),Type.Literal("reset")]),
+      fields: Type.Optional(Type.String({description:"JSON object containing preference fields"})),
+    }),
+    execute: (id, params, signal) => requestLibrary(id, {type:"writer_reference_request", action:params.action,
+      fields:params.fields ? JSON.parse(params.fields) : {}}, signal),
+  });
   const libraryTestCleanup = defineTool({
     name: "library_test_cleanup", label: "Library test data cleanup",
     description: "Preview test-tagged Library records and affected references. Request Explorer confirmation for removals. A preview or pending confirmation never deletes data. Optionally pass pairs of entity kind and record ID.",
@@ -428,7 +457,10 @@ Use read_file and write_file for task JSON and artifacts. Do not claim delivery 
   } else if (childRole) tools.push(defineTool({ name: "developer_context", label: "Development task context", description: "Read the bounded input and role assigned to this development test session. This is read-only and does not access business storage.", parameters: Type.Object({}), execute: async () => result(JSON.stringify({ role: childRole, input: values.task, schema_version: 1 })) }));
   else {
     tools.push(delegate);
-    if (values["turn-id"]) tools.push(dictionary, archiveSource, archiveReport, frontierTracking, hpediaQuestion, libraryTestCleanup);
+    if (values["turn-id"]) tools.push(libraryTestCleanup);
+  }
+  if (profile && (childRole || values["turn-id"])) {
+    tools.push(dictionary, archiveSource, archiveReport, frontierTracking, hpediaQuestion, writerReference, taskCache, workspaceView);
   }
   if (profile && (childRole || values["turn-id"])) tools.push(defineTool({name:"communication_types", label:"Role communication types",
     description:"Read original value definitions and the types accepted by each role.", parameters:Type.Object({}),
@@ -595,7 +627,7 @@ Use read_file and write_file for task JSON and artifacts. Do not claim delivery 
               // Older saved turns may contain a pending call to a retired main-agent search tool.
               output = result(JSON.stringify({error_code:"tool_retired",message:"Delegate retrieval to char-retriever."}));
             } else {
-              if (!tool || !["read_file", "communication_types", "instance_value", "delegate", "retriever_operation", "dictionary", "archive_source", "archive_report", "frontier_tracking", "hpedia_question", "library_test_cleanup", "developer_context", "voyager_context", "editor_context"].includes(call.name)) throw new Error("Unsafe pending tool cannot be recovered");
+              if (!tool || !["read_file", "communication_types", "instance_value", "delegate", "retriever_operation", "workspace_view", "task_cache", "writer_reference", "dictionary", "archive_source", "archive_report", "frontier_tracking", "hpedia_question", "library_test_cleanup", "developer_context", "voyager_context", "editor_context"].includes(call.name)) throw new Error("Unsafe pending tool cannot be recovered");
               output = await tool.execute(call.id, call.arguments, undefined);
             }
             sessionManager.appendMessage({ role: "toolResult", toolCallId: call.id, toolName: call.name, content: output.content, details: JSON.parse(JSON.stringify(output.details ?? {})), isError: false, timestamp: Date.now() });

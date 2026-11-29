@@ -2,7 +2,7 @@
 from hostrun.agent_service import CommandError
 from hostrun.archive_documents import fetch_original
 from hostrun.role_communication import contract
-from retriever.registry import list_sources, search_source, toggle_source
+from retriever.registry import echoes_source_key, list_sources, search_source, toggle_source
 
 
 def role_request(home, role, request):
@@ -51,6 +51,8 @@ def _retrieve(home, source, query, cache):
         item = {"query": query, "title": row.get("title", ""), "url": row.get("url")}
         try:
             data, media_type = fetch_original(item["url"])
+            if echoes_source_key(home, source, data):
+                raise ValueError("private_source_response")
             item["cache_ref"] = cache.put(data, media_type)["cache_ref"]
             item["status"] = "downloaded"
         except Exception:

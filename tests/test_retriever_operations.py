@@ -68,3 +68,18 @@ def test_retriever_probe_leaves_source_selection_with_main_and_explorer(tmp_path
     monkeypatch.setattr(source_http, 'fetch_json', lambda request, **kwargs: {'web': {'results': []}})
     assert role_request(tmp_path, 'char-retriever', {'action':'test','source':'brave'}) == {'connected':True}
     assert not next(row for row in list_sources(tmp_path) if row['id'] == 'brave')['enabled']
+
+def test_original_echoing_source_credential_is_never_cached(tmp_path, monkeypatch):
+    from retriever import source_http
+    from retriever.operations import role_request
+    from retriever.registry import trust_source
+
+    key = 'only-in-source-config'
+    configure_source(tmp_path, 'brave', key)
+    trust_source(tmp_path, 'brave', True)
+    monkeypatch.setattr(source_http, 'fetch_json', lambda request, **kwargs: {
+        'web': {'results': [{'title':'Public record','url':'https://example.com/record'}]}})
+    monkeypatch.setattr('retriever.operations.fetch_original', lambda url: (key.encode(), 'text/html'))
+    result = role_request(tmp_path, 'char-retriever', {'action':'search','source':'brave','queries':['test']})
+    assert result['outcomes'][0]['status'] == 'download_failed'
+    assert sum(key.encode() in p.read_bytes() for p in tmp_path.rglob('*') if p.is_file()) == 1

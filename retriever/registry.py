@@ -144,6 +144,12 @@ def toggle_source(home, source, enabled):
         write_json(Path(home) / "retriever-settings.json", settings)
 
 
+def echoes_source_key(home, source, data):
+    module = _module(source)
+    key = module.configuration(home)[0] if module else None
+    return bool(key and key.encode("utf-8") in data)
+
+
 def search_source(home, source, query):
     module = _module(source)
     if module is None:

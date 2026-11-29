@@ -2,7 +2,6 @@ from io import BytesIO
 import json
 from urllib.parse import parse_qs, urlsplit
 
-from hostrun.desktop_worker import DesktopWorker
 from hostrun.voyager_doi_sources import OpenAlexProvider
 from retriever.registry import configure_source, list_sources, search_source, set_connection, toggle_source
 
@@ -42,11 +41,8 @@ def test_openalex_changed_or_removed_key_clears_only_connection(tmp_path, monkey
     assert not card["enabled"]
 
 
-def test_worker_returns_openalex_provenance_without_credentials(tmp_path, monkeypatch):
+def test_registered_adapter_returns_openalex_provenance_without_credentials(tmp_path, monkeypatch):
     configure_source(tmp_path, "openalex", "private-test-key")
-    worker = DesktopWorker.__new__(DesktopWorker)
-    worker.home = tmp_path
-    worker.service_token = "worker-token"
     calls = []
 
     def open_response(request, timeout):
@@ -65,7 +61,7 @@ def test_worker_returns_openalex_provenance_without_credentials(tmp_path, monkey
 
     monkeypatch.setattr("urllib.request.urlopen", open_response)
     monkeypatch.setattr(OpenAlexProvider, "_next", 0)
-    result = worker._term_request({"type": "retriever_search_request", "source": "openalex", "query": "graph theory"})
+    result = search_source(tmp_path, "openalex", "graph theory")
     assert calls == ["/rate-limit", "/works"]
     assert result["source"] == "openalex"
     work, = result["results"]

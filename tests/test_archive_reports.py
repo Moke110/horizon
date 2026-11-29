@@ -336,3 +336,22 @@ def test_confirmed_reassessment_changes_the_projection_without_rewriting_the_rep
         }
     assert reopened.decide("reassessment", "confirm", token=TOKEN, origin=ORIGIN)["results"][0]["assessment"] == assessment
     assert len(reopened.list_reports(token=TOKEN)) == 1
+
+def test_clearing_role_cache_preserves_archive_originals(tmp_path):
+    from hostrun.task_cache import TaskCache
+    cache = TaskCache(tmp_path)
+    original = b"<p>Source evidence.</p>"
+    ref = cache.put(original, "text/html")["cache_ref"]
+    assert cache.read(ref) == (original, "text/html")
+    service = librarian(tmp_path)
+    covered = document(service)
+    draft = service.stage_report(HTML, token=TOKEN, origin=ORIGIN)
+    service.request_report("create", {"operation_id":"publish", "draft_id":draft["draft_id"],
+        "title":"Report", "summary":"Summary", "covered_docs":[covered]}, token=TOKEN, origin=ORIGIN)
+    report = service.decide("publish", "confirm", token=TOKEN, origin=ORIGIN)["results"][0]
+    cache.clear()
+    with pytest.raises(CommandError) as unavailable:
+        cache.read(ref)
+    assert unavailable.value.code == "cache_unavailable"
+    assert service.open_report(report["report_id"], token=TOKEN)["html"] == HTML
+    assert Path(service.view_source(covered, token=TOKEN)["file_path"]).read_bytes() == original
