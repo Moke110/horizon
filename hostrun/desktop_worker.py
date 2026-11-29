@@ -260,28 +260,6 @@ class DesktopWorker:
         fields = event.get("fields")
         if operation == "cache" and isinstance(fields, dict) and set(fields) == {"url"}:
             return librarian.download_source(fields["url"], token=token)
-        if operation == "late_fulltext":
-            from hostrun.voyager_late_fulltext import bound_material_id
-            from hostrun.voyager_materials import MaterialsService
-
-            material_id = bound_material_id(getattr(self, "turn", None))
-            if not material_id:
-                raise CommandError("invalid_document", "本轮没有绑定的补交全文")
-            if not isinstance(fields, dict) or set(fields) - {"offset"}:
-                raise CommandError("invalid_document", "需要有效的全文阅读位置")
-            offset = fields.get("offset", 0)
-            materials = MaterialsService(self.home, token=token)
-            package = materials.get_package(material_id, token=token, task_id=self.task_id)
-            body = package["original_text"]
-            if (package.get("archived") or package.get("academic", {}).get("status") != "available"
-                    or type(offset) is not int or not 0 <= offset < len(body)):
-                raise CommandError("invalid_document", "全文原件或阅读位置不可用")
-            page = body[offset:offset + 16000]
-            next_offset = offset + len(page)
-            cached = librarian.cache_source(materials.pdf_original(material_id, token=token), "application/pdf",
-                                            token=token) if offset == 0 else {}
-            return {**cached, "title": package["title"], "original_text": page,
-                    "next_offset": next_offset if next_offset < len(body) else None}
         request_id = event.get("requestId")
         if not isinstance(fields, dict) or not isinstance(request_id, str) or not 1 <= len(request_id) <= 256:
             raise CommandError("invalid_command", "需要有效的资料库来源变更")
@@ -369,10 +347,6 @@ class DesktopWorker:
         pool = ThreadPoolExecutor(max_workers=32)
         committed = False
         try:
-            if turn and turn.get('late_editor_input'):
-                from hostrun.voyager_late_fulltext import bound_material_id, newsroom_prompt
-
-                task = newsroom_prompt(bound_material_id(turn))
             argv = embedded_agent.argv(self.home, task, kind='agent', code=Path(self.resolved['code']), session_id=session_id)
             turn = getattr(self, 'turn', None)
             if turn:
@@ -485,12 +459,6 @@ class DesktopWorker:
             if existing['status'] != 'running':
                 self.record_diagnostic('child_reused', child_id=existing['child_id'], status=existing['status'])
                 return existing
-        voyager_context = None
-        if event.get('role') == 'voyager':
-            from hostrun.voyager_child import child_evidence
-            from hostrun.voyager_service import VoyagerService
-            voyager_context = child_evidence(VoyagerService(self.home, token=self.service_token),
-                event.get('input'), self.task_id, token=self.service_token)
         editor_context = None
         saved_report = None
         if event.get('role') == 'editor':
@@ -541,7 +509,7 @@ class DesktopWorker:
                                          token=self.service_token).view_frontier(frontier_id, token=self.service_token)
                     editor_context['frontier'] = {key: frontier[key] for key in ('frontier_id', 'version', 'question')}
                     versions['knowledge'].append({'kind': 'frontier', 'id': frontier_id, 'version': frontier['version']})
-        child_context = voyager_context if voyager_context is not None else editor_context
+        child_context = editor_context
         if existing:
             child = existing
         else:
@@ -557,7 +525,6 @@ class DesktopWorker:
         output = ''
         status, error = 'failed', ''
         child_failure = None
-        saw_voyager_context = False
         saw_editor_context = False
         child_process = None
         instances = None
@@ -568,8 +535,7 @@ class DesktopWorker:
                 output = json.dumps({'report_id': saved_report['report_id'],
                                      'version': saved_report['version']})
             else:
-                task = ('Use voyager_context to return an evidence package for this retrieval.'
-                        if voyager_context is not None else 'Read editor_context and return the report JSON.'
+                task = ('Read editor_context and return the report JSON.'
                         if editor_context is not None else child['input_text'])
                 if child['role'].startswith('char-'):
                     from hostrun.role_communication import assignment
@@ -609,18 +575,12 @@ class DesktopWorker:
                         output = str(item.get('text', ''))[:100000]
                         instances = item.get('instances')
                     if item.get('type') == 'tool_result':
-                        if item.get('name') == 'voyager_context' and not item.get('isError'):
-                            saw_voyager_context = True
                         if item.get('name') == 'editor_context' and not item.get('isError'):
                             saw_editor_context = True
                         self.events.put(('agent', {'type': 'tool_result', 'name': child['role'] + ': ' + str(item.get('name')), 'isError': item.get('isError', False)}))
                 exit_code = child_process.wait()
                 if exit_code or self.cancelled.is_set() or self._children_cancelled.is_set() or not (output.strip() or instances):
                     raise RuntimeError('Child failed or cancelled')
-                if voyager_context is not None:
-                    if not saw_voyager_context:
-                        raise RuntimeError('Voyager did not read the bound retrieval')
-                    output = json.dumps({'evidence': voyager_context, 'analysis': output[:12000]}, ensure_ascii=False)
                 if editor_context is not None:
                     if not saw_editor_context:
                         raise RuntimeError('Editor did not read the bound material')

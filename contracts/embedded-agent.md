@@ -22,7 +22,7 @@ Tool policies:
 | `kb_read` | `read_file`; extracted source text only, no mutations |
 | Legacy business runs without a persisted desktop turn ID | `read_file`, `write_file`, `horizon_cli`, `delegate` |
 | Persisted desktop Explorer turn | `read_file`, `delegate`, `dictionary`, `hpedia_question`, `archive_source`, `archive_report`, `frontier_tracking`, `library_test_cleanup` |
-| Editor, Voyager and Keeper children | Only their own read-only context tool |
+| Editor and Keeper children | Only their own read-only context tool |
 
 `horizon_cli` spawns an allowlisted business module with argv, without a shell.
 The Python validators and user-review gates remain authoritative. File tools

@@ -14,13 +14,13 @@ LINK = re.compile(r"\[\[term:([^\[\]\s]+)\]\]")
 UUID = re.compile(r"^(?:[tqf]-)?([0-9a-f]{32}|[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})$", re.I)
 # Tables whose JSON documents carry Hpedia references, keyed by stable record identity.
 DOCUMENTS = {table: (field, ("result",)) for table, field in ENTRIES.values()}
-for owner in ("knowledge_card", "frontier", "voyager", "knowledge_theme"):
+for owner in ("knowledge_card", "frontier", "knowledge_theme"):
     DOCUMENTS[owner + "_operations"] = ("operation_id", ("request", "result"))
     DOCUMENTS[owner + "_events"] = ("operation_id", ("event",))
 DOCUMENTS.update(keeper_proposals=("proposal_id", ("result",)), keeper_requests=("request_id", ("request","result")),
                  keeper_operations=("operation_id", ("request","result")), keeper_audit=("operation_id", ("event",)),
                  keeper_revision_jobs=("review_id", ("request","result")), keeper_revision_history=("operation_id", ("result",)),
-                 frontier_progress=("progress_id", ("result",)), voyager_requests=("request_id", ("result",)),
+                 frontier_progress=("progress_id", ("result",)),
                  knowledge_themes=("theme_id", ("result",)), librarian_term_requests=("id", ("request", "result")))
 
 
@@ -145,15 +145,15 @@ def _migrate_document(db, table, primary, key, column, encoded, candidates):
 
 
 def _migrate_owner_keys(db, tables, candidates):
-    if "voyager_material_references" in tables:
-        rows = db.execute("SELECT material_id,owner_id FROM voyager_material_references WHERE owner_id LIKE 'card:%'").fetchall()
+    if "library_material_references" in tables:
+        rows = db.execute("SELECT material_id,owner_id FROM library_material_references WHERE owner_id LIKE 'card:%'").fetchall()
         for material, owner in rows:
             raw, sep, digest = owner[5:].rpartition(":")
             if not sep:
                 raw, digest = digest, ""
             matches = candidates("t",raw)
             if len(matches) == 1:
-                db.execute("UPDATE voyager_material_references SET owner_id=? WHERE material_id=? AND owner_id=?",
+                db.execute("UPDATE library_material_references SET owner_id=? WHERE material_id=? AND owner_id=?",
                            ("card:" + next(iter(matches)) + sep + digest, material, owner))
     if "librarian_term_locks" in tables:
         for key, in db.execute("SELECT term_id FROM librarian_term_locks").fetchall():

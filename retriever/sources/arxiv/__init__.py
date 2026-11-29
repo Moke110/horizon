@@ -1,5 +1,5 @@
 """Active arXiv search source."""
-from hostrun.voyager_sources import ArxivProvider
+from retriever.academic_providers import ArxivProvider
 from retriever.academic import public_configuration as configuration, search_existing
 
 NAME = "arXiv"

@@ -793,3 +793,7 @@ The candidate Electron Retriever panel saved a synthetic Brave API key and grant
 ## Scheduled main-agent sessions — 2026-11-29
 
 [Ticket 14-4](https://github.com/Moke110/horizon/issues/300) passed in Windows Electron with an isolated database and a loopback model. The GUI created schedule `aab69786-d5c2-489f-b7a3-7e09cf992136`. Its first session `d79c0f50-bf50-50d4-b6b4-135c9bcd9460` edited the task. Six seconds later, session `5b190090-7f02-54fc-b5e0-7d89bc881bc7` received the updated prompt and paused the schedule. Both turns completed without a chat submission or child-agent start. The renderer displayed the paused state. Service tests checked main-only maintenance, simultaneous sessions up to the configured limit and versioned edits.
+
+## Voyager retirement, 2026-11-29
+
+A previous checkout populated an isolated Windows workspace with an Archive original, an immutable report covering it, a Pedia entry and a private Voyager material. The new Electron application returned the same document, report, coverage and term IDs. It displayed the Retriever without legacy search navigation. A SQLite authorizer observed zero attempts to access any Voyager table during startup, rendering, scheduling and exit. Post-exit inspection found the private material still on disk and the registered original byte-for-byte intact.

@@ -20,7 +20,7 @@ export function EditorReports({taskId, children, frontiers, handoff, send, detai
   frontiers:FrontierChoice[]; handoff:(draft:FeedbackHandoff)=>void;
   send:(command:unknown)=>void;
 }) {
-  const [feedbackOwner, setFeedbackOwner] = useState<FeedbackHandoff['owner']>('voyager');
+  const [feedbackOwner, setFeedbackOwner] = useState<FeedbackHandoff['owner']>('knowledge');
   const [report, setReport] = useState<Report|null>(null);
   const [citation, setCitation] = useState<Citation|null>(null);
   const [snapshot, setSnapshot] = useState<{claimIndex:number; citationIndex:number}|null>(null);
@@ -88,7 +88,7 @@ export function EditorReports({taskId, children, frontiers, handoff, send, detai
             frontier_id:values.get('frontier') || null});
         }}>
           <label>反馈类型 <FixedSelect value={feedbackOwner} onChange={event=>setFeedbackOwner(event.target.value as FeedbackHandoff['owner'])}>
-            <option value="voyager">来源与检索</option><option value="knowledge">知识库</option><option value="frontier">Frontier 范围</option>
+            <option value="knowledge">知识库</option><option value="frontier">Frontier 范围</option>
           </FixedSelect></label>
           <label>反馈内容 <MultilineInput name="note" required maxLength={2000}/></label>
           <label>段落 <FixedSelect name="claim"><option value="">全文</option>

@@ -54,7 +54,7 @@ def browser_executable(root):
 
 
 def render_public(url, html_bytes, cancel=None):
-    from hostrun.voyager_subscriptions import public_address
+    from retriever.public_fetch import public_address
     public_address(url)
     if len(html_bytes)>2*1024*1024:
         raise ValueError('response_too_large')
@@ -74,7 +74,7 @@ def render_public(url, html_bytes, cancel=None):
                            PLAYWRIGHT_BROWSERS_PATH=str(root))
         options={'creationflags':subprocess.CREATE_NO_WINDOW} if os.name=='nt' else {}
         options['env'] = environment
-        worker=subprocess.Popen([sys.executable,'-B','-X','utf8','-m','hostrun.voyager_web_renderer','--worker',url,str(executable),str(folder)],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,**options)
+        worker=subprocess.Popen([sys.executable,'-B','-X','utf8','-m','hostrun.library_web_renderer','--worker',url,str(executable),str(folder)],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,**options)
         deadline=time.monotonic()+30
         try:
             while worker.poll() is None:
@@ -133,7 +133,7 @@ async def capture_worker(url, executable, folder):
         raise ValueError('unsupported_capture_containment')
     install()
     from playwright.async_api import TimeoutError as PlaywrightTimeout, async_playwright
-    from hostrun.voyager_subscriptions import fetch_public
+    from retriever.public_fetch import fetch_public
     folder=Path(folder)
     count=0
     async with async_playwright() as driver:

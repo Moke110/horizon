@@ -145,7 +145,7 @@ def test_cross_domain_feedback_binds_report_claim_and_frontier_without_writing(t
                      "report_version": 1, "claim_index": 0, "claim_text": "六次测量。",
                      "note": note, "report_frontier_id": frontier_id,
                      "frontier_scope": {"frontier_id": frontier_id, "version": 1, "question": "Research?"}}
-    for owner in ("voyager", "knowledge"):
+    for owner in ("knowledge",):
         other_draft = reports.prepare_feedback_handoff(report_id, "task", 1, owner=owner, note=note, token=token)
         assert (other_draft["owner"], other_draft["note"], other_draft["report_id"]) == (owner, note, report_id)
     with pytest.raises(CommandError, match="找不到报道"):

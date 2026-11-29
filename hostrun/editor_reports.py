@@ -11,7 +11,7 @@ from hostrun.editor_keeper import enqueue_editor_request
 from hostrun.editor_preferences import record_feedback_candidate
 from hostrun.knowledge_cards import KnowledgeCardService
 from hostrun.librarian import Librarian
-from hostrun.voyager_materials import MaterialsService, citation_anchors
+from hostrun.library_materials import MaterialsService, citation_anchors
 from hostrun.managed_database import database_connection
 
 
@@ -133,7 +133,7 @@ class ReportService:
     def prepare_feedback_handoff(self, report_id, task_id, version, *, owner, note,
                                  claim_index=None, frontier_id=None, token):
         """Bind a cross-domain feedback draft to an owned report and publish no change."""
-        if type(version) is not int or version < 1 or owner not in ("voyager", "knowledge", "frontier"):
+        if type(version) is not int or version < 1 or owner not in ("knowledge", "frontier"):
             raise CommandError("invalid_feedback", "请选择报道版本与反馈所属流程")
         if not isinstance(note, str) or not 1 <= len(note.strip()) <= 2000:
             raise CommandError("invalid_feedback", "请填写反馈内容")

@@ -23,16 +23,16 @@ The confirmed [product decision](docs/adr/0001-product-direction.md) defines the
 flowchart LR
     UI[Desktop interface] --> Bridge[Authenticated local bridge]
     Bridge --> Agent[Agent · tasks and scheduling]
-    Bridge --> Voyager[Voyager · retrieval and materials]
+    Bridge --> Retriever[Retriever · trusted sources]
     Bridge --> Librarian[Librarian · Library access and confirmation]
     Librarian --> Hpedia[Hpedia · Terms, Questions and Frontiers]
     Librarian --> Archive[Archive · source documents and reports]
-    Agent -->|dispatches work| Voyager
+    Agent -->|dispatches work| Retriever
     Agent -->|writes after retrieval| Newsroom[Newsroom · HTML reports]
     Newsroom -->|requests registration| Librarian
 ```
 
-The desktop services share a local SQLite database. Voyager retains retrieval plans and snapshots. Within the Library, Hpedia owns knowledge entries and Archive independently keeps original source files and completed reports. The Librarian confirms Library writes.
+The desktop services share a local SQLite database. Within the Library, Hpedia owns knowledge entries and Archive independently keeps original source files and completed reports. The Librarian confirms Library writes.
 
 ## Installation
 
@@ -198,7 +198,7 @@ In **Materials**, enter a public HTTPS URL and select **获取网页正文**. Th
 
 Use **归档资料** to move a material into **已归档资料** while retaining its snapshots and citations. Before permanent deletion, review the references and retrievals listed under **查看永久删除影响**, then confirm. **回收无引用快照** reclaims blobs that are no longer used by any surviving version or citation.
 
-For a page that renders its public article with JavaScript, select **使用浏览器渲染公开动态页** before capture. Voyager candidates also have a browser capture action. Dynamic capture uses the Chromium bundled in the Windows package.
+For a page that renders its public article with JavaScript, select **使用浏览器渲染公开动态页** before capture. Dynamic capture uses the Chromium bundled in the Windows package.
 
 ### Desktop development
 
@@ -210,7 +210,7 @@ Desktop conversations retain their model context when you continue a completed t
 
 Model setup: choose a provider and enter its API key. Horizon queries the provider for models visible to that credential; choose a model in the lower-right conversation menu. Refresh reloads the list without re-entering the key. An advertised model may still require account permissions or quota. Custom OpenAI-compatible services additionally require their API base URL.
 
-The built-in Agent can delegate bounded development-tool tasks to independent child sessions. After running an explicit Voyager retrieval attached to the current task, select **在会话中整理历史检索资料包** and send the prepared message. The Voyager child summarizes candidate metadata, captured snapshot references and coverage gaps. Open the referenced materials to read the source text and verify claims.
+The main agent can assign retrieval to Retriever. Grant trust on the source card in the Retriever panel.
 
 Desktop conversations recover unfinished turns after an unexpected process exit. Committed child results are reused. This development stage exposes read-only and restricted child tools for recoverable turns; legacy mutating workflows are not automatically replayed.
 
@@ -254,33 +254,13 @@ In **知识库**, select **命题** or create a new one to record a judgement an
 
 Choose **打开来源** to read the pinned page or paragraph. Use an exact locator such as **第 2 页** or **p6** when the same excerpt appears in multiple places. Archived Themes remain readable and leave the active known set.
 
-### Retriever and search history
+### Retriever
 
-Open **检索器** and choose **刷新并测试连接** to test every source, including disabled ones. Configure any required API keys on their cards. A source is enabled after its first successful test. Later tests preserve your switches. Horizon stores configuration and switches locally.
+Open **检索器** and choose **刷新并测试连接** to test every source, including disabled ones. Configure required API keys on their cards and grant Retriever permission to run the sources you trust. A source is enabled after its first successful test. Later tests preserve your switches. Horizon stores configuration and switches locally.
 
 Ask Agent to search from a conversation or in the scope of an **自动任务**. By default it searches the enabled sources. To search only certain sources, name them in the request, for example “Use OpenAlex and Crossref to search for graph Laplacians.” Naming a disabled source permits it for that request. Agent can refine the query after reading results, and reports source failures or gaps while continuing with the other sources.
 
 Academic sources include OpenAlex, arXiv, Europe PMC, Crossref, PubMed, PubMed Central, Semantic Scholar, and Google Scholar via SerpApi. PubMed searches the citation index, while PubMed Central searches its full-text archive. Web sources include Tavily, Brave Search, Exa, and Google, DuckDuckGo and Bing via SerpApi. The SerpApi cards share one local key and the provider’s quota. For Tavily, use the free plan with PAYG disabled and set **Tavily 免费预算** on its card if the service does not return the limits.
-
-### Legacy retrieval plans
-
-Under **检索器 → 检索历史**, open **旧版计划工具** to preserve an original research scope, bilingual alternative queries, required/excluded terms and source restrictions. Choose an initial foundation/recent search or an incremental overlapping window, with publication or discovery time as the basis. Defaults are 900 seconds, 20 queries, 100 candidates and 20 full texts per execution segment; reaching any limit retains partial results and gaps. Continue grants a new segment while preserving cumulative use and uncertain prior work. Successful query cursors are shown separately from gaps. Temporary scopes do not create Frontiers; a Frontier plan records the Frontier and its version instead. Creating a plan only stores it; **开始实际检索（访问来源）** runs source access. Enter `arxiv` or `europepmc` in the source list to search arXiv or Europe PMC. Both are built in and require an internet connection. If one source fails, inspect its gap alongside the results from other sources. Use `crossref` for anonymous Crossref searches and `openalex` with an API key from a verified OpenAlex account. Save the key under **检索器 → 检索历史 → 旧版计划工具 → 检索来源 API**. OpenAlex checks the account’s remaining daily budget before searching. Each candidate retains its source ID, DOI when supplied, and up to 100 reference identifiers. Counts come from the source and may exceed the listed references.
-
-The candidate list shows matched scope terms, possible counterevidence, corrections and retractions, and links back to the queries. Multiple sources with the same material identity are grouped with their provenance. Republishing disclosures are marked as provenance. A fully covered run with no qualified new items shows **无新增**. Partial runs and failures retain the gaps alongside any available candidates.
-
-For optional web discovery, select source `tavily` and save your own key under **检索器 → 检索历史 → 旧版计划工具 → 检索来源 API**. Use a free Researcher plan with PAYG disabled and a finite Monthly Limit for the key. Horizon verifies the plan and uses Search basic. The settings show whether a key is saved. Authorization and quota are checked when you search. Launch environment keys (`OPENALEX_API_KEY` and `TAVILY_API_KEY`) are used when there is no saved key. Missing credentials or unknown/exhausted credits pause this channel. Select discovery time and set the end of the window after the run to include Tavily results. Search snippets remain metadata, not full text.
-
-If Tavily reports a null PAYG or key limit, open **Tavily 免费预算**, confirm PAYG is disabled in the Tavily console and enter the key's Monthly Limit. Horizon still checks the remaining free credits and stops if Tavily reports PAYG usage or a positive PAYG limit. Changing the saved key clears the confirmation.
-
-In **检索器 → 检索历史 → 订阅更新**, add a public HTTPS RSS/Atom feed or a section URL, then select **刷新订阅**. A successful round shows the new or changed entries and the last success time. The panel shows up to ten entries from the latest round. To search saved versions, copy the displayed `sub_…` source identifier into the scope and select discovery time. Section discovery stays within the supplied host and path and follows at most two next-page links per round.
-
-Select **获取候选开放全文** to look for an academic candidate’s original PDF,
-HTML or XML. Horizon checks source-native documents, open-access DOI locators,
-and the public landing page. To enable Unpaywall, save a contact email under
-**检索器 → 检索历史 → 旧版计划工具 → 检索来源 API**. **查看资料与获取记录** opens the saved snapshot and
-its provenance or shows why the material is still waiting for full text.
-
-For an academic item awaiting full text, open its source record in **Materials** to supplement it with a readable PDF, abandon it, or explicitly authorize abstract-only analysis for its original task. The abstract carries a full-text limitation. A late supplement from a scheduled task waits in the same plan's queue. It neither changes the covered interval nor resumes a paused plan.
 
 ### Optional desktop Feishu setup
 

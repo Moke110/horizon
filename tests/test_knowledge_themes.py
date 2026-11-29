@@ -18,7 +18,7 @@ import pytest
 from hostrun.agent_service import CommandError
 from hostrun.knowledge_cards import KnowledgeCardService
 from hostrun.knowledge_themes import KnowledgeThemeService
-from hostrun.voyager_materials import MaterialsService
+from hostrun.library_materials import MaterialsService
 
 
 EXCERPT = "Calibrated optical sensors measure received radiation every day."
@@ -26,12 +26,12 @@ EXCERPT = "Calibrated optical sensors measure received radiation every day."
 
 def captured_source(materials, monkeypatch, *, operation_id="public-source",
                     url="https://example.org/observatory", excerpt=EXCERPT):
-    from hostrun import voyager_web
+    from hostrun import library_web
 
     body = (f"<html><head><title>Observatory report</title></head><body><article>"
             f"<h1>Observatory report</h1><p>{(excerpt + ' ') * 6}</p>"
             f"</article></body></html>").encode()
-    monkeypatch.setattr(voyager_web, "fetch_public",
+    monkeypatch.setattr(library_web, "fetch_public",
                         lambda target, headers: (200,
                                                  {"Content-Type": "text/html; charset=utf-8"},
                                                  body))

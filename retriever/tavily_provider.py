@@ -91,7 +91,7 @@ class TavilyProvider:
                         'title': item['title'], 'url': url, 'abstract': item.get('content', ''),
                         'source_type': 'search_metadata', 'peer_review_status': 'unknown',
                         'published_at': None, 'discovered_at': int(time.time()), 'missing_fields': ['published_at']})
-                from hostrun.voyager_sources import valid_metadata
+                from retriever.academic_providers import valid_metadata
                 if len(rows) > payload['max_results'] or not valid_metadata({'candidates': rows}):
                     return {'error_code': 'provider_failed'}
                 state.update(unknown=False, receipt=hashlib.sha256(json.dumps(result).encode()).hexdigest(), credits=1)

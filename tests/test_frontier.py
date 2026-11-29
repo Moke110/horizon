@@ -15,7 +15,6 @@ from hostrun.agent_service import CommandError
 from hostrun.frontier import FrontierService
 from hostrun.knowledge_cards import KnowledgeCardService
 from hostrun.librarian import Librarian
-from hostrun.voyager_service import VoyagerService
 
 
 def frontier_command(**overrides):
@@ -43,11 +42,6 @@ def window(**overrides):
     return result
 
 
-def voyager_command(frontier_id, operation="voy-1", **scope_overrides):
-    scope = {"frontier_id": frontier_id}
-    scope.update(scope_overrides)
-    return {"schema_version": 1, "operation_id": operation,
-            "scope": scope, "window": window()}
 
 
 def test_create_frontier_persists_question_scope_status_and_empty_relations(tmp_path):
@@ -67,73 +61,10 @@ def test_create_frontier_persists_question_scope_status_and_empty_relations(tmp_
     assert reopened.view(created["frontier_id"], token="s") == created
 
 
-def test_real_knowledge_provider_generates_voyager_queries_from_frontier(tmp_path):
-    frontier = FrontierService(tmp_path, token="s").create(frontier_command(), token="s")
-    voyager = VoyagerService(tmp_path, token="s")
-    planned = voyager.create(voyager_command(frontier["frontier_id"]), token="s")
-    assert planned["scope"]["kind"] == "frontier"
-    assert planned["scope"]["frontier_id"] == frontier["frontier_id"]
-    assert planned["scope"]["frontier_version"] == 1
-    assert planned["scope"]["text"] == "可解释人工智能"
-    assert planned["scope"]["must_include"] == ["解释"]
-    assert planned["scope"]["exclude"] == ["广告"]
-    assert {q["term"] for q in planned["queries"]} == {"可解释人工智能", "explainable artificial intelligence"}
-    assert all(q["source"] == "arxiv" for q in planned["queries"])
 
 
-def test_editing_scope_changes_new_queries_records_version_old_unchanged(tmp_path):
-    service = FrontierService(tmp_path, token="s")
-    frontier = service.create(frontier_command(), token="s")
-    voyager = VoyagerService(tmp_path, token="s")
-    old = voyager.create(voyager_command(frontier["frontier_id"], "old"), token="s")
-
-    edited = service.update({
-        "schema_version": 1, "operation_id": "upd-1",
-        "frontier_id": frontier["frontier_id"], "expected_version": frontier["version"],
-        "scope": {"text": "单细胞扰动预测", "alternatives": [], "sources": ["arxiv"]},
-    }, token="s")
-    assert edited["version"] == 2
-
-    new = voyager.create(voyager_command(frontier["frontier_id"], "new"), token="s")
-    assert new["scope"]["text"] == "单细胞扰动预测"
-    assert new["scope"]["frontier_version"] == 2
-    assert {q["term"] for q in new["queries"]} == {"单细胞扰动预测"}
-
-    # The old request keeps its own scope snapshot and version; it is not rewritten.
-    old_after = voyager.get(old["request_id"], token="s")
-    assert old_after["scope"]["text"] == "可解释人工智能"
-    assert old_after["scope"]["frontier_version"] == 1
 
 
-def test_pause_resolve_delete_stop_future_retrieval_and_preserve_frontier(tmp_path):
-    service = FrontierService(tmp_path, token="s")
-    frontier = service.create(frontier_command(), token="s")
-    voyager = VoyagerService(tmp_path, token="s")
-
-    paused = service.update({"schema_version": 1, "operation_id": "pause-1",
-                             "frontier_id": frontier["frontier_id"],
-                             "expected_version": frontier["version"], "status": "paused"}, token="s")
-    assert paused["status"] == "paused"
-    with pytest.raises(CommandError) as exc:
-        voyager.create(voyager_command(frontier["frontier_id"], "after-pause"), token="s")
-    assert exc.value.code == "frontier_inactive"
-
-    resolved = service.update({"schema_version": 1, "operation_id": "resolve-1",
-                               "frontier_id": frontier["frontier_id"],
-                               "expected_version": paused["version"], "status": "resolved"}, token="s")
-    with pytest.raises(CommandError):
-        voyager.create(voyager_command(frontier["frontier_id"], "after-resolve"), token="s")
-
-    deleted = service.delete({"schema_version": 1, "operation_id": "delete-1",
-                              "frontier_id": frontier["frontier_id"],
-                              "expected_version": resolved["version"]}, token="s")
-    assert deleted["status"] == "deleted"
-    with pytest.raises(CommandError):
-        voyager.create(voyager_command(frontier["frontier_id"], "after-delete"), token="s")
-
-    # History is preserved: the Frontier row remains inspectable and its status sticks.
-    assert service.view(frontier["frontier_id"], token="s")["status"] == "deleted"
-    assert [row["status"] for row in service.list(token="s")] == ["deleted"]
 
 
 def test_version_conflict_and_terminal_guard_on_update(tmp_path):
@@ -155,12 +86,6 @@ def test_version_conflict_and_terminal_guard_on_update(tmp_path):
     assert exc.value.code == "invalid_transition"
 
 
-def test_frontier_expected_version_pin_blocks_stale_retrieval(tmp_path):
-    frontier = FrontierService(tmp_path, token="s").create(frontier_command(), token="s")
-    voyager = VoyagerService(tmp_path, token="s")
-    with pytest.raises(CommandError) as exc:
-        voyager.create(voyager_command(frontier["frontier_id"], "stale", expected_version=99), token="s")
-    assert exc.value.code == "version_conflict"
 
 
 def test_replay_same_operation_returns_same_frontier_and_rejects_conflict(tmp_path):
@@ -224,34 +149,6 @@ def test_desktop_frontier_commands_route_through_public_seam(tmp_path):
         bridge(librarian, {"action": "frontier_unknown"}, token="s")
 
 
-def test_pause_after_plan_stops_provider_execution(tmp_path):
-    service = FrontierService(tmp_path, token="s")
-    frontier = service.create(frontier_command(), token="s")
-
-    class Recording:
-        def __init__(self):
-            self.calls = []
-
-        def search(self, query):
-            self.calls.append(query)
-            return {"candidates": [], "exhausted": True, "next_cursor": None,
-                    "receipt": "should-not-run"}
-
-    source = Recording()
-    voyager = VoyagerService(tmp_path, token="s", providers={"arxiv": source},
-                             clock=lambda: 150)
-    planned = voyager.create(voyager_command(frontier["frontier_id"]), token="s")
-    service.update({"schema_version": 1, "operation_id": "pause-3",
-                    "frontier_id": frontier["frontier_id"],
-                    "expected_version": frontier["version"], "status": "paused"}, token="s")
-
-    with pytest.raises(CommandError) as exc:
-        voyager.execute({"schema_version": 1, "operation_id": "run-after-pause",
-                         "request_id": planned["request_id"],
-                         "expected_version": planned["version"]}, token="s")
-    assert exc.value.code == "frontier_inactive"
-    assert source.calls == []
-    assert voyager.get(planned["request_id"], token="s")["status"] == "planned"
 
 
 def test_desktop_replayed_update_returns_its_original_committed_view(tmp_path):
@@ -303,28 +200,3 @@ def test_resolve_scope_is_the_public_knowledge_provider_entry(tmp_path):
     with pytest.raises(CommandError) as exc:
         service.resolve_scope(paused["frontier_id"], token="s")
     assert exc.value.code == "frontier_inactive"
-
-
-def test_pause_during_first_receipt_stops_later_provider_calls(tmp_path):
-    service = FrontierService(tmp_path, token="s")
-    frontier = service.create(frontier_command(), token="s")
-    calls = []
-
-    class PausingSource:
-        def search(self, query):
-            if not calls:
-                service.update({"schema_version": 1, "operation_id": "pause-during-run",
-                                "frontier_id": frontier["frontier_id"], "expected_version": 1,
-                                "status": "paused"}, token="s")
-            calls.append(query)
-            return {"candidates": [], "exhausted": True, "receipt": "first"}
-
-    voyager = VoyagerService(tmp_path, token="s", providers={"arxiv": PausingSource()}, clock=lambda: 150)
-    planned = voyager.create(voyager_command(frontier["frontier_id"]), token="s")
-    command = {"schema_version": 1, "operation_id": "run", "request_id": planned["request_id"],
-               "expected_version": planned["version"]}
-    result = voyager.execute(command, token="s")
-    assert len(calls) == 1
-    assert (result["status"], result["stop_reason"]) == ("partial", "frontier_inactive")
-    assert result["queries"][0]["attempts"][-1]["status"] == "received"
-    assert voyager.execute(command, token="s") == result

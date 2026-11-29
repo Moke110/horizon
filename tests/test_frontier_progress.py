@@ -3,7 +3,6 @@ import pytest
 from hostrun.agent_service import CommandError
 from hostrun.knowledge_cards import KnowledgeCardService
 from hostrun.librarian import Librarian
-from hostrun.voyager_service import VoyagerService
 
 
 def confirm(librarian, entity, action, operation, **fields):
@@ -12,30 +11,14 @@ def confirm(librarian, entity, action, operation, **fields):
     return librarian.decide(operation, "confirm", token="s", origin="gui")["results"][0]
 
 
-def test_title_only_frontier_keeps_voyager_history_after_last_progress_is_deleted(tmp_path):
+def test_title_only_frontier_preserves_identity_after_last_progress_is_deleted(tmp_path):
     librarian = Librarian(KnowledgeCardService(tmp_path, token="s"), token="s")
     librarian.request_frontier("create", {"schema_version": 1, "operation_id": "new",
                                         "question": "Photonic crystals"}, token="s", origin="gui")
     assert librarian.list_frontiers(token="s") == []
     frontier = librarian.decide("new", "confirm", token="s", origin="gui")["results"][0]
     frontier_id = frontier["frontier_id"]
-    calls = []
 
-    class Provider:
-        def search(self, query):
-            calls.append(query)
-            return {"candidates": [], "exhausted": True, "receipt": "fixture"}
-
-    voyager = VoyagerService(tmp_path, token="s", providers={"arxiv": Provider()}, clock=lambda: 150)
-    plan = voyager.create({"schema_version": 1, "operation_id": "plan",
-                          "scope": {"frontier_id": frontier_id},
-                          "window": {"mode": "incremental", "basis": "discovered",
-                                     "from_at": 100, "until_at": 200, "overlap_seconds": 0}}, token="s")
-    result = voyager.execute({"schema_version": 1, "operation_id": "run",
-                              "request_id": plan["request_id"], "expected_version": plan["version"]}, token="s")
-    assert result["status"] == "complete"
-    assert len(calls) == 1 and calls[0]["term"] == "Photonic crystals"
-    assert voyager.recent(token="s", frontier_id=frontier_id)[0]["request_id"] == plan["request_id"]
 
     sources = [confirm(librarian, "source", "create", f"source-{n}", title=f"报道 {n}",
                        label="真实来源", url=f"https://example.com/{n}") for n in (1, 2)]
@@ -48,7 +31,6 @@ def test_title_only_frontier_keeps_voyager_history_after_last_progress_is_delete
             progress_id=progress["progress_id"], expected_version=1)
     assert librarian.list_progress(frontier_id, token="s") == []
     assert librarian.view_frontier(frontier_id, token="s") == frontier
-    assert voyager.recent(token="s", frontier_id=frontier_id)[0]["request_id"] == plan["request_id"]
 
 
 def test_pending_progress_keeps_parent_readable_and_reject_preserves_progress(tmp_path):
