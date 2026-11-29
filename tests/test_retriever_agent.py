@@ -9,10 +9,10 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import pytest
 
 from hostrun import embedded_agent
-from hostrun.agent_scheduling import command
+from automation.agent_scheduling import command
 from hostrun.agent_service import AgentService
 from hostrun.desktop_worker import DesktopWorker
-from hostrun.schedule_runtime import ScheduleRuntime
+from automation.schedule_runtime import ScheduleRuntime
 
 
 ROOT = Path(__file__).resolve().parents[1]

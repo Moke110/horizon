@@ -1,6 +1,6 @@
 # Agent scheduling
 
-Agent owns schedules, execution claims and coverage cursors in the product SQLite database. `AgentService.schedule_command` and `list_schedules` require the current launch token. The desktop and the main agent create `main_task` schedules. Existing `development_explicit` schedules retain their execution coverage cursor.
+The automation module owns schedules, execution claims and coverage cursors in the product SQLite database. `AgentService.schedule_command` and `list_schedules` require the current launch token. The desktop and the main agent create `main_task` schedules. Existing `development_explicit` schedules retain their execution coverage cursor.
 
 Commands carry `schema_version: 1` and an `operation_id`. Create requires `title`, `scope`, positive integer `interval_seconds`, `start_at` and `next_at`. Edit requires `schedule_id` and `expected_version`; it may change title, scope, interval or next trigger. Actions `pause` and `resume` affect future admission. Action `abandon_run` is allowed only for a coverage-pending run; it preserves the cursor, clears that claim and pauses its schedule. Commands persist their operation receipt and event with the changed schedule; replay returns the original result and conflicting reuse is rejected.
 

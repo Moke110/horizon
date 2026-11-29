@@ -121,7 +121,7 @@ class DesktopWorker:
             return [{key:row[key] for key in ("id","name","enabled","description")}
                     for row in list_sources(self.home)]
         if module == "schedules":
-            from hostrun.agent_scheduling import list_schedules
+            from automation.agent_scheduling import list_schedules
             return list_schedules(self.service, token=self.service_token)
         if module == "board":
             from hostrun.knowledge_cards import KnowledgeCardService

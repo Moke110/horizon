@@ -1,7 +1,7 @@
 """Process-local execution slots shared by all contained desktop workers."""
 import threading
 from contextlib import contextmanager
-from hostrun.agent_scheduling import get_limits
+from automation.agent_scheduling import get_limits
 _condition=threading.Condition()
 _active={}
 
