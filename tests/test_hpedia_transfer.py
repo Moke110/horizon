@@ -1,5 +1,5 @@
 from hostrun.agent_service import AgentService
-from hostrun.knowledge_cards import KnowledgeCardService
+from library.pedia.knowledge_cards import KnowledgeCardService
 from hostrun.librarian import Librarian
 
 AUTH = {"token": "local"}

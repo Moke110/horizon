@@ -124,7 +124,7 @@ class DesktopWorker:
             from automation.agent_scheduling import list_schedules
             return list_schedules(self.service, token=self.service_token)
         if module == "board":
-            from hostrun.knowledge_cards import KnowledgeCardService
+            from library.pedia.knowledge_cards import KnowledgeCardService
             from hostrun.librarian import Librarian
             token = self.service_token
             return Librarian(KnowledgeCardService(self.home, token=token), token=token).bulletin_links(token=token)
@@ -168,7 +168,7 @@ class DesktopWorker:
 
     def _term_request(self, event):
         from hostrun.agent_service import CommandError
-        from hostrun.knowledge_cards import KnowledgeCardService
+        from library.pedia.knowledge_cards import KnowledgeCardService
         from hostrun.librarian import Librarian
         token = self.service_token
         librarian = Librarian(KnowledgeCardService(self.home, token=token), token=token)

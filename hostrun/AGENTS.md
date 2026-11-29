@@ -25,7 +25,6 @@
 | [diagnostics.py](diagnostics.py) | Local, allowlisted diagnostics. Never copies configuration or conversation files. |
 | [editor_keeper.py](editor_keeper.py) | Evidence-linked Editor proposals and production Keeper request pins. |
 | [editor_reports.py](editor_reports.py) | Editor source context, report persistence and citation reading. |
-| [editor_synthesis.py](editor_synthesis.py) | Question-led Editor context, coverage gaps and confirmed background. |
 | [embedded_agent.py](embedded_agent.py) | Horizon-owned Pi runtime and model configuration (no external agent). |
 | [executor.py](executor.py) | Single-executor lease: one host drives one knowledge base at a time. |
 | [facilities.py](facilities.py) | Create or attach the Feishu facilities horizon needs, by confirmed names. |
@@ -37,7 +36,6 @@
 | [intent_judgement.py](intent_judgement.py) | Intent judgement and the one-time confirmation card (ADR 0009 §4, #83). |
 | [intents.py](intents.py) | Bounded host runs: one intent, one process, then exit. |
 | [kb.py](kb.py) | Knowledge base: create an empty one, or attach an existing one by link. |
-| [knowledge_cards.py](knowledge_cards.py) | Local Knowledge Cards (知识卡片), independent of Feishu. |
 | [knowledge_history.py](knowledge_history.py) | Cross-owner knowledge history, undo preview and non-covering undo. |
 | [knowledge_themes.py](knowledge_themes.py) | Local Themes (命题) with applicability conditions and directional evidence. |
 | [knowledge_workbench.py](knowledge_workbench.py) | Read-only search across the local Knowledge Workbench. |

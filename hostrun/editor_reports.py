@@ -8,7 +8,7 @@ import uuid
 
 from hostrun.agent_service import CommandError
 from library.writer_reference.editor_preferences import record_feedback_candidate
-from hostrun.knowledge_cards import KnowledgeCardService
+from library.pedia.knowledge_cards import KnowledgeCardService
 from hostrun.librarian import Librarian
 from library.archive.library_materials import MaterialsService, citation_anchors
 from hostrun.managed_database import database_connection

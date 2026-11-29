@@ -14,7 +14,7 @@ import pytest
 
 from hostrun.agent_service import CommandError
 from library.pedia.frontier import FrontierService
-from hostrun.knowledge_cards import KnowledgeCardService
+from library.pedia.knowledge_cards import KnowledgeCardService
 from hostrun.knowledge_themes import KnowledgeThemeService
 from hostrun.knowledge_workbench import KnowledgeWorkbenchService
 from hostrun.managed_database import database_connection

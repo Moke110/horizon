@@ -4,7 +4,7 @@ import pytest
 
 from hostrun.agent_service import AgentService, CommandError
 from hostrun.desktop_bridge import librarian_question_command
-from hostrun.knowledge_cards import KnowledgeCardService
+from library.pedia.knowledge_cards import KnowledgeCardService
 from hostrun.knowledge_themes import KnowledgeThemeService
 from hostrun.librarian import Librarian
 from library.archive.library_materials import MaterialsService
@@ -78,7 +78,7 @@ def test_agent_hpedia_question_is_confirmed_in_its_own_conversation(tmp_path):
     import queue
 
     from hostrun.desktop_worker import DesktopWorker
-    from hostrun.knowledge_cards import KnowledgeCardService
+    from library.pedia.knowledge_cards import KnowledgeCardService
     from hostrun.librarian import Librarian
 
     token = "desktop"

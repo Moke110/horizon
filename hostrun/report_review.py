@@ -66,7 +66,7 @@ def record_review(db, envelope, instances, child_id):
     row = db.execute("SELECT data FROM role_task_cache WHERE ref=? AND media_type='text/html'", (draft["cache_ref"],)).fetchone()
     if not row:
         raise CommandError("cache_unavailable", "待审稿件的缓存原文不可用")
-    from hostrun.knowledge_cards import KnowledgeCardService
+    from library.pedia.knowledge_cards import KnowledgeCardService
     validate_feedback(instances[0]["value"], visible_text(row[0]),
                       lambda key: KnowledgeCardService.read_in_transaction(db, key))
     digest = hashlib.sha256(row[0]).hexdigest()
