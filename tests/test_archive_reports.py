@@ -355,3 +355,59 @@ def test_clearing_role_cache_preserves_archive_originals(tmp_path):
     assert unavailable.value.code == "cache_unavailable"
     assert service.open_report(report["report_id"], token=TOKEN)["html"] == HTML
     assert Path(service.view_source(covered, token=TOKEN)["file_path"]).read_bytes() == original
+
+def test_assigned_report_reconciliation_checks_original_quotes_and_keeps_hpedia_read_only(tmp_path):
+    from hostrun.report_reconciliation import Reconciliation
+    service = librarian(tmp_path)
+    covered = document(service)
+    draft = service.stage_report(HTML, token=TOKEN, origin=ORIGIN)
+    service.request_report("create", {"operation_id":"publish","draft_id":draft["draft_id"],"title":"Finding",
+                           "summary":"Overview","covered_docs":[covered]}, token=TOKEN, origin=ORIGIN)
+    report = service.decide("publish","confirm",token=TOKEN,origin=ORIGIN)["results"][0]
+    service.request_frontier("create", {"schema_version":1,"operation_id":"focus","question":"Research progress?"},
+                             token=TOKEN, origin=ORIGIN)
+    frontier = service.decide("focus","confirm",token=TOKEN,origin=ORIGIN)["results"][0]
+    before = service.list_frontiers(token=TOKEN)
+    request = [{"type":"report-reconciliation-request","value":{"report_id":report["report_id"]}}]
+    review = Reconciliation(tmp_path, TOKEN, request)
+    context = review.context({})
+    assert "Confirmed research." in context["text"]
+    assert any(row["id"] == frontier["frontier_id"] for row in context["candidates"])
+    value = {"report_id":report["report_id"],"outcome":"matched","matches":[{
+        "kind":"frontier","id":frontier["frontier_id"],"quote":"Confirmed research.","finding":"Research confirmed."}]}
+    review.validate([{"type":"report-reconciliation","value":value}])
+    review.validate([{"type":"report-reconciliation","value":{**value,"outcome":"no_match","matches":[]}}])
+    with pytest.raises(CommandError):
+        review.validate([{"type":"report-reconciliation","value":{**value,"matches":[{**value["matches"][0],"quote":"Invented"}]}}])
+    assert service.list_frontiers(token=TOKEN) == before
+
+def test_editor_returns_two_article_selections_that_share_one_material(tmp_path):
+    from hostrun.article_work import ArticleSelection
+    from hostrun.task_cache import TaskCache
+    ref = TaskCache(tmp_path).put(b"Material original", "text/plain")["cache_ref"]
+    editor = ArticleSelection(tmp_path, TOKEN, [{"type":"material-list","value":{"ids":[ref]}}])
+    assert editor.context({"action":"read_material","index":0})["text"] == "Material original"
+    item = {"material_ref":ref,"reason":"Direct evidence","summary":"Observed result"}
+    articles = [{"type":"article-selection","value":{"topic":topic,"materials":[item]}} for topic in ("Method","Results")]
+    editor.validate(articles)
+    with pytest.raises(CommandError):
+        editor.validate([{"type":"article-selection","value":{"topic":"Bad","materials":[{**item,"material_ref":"example-else"}]}}])
+
+def test_writer_stages_one_ready_article_and_returns_other_article_gap(tmp_path):
+    from hostrun.article_work import ArticleWriting
+    from hostrun.task_cache import TaskCache
+    cache = TaskCache(tmp_path)
+    ref = cache.put(b"Original data", "text/html")["cache_ref"]
+    material = {"material_ref":ref,"reason":"First-hand evidence","summary":"Original data"}
+    def writer(topic):
+        return ArticleWriting(tmp_path,TOKEN,[{"type":"article-selection","value":{"topic":topic,"materials":[material]}}])
+    ready, waiting = writer("Ready"), writer("Needs evidence")
+    assert ready.context({"action":"read_material","index":0})["text"] == "Original data"
+    stage = ready.context({"action":"stage_draft","html":"<p>Ready report</p>","coveredIndices":[0],"requestId":"stage"})
+    ready.validate(stage["instances"])
+    draft = stage["instances"][0]["value"]
+    assert draft["topic"] == "Ready" and draft["covered_materials"] == [ref]
+    assert cache.read(draft["cache_ref"]) == (b"<p>Ready report</p>","text/html")
+    waiting.validate([{"type":"evidence-gap","value":{"question":"Need replication data"}}])
+    with pytest.raises(CommandError):
+        waiting.validate(stage["instances"])

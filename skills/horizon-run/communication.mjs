@@ -29,3 +29,26 @@ export function delivery(role, instances) {
     }
   };
 }
+
+
+export function assignmentProfile(role, instances) {
+  const declarations = roles[role]?.assignments ?? {};
+  const selected = instances.filter(item => Object.hasOwn(declarations, item.type));
+  if (selected.length > 1) throw Error("Assignment requires exactly one context");
+  return selected.length ? declarations[selected[0].type] : undefined;
+}
+
+export function validateChildDelivery(role, assignment, instances) {
+  delivery("char-main", instances);
+  const profile = assignmentProfile(role, assignment.instances ?? []);
+  const required = new Set([...(assignment.requiredTypes ?? []), ...(profile?.requiredTypes ?? [])]);
+  const present = new Set(instances.map(item => item.type));
+  for (const type of required) if (!present.has(type)) throw Error("Required instance missing");
+  for (const declaration of Object.values(roles)) {
+    for (const context of Object.values(declaration.assignments ?? {})) {
+      for (const type of context.reservedTypes ?? context.requiredTypes) {
+        if (present.has(type) && !(profile?.reservedTypes ?? profile?.requiredTypes ?? []).includes(type)) throw Error("Delivery requires an explicitly assigned context");
+      }
+    }
+  }
+}

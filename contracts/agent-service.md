@@ -103,3 +103,19 @@ Task artifacts use `cache:` references. A role can store content, page through a
 The desktop owner binds `retriever_operation` to the caller's role. Every role may list source IDs, display names, trust and enabled settings. Explorer sets adapter trust and credentials in the Retriever panel. Main may set a trusted source's enabled state. Retriever may probe or search a trusted, registered adapter by ID. Probing from a role leaves the enabled state unchanged.
 
 A search accepts up to five queries. Outcomes retain query order and associate each candidate with its title and URL. A downloaded original includes a temporary `cache_ref`. An unavailable original yields `download_failed`, an empty result yields `not_found`, and a failed adapter yields `search_failed`. Other queries and candidates can still succeed.
+
+### Writing references
+
+The Librarian's `writer_reference(add_example)` operation takes a title and a task `cache_ref`. Registration copies the bytes and media type into durable library storage. Repeating a successful registration with its original operation ID returns the same example, including after cache cleanup. The public reference identifies only this copy.
+
+All business roles can list examples alongside writing preferences and page through an example with `open_example`. Text uses character offsets and binary content uses byte offsets. Report coverage accepts Archive source IDs only.
+
+## Assigned report comparison
+
+A `report-reconciliation-request` binds a Librarian child to one published Archive report. Its context exposes the verified report original and a read-only snapshot of Hpedia questions and frontiers, paged independently. The owner rejects other business calls for that child. Its `report-reconciliation` return must identify the assigned report. Each match contains the candidate kind and ID, a quotation found in the report's visible text and an answer or progress finding. An empty match set carries the explicit outcome `no_match`. Unavailable report originals fail the assignment. Publication and import do not launch a comparison.
+
+## Article selection and drafting
+
+A `material-list` assigned to Editor binds the available source IDs and cache references. Each `article-selection` includes a distinct topic and an ordered list of materials with selection reasons and summaries. The same original may appear in different articles. Writer receives one complete selection and can open its originals, examples, preferences and named published references. PDF originals support indexed page text reads.
+
+The Writer stages HTML in TaskCache with indices identifying the source materials actually used. The resulting `article-draft` contains its topic, cache reference and covered material references in the recorded order. Examples and earlier reports used for style do not enter coverage. The alternate `evidence-gap` return sends a question to the main agent. A writer assignment has no delegation tool. Drafting and material readiness are scoped to the individual article.

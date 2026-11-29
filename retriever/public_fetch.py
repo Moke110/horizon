@@ -40,5 +40,3 @@ def fetch_public(url, headers, *, byte_limit=2*1024*1024, timeout=12):
                 return response.status, dict(response.getheaders()), body
             finally:
                 connection.close()
-
-

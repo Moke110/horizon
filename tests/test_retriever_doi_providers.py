@@ -71,4 +71,3 @@ def test_openalex_records_partial_reference_ids_without_leaking_key(monkeypatch)
     assert (row['doi'], row['reference_count'], row['cited_by_count']) == ('10.1000/abc',3,10)
     assert row['reference_ids'] == ['https://openalex.org/W9']
     assert result['next_cursor'] == 'page2' and 'private-test-key' not in json.dumps(result)
-

@@ -229,4 +229,3 @@ def validate_page(page):
         if total>2*1024*1024:raise CommandError('invalid_provider_response','Candidate page exceeds its byte budget')
     for key,limit in (('receipt',512),('next_cursor',4096),('source_query',16384)):
         if page.get(key) is not None and (not isinstance(page[key],str) or len(page[key].encode('utf-8'))>limit):raise CommandError('invalid_provider_response','Page metadata exceeds its bound')
-

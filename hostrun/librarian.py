@@ -238,6 +238,13 @@ class Librarian:
                               (origin,)).fetchall()
         return [json.loads(row[0]) for row in rows]
 
+    def reconciliation_candidates(self, *, token):
+        from hostrun import hpedia
+        self.library.authorize(token)
+        with self.library.connect() as db:
+            db.execute("BEGIN")
+            return hpedia.list_questions(db), self.library.query_frontiers_in_transaction(db)
+
     def bulletin_links(self, *, token):
         return self.library.bulletin_links(token=token)
 

@@ -794,6 +794,18 @@ The candidate Electron Retriever panel saved a synthetic Brave API key and grant
 
 [Ticket 14-4](https://github.com/Moke110/horizon/issues/300) passed in Windows Electron with an isolated database and a loopback model. The GUI created schedule `aab69786-d5c2-489f-b7a3-7e09cf992136`. Its first session `d79c0f50-bf50-50d4-b6b4-135c9bcd9460` edited the task. Six seconds later, session `5b190090-7f02-54fc-b5e0-7d89bc881bc7` received the updated prompt and paused the schedule. Both turns completed without a chat submission or child-agent start. The renderer displayed the paused state. Service tests checked main-only maintenance, simultaneous sessions up to the configured limit and versioned edits.
 
+## Independent writing references, 2026-11-29
+
+An isolated Windows Electron session used the embedded Pi runtime with a scripted model. Librarian saved a writing example and a length preference. After modifying the Archive original and clearing the task cache, Writer and Reviewer each listed the same example ID and preference and opened the original example text. The renderer finished the task and all three child sessions succeeded. Desktop-owner tests also verified registration replay after cache cleanup and rejected a reference ID used as report coverage.
+
+## Published report reconciliation — 2026-11-29
+
+[Ticket 14-8](https://github.com/Moke110/horizon/issues/304) passed in Windows Electron with an isolated workspace and a loopback model. Publishing two synthetic reports created no Agent task. Desktop task `31592017-0386-4c8d-9061-af6f825ce245` explicitly dispatched both comparisons. Child `ee738bd2-c176-4a55-b82e-7eaa430ab728` returned a question and a frontier, each with its ID, original quotation and finding. Child `900fcd50-7d71-44ca-b423-c38bc2c370e6` returned `no_match` and an empty list for the unrelated report. The renderer completed the parent turn. Reopening the encyclopedia records confirmed their contents and versions matched the pre-run snapshots.
+
+## Per-article drafting — 2026-11-29
+
+[Ticket 14-6](https://github.com/Moke110/horizon/issues/302) passed in Windows Electron with the embedded Pi and an isolated loopback model. Task `14817431-038e-48be-ace6-011472ad23c0` returned two selections with distinct topics, reasons and summaries, sharing one original. The first Writer opened that original, the saved preference, a writing example and a prior published report. The independent Retriever was still awaiting a result when the Writer staged the HTML. Cache reference `cache:b33bb601b6854b429df0a16eaaafc79f` reopened with the expected content and the recorded coverage contained only the selected source. The other Writer returned an evidence gap to the main role. The library still contained only the original reference report.
+
 ## Voyager retirement, 2026-11-29
 
 A previous checkout populated an isolated Windows workspace with an Archive original, an immutable report covering it, a Pedia entry and a private Voyager material. The new Electron application returned the same document, report, coverage and term IDs. It displayed the Retriever without legacy search navigation. A SQLite authorizer observed zero attempts to access any Voyager table during startup, rendering, scheduling and exit. Post-exit inspection found the private material still on disk and the registered original byte-for-byte intact.

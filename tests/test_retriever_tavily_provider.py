@@ -84,4 +84,3 @@ def test_corrupt_negative_reservation_fails_closed(tmp_path):
     with patch.object(TavilyProvider,'_request',return_value=usage()) as request:
         assert TavilyProvider(tmp_path,key='secret').search(query())=={'error_code':'budget_unknown'}
         assert request.call_count==1
-

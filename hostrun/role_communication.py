@@ -45,3 +45,31 @@ def validate_delivery(role, instances, required=()):
         present.add(name)
     if not present.issuperset(required):
         raise ValueError('Required structured delivery missing')
+
+
+def assignment_profile(role, envelope):
+    profiles = contract()["roles"][role].get("assignments", {})
+    selected = [profiles[item["type"]] for item in envelope.get("instances", []) if item["type"] in profiles]
+    if len(selected) > 1:
+        raise ValueError("Assignment requires exactly one context")
+    return selected[0] if selected else {}
+
+
+def validate_child_delivery(role, envelope, instances):
+    profile = assignment_profile(role, envelope)
+    required = set(profile.get("requiredTypes", []))
+    validate_delivery("char-main", instances, required | set(envelope.get("requiredTypes", [])))
+    reserved = {name for declaration in contract()["roles"].values()
+                for context in declaration.get("assignments", {}).values() for name in context.get("reservedTypes", context["requiredTypes"])}
+    permitted = set(profile.get("reservedTypes", required))
+    if any(item["type"] in reserved - permitted for item in instances):
+        raise ValueError("Delivery requires an explicitly assigned context")
+
+
+def bind_context(home, token, role, envelope):
+    from importlib import import_module
+    profile = assignment_profile(role, envelope)
+    if not profile:
+        return None
+    module, name = profile["handler"].rsplit(".", 1)
+    return getattr(import_module(module), name)(home, token, envelope["instances"])

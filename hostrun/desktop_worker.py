@@ -17,9 +17,9 @@ LIBRARY_READS = {
     "tracking_request": {"list", "view"},
     "question_request": {"list", "view"},
     "test_cleanup_request": {"preview"},
-    "writer_reference_request": {"list"},
+    "writer_reference_request": {"list", "open_example"},
 }
-MODULE_TOOL_EVENTS = {"schedule_request", *LIBRARY_READS, "task_cache_request", "workspace_view_request", "retriever_operation_request"}
+MODULE_TOOL_EVENTS = {"assignment_context_request", "assignment_validate_request", "schedule_request", *LIBRARY_READS, "task_cache_request", "workspace_view_request", "retriever_operation_request"}
 
 
 def _agent_environment():
@@ -101,11 +101,16 @@ class DesktopWorker:
         if kind == "writer_reference_request":
             from hostrun.editor_preferences import PreferenceService
             service = PreferenceService(self.home, token=self.service_token)
+            from hostrun.writer_reference import add_example, list_examples, open_example
             if action == "list":
-                return service.list(token=self.service_token, task_id=self.task_id)
+                return {**service.list(token=self.service_token, task_id=self.task_id), "examples":list_examples(self.home)}
             fields = event.get("fields", {})
             if not isinstance(fields, dict):
                 raise CommandError("invalid_preference", "需要写作偏好字段")
+            if action == "open_example":
+                return open_example(self.home, fields.get("reference_id"), fields.get("offset", 0))
+            if action == "add_example":
+                return add_example(self.home, event.get("requestId"), fields)
             return service.change({**fields,"action":action,"operation_id":event.get("requestId")},
                                   token=self.service_token, task_id=self.task_id)
         return self._term_request(event)
@@ -127,9 +132,8 @@ class DesktopWorker:
         raise CommandError("unknown_module", "未知业务模块")
 
     def _cache_request(self, event):
-        import base64
         from hostrun.agent_service import CommandError
-        from hostrun.task_cache import TaskCache
+        from hostrun.task_cache import TaskCache, artifact_page
         cache = TaskCache(self.home)
         action = event.get("action")
         if action == "clear":
@@ -140,26 +144,21 @@ class DesktopWorker:
         if action == "read":
             data, media = cache.read(event.get("cacheRef"))
             offset = event.get("offset", 0)
-            if type(offset) is not int or not 0 <= offset < len(data):
-                raise CommandError("invalid_offset", "缓存读取位置无效")
-            result = {"media_type":media, "byte_length":len(data)}
-            if media.startswith("text/") or media == "application/json":
-                try:
-                    text = data.decode("utf-8")
-                except UnicodeDecodeError as error:
-                    raise CommandError("invalid_encoding", "文本缓存需要有效的 UTF-8 编码") from error
-                if offset >= len(text):
-                    raise CommandError("invalid_offset", "缓存读取位置无效")
-                part = text[offset:offset + 16000]
-                return {**result, "text":part, "next_offset":offset + len(part) if offset + len(part) < len(text) else None}
-            chunk = data[offset:offset + 12000]
-            return {**result, "base64":base64.b64encode(chunk).decode("ascii"),
-                    "next_offset":offset + len(chunk) if offset + len(chunk) < len(data) else None}
+            return artifact_page(data, media, offset)
         raise CommandError("invalid_cache_artifact", "缓存操作或字段无效")
 
-    def _role_result(self, role, event):
+    def _role_result(self, role, event, *, context=None):
         from hostrun.agent_service import CommandError
         try:
+            if context is not None:
+                if event["type"] == "assignment_context_request":
+                    return context.context(event)
+                if event["type"] == "assignment_validate_request":
+                    from hostrun.role_communication import validate_delivery
+                    validate_delivery("char-main", event.get("instances"))
+                    context.validate(event["instances"])
+                    return {"accepted":True}
+                raise CommandError("role_forbidden", "此指派只能读取绑定的上下文并返回结果")
             return self._role_request(role, event)
         except CommandError as error:
             return {"status":"returned", "error_code":error.code, "message":str(error)}
@@ -537,9 +536,12 @@ class DesktopWorker:
             else:
                 task = ('Read editor_context and return the report JSON.'
                         if editor_context is not None else child['input_text'])
+                bound_context = None
                 if child['role'].startswith('char-'):
-                    from hostrun.role_communication import assignment
-                    task = json.dumps(assignment(task), ensure_ascii=False)
+                    from hostrun.role_communication import assignment, bind_context
+                    envelope = assignment(task)
+                    bound_context = bind_context(self.home, self.service_token, child['role'], envelope)
+                    task = json.dumps(envelope, ensure_ascii=False)
                 argv = embedded_agent.argv(self.home, task, kind='agent',
                     code=Path(self.resolved['code']), session_id=child['session_id'])
                 argv.extend(['--child-role', child['role']])
@@ -562,7 +564,7 @@ class DesktopWorker:
                     try: item = json.loads(line)
                     except ValueError: continue
                     if item.get('type') in MODULE_TOOL_EVENTS:
-                        reply = self._role_result(child['role'], item)
+                        reply = self._role_result(child['role'], item, context=bound_context)
                         child_process.stdin.write(json.dumps({'requestId':item['requestId'], 'result':reply}) + '\n')
                         child_process.stdin.flush()
                         continue
@@ -581,6 +583,10 @@ class DesktopWorker:
                 exit_code = child_process.wait()
                 if exit_code or self.cancelled.is_set() or self._children_cancelled.is_set() or not (output.strip() or instances):
                     raise RuntimeError('Child failed or cancelled')
+                if bound_context is not None:
+                    from hostrun.role_communication import validate_delivery
+                    validate_delivery("char-main", instances)
+                    bound_context.validate(instances)
                 if editor_context is not None:
                     if not saw_editor_context:
                         raise RuntimeError('Editor did not read the bound material')
