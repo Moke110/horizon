@@ -49,8 +49,9 @@ export function TermLists({aliases, sources, relations, materials, terms, materi
       <Button type="button" aria-label="编辑来源" onClick={()=>openSource(0)}>来源（{sources.length}）</Button>
       <Button type="button" aria-label="编辑关联术语" onClick={()=>openRelation(0)}>关联术语（{relations.length}）</Button>
     </div>
-    {alias && <MainPanelDialog title="编辑别名" onCancel={()=>setAlias(null)} onSave={saveAlias}>
+    {alias && <MainPanelDialog title="编辑别名" onCancel={()=>setAlias(null)} onSave={saveAlias} onOutsideClick={saveAlias}>
       {itemPicker(aliases,alias.index,index=>setAlias({index,value:aliases[index]||''}))}
+      {alias.index<aliases.length && <Button type="button" aria-label="删除别名" onClick={()=>{onAliases(replace(aliases,alias.index,null));setAlias(null);}}>删除别名</Button>}
       <label>别名<TextInput aria-label="编辑别名" value={alias.value} onChange={event=>setAlias({...alias,value:event.target.value})}
         onKeyDown={event=>{if(event.key==='Enter' && !event.nativeEvent.isComposing){event.preventDefault();saveAlias();}}}/></label>
     </MainPanelDialog>}
@@ -63,6 +64,7 @@ export function TermLists({aliases, sources, relations, materials, terms, materi
       onSources(replace(sources, dialog.index, material_id ? dialog.value : null));
       setDialog(null);
     }}>
+      {dialog.index<sources.length && <Button type="button" aria-label="删除来源" onClick={()=>{onSources(replace(sources,dialog.index,null));setDialog(null);}}>删除来源</Button>}
       {itemPicker(sources.map(source=>[materialName(source.material_id),source.locator].filter(Boolean).join(' · ')),dialog.index,openSource,sources.length<16)}
       <label>已保存的资料<FixedSelect aria-label="已保存的资料" value={dialog.value.material_id} onChange={event => {
         setDialog({...dialog, value: {...dialog.value, material_id: event.target.value}});
@@ -81,6 +83,7 @@ export function TermLists({aliases, sources, relations, materials, terms, materi
       onRelations(replace(relations, dialog.index, dialog.value || null));
       setDialog(null);
     }}>
+      {dialog.index<relations.length && <Button type="button" aria-label="删除关联术语" onClick={()=>{onRelations(replace(relations,dialog.index,null));setDialog(null);}}>删除关联术语</Button>}
       {itemPicker(relations.map(termName),dialog.index,openRelation)}
       <label>关联术语<FixedSelect aria-label="关联术语" value={dialog.value} onChange={event => setDialog({...dialog, value: event.target.value})}>
         <option value="">选择术语</option>

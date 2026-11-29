@@ -730,7 +730,10 @@ def serve(resolved):
                         emit('material_package', package)
                         if action == 'materials_archive':
                             emit('material_archive_list', materials.list_summaries(archived=True, token=token))
-                    elif action == 'schedule_command': service.schedule_command(cmd['command'],token=token)
+                    elif action == 'schedule_command':
+                        schedule_request = cmd['command']
+                        service.schedule_command(schedule_request,token=token)
+                        emit('schedule_saved', {'operation_id': schedule_request['operation_id']})
                     elif action == 'schedule_limits': agent_scheduling.set_limits(service,main=cmd['main'],children=cmd['children'],token=token)
                     elif action == 'ready':
                         ui_ready.set()
@@ -798,6 +801,8 @@ def serve(resolved):
                     emit('command_error', error)
                     emit('notice', str(exc))
                 except Exception as exc:
+                    if cmd.get('action') == 'schedule_command':
+                        emit('command_error', {'operation_id': cmd.get('operation_id'), 'message': str(exc)})
                     emit('notice', str(exc))
     state()
     threading.Thread(target=commands, daemon=True).start()

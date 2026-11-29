@@ -2,7 +2,7 @@ import {Button} from './gui/elements/Button';
 import {ModuleHeading} from './ModuleHeading';
 import {Collapsible} from './gui/elements/Collapsible';
 import {TextInput} from './gui/elements/FormElements';
-import React, {useRef,useState} from 'react';
+import React, {useEffect,useRef,useState} from 'react';
 
 export type Schedule = {
   schedule_id: string; version: number; title: string; scope: string; scope_kind?: string;
@@ -27,15 +27,26 @@ export function SchedulePanel({schedules, limits, onCommand}: {
   const [main, setMain] = useState(limits.main);
   const [children, setChildren] = useState(limits.children);
 
-  const command = (value:object) => onCommand({action:'schedule_command', command:{
-    schema_version:1, operation_id:crypto.randomUUID(), ...value,
+  const pending = useRef<string|null>(null);
+  const [saving,setSaving] = useState(false);
+  const command = (value:object, operationId=crypto.randomUUID()) => onCommand({action:'schedule_command',operation_id:operationId,command:{
+    schema_version:1, operation_id:operationId, ...value,
   }});
+  useEffect(()=>window.horizon.subscribe(event=>{
+    if(!pending.current || event.data?.operation_id!==pending.current)return;
+    if(event.kind!=='schedule_saved' && event.kind!=='command_error')return;
+    pending.current=null;
+    setSaving(false);
+    if(event.kind==='schedule_saved')closeForm();
+  }),[]);
   const launcher=useRef<HTMLButtonElement|null>(null);
   function closeForm() {
+    if(pending.current)return;
     setFormOpen(false);
     launcher.current?.focus();
   }
   function edit(schedule:Schedule | null, button:HTMLButtonElement) {
+    if(pending.current)return;
     launcher.current=button;
     setFormOpen(true);
     setEditing(schedule);
@@ -61,16 +72,19 @@ export function SchedulePanel({schedules, limits, onCommand}: {
     </section>)}
     {formOpen && <form key={editing?.schedule_id??"create"} aria-label="计划配置" onKeyDown={e=>{if(e.key==="Escape"){e.preventDefault();closeForm();}}} onSubmit={event => {
       event.preventDefault();
+      if(pending.current)return;
+      const operationId=crypto.randomUUID();
+      pending.current=operationId;
+      setSaving(true);
       command({...editing ? {schedule_id:editing.schedule_id, expected_version:editing.version} : {scope_kind:'main_task'},
-        title, scope, interval_seconds:Math.round(minutes * 60), next_at:Math.floor(new Date(nextAt).getTime()/1000)});
-      closeForm();
+        title, scope, interval_seconds:Math.round(minutes * 60), next_at:Math.floor(new Date(nextAt).getTime()/1000)},operationId);
     }}>
-      <label>计划名称<TextInput autoFocus required maxLength={200} value={title} onChange={e=>setTitle(e.target.value)}/></label>
+      <fieldset disabled={saving}><label>计划名称<TextInput autoFocus required maxLength={200} value={title} onChange={e=>setTitle(e.target.value)}/></label>
       <label>主代理任务<TextInput required maxLength={16000} value={scope} onChange={e=>setScope(e.target.value)}/></label>
       <label>下次执行（本地时间）<TextInput type="datetime-local" required step={1} value={nextAt} onChange={e=>setNextAt(e.target.value)}/></label>
       <label>执行间隔（分钟）<TextInput type="number" required min={1/60} step="any" value={minutes} onChange={e=>setMinutes(Number(e.target.value))}/></label>
       <Button type="submit">{editing?'保存修改':'创建计划'}</Button>
-      <Button type="button" onClick={closeForm}>取消修改</Button>
+      <Button type="button" onClick={closeForm}>取消修改</Button></fieldset>
     </form>}
     <Collapsible title="执行上限">
     <form onSubmit={e=>{e.preventDefault();onCommand({action:'schedule_limits',main,children});}}>
