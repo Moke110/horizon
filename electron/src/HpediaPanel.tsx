@@ -1,3 +1,4 @@
+import './encyclopedia.css';
 import {CopyEntryId,matchesEntryId} from './HpediaIdentity';
 import {ResultCard,ResultCards} from './ResultCards';
 import {HpediaTransfer} from './HpediaTransfer';
@@ -261,11 +262,10 @@ export function HpediaPanel({questions,terms,deleted={},detailHost,openDetail,cl
   if(boardLink)return detailHost?createPortal(<>{deleted[deletedLookup]?<p role="status">{deletedLookup} · 条目已删除</p>:detail}{error&&<p role="alert">{error}</p>}</>,detailHost):null;
   return <section className="hpedia-panel" aria-label="百科">
     <ModuleHeading icon={<HpediaIcon/>} title="百科">
-      <Button variant="primary" type="button" disabled={waiting} popoverTarget="hpedia-create">创建</Button>
-      <div id="hpedia-create" popover="auto" role="group" aria-label="创建条目">
-        <Button value="term" popoverTarget="hpedia-create" popoverTargetAction="hide" onClick={()=>editTerm(null)}>术语</Button>
-        <Button value="question" popoverTarget="hpedia-create" popoverTargetAction="hide" onClick={()=>start(null)}>问题</Button>
-        <Button value="frontier" popoverTarget="hpedia-create" popoverTargetAction="hide" onClick={()=>setFrontierCreate(value=>value+1)}>前沿</Button>
+      <div id="hpedia-create" role="group" aria-label="创建条目">
+        <Button value="term" disabled={waiting} onClick={()=>editTerm(null)}>新增术语</Button>
+        <Button value="question" disabled={waiting} onClick={()=>start(null)}>新增问题</Button>
+        <Button value="frontier" disabled={waiting} onClick={()=>setFrontierCreate(value=>value+1)}>新增前沿</Button>
       </div>
     </ModuleHeading>
     <HpediaTransfer/>
@@ -281,7 +281,7 @@ export function HpediaPanel({questions,terms,deleted={},detailHost,openDetail,cl
       onOpen={()=>editTerm(term)}/>)}</ResultCards>:<ResultCards label="百科问题结果">{visibleQuestions.map(row=><ResultCard key={row.question_id}
       entry={stateFields(entryState(row))} title={<>{termLinkLabels(row.prompt,terms,deleted)} <TestTag tags={row.tags}/></>}
       summary={termLinkLabels(row.answer,terms,deleted)} selected={!!detailHost && row.question_id===question?.question_id}
-      onOpen={()=>show(row.question_id)}/>)}</ResultCards>}
+      action={<Button aria-label={'编辑问题 '+row.prompt} disabled={waiting} onClick={()=>start(row)}>编辑问题</Button>} onOpen={()=>show(row.question_id)}/>)}</ResultCards>}
     {detailHost&&createPortal(<>{detail}{error&&<p role="alert">{error}</p>}</>,detailHost)}
   </section>;
 }

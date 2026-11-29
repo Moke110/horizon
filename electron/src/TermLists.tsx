@@ -1,6 +1,7 @@
+import {Button} from './gui/elements/Button';
 import {FixedSelect} from './gui/elements/ChoiceElements';
 import React, {useState} from 'react';
-import {MainPanelDialog, MultilineInput, TextInput, VariableList} from './gui/elements/FormElements';
+import {MainPanelDialog, MultilineInput, TextInput} from './gui/elements/FormElements';
 
 export type SourceInput = {material_id: string; locator: string; excerpt: string};
 type SourceEdit = {kind: 'source'; index: number; value: SourceInput};
@@ -37,27 +38,22 @@ export function TermLists({aliases, sources, relations, materials, terms, materi
     setDialog({kind: 'source', index, value: sources[index] ?? {material_id: '', locator: '', excerpt: ''}});
   };
   const openRelation = (index: number) => setDialog({kind: 'relation', index, value: relations[index] ?? ''});
+  const itemPicker = (items:string[], index:number, open:(index:number)=>void, allowNew=true) =>
+    <label>编辑项目<FixedSelect aria-label="编辑项目" value={index} onChange={event=>open(Number(event.target.value))}>
+      {items.map((item,i)=><option key={i} value={i}>{item}</option>)}
+      {allowNew && <option value={items.length}>新增项</option>}
+    </FixedSelect></label>;
   return <>
-    <VariableList label="别名" items={aliases} onAdd={() => setAlias({index: aliases.length, value: ''})}
-      onEdit={index => setAlias({index, value: aliases[index]})}
-      onDelete={index => onAliases(replace(aliases, index, null))} editing={alias?.index} adding={alias?.index === aliases.length} onOutside={alias ? saveAlias : undefined}
-      editor={alias && <TextInput autoFocus aria-label="编辑别名" value={alias.value}
-        onChange={event => setAlias({...alias, value: event.target.value})}
-        onKeyDown={event => {
-          if (event.nativeEvent.isComposing) return;
-          if (event.key === 'Enter' || event.key === 'Escape') {
-            event.preventDefault();
-            event.stopPropagation();
-            if (event.key === 'Enter') saveAlias();
-            else setAlias(null);
-          }
-        }}/>}
-    />
-    <VariableList label="来源" items={sources.map(source => [materialName(source.material_id), source.locator, source.excerpt].filter(Boolean).join(' · '))}
-      onAdd={() => openSource(sources.length)} addDisabled={sources.length >= 16} onEdit={openSource}
-      onDelete={index => onSources(replace(sources, index, null))}/>
-    <VariableList label="关联术语" items={relations.map(termName)} onAdd={() => openRelation(relations.length)} onEdit={openRelation}
-      onDelete={index => onRelations(replace(relations, index, null))}/>
+    <div className="term-list-actions">
+      <Button type="button" aria-label="编辑别名" onClick={()=>setAlias({index:0,value:aliases[0]||''})}>别名（{aliases.length}）</Button>
+      <Button type="button" aria-label="编辑来源" onClick={()=>openSource(0)}>来源（{sources.length}）</Button>
+      <Button type="button" aria-label="编辑关联术语" onClick={()=>openRelation(0)}>关联术语（{relations.length}）</Button>
+    </div>
+    {alias && <MainPanelDialog title="编辑别名" onCancel={()=>setAlias(null)} onSave={saveAlias}>
+      {itemPicker(aliases,alias.index,index=>setAlias({index,value:aliases[index]||''}))}
+      <label>别名<TextInput aria-label="编辑别名" value={alias.value} onChange={event=>setAlias({...alias,value:event.target.value})}
+        onKeyDown={event=>{if(event.key==='Enter' && !event.nativeEvent.isComposing){event.preventDefault();saveAlias();}}}/></label>
+    </MainPanelDialog>}
     {dialog?.kind === 'source' && <MainPanelDialog title="编辑来源" onCancel={() => setDialog(null)} onSave={() => {
       const {material_id, locator, excerpt} = dialog.value;
       if (!material_id && (locator.trim() || excerpt.trim())) {
@@ -67,7 +63,8 @@ export function TermLists({aliases, sources, relations, materials, terms, materi
       onSources(replace(sources, dialog.index, material_id ? dialog.value : null));
       setDialog(null);
     }}>
-      <label>已保存的资料<FixedSelect value={dialog.value.material_id} onChange={event => {
+      {itemPicker(sources.map(source=>[materialName(source.material_id),source.locator].filter(Boolean).join(' · ')),dialog.index,openSource,sources.length<16)}
+      <label>已保存的资料<FixedSelect aria-label="已保存的资料" value={dialog.value.material_id} onChange={event => {
         setDialog({...dialog, value: {...dialog.value, material_id: event.target.value}});
         setError('');
       }}>
@@ -84,7 +81,8 @@ export function TermLists({aliases, sources, relations, materials, terms, materi
       onRelations(replace(relations, dialog.index, dialog.value || null));
       setDialog(null);
     }}>
-      <label>关联术语<FixedSelect value={dialog.value} onChange={event => setDialog({...dialog, value: event.target.value})}>
+      {itemPicker(relations.map(termName),dialog.index,openRelation)}
+      <label>关联术语<FixedSelect aria-label="关联术语" value={dialog.value} onChange={event => setDialog({...dialog, value: event.target.value})}>
         <option value="">选择术语</option>
         {dialog.value && !terms.some(term => term.card_id === dialog.value)
           && <option value={dialog.value}>{termName(dialog.value)}</option>}

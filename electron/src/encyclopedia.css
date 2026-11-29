@@ -1,0 +1,33 @@
+#hpedia-create,.term-list-actions {display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.shell .workzone:is([data-workspace="hpedia"],[data-workspace="bulletin"]) {
+  & :is(.workspace-detail,.gui-dialog,.term-options,.child-result) {
+    background:var(--surface-1);color:var(--text-1);border-color:var(--border-visible);
+  }
+  & :is(.dictionary-heading,.dictionary-search,.frontier-tracking,.frontier-detail article,fieldset,.detail-toolbar) {
+    color:var(--text-1);border-color:var(--border-visible);
+  }
+  & :is(.workbench-result-title,h1,h2,h3,legend,.term-field) {color:var(--text-2)}
+  & :is(.module-card-summary,.entry-states,.term-options span,label,small,output) {color:var(--text-1)}
+  & :is(button,.gui-file-picker label) {
+    background:var(--action-rest);color:var(--text-2);border-color:var(--border-visible);
+  }
+  & :is(button,.gui-file-picker label):is(:hover,:active,[aria-current=true],[aria-pressed=true]) {
+    background:var(--action-active);
+  }
+  & :is(input:not([type=checkbox]),textarea,select,.term-field) {
+    background:var(--field-rest);color:var(--text-2);border-color:var(--border-visible);
+  }
+  & :is(input:not([type=checkbox]),textarea,select,.term-field):is(:hover,:focus-visible) {
+    background:var(--field-active);
+  }
+  & :is(input,textarea)::placeholder {color:var(--text-1);opacity:1}
+  & select::picker(select), & select option {background:var(--action-rest);color:var(--text-2);border-color:var(--border-visible)}
+  & select option:is(:checked,:hover,:focus-visible) {background:var(--action-active);color:var(--text-2)}
+  & .module-card-list button[data-result] {height:auto;white-space:normal;overflow-wrap:anywhere}
+  & .entry-states:empty {display:none}
+}
+
+.shell .workzone:is([data-workspace="hpedia"],[data-workspace="bulletin"]) .module-card-summary {
+  display:block;overflow:visible;-webkit-line-clamp:unset;
+}
+.term-list-actions {margin-block:8px}

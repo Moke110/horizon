@@ -261,14 +261,14 @@ select{font:inherit;background:#202024;color:#eee;border:1px solid #44444d;borde
 
 .hpedia-panel { overflow: auto; padding: 24px 30px; }
 .hpedia-panel ul { list-style: none; padding: 0; }
-.hpedia-panel li + li { border-top: 1px solid #44444b; }
+.hpedia-panel li + li { border-top: 1px solid var(--border-visible); }
 .hpedia-panel li button { text-align: left; overflow-wrap: anywhere; }
 .hpedia-form { display: grid; gap: 12px; }
 .hpedia-form textarea { display: block; width: 100%; margin-top: 5px; }
 .hpedia-reference-picker { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .hpedia-reference-picker select { margin-left: 6px; max-width: 100%; }
 .hpedia-text { white-space: pre-wrap; overflow-wrap: anywhere; }
-.hpedia-term-link { color: #9db9ff; text-decoration: underline; padding: 0 2px; }
+.hpedia-term-link { color: var(--text-2); text-decoration: underline; padding: 0 2px; }
 .archive-sources { padding: 20px 30px; border-bottom: 1px solid #343437; }
 .archive-sources ul { list-style: none; padding: 0; }
 .archive-sources li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; }
@@ -280,13 +280,13 @@ select{font:inherit;background:#202024;color:#eee;border:1px solid #44444d;borde
 .bulletin-icon::after { content: ""; position: absolute; width: 12px; height: 2px; top: 6px; right: -1px; background: currentColor; transform: rotate(-45deg); }
 .bulletin-panel { padding: 24px 30px; overflow: auto; }
 .bulletin-panel ul { list-style: none; padding: 0; }
-.bulletin-panel li + li { border-top: 1px solid #44444b; }
+.bulletin-panel li + li { border-top: 1px solid var(--border-visible); }
 .bulletin-panel button { text-align: left; overflow-wrap: anywhere; }
-.bulletin-panel small { color: #a3a5ae; margin-left: 8px; }
+.bulletin-panel small { color: var(--text-1); margin-left: 8px; }
 
-.frontier-tracking { border-top: 1px solid #343437; margin-top: 18px; }
+.frontier-tracking { border-top: 1px solid var(--border-visible); margin-top: 18px; }
 .frontier-detail section { margin-top: 18px; }
-.frontier-detail article { border-bottom: 1px solid #343437; padding-block: 8px; }
+.frontier-detail article { border-bottom: 1px solid var(--border-visible); padding-block: 8px; }
 .frontier-detail textarea { display: block; width: 100%; }
 .frontier-detail input[type="checkbox"] { width: auto; }
 .frontier-detail fieldset label { display: block; }
@@ -478,9 +478,9 @@ label.gui-checkbox {
   align-items: stretch;
   gap: 2px;
   padding: 9px clamp(4px,1.4cqi,12px) !important;
-  background: #24252a;
+  background: var(--action-rest);
 }
-.dictionary-workbench .workbench-results button:is(:hover,.selected) { background: #30384b; }
+.dictionary-workbench .workbench-results button:is(:hover,.selected) { background: var(--action-active); }
 .dictionary-workbench .workbench-result-meta { margin-top: 3px; gap: 3px; overflow: hidden; }
 
 .dictionary-detail .workbench-detail-head { height: auto; min-height: 0; align-items: center; margin: 0 0 12px; padding: 4px 0; top: 0; }
@@ -575,7 +575,7 @@ button[popovertarget]::after { margin-inline-start: 8px; }
 .section button[aria-label="搜索会话"] { width: 36px; padding: 0; display: inline-grid; place-items: center; }
 .session-search { margin-block-end: 8px; }
 
-.dictionary-card-alias { display: block; color: #b1b4be; font-size: 12px; line-height: 1.5; overflow-wrap: anywhere; }
+.dictionary-card-alias { display: block; color: var(--text-1); font-size: 12px; line-height: 1.5; overflow-wrap: anywhere; }
 
 .dictionary-workbench .workbench-results {
   column-gap: 8px;
@@ -587,7 +587,7 @@ button[popovertarget]::after { margin-inline-start: 8px; }
 }
 .dictionary-workbench .workbench-results > li { position: absolute; min-width: 0; margin: 0; }
 
-.dictionary-heading { display: flex; align-items: center; justify-content: space-between; flex: none; height: auto; padding: 10px 18px; gap: 8px; border-bottom: 1px solid #303035; }
+.dictionary-heading { display: flex; align-items: center; justify-content: space-between; flex: none; height: auto; padding: 10px 18px; gap: 8px; border-bottom: 1px solid var(--border-visible); }
 .dictionary-heading h1 { display: flex; align-items: center; gap: 8px; font-size: 18px; font-weight: 600; line-height: 24px; margin: 0; }
 .dictionary-heading h1 span { display: inline-flex; color: inherit; }
 
@@ -609,9 +609,9 @@ button[popovertarget]::after { margin-inline-start: 8px; }
 @container (min-width: 800px) { .module-card-container .module-card-list, .dictionary-workbench .workbench-results { --term-columns: 5; } }
 @container (min-width: 1000px) { .module-card-container .module-card-list, .dictionary-workbench .workbench-results { --term-columns: 6; } }
 .module-card-container .module-card-list > li { position: absolute; border: 0; margin: 0; min-width: 0; }
-.module-card-list button[data-result] { display: grid; gap: 5px; width: 100%; height: auto !important; max-height: none !important; text-align: left; padding: 9px 10px !important; border: 1px solid #727b90; background: #24252a; overflow-wrap: anywhere; }
-.module-card-list button[data-result]:is(:hover,[aria-current=true]) { background: #30384b; border-color: #91a7d2; }
-.module-card-summary { font-size: 12px; line-height: 1.5; color: #b1b4be; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
+.module-card-list button[data-result] { display: grid; gap: 5px; width: 100%; height: auto !important; max-height: none !important; text-align: left; padding: 9px 10px !important; border: 1px solid var(--border-visible); background: var(--action-rest); overflow-wrap: anywhere; }
+.module-card-list button[data-result]:is(:hover,[aria-current=true]) { background: var(--action-active); border-color: var(--border-visible); }
+.module-card-summary { font-size: 12px; line-height: 1.5; color: var(--text-1); display:block;overflow:visible; }
 .module-card-list .workbench-result-meta { margin-top: 0; }
 .frontier-tracking .module-card-container { margin-inline: 0; }
 
@@ -623,21 +623,12 @@ button[popovertarget]::after { margin-inline-start: 8px; }
   align-items: center;
 }
 
-#hpedia-create {
-  position-area: bottom span-left;
-  justify-self: end;
-  margin: 4px 0 0;
-  padding: 4px;
-  color: inherit;
-  background: #252529;
-  border: 1px solid #44444d;
-  border-radius: 6px;
-}
-#hpedia-create:popover-open { display: grid; }
 .module-card-list .entry-heading { display: flex; justify-content: space-between; align-items: baseline; gap: 6px; }
-.entry-validity { flex: 0 0 8px; height: 8px; border-radius: 50%; background: #62c387; }
-.entry-validity[data-validity="questionable"] { background: #e8be4c; }
-.module-card-container .module-card-list button[data-result][data-tracked="true"] { border-color: #e8be4c; }
+.entry-states,.entry-tracking {display:inline-flex;align-items:center;gap:6px;color:var(--text-1)}
+.entry-tracking svg {color:var(--theme)}
+.module-card-container .module-card-list button[data-result] {background:var(--action-rest);border-color:var(--border-visible);color:var(--text-2)}
+.module-card-container .module-card-list button[data-result]:is(:hover,[aria-current=true]) {background:var(--action-active)}
+.module-card-container .module-card-summary {color:var(--text-1)}
 :root {
   color-scheme: light dark;
   --hover:var(--action-active);

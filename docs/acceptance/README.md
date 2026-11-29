@@ -862,3 +862,9 @@ On Windows, the installed Horizon Electron runtime ran the worktree's built app 
 The Explorer confirmed the cold-start first frame and caption symbols and the live Windows appearance change in system and fixed modes.
 
 After the palette revision, a Windows Electron regression first reproduced the incorrect dark canvas and the history/composer fill mismatch. The passing run verified the revised canvas, two distinct control fills, suggestion and placeholder text in both themes using computed colors on the visible controls. The window, navigation and PDF checks also passed.
+
+## Encyclopedia and bulletin disclosure — 2026-11-29 (#320)
+
+The Windows Electron smoke exercised an isolated fixture profile in explicit light and dark modes and at 920 × 760. The encyclopedia list shows text validity for questions and terms; tracked entries additionally show a bookmark and tracking text. Frontiers omit validity. The run checked filtering, keyboard focus, linked articles, all three bulletin detail paths, and actual search, draft-field and option colors in both themes.
+
+From navigation (1), the encyclopedia list (2) opens a term draft (3). Source, alias or related-term actions open their editors directly (4). Existing/new selection, fields and save/cancel share that editor. The smoke exercised missing material, empty deletion, alias Enter/Esc, draft retention and confirmation from the detail. Creation buttons share the list level. Question editing has a direct list action; frontier progress fields share the frontier detail. Import/export and import confirmation were exercised through the Windows renderer and file transport with fixture data and an isolated save destination. The smoke uses a fixture Librarian response for confirmations.
