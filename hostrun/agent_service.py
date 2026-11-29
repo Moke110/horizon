@@ -259,7 +259,7 @@ class AgentService:
                 raise CommandError('invalid_command', 'Child input must be bounded text')
             if command['role'] in self._business_children():
                 envelope = role_communication.assignment(text)
-                role_communication.validate_delivery(command['role'], envelope.get('instances', []))
+                role_communication.validate_assignment(command['role'], envelope)
         request = json.dumps({'action':'attempt_child' if attempting else 'finish_child' if finishing else 'start_child','command':command},sort_keys=True)
         with self._connect() as db:
             db.execute('BEGIN IMMEDIATE')

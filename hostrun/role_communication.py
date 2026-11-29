@@ -55,6 +55,15 @@ def assignment_profile(role, envelope):
     return selected[0] if selected else {}
 
 
+def validate_assignment(role, envelope):
+    validate_delivery(role, envelope.get("instances", []))
+    alternatives = assignment_profile(role, envelope).get("alternativeTypes")
+    required = set(envelope.get("requiredTypes", []))
+    if alternatives and (len(required) > 1 or not required.issubset(alternatives)):
+        raise ValueError("Choose one of " + " or ".join(alternatives)
+                         + ", or omit requiredTypes to let the child decide.")
+
+
 def validate_child_delivery(role, envelope, instances):
     profile = assignment_profile(role, envelope)
     required = set(profile.get("requiredTypes", []))

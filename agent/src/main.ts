@@ -283,7 +283,7 @@ Use read_file and write_file for task JSON and artifacts. Do not claim delivery 
       const outbound = resolveInstances(p.instances ?? []);
       if (businessRole) communication.delivery(p.role, outbound);
       if (p.requiredTypes?.some(type => !communication.roles["char-main"].accept.includes(type))) throw Error("Invalid required type");
-      const declared = businessRole ? communication.assignmentProfile(p.role, outbound) : undefined;
+      const declared = businessRole ? communication.validateAssignment(p.role, outbound, p.requiredTypes ?? []) : undefined;
       const requiredTypes = [...new Set([...(p.requiredTypes ?? []), ...(declared?.requiredTypes ?? [])])];
       const assignmentInput = businessRole ? JSON.stringify({prompt:p.input, instances:outbound, requiredTypes}) : p.input;
       if (assignmentInput.length > 16000) throw Error("Assignment exceeds bounded context");

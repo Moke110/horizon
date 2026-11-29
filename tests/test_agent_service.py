@@ -337,3 +337,18 @@ def test_unsolicited_reconciliation_cannot_be_committed_as_a_librarian_delivery(
     with pytest.raises(ValueError, match='assigned'):
         service.finish_child({'schema_version':1,'operation_id':'f','expected_version':1,'child_id':child['child_id'],
             'status':'succeeded','result':'No match','instances':[{'type':'report-reconciliation','value':data}]}, token='s')
+
+def test_mutually_exclusive_writer_outcomes_are_rejected_before_child_creation(tmp_path):
+    import json
+    service = AgentService(tmp_path, token='s')
+    parent = service.create_task({'schema_version':1,'operation_id':'p','title':'parent'}, token='s')
+    item = {'type':'article-selection', 'value':{'topic':'One','materials':[]}}
+    envelope = {'prompt':'Write', 'instances':[item], 'requiredTypes':['article-draft','evidence-gap']}
+    cmd = {'schema_version':1,'operation_id':'child','task_id':parent['task_id'],
+           'input_version':1,'role':'char-writer','input_text':json.dumps(envelope)}
+    with pytest.raises(ValueError, match="article-draft or evidence-gap"):
+        service.start_child(cmd,token='s')
+    assert service.list_children(parent['task_id'], token='s') == []
+    for index, required in enumerate([[], ['article-draft'], ['evidence-gap']]):
+        envelope['requiredTypes'] = required
+        service.start_child({**cmd,'operation_id':str(index),'input_text':json.dumps(envelope)},token='s')
