@@ -244,9 +244,9 @@ export function KnowledgeWorkbench({
       ?{kind:'create',nonce:active.nonce}
       :{kind:'open',nonce:active.nonce,id:active.id||'',version:active.version??1};
   };
-  const openResult=(row:SearchResult)=>{
+  const openResult=(row:SearchResult,withHistory=false)=>{
     termDetail?.open();
-    setHistoryOpen(false);
+    setHistoryOpen(withHistory);
     setActive({type:row.kind,mode:'open',id:row.id,version:row.version,nonce:crypto.randomUUID()});
   };
   useEffect(()=>{
@@ -377,6 +377,7 @@ export function KnowledgeWorkbench({
                 {row.source_pending&&<span>来源待补充</span>}
               </span>
             </Button>
+            <Button type="button" aria-label={row.title+"的版本历史"} onClick={()=>openResult(row,true)}>版本历史</Button>
           </li>)}
         </ul>}
       {!loadingBlocking&&!searchError&&pageCount>1&&<nav className="workbench-paging" aria-label="搜索结果分页">

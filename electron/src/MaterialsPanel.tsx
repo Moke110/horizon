@@ -1,8 +1,8 @@
 import {ModuleHeading} from './ModuleHeading';
 import {Button} from './gui/elements/Button';
 import {TextInput, MultilineInput} from './gui/elements/FormElements';
-import {Collapsible} from './gui/elements/Collapsible';
-import {Checkbox, FilePicker, NativeFilePicker} from './gui/elements/ChoiceElements';
+
+import {Checkbox, FilePicker, FixedSelect, NativeFilePicker} from './gui/elements/ChoiceElements';
 import {createPortal} from 'react-dom';
 import {PdfReader,type PdfInfo} from './PdfReader';
 import React,{useState} from 'react';
@@ -22,6 +22,7 @@ export function MaterialsPanel({jobs,materials,selectedPackage,taskId,onCommand,
  const [url,setUrl]=useState(''),[dynamic,setDynamic]=useState(false);
  const [title,setTitle]=useState(''),[label,setLabel]=useState('用户粘贴'),[text,setText]=useState('');
  const [archived,setArchived]=useState<MaterialSummary[]>([]);
+ const [listScope,setListScope]=useState("active");
  const [impact,setImpact]=useState<DeletionImpact|null>(null);
  React.useEffect(()=>{
   const unsubscribe=window.horizon.subscribe(e=>{
@@ -55,9 +56,10 @@ export function MaterialsPanel({jobs,materials,selectedPackage,taskId,onCommand,
   <label>原文<MultilineInput required aria-label="资料原文" value={text} onChange={e=>setText(e.target.value)}/></label>
   <Button type="submit">离线登记资料</Button>
  </form>
- <section aria-label="资料列表"><h3>已登记资料</h3>{!materials.length&&<p>尚无资料。</p>}{materials.map(m=><Button key={m.material_id} onClick={()=>onCommand({action:'materials_open',material_id:m.material_id,task_id:taskId})}>{m.title} · {m.source.label}</Button>)}</section>
- <Collapsible title="已归档资料">{!archived.length&&<p>尚无归档资料。</p>}{archived.map(m=><Button key={m.material_id} onClick={()=>onCommand({action:'materials_open',material_id:m.material_id,task_id:taskId})}>{m.title} · {m.source.label}</Button>)}
- <Button onClick={()=>onCommand({action:'materials_collect_orphans'})}>回收无引用快照</Button></Collapsible>
+ <label>资料范围<FixedSelect value={listScope} onChange={event=>setListScope(event.target.value)}><option value="active">已登记资料</option><option value="archived">已归档资料</option></FixedSelect></label>
+ {listScope==="active"?<section aria-label="资料列表"><h3>已登记资料</h3>{!materials.length&&<p>尚无资料。</p>}{materials.map(m=><Button key={m.material_id} onClick={()=>onCommand({action:'materials_open',material_id:m.material_id,task_id:taskId})}>{m.title} · {m.source.label}</Button>)}</section>
+ :<section aria-label="已归档资料"><h3>已归档资料</h3>{!archived.length&&<p>尚无归档资料。</p>}{archived.map(m=><Button key={m.material_id} onClick={()=>onCommand({action:'materials_open',material_id:m.material_id,task_id:taskId})}>{m.title} · {m.source.label}</Button>)}
+ <Button onClick={()=>onCommand({action:'materials_collect_orphans'})}>回收无引用快照</Button></section>}
  </div>}
  {selectedPackage&&detailHost&&createPortal(<article><h3>{selectedPackage.title}</h3>
  {selectedPackage.archived?<><p>已归档</p>
