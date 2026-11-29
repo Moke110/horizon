@@ -29,6 +29,7 @@
         "task_cache",
         "writer_reference",
         "workspace_view",
+        "schedule_task",
         "retriever_operation"
       ],
       "skills": [

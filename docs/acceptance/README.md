@@ -789,3 +789,11 @@ Service checks exercised all six roles, rejected role impersonation, checked inv
 ## Trusted information sources, 2026-11-29
 
 The candidate Electron Retriever panel saved a synthetic Brave API key and granted trust in an isolated Windows desktop profile. After exit the trust setting persisted and exactly one profile file contained the key. A real Pi runtime exercised manual and scheduled desktop-owner turns with a scripted model and provider. Model requests, tool replies and failure messages excluded the synthetic source key. Downloaded originals returned readable temporary cache references. The same retrieval reported an unavailable original, an empty query and a failed source separately. The Retriever probe left source selection unchanged. The final cross-module live-source run is tracked in #306.
+
+## Scheduled main-agent sessions — 2026-11-29
+
+[Ticket 14-4](https://github.com/Moke110/horizon/issues/300) passed in Windows Electron with an isolated database and a loopback model. The GUI created schedule `aab69786-d5c2-489f-b7a3-7e09cf992136`. Its first session `d79c0f50-bf50-50d4-b6b4-135c9bcd9460` edited the task. Six seconds later, session `5b190090-7f02-54fc-b5e0-7d89bc881bc7` received the updated prompt and paused the schedule. Both turns completed without a chat submission or child-agent start. The renderer displayed the paused state. Service tests checked main-only maintenance, simultaneous sessions up to the configured limit and versioned edits.
+
+## Independent writing references, 2026-11-29
+
+An isolated Windows Electron session used the embedded Pi runtime with a scripted model. Librarian saved a writing example and a length preference. After modifying the Archive original and clearing the task cache, Writer and Reviewer each listed the same example ID and preference and opened the original example text. The renderer finished the task and all three child sessions succeeded. Desktop-owner tests also verified registration replay after cache cleanup and rejected a reference ID used as report coverage.

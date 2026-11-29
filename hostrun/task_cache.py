@@ -1,4 +1,5 @@
 """Temporary task artifacts shared by Horizon roles."""
+import base64
 import re
 import uuid
 
@@ -6,6 +7,24 @@ from hostrun.agent_service import CommandError
 from hostrun.managed_database import database_connection
 
 MAX_ARTIFACT_BYTES = 10 * 1024 * 1024
+
+
+def artifact_page(data, media, offset):
+    if type(offset) is not int or not 0 <= offset < len(data):
+        raise CommandError("invalid_offset", "缓存读取位置无效")
+    result = {"media_type":media, "byte_length":len(data)}
+    if media.startswith("text/") or media == "application/json":
+        try:
+            text = data.decode("utf-8")
+        except UnicodeDecodeError as error:
+            raise CommandError("invalid_encoding", "文本缓存需要有效的 UTF-8 编码") from error
+        if offset >= len(text):
+            raise CommandError("invalid_offset", "缓存读取位置无效")
+        part = text[offset:offset + 16000]
+        return {**result, "text":part, "next_offset":offset + len(part) if offset + len(part) < len(text) else None}
+    chunk = data[offset:offset + 12000]
+    return {**result, "base64":base64.b64encode(chunk).decode("ascii"),
+            "next_offset":offset + len(chunk) if offset + len(chunk) < len(data) else None}
 
 
 class TaskCache:

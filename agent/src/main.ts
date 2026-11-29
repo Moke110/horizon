@@ -394,6 +394,17 @@ Use read_file and write_file for task JSON and artifacts. Do not claim delivery 
       fields: p.fields ? JSON.parse(p.fields) : {},
     }, signal),
   });
+  const scheduleTask = defineTool({
+    name: "schedule_task", label: "Manage scheduled main-agent sessions",
+    description: "Create, edit, pause or resume a timer. List schedules with workspace_view. Create takes title, scope (the main agent's task), interval_seconds and next_at (UTC epoch seconds). Later changes require schedule_id and expected_version.",
+    parameters: Type.Object({
+      action: Type.Union([Type.Literal("create"), Type.Literal("edit"), Type.Literal("pause"), Type.Literal("resume")]),
+      fields: Type.Object({title:Type.Optional(Type.String()), scope:Type.Optional(Type.String()),
+        interval_seconds:Type.Optional(Type.Integer({minimum:1})), next_at:Type.Optional(Type.Integer({minimum:0})),
+        schedule_id:Type.Optional(Type.String()), expected_version:Type.Optional(Type.Integer({minimum:1}))}, {additionalProperties:false}),
+    }),
+    execute: (id, params, signal) => requestLibrary(id, {type:"schedule_request", ...params}, signal),
+  });
   const workspaceView = defineTool({
     name: "workspace_view", label: "Workspace business data",
     description: "Read tracked encyclopedia entries on the board, public source catalog, or schedules.",
@@ -412,11 +423,11 @@ Use read_file and write_file for task JSON and artifacts. Do not claim delivery 
   });
   const writerReference = defineTool({
     name: "writer_reference", label: "Library writing reference",
-    description: "List writing preferences. Librarian may save or update preferences using key, value and expected_version.",
+    description: "List examples and writing preferences. Open an independent example with reference_id and optional offset. Librarian may add_example using title and cache_ref, or save preferences using key, value and expected_version.",
     parameters: Type.Object({
-      action: Type.Union([Type.Literal("list"),Type.Literal("save"),Type.Literal("disable"),
+      action: Type.Union([Type.Literal("list"),Type.Literal("open_example"),Type.Literal("add_example"),Type.Literal("save"),Type.Literal("disable"),
         Type.Literal("enable"),Type.Literal("delete"),Type.Literal("reset")]),
-      fields: Type.Optional(Type.String({description:"JSON object containing preference fields"})),
+      fields: Type.Optional(Type.String({description:"JSON object containing fields for the requested writing-reference action"})),
     }),
     execute: (id, params, signal) => requestLibrary(id, {type:"writer_reference_request", action:params.action,
       fields:params.fields ? JSON.parse(params.fields) : {}}, signal),
@@ -457,7 +468,7 @@ Use read_file and write_file for task JSON and artifacts. Do not claim delivery 
   } else if (childRole) tools.push(defineTool({ name: "developer_context", label: "Development task context", description: "Read the bounded input and role assigned to this development test session. This is read-only and does not access business storage.", parameters: Type.Object({}), execute: async () => result(JSON.stringify({ role: childRole, input: values.task, schema_version: 1 })) }));
   else {
     tools.push(delegate);
-    if (values["turn-id"]) tools.push(libraryTestCleanup);
+    if (values["turn-id"]) tools.push(scheduleTask, libraryTestCleanup);
   }
   if (profile && (childRole || values["turn-id"])) {
     tools.push(dictionary, archiveSource, archiveReport, frontierTracking, hpediaQuestion, writerReference, taskCache, workspaceView);
@@ -627,7 +638,7 @@ Use read_file and write_file for task JSON and artifacts. Do not claim delivery 
               // Older saved turns may contain a pending call to a retired main-agent search tool.
               output = result(JSON.stringify({error_code:"tool_retired",message:"Delegate retrieval to char-retriever."}));
             } else {
-              if (!tool || !["read_file", "communication_types", "instance_value", "delegate", "retriever_operation", "workspace_view", "task_cache", "writer_reference", "dictionary", "archive_source", "archive_report", "frontier_tracking", "hpedia_question", "library_test_cleanup", "developer_context", "voyager_context", "editor_context"].includes(call.name)) throw new Error("Unsafe pending tool cannot be recovered");
+              if (!tool || !["read_file", "schedule_task", "communication_types", "instance_value", "delegate", "retriever_operation", "workspace_view", "task_cache", "writer_reference", "dictionary", "archive_source", "archive_report", "frontier_tracking", "hpedia_question", "library_test_cleanup", "developer_context", "voyager_context", "editor_context"].includes(call.name)) throw new Error("Unsafe pending tool cannot be recovered");
               output = await tool.execute(call.id, call.arguments, undefined);
             }
             sessionManager.appendMessage({ role: "toolResult", toolCallId: call.id, toolName: call.name, content: output.content, details: JSON.parse(JSON.stringify(output.details ?? {})), isError: false, timestamp: Date.now() });
