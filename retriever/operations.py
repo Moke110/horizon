@@ -1,12 +1,12 @@
 """Role operations for locally registered information-source adapters."""
 from hostrun.agent_service import CommandError
 from hostrun.archive_documents import fetch_original
+from hostrun.role_communication import contract
 from retriever.registry import list_sources, search_source, toggle_source
 
 
 def role_request(home, role, request):
     action = request.get("action")
-    from hostrun.role_communication import contract
     if role not in contract()["roles"]:
         raise CommandError("forbidden", "此角色不能操作信息源。")
     sources = list_sources(home)
@@ -19,8 +19,7 @@ def role_request(home, role, request):
         toggle_source(home, source, request.get("enabled"))
         return {"enabled": request["enabled"]}
     if role == "char-retriever" and action == "test":
-        from retriever.connection import test_connection
-        result = test_connection(home, source)
+        result = search_source(home, source, "graph theory")
         return {"connected": not bool(result.get("error_code"))}
     if role == "char-retriever" and action == "search":
         queries = request.get("queries")

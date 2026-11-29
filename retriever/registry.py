@@ -45,6 +45,7 @@ def discover_sources(home):
         for source, state in settings.items():
             if source not in installed and "added_order" in state:
                 state.pop("added_order")
+                state.pop("trusted", None)
                 state.pop("connection", None)
                 state["configuration_revision"] = state.get("configuration_revision", 0) + 1
                 removed = True

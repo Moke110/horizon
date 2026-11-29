@@ -57,3 +57,14 @@ def test_search_returns_mixed_cache_references_and_redacts_provider_failure(tmp_
     assert rows[0]['title'] == 'One [redacted]'
     assert key not in json.dumps(result) and 'sample original' not in json.dumps(result)
     assert sum(key.encode() in p.read_bytes() for p in tmp_path.rglob('*') if p.is_file()) == 1
+
+def test_retriever_probe_leaves_source_selection_with_main_and_explorer(tmp_path, monkeypatch):
+    from retriever import source_http
+    from retriever.operations import role_request
+    from retriever.registry import list_sources, trust_source
+
+    configure_source(tmp_path, 'brave', 'synthetic-secret-299')
+    trust_source(tmp_path, 'brave', True)
+    monkeypatch.setattr(source_http, 'fetch_json', lambda request, **kwargs: {'web': {'results': []}})
+    assert role_request(tmp_path, 'char-retriever', {'action':'test','source':'brave'}) == {'connected':True}
+    assert not next(row for row in list_sources(tmp_path) if row['id'] == 'brave')['enabled']
