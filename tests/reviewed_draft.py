@@ -3,7 +3,7 @@ from uuid import uuid4
 
 from hostrun.agent_service import AgentService
 from hostrun.report_review import ArticleReview
-from hostrun.task_cache import TaskCache
+from cache.task_cache import TaskCache
 
 
 def review_draft(home, html, covered):
