@@ -83,7 +83,9 @@ def validate_assignment(role, envelope):
 def validate_child_delivery(role, envelope, instances):
     profile = assignment_profile(role, envelope)
     required = set(profile.get("requiredTypes", []))
-    validate_delivery("char-main", instances, required | set(envelope.get("requiredTypes", [])))
+    interrupted = (isinstance(instances,list) and len(instances) == 1 and isinstance(instances[0],dict)
+                   and "interruptType" in profile and instances[0].get("type") == profile["interruptType"])
+    validate_delivery("char-main", instances, () if interrupted else required | set(envelope.get("requiredTypes", [])))
     reserved = {name for declaration in contract()["roles"].values()
                 for context in declaration.get("assignments", {}).values() for name in context.get("reservedTypes", context["requiredTypes"])}
     permitted = set(profile.get("reservedTypes", required))
@@ -91,13 +93,14 @@ def validate_child_delivery(role, envelope, instances):
         raise ValueError("Delivery requires an explicitly assigned context")
 
 
-def bind_context(home, token, role, envelope):
+def bind_context(home, token, role, envelope, *, child=None):
     from importlib import import_module
     profile = assignment_profile(role, envelope)
     if not profile:
         return None
     module, name = profile["handler"].rsplit(".", 1)
-    return getattr(import_module(module), name)(home, token, envelope["instances"])
+    metadata = {"child":child} if profile.get("bindChildIdentity") else {}
+    return getattr(import_module(module), name)(home, token, envelope["instances"], **metadata)
 
 
 def record_child_delivery(db, role, envelope, instances, child_id):

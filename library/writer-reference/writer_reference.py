@@ -1,59 +1,135 @@
-"""Immutable exemplar copies in the library writing reference."""
+"""Independent HTML writing references in the local Library."""
+import hashlib
+import json
 import uuid
 
 from hostrun.agent_service import CommandError
 from hostrun.managed_database import database_connection
-from cache.task_cache import TaskCache, artifact_page
+from cache.task_cache import artifact_page
 
 
-def _initialize(db):
-    db.execute("""CREATE TABLE IF NOT EXISTS writer_examples(
-        reference_id TEXT PRIMARY KEY, operation_id TEXT NOT NULL UNIQUE,
-        input_ref TEXT NOT NULL, title TEXT NOT NULL, media_type TEXT NOT NULL, original BLOB NOT NULL)""")
+def initialize(db):
+    db.execute("""CREATE TABLE IF NOT EXISTS reference_docs(
+        reference_id TEXT PRIMARY KEY, title TEXT NOT NULL, summary TEXT NOT NULL,
+        html TEXT NOT NULL, version INTEGER NOT NULL)""")
+    db.execute("""CREATE TABLE IF NOT EXISTS reference_doc_operations(
+        operation_id TEXT PRIMARY KEY, digest TEXT NOT NULL, result TEXT NOT NULL)""")
+    db.execute("""CREATE TABLE IF NOT EXISTS reference_codes(
+        reference_id TEXT PRIMARY KEY, text TEXT NOT NULL, frontier_id TEXT, version INTEGER NOT NULL)""")
+    db.execute("DROP TABLE IF EXISTS writer_examples")
+    db.execute("DROP TABLE IF EXISTS editor_writing_preferences")
+    db.execute("DROP TABLE IF EXISTS editor_writing_candidates")
+    db.execute("DROP TABLE IF EXISTS editor_writing_operations")
 
 
-def _metadata(row):
-    return dict(zip(("reference_id", "title", "media_type", "byte_length"), row))
+def documents_in_transaction(db, *, include_html=False):
+    columns = ("reference_id", "title", "summary", "version")
+    if include_html:
+        columns += ("html",)
+    rows = db.execute("SELECT " + ",".join(columns) + " FROM reference_docs ORDER BY rowid")
+    return [dict(zip(columns, row)) for row in rows]
 
 
 def list_examples(home):
     with database_connection(home) as db, db:
-        _initialize(db)
-        return [_metadata(row) for row in db.execute(
-            "SELECT reference_id,title,media_type,length(original) FROM writer_examples ORDER BY rowid")]
+        initialize(db)
+        return documents_in_transaction(db)
 
 
-def add_example(home, operation_id, fields):
-    title, ref = fields.get("title"), fields.get("cache_ref")
-    if (not isinstance(operation_id, str) or not 0 < len(operation_id) <= 256
-            or not isinstance(title, str) or not 0 < len(title.strip()) <= 500
-            or not isinstance(ref, str) or set(fields) != {"title", "cache_ref"}):
-        raise CommandError("invalid_example", "范例需要标题和缓存引用")
-    title = title.strip()
-    with database_connection(home) as db, db:
-        db.execute("BEGIN IMMEDIATE")
-        _initialize(db)
-        previous = db.execute("SELECT reference_id,title,media_type,length(original),input_ref FROM writer_examples "
-                              "WHERE operation_id=?", (operation_id,)).fetchone()
-        if previous:
-            if previous[1] != title or previous[4] != ref:
-                raise CommandError("operation_conflict", "范例操作标识已用于其他内容")
-            return _metadata(previous[:4])
-        TaskCache.initialize(db)
-        reference_id = "example-" + uuid.uuid4().hex
-        copied = db.execute("INSERT INTO writer_examples SELECT ?,?,?,?,media_type,data FROM role_task_cache "
-                            "WHERE ref=?", (reference_id, operation_id, ref, title, ref))
-        if not copied.rowcount:
-            raise CommandError("cache_unavailable", "缓存引用已不可用")
-        return _metadata(db.execute("SELECT reference_id,title,media_type,length(original) FROM writer_examples "
-                                    "WHERE reference_id=?", (reference_id,)).fetchone())
+def read_doc(db, reference_id):
+    initialize(db)
+    row = db.execute("SELECT reference_id,title,summary,version,html FROM reference_docs WHERE reference_id=?",
+                     (reference_id,)).fetchone()
+    if not row:
+        raise CommandError("unknown_example", "未找到参照文档")
+    return dict(zip(("reference_id", "title", "summary", "version", "html"), row))
 
 
 def open_example(home, reference_id, offset=0):
     with database_connection(home) as db, db:
-        _initialize(db)
-        row = db.execute("SELECT original,media_type FROM writer_examples WHERE reference_id=?",
-                         (reference_id,)).fetchone()
-        if not row:
-            raise CommandError("unknown_example", "未找到写作范例")
-        return artifact_page(*row, offset)
+        return artifact_page(read_doc(db, reference_id)["html"].encode(), "text/html", offset)
+
+
+def codes_in_transaction(db):
+    return [dict(zip(("reference_id", "text", "frontier_id", "version"), row)) for row in
+            db.execute("SELECT reference_id,text,frontier_id,version FROM reference_codes ORDER BY rowid")]
+
+
+def list_codes(home):
+    with database_connection(home) as db, db:
+        initialize(db)
+        return codes_in_transaction(db)
+
+
+def _change_code(db, action, fields):
+    from library.pedia.frontier import FrontierService
+    identity = fields.get("reference_id")
+    version = 1
+    if identity is not None:
+        if not isinstance(identity, str):
+            raise CommandError("invalid_reference", "参照要求标识无效")
+        current = db.execute("SELECT version FROM reference_codes WHERE reference_id=?", (identity,)).fetchone()
+        if not current:
+            raise CommandError("unknown_reference", "未找到参照要求")
+        if type(fields.get("expected_version")) is not int or fields["expected_version"] != current[0]:
+            raise CommandError("version_conflict", "参照要求已更改，请重新打开")
+        version = current[0] + 1
+    if action == "delete_code":
+        if not identity:
+            raise CommandError("invalid_reference", "请选择要删除的参照要求")
+        db.execute("DELETE FROM reference_codes WHERE reference_id=?", (identity,))
+        return {"reference_id": identity, "deleted": True}
+    text, frontier = fields.get("text"), fields.get("frontier_id")
+    if not isinstance(text, str) or not text.strip():
+        raise CommandError("invalid_reference", "请填写参照要求")
+    if frontier is not None:
+        row = FrontierService.read_in_transaction(db, frontier)
+        if row["status"] == "deleted":
+            raise CommandError("unknown_frontier", "此前沿已删除")
+    identity = identity or "refcode-" + uuid.uuid4().hex
+    db.execute("""INSERT INTO reference_codes VALUES(?,?,?,?) ON CONFLICT(reference_id) DO UPDATE SET
+               text=excluded.text,frontier_id=excluded.frontier_id,version=excluded.version""",
+               (identity, text.strip(), frontier, version))
+    return {"reference_id": identity, "text": text.strip(), "frontier_id": frontier, "version": version}
+
+
+def change_reference(db, action, operation_id, fields):
+    if not isinstance(operation_id, str) or not 0 < len(operation_id) <= 256 or not isinstance(fields, dict):
+        raise CommandError("invalid_reference", "写作参考操作无效")
+    initialize(db)
+    digest = hashlib.sha256(json.dumps([action, fields], sort_keys=True).encode()).hexdigest()
+    prior = db.execute("SELECT digest,result FROM reference_doc_operations WHERE operation_id=?", (operation_id,)).fetchone()
+    if prior:
+        if prior[0] != digest:
+            raise CommandError("operation_conflict", "该操作已用于其他文档")
+        return json.loads(prior[1])
+    if action in ("save_code", "delete_code"):
+        result = _change_code(db, action, fields)
+    else:
+        result = _change_doc(db, action, fields)
+    db.execute("INSERT INTO reference_doc_operations VALUES(?,?,?)", (operation_id, digest, json.dumps(result)))
+    return result
+
+
+def _change_doc(db, action, fields):
+    identity = fields.get("reference_id")
+    if identity is not None:
+        current = read_doc(db, identity)
+        if current["version"] != fields.get("expected_version"):
+            raise CommandError("version_conflict", "参照文档已更改，请重新打开")
+    if action == "delete_doc" and identity:
+        db.execute("DELETE FROM reference_docs WHERE reference_id=?", (identity,))
+        result = {"reference_id": identity, "deleted": True}
+    elif action == "save_doc":
+        title, summary, html = (fields.get(key) for key in ("title", "summary", "html"))
+        if not all(isinstance(value, str) and value.strip() for value in (title, summary, html)):
+            raise CommandError("invalid_reference", "请填写标题、摘要和正文")
+        version = current["version"] + 1 if identity is not None else 1
+        identity = identity or "refdoc-" + uuid.uuid4().hex
+        db.execute("""INSERT INTO reference_docs VALUES(?,?,?,?,?) ON CONFLICT(reference_id) DO UPDATE SET
+                   title=excluded.title,summary=excluded.summary,html=excluded.html,version=excluded.version""",
+                   (identity, title.strip(), summary.strip(), html, version))
+        result = {"reference_id": identity, "title": title.strip(), "summary": summary.strip(), "version": version}
+    else:
+        raise CommandError("invalid_reference", "参照文档操作无效")
+    return result

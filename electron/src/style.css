@@ -593,9 +593,10 @@ button[popovertarget]::after { margin-inline-start: 8px; }
 }
 .dictionary-workbench .workbench-results > li { position: absolute; min-width: 0; margin: 0; }
 
-.dictionary-heading { display: flex; align-items: center; justify-content: space-between; flex: none; height: auto; padding: 10px 18px; gap: 8px; border-bottom: 1px solid var(--border-visible); }
-.dictionary-heading h1 { display: flex; align-items: center; gap: 8px; font-size: 18px; font-weight: 600; line-height: 24px; margin: 0; }
-.dictionary-heading h1 span { display: inline-flex; color: inherit; }
+.dictionary-heading { display: flex; align-items: center; justify-content: space-between; flex: none; height: calc(var(--button-height) + 21px); overflow-x: auto; scrollbar-width: thin; padding: 10px 18px; gap: 8px; border-bottom: 1px solid var(--border-visible); }
+.dictionary-heading h1 { min-width: 0; display: flex; align-items: center; gap: 8px; font-size: 18px; font-weight: 600; line-height: 24px; margin: 0; }
+.dictionary-heading h1 > [aria-hidden] { display: inline-flex; flex: none; color: inherit; }
+.dictionary-heading h1 .module-title { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: inherit; font: inherit; }
 
 :is(.hpedia-panel,.bulletin-panel) { padding: 0; min-height: 0; flex: 1; overflow: auto; }
 :is(.hpedia-panel,.bulletin-panel) > ul, .bulletin-panel > .frontier-tracking { margin: 8px 18px; }
@@ -725,3 +726,4 @@ dialog.modal {position:fixed;inset:0;margin:auto;color:var(--text-1)}
 
 .shell .term-field input.gui-text { height: calc(var(--button-height) - 2px); }
 .shell .workzone .dictionary-search .term-field input.gui-text { border: 0; background: none; }
+.reference-editor { min-height: 8rem; max-height: 45vh; overflow: auto; white-space: pre-wrap; }

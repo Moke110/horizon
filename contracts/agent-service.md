@@ -105,9 +105,11 @@ A search accepts up to five queries. Outcomes retain query order and associate e
 
 ### Writing references
 
-The Librarian's `writer_reference(add_example)` operation takes a title and a task `cache_ref`. Registration copies the bytes and media type into durable library storage. Repeating a successful registration with its original operation ID returns the same example, including after cache cleanup. The public reference identifies only this copy.
+Each reference-doc has its own identity, title, summary, HTML body and version. The writing reference starts with an empty reference-doc collection when opening a workspace with legacy examples. An Explorer can copy a report's original HTML from the Archive, supply a summary and independently edit the copy. This leaves the Archive record and original intact.
 
-All business roles can list examples alongside writing preferences and page through an example with `open_example`. Text uses character offsets and binary content uses byte offsets. Report coverage accepts Archive source IDs only.
+The desktop panel writes through the Librarian. The role tool exposes `save_doc` and `delete_doc` to the Librarian. Edits and deletions require the reference ID and expected version. The operation ID makes successful writes replayable. All business roles can list reference summaries and page through the independent HTML with `open_example` using character offsets. Report coverage accepts Archive source IDs only.
+
+The same panel and role tool expose reference-code entries. Each entry has a permanent ID, version, plain text and optional Frontier ID. Multiple entries can share a scope. An omitted Frontier applies globally. The Librarian validates the selected Frontier on save and enforces expected versions on edits and deletes. Legacy structured preferences and rating-derived candidates are retired when opening the updated writing reference.
 
 ## Assigned report comparison
 
@@ -115,7 +117,11 @@ A `report-reconciliation-request` binds a Librarian child to one published Archi
 
 ## Article selection and drafting
 
-A `material-list` assigned to Editor binds the available source IDs and cache references. Each `article-selection` includes a distinct topic and an ordered list of materials with selection reasons and summaries. The same original may appear in different articles. Writer receives one complete selection and can open its originals, examples, preferences and named published references. PDF originals support indexed page text reads.
+A `material-list` assigned to Editor binds the available source IDs and cache references. Each `article-selection` includes a distinct topic and an ordered list of materials with selection reasons and summaries. The same original may appear in different articles. Writer receives one complete selection and can open its originals, frozen examples and instructions, plus named published references. PDF originals support indexed page text reads.
+
+Each Writer child starts an article version and takes one database snapshot of every reference document (including HTML) and the global and assigned writing-frontier instructions. Recovery of that child reopens the same version. The draft cache reference binds Reviewer to this version, including any Explorer decisions. An older draft without a stored basis has an empty reference set. Later versions sample the current Library.
+
+A Frontier instruction overrides conflicting global instructions. All compatible instructions still apply. Writer identifies semantic conflicts within a scope and calls request_choice with the applicable IDs. Main presents the returned reference-conflict to the Explorer and resumes the original selection using reference-choice. On the next turn main calls writer_reference resolve_choice to recover the frozen selection and verified choice from the host. A reply can resolve one pending question in that task. When several questions share an option, the Explorer uses the version-qualified option printed in the question. The selected option and its alternatives persist with the version.
 
 The Writer stages HTML in TaskCache with indices identifying the source materials actually used. The resulting `article-draft` contains its topic, cache reference and covered material references in the recorded order. Examples and earlier reports used for style do not enter coverage. The alternate `evidence-gap` return sends a question to the main agent. A writer assignment has no delegation tool. Drafting and material readiness are scoped to the individual article.
 

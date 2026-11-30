@@ -39,8 +39,9 @@ function colorRule(rule: CSSStyleRule): string {
   if (!declarations.length) return '';
 
   const selectors = selectorText.split(',').map(part => part.trim())
-    .filter(part => /^(?:[a-z][\w-]*|\.[\w-]+)(?:[ .][\w-]+)*$/i.test(part) || part === ':root')
-    .map(part => part.replace(/^(?:html|body|:root)(?= |$)/, ':scope')
+    .filter(part => part.split(/\s*[>+~]\s*|\s+/).every(compound =>
+      compound === ':root' || /^(?:[a-z][\w-]*|\.[\w-]+)(?:\.[\w-]+)*$/i.test(compound)))
+    .map(part => part.replace(/^(?:html|body|:root)(?=[ >+~]|$)/, ':scope')
       .replace(/\.([\w-]+)/g, '[data-archive-classes~="$1"]'));
   return selectors.length ? selectors.join(',') + '{' + declarations.join(';') + '}' : '';
 }
@@ -67,8 +68,8 @@ function reportColors(template: HTMLTemplateElement): string {
 
 function originalColors(node: Element): React.CSSProperties | undefined {
   if (!(node instanceof HTMLElement)) return;
-  const {color, backgroundColor} = node.style;
-  if (color || backgroundColor) return {color, backgroundColor};
+  const {color, backgroundColor, fontStyle, fontWeight, textDecorationLine} = node.style;
+  return {color, backgroundColor, fontStyle, fontWeight, textDecorationLine};
 }
 
 function renderNode(node:Node,key:number):ReactNode {
@@ -96,4 +97,42 @@ export function renderLocalHtml(html:string):ReactNode {
   const colors = reportColors(template);
   const children = Array.from(template.content.childNodes,renderNode);
   return colors ? <div><style>{colors}</style>{children}</div> : children;
+}
+
+// Build editable DOM from inert input using the same static element and image policy as the reader.
+export function editableBody(html:string):DocumentFragment {
+  const template=document.createElement('template');
+  template.innerHTML=html;
+  function copy(node:Node,parent:Node) {
+    if(node.nodeType===Node.TEXT_NODE){parent.appendChild(document.createTextNode(node.textContent||''));return;}
+    if(!(node instanceof Element)||inactiveTags.has(node.localName))return;
+    let target=parent;
+    if(contentTags.has(node.localName)){
+      const element=document.createElement(node.localName);
+      if(element instanceof HTMLImageElement){
+        const src=node.getAttribute('src')||'';
+        if(!/^data:image\/(?:png|jpe?g|gif|webp);base64,[A-Za-z0-9+/=]+$/i.test(src))return;
+        element.src=src;element.alt=node.getAttribute('alt')||'';
+      }
+      const classes=node.getAttribute('class');
+      if(classes)element.setAttribute('data-archive-classes',classes);
+      Object.assign(element.style,originalColors(node));
+      parent.appendChild(element);target=element;
+    }
+    for(const child of Array.from(node.childNodes))copy(child,target);
+  }
+  const fragment=document.createDocumentFragment();
+  for(const child of Array.from(template.content.childNodes))copy(child,fragment);
+  return fragment;
+}
+
+export function editedDocument(original:string,editor:HTMLElement):string {
+  const template=document.createElement('template');
+  template.innerHTML=original;
+  const body=editor.cloneNode(true) as HTMLElement;
+  for(const element of Array.from(body.querySelectorAll('[data-archive-classes]'))){
+    element.className=element.getAttribute('data-archive-classes')!;
+    element.removeAttribute('data-archive-classes');
+  }
+  return Array.from(template.content.querySelectorAll('style'),style=>style.outerHTML).join('')+body.innerHTML;
 }

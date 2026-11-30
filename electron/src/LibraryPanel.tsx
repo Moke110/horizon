@@ -2,17 +2,27 @@ import {useEffect,useState} from 'react';
 import {type ArchiveSource} from './ArchiveSourcesPanel';
 import {assessmentDecisions,type ArchiveReport} from './ArchiveReportsPanel';
 import {ModuleHeading} from './ModuleHeading';
+import type {ReportVersion} from './EditorReports';
 import {ResultCard,ResultCards} from './ResultCards';
 import {TestTag} from './TestCleanupPanel';
 import {FixedSelect} from './gui/elements/ChoiceElements';
 import {Button} from './gui/elements/Button';
 import {MultilineInput,TextInput} from './gui/elements/FormElements';
 
-export function LibraryPanel({sources,reports,openDocument,openReport,selectedDocument,selectedReport}:{
+export function LibraryPanel({sources,reports,openDocument,openReport,openVersion,selectedVersion,selectedDocument,selectedReport}:{
   sources:ArchiveSource[]; reports:ArchiveReport[];
   openDocument:(source:ArchiveSource)=>void; openReport:(id:string)=>void;
+  openVersion:(version:ReportVersion)=>void; selectedVersion?:ReportVersion|null;
   selectedDocument?:string; selectedReport?:string;
 }) {
+  const [versions,setVersions]=useState<ReportVersion[]>([]);
+  useEffect(()=>{
+    const unsubscribe=window.horizon.subscribe(event=>{
+      if (event.kind==='report_versions') setVersions(event.data);
+    });
+    window.horizon.send({action:'report_versions'});
+    return unsubscribe;
+  },[]);
   const [selection,setSelection]=useState<{selectionId:string;fileName:string}|null>(null);
   const [intakeError,setIntakeError]=useState('');
   useEffect(()=>window.horizon.subscribe(event=>{
@@ -30,6 +40,7 @@ export function LibraryPanel({sources,reports,openDocument,openReport,selectedDo
   const documents=kind==='report'?[]:sources.filter(source=>source.sha256&&
     matches(source.title,source.summary,source.citation,source.source_id));
   const articles=kind==='document'?[]:reports.filter(report=>matches(report.title,report.summary,report.report_id));
+  const historical=kind==='document'?[]:versions.filter(row=>matches(row.title,row.report_id));
   return <section className="library-panel" aria-label="资料库">
     <ModuleHeading title="资料库" icon="▱">
       <Button onClick={()=>window.horizon.send({action:'choose_archive_source'})}>添加资料</Button>
@@ -53,7 +64,7 @@ export function LibraryPanel({sources,reports,openDocument,openReport,selectedDo
       </FixedSelect></label>
       <TextInput type="search" aria-label="搜索资料库" placeholder="搜索资料库" value={query} onChange={event=>setQuery(event.target.value)}/>
     </div>
-    {documents.length+articles.length===0?<p className="library-empty" role="status">没有匹配的资料。</p>:
+    {documents.length+articles.length+historical.length===0?<p className="library-empty" role="status">没有匹配的资料。</p>:
       <ResultCards label="资料库结果">
         {documents.map(source=><ResultCard key={'document:'+source.source_id}
           title={<>{source.title} <TestTag tags={source.tags}/></>} summary={source.summary??''}
@@ -61,6 +72,10 @@ export function LibraryPanel({sources,reports,openDocument,openReport,selectedDo
         {articles.map(report=><ResultCard key={'report:'+report.report_id}
           title={report.title} summary={report.summary} status={'报道 · '+assessmentDecisions[report.assessment?.decision??report.status]}
           selected={selectedReport===report.report_id} onOpen={()=>openReport(report.report_id)}/>)}
+        {historical.map(row=><ResultCard key={row.report_id+':'+row.version} title={row.title}
+          summary="" status={'报道 · v'+row.version}
+          selected={selectedVersion?.report_id===row.report_id && selectedVersion.version===row.version}
+          onOpen={()=>openVersion(row)}/>)}
       </ResultCards>}
   </section>;
 }

@@ -1,4 +1,6 @@
-#hpedia-create,.term-list-actions {display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+#hpedia-create,.term-list-actions {display:flex;align-items:center;gap:8px}
+#hpedia-create {flex:none}
+.term-list-actions {flex-wrap:wrap}
 .shell .workzone:is([data-workspace="hpedia"],[data-workspace="bulletin"]) {
   & :is(.workspace-detail,.gui-dialog,.term-options,.child-result) {
     background:var(--surface-1);color:var(--text-1);border-color:var(--border-visible);

@@ -14,8 +14,7 @@ import {
 
 let secret = "";
 let retryAttempts = 1;
-let delegateFailure = "";
-let failedDelegateCall = "";
+const failedDelegations = new Map<string, {assignment: string, message: string, details?: Record<string, unknown>}>();
 let closeOwnerInput: (() => void) | undefined;
 let delegateFailureDetails: Record<string, unknown> | undefined;
 const emit = (event: object) => {
@@ -82,12 +81,12 @@ async function main() {
   const roleSkill = profile ? (await Promise.all(profile.skills.map((file:string) =>
     readFile(join(code, "skills", "horizon-run", file), "utf8")))).join("\n") : "";
   const assignment = childRole && profile ? JSON.parse(values.task) : undefined;
-  const instances: any[] = assignment?.instances ?? [];
+  const instances: any[] = [...(assignment?.instances ?? [])];
+  const assignedCount = instances.length;
   if (profile) communication.delivery(role, instances);
   const assignedProfile = profile ? communication.assignmentProfile(role, instances) : undefined;
   const originalValue = (index:number, path:(string|number)[], targetType:string) => {
-    if (!Number.isSafeInteger(index) || !Object.hasOwn(instances, index)) throw Error("Unknown instance index");
-    return communication.delivery(role, [instances[index]]).select(0, path, targetType);
+    return communication.selectInstance(role, instances, assignedCount, index, path, targetType);
   };
   let delivered: any[] | undefined;
   if (!profile) throw new Error("Unknown child role");
@@ -177,7 +176,7 @@ Use read_file and write_file for task JSON and artifacts. Do not claim delivery 
         });
       } }),
   ];
-  const pending = new Map<string, { resolve: (value: any) => void; reject: (error: Error) => void; callId: string }>();
+  const pending = new Map<string, { resolve: (value: any) => void; reject: (error: Error) => void; callId: string, assignment?: string, replaces?: string }>();
   let inputReader: ReturnType<typeof createInterface> | undefined;
   let ownerInputClosed = false;
   let resolveHistory: ((value: unknown) => void) | undefined;
@@ -198,13 +197,16 @@ Use read_file and write_file for task JSON and artifacts. Do not claim delivery 
         if (waiter) {
           pending.delete(reply.requestId);
           if (reply.result?.status === 'failed') {
-            failedDelegateCall ||= waiter.callId;
-            delegateFailureDetails ??= reply.result.failure;
-            delegateFailure = reply.result.failure?.message || reply.result.error || 'Child failed';
-            waiter.reject(new Error(delegateFailure));
+            const message = reply.result.failure?.message || reply.result.error || 'Child failed';
+            if (waiter.assignment) {
+              if (waiter.replaces) failedDelegations.delete(waiter.replaces);
+              failedDelegations.set(waiter.callId, {assignment:waiter.assignment, message, details:reply.result.failure});
+            }
+            waiter.reject(new Error(message));
           } else if (reply.result?.status === "returned" && reply.result.error_code) {
             waiter.reject(new Error(reply.result.error_code + ": " + reply.result.message));
           } else {
+            if (waiter.replaces && reply.result?.status === 'succeeded') failedDelegations.delete(waiter.replaces);
             if (Array.isArray(reply.result?.instances)) {
               communication.delivery("char-main", reply.result.instances);
               reply.result.firstInstanceIndex = instances.length;
@@ -262,7 +264,10 @@ Use read_file and write_file for task JSON and artifacts. Do not claim delivery 
         const abort = () => { pending.delete(requestId); reject(new Error("Delegation cancelled")); };
         if (signal?.aborted) return abort();
         signal?.addEventListener("abort", abort, { once: true });
-        pending.set(requestId, { callId: _id, resolve: value => { signal?.removeEventListener("abort", abort); resolveReply(value); }, reject });
+        // Bound assignments have typed inputs and a declared outcome. Free-form tasks also need the prompt.
+        const assignmentKey = JSON.stringify([p.role, outbound, requiredTypes, declared ? null : p.input]);
+        const replaces = [...failedDelegations].find(([,failure]) => failure.assignment === assignmentKey)?.[0];
+        pending.set(requestId, { callId: _id, assignment:assignmentKey, replaces, resolve: value => { signal?.removeEventListener("abort", abort); resolveReply(value); }, reject });
         emit({ type: "delegate_request", requestId, role: p.role, input: assignmentInput });
       });
     } });
@@ -396,10 +401,10 @@ Use read_file and write_file for task JSON and artifacts. Do not claim delivery 
   });
   const writerReference = defineTool({
     name: "writer_reference", label: "Library writing reference",
-    description: "List examples and writing preferences. Open an independent example with reference_id and optional offset. Librarian may add_example using title and cache_ref, or save preferences using key, value and expected_version.",
+    description: "Main: on any reply to a writing question (including a number), use resolve_choice with no fields; forward both recovered instances to Writer by index. List HTML writing documents and plain-text writing instructions. Use open_example with reference_id and optional offset. Librarian can save_doc (title, summary, html) or save_code (text and optional frontier_id). For edits and deletes supply reference_id and expected_version.",
     parameters: Type.Object({
-      action: Type.Union([Type.Literal("list"),Type.Literal("open_example"),Type.Literal("add_example"),Type.Literal("save"),Type.Literal("disable"),
-        Type.Literal("enable"),Type.Literal("delete"),Type.Literal("reset")]),
+      action: Type.Union([Type.Literal("list"),Type.Literal("open_example"),Type.Literal("resolve_choice"),Type.Literal("save_doc"),Type.Literal("delete_doc"),
+        Type.Literal("save_code"),Type.Literal("delete_code")]),
       fields: Type.Optional(Type.String({description:"JSON object containing fields for the requested writing-reference action"})),
     }),
     execute: (id, params, signal) => requestLibrary(id, {type:"writer_reference_request", action:params.action,
@@ -504,7 +509,7 @@ Use read_file and write_file for task JSON and artifacts. Do not claim delivery 
   }
   if (!childRole) {
     for (const entry of sessionManager.getBranch()) {
-      if (entry.type !== "message" || entry.message.role !== "toolResult" || entry.message.toolName !== "delegate") continue;
+      if (entry.type !== "message" || entry.message.role !== "toolResult" || !["delegate","writer_reference"].includes(entry.message.toolName)) continue;
       for (const part of entry.message.content) {
         if (part.type !== "text") continue;
         let reply;
@@ -572,13 +577,16 @@ Use read_file and write_file for task JSON and artifacts. Do not claim delivery 
         await session.agent.continue();
       }
     } else await session.prompt(values.task);
-    if (delegateFailure) {
+    const unresolved = failedDelegations.entries().next().value;
+    if (unresolved) {
+      const [failedDelegateCall, failed] = unresolved;
+      delegateFailureDetails = failed.details;
       // Preserve the tool-call identity. Owner receipts return successful siblings
       // without executing them again when this pending call is resumed.
       const entries = sessionManager.getBranch();
       const call = entries.findLast((entry: any) => entry.type === "message" && entry.message.role === "assistant" && entry.message.content?.some((part: any) => part.type === "toolCall" && part.name === "delegate" && part.id === failedDelegateCall));
       if (call) { sessionManager.branch(call.id); sessionManager.appendCustomEntry("horizon.retry_pending", { callId: failedDelegateCall }); }
-      throw new Error(delegateFailure);
+      throw new Error(failed.message);
     }
     if (failure) throw new Error(failure);
     if ((assignedProfile || assignment?.requiredTypes?.length) && !delivered) throw Error("Required structured delivery missing");

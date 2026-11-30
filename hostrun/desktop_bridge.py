@@ -12,6 +12,7 @@ import uuid
 from hostrun.diagnostics import record_event, export_report
 from hostrun.agent_delivery import DeliveryService
 from library.archive.library_materials import MaterialsService
+from library.writer_reference.writer_reference import list_examples, list_codes
 from library.pedia.frontier import FrontierService
 from library.pedia.knowledge_cards import KnowledgeCardService
 from hostrun.librarian import Librarian
@@ -21,7 +22,6 @@ from hostrun.knowledge_workbench import KnowledgeWorkbenchService
 from hostrun.model_catalog import providers
 from hostrun.agent_service import AgentService, CommandError, desktop_home
 from hostrun.editor_reports import ReportService
-from library.writer_reference.editor_preferences import PreferenceService
 from hostrun.lark_adapter import LarkAdapter
 from pathlib import Path
 from hostrun import embedded_agent, console, desktop_runtime, desktop_processes
@@ -268,7 +268,6 @@ def serve(resolved):
     deliveries = DeliveryService(service)
     materials = MaterialsService(service.home,token=token)
     reports = ReportService(service.home, token=token)
-    preferences = PreferenceService(service.home, token=token)
     frontier = FrontierService(service.home,token=token,on_change=lambda event:app.events.put(('frontier_changed',event['frontier_id'])))
     knowledge_cards = KnowledgeCardService(service.home,token=token,materials=materials,on_change=lambda event:app.events.put(('card_changed',event['card_id'])))
     librarian = Librarian(knowledge_cards, token=token, frontiers=frontier)
@@ -357,6 +356,7 @@ def serve(resolved):
                             'hpedia_deleted':librarian.deleted_entries(token=token),
                            'archive_sources':librarian.list_sources(token=token),
                            'archive_reports':librarian.list_reports(token=token),
+                           'reference_docs':list_examples(app.home), 'reference_codes':list_codes(app.home),
                            'gui_term_confirmations':[card for origin in ('gui', 'gui:hpedia')
                                 for card in librarian.confirmations(token=token,origin=origin)
                                 if card['status']=='pending'],
@@ -413,45 +413,25 @@ def serve(resolved):
                         else:
                             lark_busy.set()
                             threading.Thread(target=run_lark_action, args=(dict(cmd),), daemon=True).start()
-                    elif action in ('editor_preferences', 'editor_preference_change'):
-                        task_id = chats[current]['task_id'] if chats else None
-                        if action == 'editor_preference_change':
-                            command = {key: value for key, value in cmd.items() if key != 'action'}
-                            command['action'] = command.pop('change')
-                            preferences.change(command, token=token, task_id=task_id)
-                        emit('editor_preferences', {'task_id': task_id, **preferences.list(token=token, task_id=task_id)})
+                    elif action in ('editor_preferences', 'editor_preference_change', 'editor_feedback_handoff', 'report_feedback'):
+                        raise CommandError('retired_action', '此报道反馈或旧偏好操作已停用')
+                    elif action == 'report_versions':
+                        emit('report_versions', reports.list_versions(token=token))
                     elif action == 'report_open':
-                        if not chats:
+                        task_id = cmd.get('task_id') or (chats[current]['task_id'] if chats else None)
+                        if not task_id:
                             raise CommandError('not_found', '找不到报道')
-                        report = reports.get(cmd.get('report_id'), chats[current]['task_id'], token=token, version=cmd.get('version'))
+                        report = reports.get(cmd.get('report_id'), task_id, token=token, version=cmd.get('version'))
                         emit('report_view', report)
                     elif action == 'report_citation':
-                        if not chats:
+                        task_id = cmd.get('task_id') or (chats[current]['task_id'] if chats else None)
+                        if not task_id:
                             raise CommandError('not_found', '找不到报道')
-                        citation = reports.citation(cmd.get('report_id'), chats[current]['task_id'],
+                        citation = reports.citation(cmd.get('report_id'), task_id,
                                                     cmd.get('claim_index'), cmd.get('citation_index'),
                                                     token=token, snapshot_offset=cmd.get('snapshot_offset'),
                                                     version=cmd.get('version'))
                         emit('report_citation', {'report_id': cmd.get('report_id'), 'version': cmd.get('version'), 'citation': citation})
-                    elif action == 'editor_feedback_handoff':
-                        if not chats:
-                            raise CommandError('not_found', '找不到报道')
-                        draft = reports.prepare_feedback_handoff(
-                            cmd.get('report_id'), chats[current]['task_id'], cmd.get('version'),
-                            owner=cmd.get('owner'), note=cmd.get('note'), claim_index=cmd.get('claim_index'),
-                            frontier_id=cmd.get('frontier_id'), token=token)
-                        emit('editor_feedback_handoff', draft)
-                    elif action == 'report_feedback':
-                        if not chats:
-                            raise CommandError('not_found', '找不到报道')
-                        task_id = chats[current]['task_id']
-                        reports.set_feedback(cmd.get('report_id'), task_id, cmd.get('version'),
-                                             cmd.get('operation_id'), cmd.get('expected_revision'),
-                                             score=cmd.get('score'), reason=cmd.get('reason'),
-                                             claim_index=cmd.get('claim_index'), token=token)
-                        emit('editor_preferences', {'task_id': task_id, **preferences.list(token=token, task_id=task_id)})
-                        emit('report_view', reports.get(cmd.get('report_id'), task_id,
-                                                        version=cmd.get('version'), token=token))
                     elif action in ('retriever_sources', 'retriever_configure', 'retriever_toggle',
                                     'retriever_test', 'retriever_refresh', 'retriever_tavily_budget', 'retriever_trust'):
                         from information_sources.connection import refresh_sources, test_connection
@@ -588,6 +568,24 @@ def serve(resolved):
                                 payload['file_id'] = cached['file_id']
                             librarian.request_source(operation, payload, token=token, origin='gui')
                         state()
+                    elif action in ('reference_doc_open', 'reference_report_copy'):
+                        if action == 'reference_doc_open':
+                            document = librarian.reference_doc(cmd.get('reference_id'), token=token)
+                        else:
+                            source = librarian.open_report(cmd.get('report_id'), token=token)
+                            if not source['html']:
+                                raise CommandError('missing_original', '报道原文不可用')
+                            document = {'title': source['report']['title'], 'summary': '', 'html': source['html']}
+                        emit('reference_doc', {'operation_id': cmd.get('operation_id'), 'document': document})
+                    elif action in ('reference_doc_save', 'reference_doc_delete'):
+                        operation = 'save_doc' if action == 'reference_doc_save' else 'delete_doc'
+                        result = librarian.change_reference(operation, cmd.get('operation_id'),
+                                                              cmd.get('fields'), token=token)
+                        emit('reference_doc_saved', {'operation_id': cmd.get('operation_id'), **result})
+                    elif action in ('reference_code_save', 'reference_code_delete'):
+                        operation = 'save_code' if action == 'reference_code_save' else 'delete_code'
+                        result = librarian.change_reference(operation, cmd.get('operation_id'), cmd.get('fields'), token=token)
+                        emit('reference_code_saved', {'operation_id': cmd.get('operation_id'), **result})
                     elif action == 'archive_report_open':
                         emit('archive_report', librarian.open_report(cmd.get('report_id'), token=token))
                     elif action == 'source_open':

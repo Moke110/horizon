@@ -11,6 +11,6 @@ Credibility records carry the report ID, decision, reason and supporting evidenc
 
 ## Historical Editor records
 
-The authenticated desktop bridge retains `report_open` and `report_citation` for saved Editor reports in their original conversation. Version-specific reads and zero-based citation indexes address the pinned evidence. A character offset opens a bounded page of the saved text. Abstract citation reads recheck the task grant, and permanently removed evidence is surfaced.
+The desktop Library lists saved Editor report versions alongside archived reports. Each version opens its original claims and pinned writing preferences. The authenticated bridge reads citations with the owning task identity and version through `report_open` and `report_citation`. Zero-based citation indexes address pinned evidence. A character offset opens a bounded page of saved text. Abstract reads recheck the original task grant, and permanently removed evidence is surfaced.
 
-Existing Editor versions, original claims, saved writing preferences and Keeper evidence bindings remain readable. `report_feedback` edits or withdraws a rating on an existing saved version, with an operation ID and expected feedback revision. The feedback handoff keeps the pinned report and optional paragraph identity and opens an editable draft at the selected owner. These actions leave the saved report content intact.
+Explorer ratings, rating-derived candidates and post-publication feedback handoffs are retired. The pre-publication Reviewer continues to bind each review to its draft and sources.

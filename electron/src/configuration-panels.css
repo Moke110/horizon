@@ -1,5 +1,5 @@
-.configuration-panel { padding: 16px clamp(12px, 3vw, 32px); color: var(--text-1); }
-.configuration-panel .dictionary-heading { height: auto; flex-wrap: wrap; padding-inline: 0; }
+.workzone .configuration-panel { --panel-inset: clamp(12px, 3vw, 32px); padding: 0 var(--panel-inset) 16px; color: var(--text-1); }
+.configuration-panel .dictionary-heading { margin-inline: calc(-1 * var(--panel-inset)); }
 .configuration-panel :is(.child-result, .card) { border: 1px solid var(--border-visible); background: var(--surface-0); border-radius: 8px; padding: 12px; margin-block: 12px; overflow-wrap: anywhere; }
 .configuration-panel :is(h3, h4) { color: var(--text-2); }
 .configuration-panel form { display: grid; gap: 8px; max-width: 42rem; margin-block: 12px; }

@@ -8,7 +8,6 @@ import {FixedSelect} from './gui/elements/ChoiceElements';
 import {TestTag} from './TestCleanupPanel';
 import {createPortal} from 'react-dom';
 import React,{useEffect,useMemo,useRef,useState} from 'react';
-import {EditorFeedbackPreview,type FeedbackHandoff} from './EditorFeedbackPreview';
 import {KnowledgeCardPanel,type CardSummary,type KnowledgeCard,type CardViewEvent,type CardCommandError} from './KnowledgeCardPanel';
 import {KnowledgePanel,type FrontierSummary,type Frontier,type FrontierViewEvent,type FrontierCommandError} from './KnowledgePanel';
 import {ThemePanel,type ThemeSummary,type Theme,type ThemeViewEvent,type ThemeCommandError} from './ThemePanel';
@@ -72,7 +71,7 @@ export function KnowledgeWorkbench({
   cardSelected,cardViewEvent,cardError,
   frontierSelected,frontierViewEvent,frontierError,
   themeSelected,themeViewEvent,themeError,
-  onCommand,editorFeedback,closeEditorFeedback,termDetail,
+  onCommand,termDetail,
 }:{
   initialType?:TypeFilter;
   termDetail?:{host:HTMLDivElement|null;visible:boolean;open:()=>void;close:()=>void};
@@ -90,8 +89,6 @@ export function KnowledgeWorkbench({
   themeViewEvent:ThemeViewEvent|null;
   themeError:ThemeCommandError|null;
   onCommand:(command:unknown)=>void;
-  editorFeedback?:FeedbackHandoff|null;
-  closeEditorFeedback?:()=>void;
 }){
   const dictionary=Boolean(termDetail);
   const kindLabel=(kind:EntityType)=>dictionary&&kind==='card'?'术语':TYPE_LABEL[kind];
@@ -249,12 +246,6 @@ export function KnowledgeWorkbench({
     setHistoryOpen(withHistory);
     setActive({type:row.kind,mode:'open',id:row.id,version:row.version,nonce:crypto.randomUUID()});
   };
-  useEffect(()=>{
-    const frontier=editorFeedback?.frontier_scope;
-    if (editorFeedback?.owner!=='frontier' || !frontier) return;
-    setHistoryOpen(false);
-    setActive({type:'frontier',mode:'open',id:frontier.frontier_id,version:frontier.version,nonce:crypto.randomUUID()});
-  },[editorFeedback]);
   const startCreate=(kind:EntityType)=>{
     termDetail?.open();
     setHistoryOpen(false);
@@ -323,11 +314,6 @@ export function KnowledgeWorkbench({
       {dictionary && <ModuleHeading icon={<DictionaryIcon/>} title="词典">
         <Button variant="primary" type="button" onClick={()=>startCreate('card')}>创建术语</Button>
       </ModuleHeading>}
-      {editorFeedback && closeEditorFeedback && <EditorFeedbackPreview draft={editorFeedback} onClose={closeEditorFeedback}>
-        {editorFeedback.owner==='knowledge' && <Button type="button"
-          disabled={new TextEncoder().encode(editorFeedback.note).length>4096}
-          onClick={()=>setQuery(editorFeedback.note)}>填入知识库搜索草稿</Button>}
-      </EditorFeedbackPreview>}
       {dictionary ? <DictionarySearch scopeOptions={{active:'当前有效',inactive:'归档与停用'}} query={query} setQuery={setQuery} scope={scope} changeScope={changeScope}
         cards={cards} selected={Array.isArray(relationTarget) ? relationTarget : []}
         changeSelected={changeRelation} submit={submit}/>
