@@ -3,7 +3,6 @@
 import hashlib
 import hmac
 import json
-import re
 import uuid
 
 from hostrun.agent_service import CommandError
@@ -15,13 +14,6 @@ OPTIONS = {
     "length": ("standard", "concise", "detailed"),
     "structure": ("standard", "sections", "conclusion_first"),
 }
-_INFER = (
-    ("length", "concise", re.compile(r"太啰嗦|太冗长|篇幅太长|更简洁|too (?:long|verbose)", re.I)),
-    ("length", "detailed", re.compile(r"太简略|需要更多细节|展开一些|more detail", re.I)),
-    ("structure", "conclusion_first", re.compile(r"结论前置|先讲结论|conclusion first", re.I)),
-)
-
-
 def _validate(key, value):
     if not isinstance(key, str) or key not in OPTIONS or value not in OPTIONS[key]:
         raise CommandError("invalid_preference", "请选择支持的写作样式")
@@ -36,34 +28,6 @@ def _schema(db):
         task_id TEXT NOT NULL, result TEXT NOT NULL)""")
     db.execute("""CREATE TABLE IF NOT EXISTS editor_writing_operations(
         operation_id TEXT PRIMARY KEY, request_digest TEXT NOT NULL, result TEXT NOT NULL)""")
-
-
-def record_feedback_candidate(db, report_id, version, task_id, feedback):
-    """Reconcile unadopted feedback suggestions on the report owner's transaction."""
-    _schema(db)
-    for cid, encoded in db.execute("SELECT candidate_id,result FROM editor_writing_candidates "
-                                   "WHERE report_id=? AND report_version=? AND task_id=?",
-                                   (report_id, version, task_id)).fetchall():
-        row = json.loads(encoded)
-        if row["status"] == "candidate":
-            row["status"] = "superseded"
-            db.execute("UPDATE editor_writing_candidates SET result=? WHERE candidate_id=?",
-                       (json.dumps(row), cid))
-    reason = feedback.get("reason") or ""
-    if feedback["score"] is None or not reason:
-        return
-    hits = {pref: [value for key, value, pattern in _INFER
-                   if key == pref and pattern.search(reason)] for pref in OPTIONS}
-    for key, values in hits.items():
-        if len(values) != 1:
-            continue
-        identity = str(uuid.uuid4())
-        source = {"kind": "feedback", "report_id": report_id, "report_version": version,
-                  "feedback_revision": feedback["revision"], "score": feedback["score"]}
-        row = {"id": identity, "version": 1, "key": key, "value": values[0],
-               "status": "candidate", "source": source}
-        db.execute("INSERT INTO editor_writing_candidates VALUES(?,?,?,?,?)",
-                   (identity, report_id, version, task_id, json.dumps(row)))
 
 
 class PreferenceService:

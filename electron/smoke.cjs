@@ -70,6 +70,9 @@ const webOriginal = '<style>' + webCss + '</style><header class="masthead"><div 
 
 const server = net.createServer(socket => socket.on('data', chunk => {
   for (const line of chunk.toString().trim().split('\n')) {
+    if(line.includes('"action":"report_versions"')){
+      socket.write(JSON.stringify({kind:'report_versions',data:[{report_id:'old-report',version:2,title:'Earlier bulletin',task_id:'earlier-task'}]})+'\n');
+    }
     if(line.includes('"action":"source_open"')){
       const doc=libraryState.archive_sources.find(row=>row.source_id===JSON.parse(line).source_id);
       if(doc?.sha256){
@@ -123,7 +126,7 @@ const server = net.createServer(socket => socket.on('data', chunk => {
   }
   if (chunk.toString().includes('"action":"report_open"')) {
     socket.write(JSON.stringify({kind:'report_view',data:{
-      task_id:'smoke', report_id:'report', version:1, title:'Test report',
+      task_id:'earlier-task', report_id:'old-report', version:2, title:'Earlier bulletin',
       claims:[{kind:'known',text:'Report body',citations:[]}],
     }}) + '\n');
   }
@@ -227,13 +230,12 @@ app.on('browser-window-created', (_, win) => win.webContents.once('did-finish-lo
           await wait(() => matchMedia('(prefers-color-scheme: '+mode+')').matches);
           const expected = mode === 'dark' ? 'rgb(10, 10, 18)' : 'rgb(255, 255, 255)';
           const field = mode === 'light' ? 'rgb(242, 242, 242)' : 'rgb(25, 25, 34)';
-          const action = mode === 'light' ? 'rgb(234, 234, 234)' : 'rgb(37, 37, 48)';
           const text = mode === 'light' ? 'rgb(84, 84, 84)' : 'rgb(198, 197, 206)';
           const newChat = getComputedStyle(navigation.querySelector('button[aria-label="新会话"]'));
           if (newChat.backgroundColor !== 'rgb(38, 198, 218)' || newChat.color !== 'rgb(36, 36, 36)')
             throw Error('New chat must have a solid theme fill and contrasting label or icon');
           const background = selector => getComputedStyle(document.querySelector(selector)).backgroundColor;
-          if (background('.composer') !== field || background('.gui-collapsible > summary') !== action) throw Error('History or composer retained an incorrect control fill');
+          if (background('.composer') !== field) throw Error('Composer retained an incorrect control fill');
           if (getComputedStyle(document.querySelector('.composer textarea'),'::placeholder').color !== text ||
               getComputedStyle(document.querySelector('.suggestions button')).color !== text) throw Error('Suggestions or placeholder retained an incorrect text color');
           if (getComputedStyle(document.body).backgroundColor !== expected) throw Error('Window and workspace appearance disagree');
@@ -550,30 +552,19 @@ app.on('browser-window-created', (_, win) => win.webContents.once('did-finish-lo
       navigation.querySelector('button[aria-label="白板"]').click();
       await wait(() => main.innerText.includes('前沿'));
       (await wait(() => navigation.querySelector('.sessions button'))).click();
-      const reportsSummary = await wait(() => document.querySelector('.messages details summary'));
-      if (reportsSummary.getBoundingClientRect().width < reportsSummary.parentElement.clientWidth - 1 ||
-          getComputedStyle(reportsSummary).borderTopLeftRadius === '0px' ||
-          getComputedStyle(reportsSummary, '::after').content === 'none') {
-        throw Error('The report launcher needs a full-row rounded disclosure with an end arrow');
+      for (const label of ['对话','轨迹']) {
+        (await wait(()=>Array.from(main.querySelectorAll('.tabs button')).find(b=>b.textContent===label))).click();
+        await wait(()=>document.querySelector('.workzone').dataset.workspace===(label==='对话'?'chat':'trace'));
+        if (['历史报道','写作偏好','保存评分'].some(text=>main.textContent.includes(text)))
+          throw Error('Retired report controls visible in '+label);
       }
-      reportsSummary.click();
-      if (!reportsSummary.parentElement.open) throw Error('The report disclosure did not open');
-      if (reportsSummary.textContent !== '历史报道' || reportsSummary.parentElement.textContent.includes('综合多份资料')) {
-        throw Error('Historical reports exposed an obsolete synthesis action');
-      }
-      const report = await wait(() => Array.from(document.querySelectorAll('.messages button'))
-        .find(button => button.textContent.includes('打开报道')));
-      report.click();
-      await wait(() => document.querySelector('[aria-label="工作区详情"] article')?.textContent.includes('Report body'));
-      const score = await wait(() => document.querySelector('article[aria-label="报道正文"] select[name="score"]'));
-      setField(score, '4');
-      if (!score.checkValidity() || new FormData(score.form).get('score') !== '4') {
-        throw Error('The report rating did not preserve select validity and form submission');
-      }
-      const page = score.closest('article');
-      if (!page.querySelector('textarea[name="note"]') || page.querySelector('textarea[name="note"]').closest('details:not([open])')) throw Error('Feedback requires a fifth disclosure from conversation history');
-      if (!main.contains(report)) throw Error('The report launcher did not stay in the main panel');
-      return 'Desktop smoke passed: appearance choices, native background and workspace palette, dictionary input sizing, alias and source editing, related Terms, modal cancellation, Library navigation, question review, caption overlay, HTML snapshot, PDF rendering, report disclosure and form controls, panel resize and close'; } catch(error) {console.error(String(error)); throw error;}
+      navigation.querySelector('button[aria-label="资料库"]').click();
+      const historical = await wait(()=>Array.from(main.querySelectorAll('button')).find(b=>b.textContent.includes('Earlier bulletin')));
+      historical.click();
+      const savedVersion = await wait(()=>document.querySelector('[aria-label="报道正文"]'));
+      if(!savedVersion.textContent.includes('v2') || !savedVersion.textContent.includes('Report body') || savedVersion.querySelector('form'))
+        throw Error('Saved version unavailable or writable from Library');
+      return 'Desktop smoke passed: appearance choices, native background and workspace palette, dictionary input sizing, alias and source editing, related Terms, modal cancellation, Library navigation, question review, caption overlay, HTML snapshot, PDF rendering, read-only historical report versions, panel resize and close'; } catch(error) {console.error(String(error)); throw error;}
     })()`);
     const renderer = script => win.webContents.executeJavaScript(script);
     await renderer("document.querySelector('button[aria-label=白板]').click()");
