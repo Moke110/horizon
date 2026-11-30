@@ -7,45 +7,61 @@ const contentTags=new Set([
 ]);
 const inactiveTags=new Set(['script','style','template','noscript','iframe','object','embed','title']);
 
-// The archive may supply its own color definitions. Never attach its stylesheet to the document.
+// Only emit concrete colors or references to the archive's own color variables.
+function documentColor(value: string): string {
+  const variable = /^var\(--([\w-]+)\)$/.exec(value);
+  if (variable) return 'var(--archive-color-' + variable[1] + ')';
+  return /^(?:#[0-9a-f]+|[a-z]+|(?:rgb|hsl)a?\([0-9.,% /+-]+\))$/i.test(value) &&
+    CSS.supports('color', value) ? value : '';
+}
+
+function colorRule(rule: CSSStyleRule): string {
+  const {selectorText, style} = rule;
+  const declarations: string[] = [];
+  if (selectorText === ':root') {
+    for (const property of Array.from(style)) {
+      if (!/^--[\w-]+$/.test(property)) continue;
+      const color = documentColor(style.getPropertyValue(property).trim());
+      if (color) declarations.push('--archive-color-' + property.slice(2) + ':' + color);
+    }
+  }
+  const ink = documentColor(style.color);
+  const fill = documentColor(style.backgroundColor || style.background);
+  if (ink) declarations.push('color:' + ink);
+  if (fill) declarations.push('background-color:' + fill);
+  // Retain the thin solid rules used by Writer for colored dividers, tables and labels.
+  for (const edge of ['border', 'border-top', 'border-right', 'border-bottom', 'border-left']) {
+    const stroke = /^(\d+(?:\.\d+)?(?:pt|px)) solid (.+)$/i.exec(style.getPropertyValue(edge));
+    if (!stroke || parseFloat(stroke[1]) > 8) continue;
+    const color = documentColor(stroke[2]);
+    if (color) declarations.push(edge + ':' + stroke[1] + ' solid ' + color);
+  }
+  if (!declarations.length) return '';
+
+  const selectors = selectorText.split(',').map(part => part.trim())
+    .filter(part => /^(?:[a-z][\w-]*|\.[\w-]+)(?:[ .][\w-]+)*$/i.test(part) || part === ':root')
+    .map(part => part.replace(/^(?:html|body|:root)(?= |$)/, ':scope')
+      .replace(/\.([\w-]+)/g, '[data-archive-classes~="$1"]'));
+  return selectors.length ? selectors.join(',') + '{' + declarations.join(';') + '}' : '';
+}
+
+function colorRules(rules: CSSRuleList): string {
+  const colors: string[] = [];
+  for (const rule of Array.from(rules)) {
+    if (rule instanceof CSSStyleRule) colors.push(colorRule(rule));
+    if (rule instanceof CSSMediaRule && /^\(prefers-color-scheme: (?:dark|light)\)$/.test(rule.conditionText))
+      colors.push('@media ' + rule.conditionText + '{' + colorRules(rule.cssRules) + '}');
+  }
+  return colors.filter(Boolean).join('\n');
+}
+
+// Parse offline, then scope the approved color declarations to this preview.
 function reportColors(template: HTMLTemplateElement): string {
-  const rules: CSSStyleRule[] = [];
-  for (const style of Array.from(template.content.querySelectorAll('style'))) {
+  const colors = Array.from(template.content.querySelectorAll('style'), style => {
     const sheet = new CSSStyleSheet();
     sheet.replaceSync(style.textContent ?? '');
-    for (const rule of Array.from(sheet.cssRules)) if (rule instanceof CSSStyleRule) rules.push(rule);
-  }
-
-  const variables = new Map<string, string>();
-  for (const {selectorText, style} of rules) {
-    if (selectorText !== ':root') continue;
-    for (const property of Array.from(style)) {
-      if (property.startsWith('--')) variables.set(property, style.getPropertyValue(property).trim());
-    }
-  }
-  function literal(value: string) {
-    const variable = /^var\((--[\w-]+)\)$/.exec(value);
-    const color = variable ? variables.get(variable[1]) ?? '' : value;
-    // Allow literal colors, including the numeric forms returned by the CSS parser.
-    return /^(?:#[0-9a-f]+|[a-z]+|(?:rgb|hsl)a?\([0-9.,% /+-]+\))$/i.test(color) &&
-      CSS.supports('color', color) ? color : '';
-  }
-
-  const colors: string[] = [];
-  for (const {selectorText, style} of rules) {
-    const ink = literal(style.color);
-    const fill = literal(style.backgroundColor || style.background);
-    if (!ink && !fill) continue;
-    for (const part of selectorText.split(',')) {
-      const selector = part.trim();
-      // Writer uses tag, class and descendant selectors. Keep source classes outside the app namespace.
-      if (!/^(?:[a-z][\w-]*|\.[\w-]+)(?:[ .][\w-]+)*$/i.test(selector) && selector !== ':root') continue;
-      const scoped = selector.replace(/^(?:html|body|:root)(?= |$)/, ':scope')
-        .replace(/\.([\w-]+)/g, '[data-archive-classes~="$1"]');
-      colors.push(scoped + '{' + (ink ? 'color:' + ink + ';' : '') +
-        (fill ? 'background-color:' + fill + ';' : '') + '}');
-    }
-  }
+    return colorRules(sheet.cssRules);
+  }).filter(Boolean);
   return colors.length ? '@scope {' + colors.join('\n') + '}' : '';
 }
 
