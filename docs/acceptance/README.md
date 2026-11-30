@@ -942,3 +942,7 @@ The real Electron window at 1361 and 902 DIP now keeps the Library type label on
 Regression checks preserved a legacy source cited directly by frontier progress and replayed both confirmed and rejected Agent receipts after clearing temporary originals. In an isolated Windows cache, clearing two originals while one was held open immediately revoked both paths. Replaying the clear after closing the handle removed the file, returned the original count and preserved a new cache entry. See `tmp/tests/r17f/windows-cache.json`.
 
 The full Windows suite passed 1,122 tests in 202 seconds, with five skips and two dependency warnings (`tmp/tests/r17f/results.xml`). The Electron typecheck, Electron build and embedded Pi build passed.
+
+## Light appearance and new chat — 2026-11-30
+
+On Windows, the Electron window opened with a white native background. Both themes passed with the navigation expanded and collapsed. Tab focused the cyan new-chat button, Enter sent one new-chat request, and the busy state disabled it. The Library preserved colored text and image pixels in document and report HTML, and preserved the color of a rendered PDF. Measurements and seven screenshots are in `tmp/tests/s18-live/r6/`. A separate Electron smoke run loaded the Writer HTML template and verified the source badge and generated-figure badge against their original foreground and background colors. The Writing Reference panel is pending implementation. Its shared HTML renderer was exercised through the Library.

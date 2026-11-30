@@ -59,6 +59,11 @@ for(const [prompt,validity] of [['q2','valid'],['q3','questionable']]) {
 }
 let unexpectedDraftPlans = 0;
 
+const reportCss = fs.readFileSync(path.join(__dirname, '../writer/templates/push.css'), 'utf8');
+const reportHtml = fs.readFileSync(path.join(__dirname, '../writer/templates/push.html'), 'utf8')
+  .replace('{{CSS}}', reportCss).replaceAll('{{TITLE}}', 'Published report original')
+  .replace('{{BODY}}', '<p><span class="source-pill generated">Generated figure</span><span class="source-pill">Original</span></p>');
+
 const server = net.createServer(socket => socket.on('data', chunk => {
   for (const line of chunk.toString().trim().split('\n')) {
     if(line.includes('"action":"source_open"')){
@@ -70,7 +75,7 @@ const server = net.createServer(socket => socket.on('data', chunk => {
       }
     }
     if(line.includes('"action":"archive_report_open"')&&JSON.parse(line).report_id==='r-html'){
-      socket.write(JSON.stringify({kind:'archive_report',data:{report:libraryState.archive_reports[0],html:'<h1>Published report original</h1>'}})+'\n');
+      socket.write(JSON.stringify({kind:'archive_report',data:{report:libraryState.archive_reports[0],html:reportHtml}})+'\n');
     }
     if(line.includes('"action":"schedule_command"')){
       const cmd=JSON.parse(line);
@@ -460,6 +465,11 @@ app.on('browser-window-created', (_, win) => win.webContents.once('did-finish-lo
       await wait(()=>libraryCards().length===1);
       libraryCards()[0].click();
       await wait(()=>document.querySelector('[aria-label="报道原文"] h1')?.textContent==='Published report original');
+      const [generated, original] = [...document.querySelectorAll('[aria-label="报道原文"] main p span')].map(item => getComputedStyle(item));
+      if (generated.color !== 'rgb(154, 63, 8)' || generated.backgroundColor !== 'rgb(253, 236, 225)' ||
+          original.color !== 'rgb(15, 76, 92)' || original.backgroundColor !== 'rgb(232, 241, 242)')
+        throw Error('Archived report lost its writer stylesheet colors');
+
       document.querySelector('[aria-label="关闭详情"]').click();
       setField(libraryQuery,'unmatched');
       await wait(()=>library.querySelector('[role="status"]')?.textContent.includes('没有匹配'));
