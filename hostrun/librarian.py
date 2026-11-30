@@ -48,6 +48,19 @@ class Librarian:
     def view(self, term_id, *, token):
         return self.library.view(term_id, token=token)
 
+    def reference_doc(self, reference_id, *, token):
+        from library.writer_reference.writer_reference import read_doc
+        self.library.authorize(token)
+        with self.library.connect() as db:
+            return read_doc(db, reference_id)
+
+    def change_reference_doc(self, action, operation_id, fields, *, token):
+        from library.writer_reference.writer_reference import change_doc
+        self.library.authorize(token)
+        with self.library.connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            return change_doc(db, action, operation_id, fields)
+
     def list_frontiers(self, *, token):
         return self.library.list_frontiers(token=token)
 
