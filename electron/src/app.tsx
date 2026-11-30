@@ -1,5 +1,6 @@
 import {RetrieverPanel} from './RetrieverPanel';
 import {MigrationReviewCard,type MigrationReview} from './MigrationReviewCard';
+import {ModuleHeading} from './ModuleHeading';
 import {HpediaIcon} from './HpediaIcon';
 
 import {Button} from './gui/elements/Button';
@@ -235,7 +236,7 @@ return <div className={'shell'+(navCollapsed?' navigation-collapsed':'')}>
   else document.querySelector<HTMLButtonElement>('button.settings')?.focus();
 }}><label>外观模式 <select aria-label="外观模式" value={appearance} onChange={e=>send({action:'appearance_set',mode:e.target.value})}>
   <option value="system">跟随系统</option><option value="light">浅色</option><option value="dark">深色</option>
-</select></label></div></aside><div className="workzone" data-workspace={tab} ref={workzone}><main>{conversationOpen && <><header><strong>{chat?.title||'新会话'}</strong></header><div className="tabs"><Button className={tab==='chat'?'active':''} onClick={()=>navigate('chat')}>对话</Button><Button className={tab==='trace'?'active':''} onClick={()=>navigate('trace')}>轨迹</Button></div></>}{notice&&<div className="notice" role="alert">{notice}<Button onClick={()=>setNotice('')}>×</Button></div>}
+</select></label></div></aside><div className="workzone" data-workspace={tab} ref={workzone}><main>{conversationOpen && <><ModuleHeading icon="◌" title={chat?.title||'新会话'}/><div className="tabs"><Button className={tab==='chat'?'active':''} onClick={()=>navigate('chat')}>对话</Button><Button className={tab==='trace'?'active':''} onClick={()=>navigate('trace')}>轨迹</Button></div></>}{notice&&<div className="notice" role="alert">{notice}<Button onClick={()=>setNotice('')}>×</Button></div>}
 {state.migration_reviews?.map(review=><MigrationReviewCard key={review.id} review={review} decide={target=>send({action:'hpedia_migration_decide',review_id:review.id,target})}/>)}
 {state.gui_term_confirmations?.map(card=><TermConfirmationCard key={card.operation_id} card={card} terms={state.cards||[]} sources={state.archive_sources||[]}
   decide={choice=>send({action:card.entity==='question'?'question_confirm':card.entity==='source'?'source_confirm':card.entity==='frontier'?'frontier_confirm':card.entity==='progress'?'progress_confirm':card.entity==='test_cleanup'?'test_cleanup_confirm':'card_confirm',operation_id:card.operation_id,choice})}/>)}
