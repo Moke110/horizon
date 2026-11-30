@@ -64,12 +64,16 @@ const reportHtml = fs.readFileSync(path.join(__dirname, '../writer/templates/pus
   .replace('{{CSS}}', reportCss).replaceAll('{{TITLE}}', 'Published report original')
   .replace('{{BODY}}', '<p><span class="source-pill generated">Generated figure</span><span class="source-pill">Original</span></p>');
 
+const webCss = fs.readFileSync(path.join(__dirname, '../writer/templates/push-web.css'), 'utf8');
+const webOriginal = '<style>' + webCss + '</style><header class="masthead"><div class="kicker">Writer</div></header>' +
+  '<h1 style="color: #724ab3; background-color: #f5ebff">Original HTML snapshot</h1><script>bad()</script>';
+
 const server = net.createServer(socket => socket.on('data', chunk => {
   for (const line of chunk.toString().trim().split('\n')) {
     if(line.includes('"action":"source_open"')){
       const doc=libraryState.archive_sources.find(row=>row.source_id===JSON.parse(line).source_id);
       if(doc?.sha256){
-        const original=doc.source_id==='d-pdf'?blankPdf():Buffer.from('<h1 style="color: #724ab3; background-color: #f5ebff">Original HTML snapshot</h1><script>bad()</script>').toString('base64');
+        const original=doc.source_id==='d-pdf'?blankPdf():Buffer.from(webOriginal).toString('base64');
         if(doc.source_id==='d-pdf')socket.write(JSON.stringify({kind:'private_pdf',data:{id:doc.source_id,data:original}})+'\n');
         socket.write(JSON.stringify({kind:'archive_document',data:{document:doc,available:true,original}})+'\n');
       }
@@ -486,6 +490,11 @@ app.on('browser-window-created', (_, win) => win.webContents.once('did-finish-lo
       if (getComputedStyle(originalHeading).color !== 'rgb(114, 74, 179)' ||
           getComputedStyle(originalHeading).backgroundColor !== 'rgb(245, 235, 255)')
         throw Error('Stored HTML lost its original text or background color');
+      const masthead = detail.querySelector('[aria-label="文档原文"] header');
+      const darkOriginal = matchMedia('(prefers-color-scheme: dark)').matches;
+      if (getComputedStyle(masthead.firstElementChild).color !== (darkOriginal ? 'rgb(240, 163, 94)' : 'rgb(180, 83, 9)') ||
+          getComputedStyle(masthead).borderTopColor !== (darkOriginal ? 'rgb(127, 196, 212)' : 'rgb(15, 76, 92)'))
+        throw Error('Original Writer colors must follow its own preferred-color-scheme rules');
       if(detail.querySelector('script'))throw Error('Stored HTML script isolation failed');
       const before = detail.getBoundingClientRect().width;
       document.querySelector('[role="separator"]').dispatchEvent(new KeyboardEvent('keydown', {key:'ArrowRight', bubbles:true}));
