@@ -50,6 +50,8 @@ npm --prefix electron run build
 
 ## 桌面界面
 
+Writer 开写时会固定本版的参照文档和适用要求，Reviewer 按同一份参考审稿。审稿期间修改的参考从下一版生效。前沿要求优先于与它冲突的全局要求，其余全局要求仍然适用。同一范围的要求冲突时，在会话中回复选项编号即可继续当前版本。
+
 打开选项，配置模型提供商、模型和 API 密钥。已有会话和资料继续使用 `%LOCALAPPDATA%/Horizon/data`。可将 `HORIZON_DATA_HOME` 设为其他绝对路径。
 
 首次启动会把随附 Electron 运行时复制到 `%LOCALAPPDATA%/Horizon/desktop-runtime/`，避免工作区磁盘上的 Windows 沙箱启动失败。代码、配置和资料库仍在原位置，渲染器沙箱保持开启。关闭窗口后应用留在托盘运行；选择“退出Horizon”才会停止其工作进程。

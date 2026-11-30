@@ -117,7 +117,11 @@ A `report-reconciliation-request` binds a Librarian child to one published Archi
 
 ## Article selection and drafting
 
-A `material-list` assigned to Editor binds the available source IDs and cache references. Each `article-selection` includes a distinct topic and an ordered list of materials with selection reasons and summaries. The same original may appear in different articles. Writer receives one complete selection and can open its originals, examples, preferences and named published references. PDF originals support indexed page text reads.
+A `material-list` assigned to Editor binds the available source IDs and cache references. Each `article-selection` includes a distinct topic and an ordered list of materials with selection reasons and summaries. The same original may appear in different articles. Writer receives one complete selection and can open its originals, frozen examples and instructions, plus named published references. PDF originals support indexed page text reads.
+
+Each Writer child starts an article version and takes one database snapshot of every reference document (including HTML) and the global and assigned writing-frontier instructions. Recovery of that child reopens the same version. The draft cache reference binds Reviewer to this version, including any Explorer decisions. An older draft without a stored basis has an empty reference set. Later versions sample the current Library.
+
+A Frontier instruction overrides conflicting global instructions. All compatible instructions still apply. Writer identifies semantic conflicts within a scope and calls request_choice with the applicable IDs. Main presents the returned reference-conflict to the Explorer and resumes the original selection using reference-choice. The host verifies that the Explorer supplied the selected ID or its unambiguous numbered option in a subsequent turn of the same task. The selected option and its alternatives persist with the version.
 
 The Writer stages HTML in TaskCache with indices identifying the source materials actually used. The resulting `article-draft` contains its topic, cache reference and covered material references in the recorded order. Examples and earlier reports used for style do not enter coverage. The alternate `evidence-gap` return sends a question to the main agent. A writer assignment has no delegation tool. Drafting and material readiness are scoped to the individual article.
 
