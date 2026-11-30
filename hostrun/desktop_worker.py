@@ -71,6 +71,11 @@ class DesktopWorker:
         if role not in contract()["roles"]:
             raise CommandError("role_forbidden", "此角色不能访问业务工具")
         kind, action = event.get("type"), event.get("action")
+        if kind == "writer_reference_request" and action == "resolve_choice":
+            if role != "char-main":
+                raise CommandError("role_forbidden", "只有主代理可以取得当前会话中的探索者选择")
+            from hostrun.writing_basis import resolve_choice
+            return resolve_choice(self.home, self.task_id, self.input_version)
         if kind == "schedule_request":
             if role != "char-main":
                 raise CommandError("role_forbidden", "只有主代理可以维护定时任务")

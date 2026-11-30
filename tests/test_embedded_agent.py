@@ -305,7 +305,8 @@ def test_recovered_turn_replays_stable_distinct_delegations_without_duplicate_co
         server.shutdown();server.server_close();thread.join()
 
 @pytest.mark.skipif(not shutil.which('node') or not (ROOT/'harness/base/dist/main.js').exists(), reason='build Pi first')
-def test_failed_delegate_resumes_original_call_after_process_restart(tmp_path):
+@pytest.mark.parametrize("same_turn_retry", [False, True])
+def test_failed_delegate_resumes_original_call_after_process_restart(tmp_path, same_turn_retry):
     import os, sys, uuid
     requests = []
     class Handler(BaseHTTPRequestHandler):
@@ -313,8 +314,8 @@ def test_failed_delegate_resumes_original_call_after_process_restart(tmp_path):
         def do_POST(self):
             requests.append(json.loads(self.rfile.read(int(self.headers['Content-Length']))))
             self.send_response(200); self.send_header('Content-Type', 'text/event-stream'); self.end_headers()
-            if len(requests) == 1:
-                delta = {'role':'assistant','tool_calls':[{'index':0,'id':'failed-call','type':'function','function':{'name':'delegate','arguments':json.dumps({'role':'char-retriever','input':'bounded read'})}}]}
+            if len(requests) == 1 or (same_turn_retry and len(requests) == 2):
+                delta = {'role':'assistant','tool_calls':[{'index':0,'id':'call-'+str(len(requests)),'type':'function','function':{'name':'delegate','arguments':json.dumps({'role':'char-retriever','input':'bounded read'})}}]}
                 finish = 'tool_calls'
             else:
                 delta = {'role':'assistant','content':'Result received'}; finish = 'stop'
@@ -328,7 +329,7 @@ def test_failed_delegate_resumes_original_call_after_process_restart(tmp_path):
         embedded_agent.configure(tmp_path,provider='horizon-test',model='test-model',api_key='retry-key',base_url=f'http://127.0.0.1:{server.server_port}/v1')
         args = embedded_agent.argv(tmp_path,'one question',kind='agent',code=ROOT,session_id=str(uuid.uuid4())) + ['--turn-id','retry-turn']
         identities=[]
-        for attempt in range(2):
+        for attempt in range(1 if same_turn_retry else 2):
             proc=subprocess.Popen(args,cwd=ROOT,env={**os.environ,'HORIZON_PYTHON':sys.executable},stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True,encoding='utf-8')
             timer=threading.Timer(20,proc.kill);timer.start()
             try:
@@ -336,12 +337,12 @@ def test_failed_delegate_resumes_original_call_after_process_restart(tmp_path):
                     event=json.loads(line)
                     if event['type']=='delegate_request':
                         identities.append(event['requestId'])
-                        proc.stdin.write(json.dumps({'requestId':event['requestId'],'result':{'status':'failed' if attempt==0 else 'completed','error':'401 invalid key' if attempt==0 else '', 'result':'read artifact'}})+'\n');proc.stdin.flush()
-                assert proc.wait(timeout=5) == (1 if attempt==0 else 0), proc.stderr.read()
+                        proc.stdin.write(json.dumps({'requestId':event['requestId'],'result':{'status':'failed' if len(identities)==1 else 'succeeded','error':'401 invalid key' if attempt==0 else '', 'result':'read artifact'}})+'\n');proc.stdin.flush()
+                assert proc.wait(timeout=5) == (1 if attempt==0 and not same_turn_retry else 0), proc.stderr.read()
             finally:
                 timer.cancel()
                 if proc.poll() is None: proc.kill();proc.wait()
-        assert len(identities)==2 and identities[0]==identities[1]
+        assert len(identities)==2 and (identities[0]!=identities[1]) == same_turn_retry
         assert len(requests)==3
         assert json.dumps(requests[-1]['messages']).count('one question') == 1
         schemas = {tool["function"]["name"]: tool["function"]["parameters"] for tool in requests[0]["tools"]}

@@ -61,7 +61,7 @@ Ask the Agent in a conversation to research and write a report. Confirm the sele
 
 Open **写作参考** to maintain the examples and instructions used for writing. Give each example a title and summary, then enter formatted text or select an archived report to copy. Editing the copy preserves the archived original. Under **参照要求**, save each plain-text instruction for all reports or select a Frontier. Changes take effect on save. Deletion asks you to confirm the selected item. Older workspaces start with an empty writing reference.
 
-Writer and Reviewer use the reference documents and applicable instructions saved when writing begins. Edits made during review apply to the next version. Frontier instructions take precedence over conflicting global instructions. If instructions in the same scope conflict, reply to the numbered question in the conversation to resume that version.
+Writer and Reviewer use the reference documents and applicable instructions saved when writing begins. Edits made during review apply to the next version. Frontier instructions take precedence over conflicting global instructions. If instructions in the same scope conflict, reply to the numbered question in the conversation to resume that version. If several articles are waiting, use the full option shown for the article.
 
 In **资料库**, choose the report filter to find saved Editor versions from older workspaces. Select a version to read its original claims and open their pinned citations.
 

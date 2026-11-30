@@ -10,6 +10,7 @@ export function ReferenceCodes({codes,frontiers}:{codes:ReferenceCode[]; frontie
   const [editing,setEditing]=useState<ReferenceCode|'new'|null>(null);
   const [removing,setRemoving]=useState<ReferenceCode|null>(null);
   const [busy,setBusy]=useState(false);
+  const [scope,setScope]=useState('');
   const [error,setError]=useState('');
   const pending=useRef<string|null>(null);
   const edit=editing && editing!=='new'?editing:null;
@@ -29,15 +30,19 @@ export function ReferenceCodes({codes,frontiers}:{codes:ReferenceCode[]; frontie
     pending.current=null;setBusy(false);
   }),[]);
   return <section aria-label="参照要求"><h2>参照要求</h2>
-    <Button disabled={busy} onClick={()=>{close();setEditing('new');}}>新增参照要求</Button>
+    <Button disabled={busy} onClick={()=>{close();setScope('');setEditing('new');}}>新增参照要求</Button>
     {editing&&<form key={edit?.reference_id||'new'} aria-label="编辑参照要求" className="library-intake" onSubmit={event=>{
       event.preventDefault();
+      if(scope && !frontiers.some(row=>row.frontier_id===scope && row.status!=='deleted')){
+        setError('此前沿已删除，请重新选择适用范围。');
+        return;
+      }
       const data=new FormData(event.currentTarget);
-      change('reference_code_save',{text:data.get('text'),frontier_id:data.get('scope')||null,
+      change('reference_code_save',{text:data.get('text'),frontier_id:scope||null,
         reference_id:edit?.reference_id,expected_version:edit?.version});
     }}>
       <label>要求内容<MultilineInput name="text" defaultValue={edit?.text} required/></label>
-      <label>适用范围<FixedSelect name="scope" defaultValue={edit?.frontier_id||''}>
+      <label>适用范围<FixedSelect name="scope" value={scope} onChange={event=>setScope(event.target.value)}>
         <option value="">全部报道</option>{frontiers.filter(row=>row.status!=='deleted').map(row=>
           <option key={row.frontier_id} value={row.frontier_id}>{row.question}</option>)}
         {edit?.frontier_id && !frontiers.some(row=>row.frontier_id===edit.frontier_id && row.status!=='deleted') &&
@@ -57,7 +62,7 @@ export function ReferenceCodes({codes,frontiers}:{codes:ReferenceCode[]; frontie
     <ul aria-label="参照要求列表">{codes.map(code=><li key={code.reference_id}>
       <p style={{whiteSpace:'pre-wrap',overflowWrap:'anywhere'}}>{code.text}</p>
       <span>{scopeName(code.frontier_id)}</span>
-      <Button disabled={busy} aria-label={'编辑 '+code.text} onClick={()=>{close();setEditing(code);}}>编辑</Button>
+      <Button disabled={busy} aria-label={'编辑 '+code.text} onClick={()=>{close();setScope(code.frontier_id||'');setEditing(code);}}>编辑</Button>
       <Button disabled={busy} aria-label={'删除 '+code.text} onClick={()=>{close();setRemoving(code);}}>删除</Button>
     </li>)}</ul>
   </section>;

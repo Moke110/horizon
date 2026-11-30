@@ -19,6 +19,40 @@ def initialize(db):
         asked_turn INTEGER NOT NULL, selected_id TEXT, answered_by TEXT, answered_turn INTEGER, PRIMARY KEY(version_id,code_ids))""")
 
 
+def _resolve_reply(db, task_id, input_version):
+    """Map one Explorer turn to at most one question and its frozen selection."""
+    rows = db.execute("""SELECT version_id,selection,code_ids,selected_id,answered_turn,asked_turn
+        FROM writing_choices JOIN writing_versions USING(version_id)
+        WHERE task_id=? AND asked_turn<? AND (selected_id IS NULL OR answered_turn=?) ORDER BY writing_choices.rowid""",
+        (task_id,input_version,input_version)).fetchall()
+    reply = db.execute("""SELECT json_extract(result,'$.text') FROM agent_turns
+        WHERE task_id=? AND json_extract(result,'$.input_version')=?""", (task_id,input_version)).fetchone()
+    answer = reply[0].strip() if reply else ""
+    for version, selection, encoded, selected, answered, _ in rows:
+        if answered == input_version:
+            return version,json.loads(selection),encoded,selected
+    candidates = []
+    for version, selection, encoded, _, _, asked in rows:
+        for number, identity in enumerate(json.loads(encoded), 1):
+            if answer == f"{version}/{asked}/{number}" or answer == identity or (len(rows) == 1 and answer == str(number)):
+                candidates.append((version,json.loads(selection),encoded,identity))
+    return candidates[0] if len(candidates) == 1 else None
+
+
+def resolve_choice(home, task_id, input_version):
+    with database_connection(home) as db, db:
+        initialize(db)
+        resolved = _resolve_reply(db, task_id, input_version)
+        if resolved:
+            version, selection, _, selected = resolved
+            return {"instances":[{"type":"article-selection", "value":selection},
+                                 {"type":"reference-choice","value":{"version_id":version,"selected_id":selected}}]}
+        questions = [row[0] for row in db.execute("""SELECT question FROM writing_choices
+            JOIN writing_versions USING(version_id) WHERE task_id=? AND selected_id IS NULL ORDER BY writing_choices.rowid""",
+            (task_id,))]
+        return {"questions":questions}
+
+
 class WritingBasis:
     def __init__(self, home, version_id):
         self.home, self.version_id = home, version_id
@@ -40,8 +74,7 @@ class WritingBasis:
                 if frontier is not None:
                     from library.pedia.frontier import FrontierService
                     FrontierService.read_in_transaction(db, frontier)
-                docs = [dict(zip(("reference_id","title","summary","version","html"), row)) for row in
-                        db.execute("SELECT reference_id,title,summary,version,html FROM reference_docs ORDER BY rowid")]
+                docs = writer_reference.documents_in_transaction(db, include_html=True)
                 codes = [code for code in writer_reference.codes_in_transaction(db)
                          if code["frontier_id"] in (None, frontier)]
                 db.execute("INSERT INTO writing_versions VALUES(?,?,?,?,?,?)",
@@ -95,8 +128,9 @@ class WritingBasis:
             raise CommandError("invalid_conflict", "请选择本版同一范围内互相冲突的不同要求")
         with database_connection(self.home) as db, db:
             db.execute("BEGIN IMMEDIATE")
-            codes = {c["reference_id"]:c for c in json.loads(db.execute(
-                "SELECT codes FROM writing_versions WHERE version_id=?", (self.version_id,)).fetchone()[0])}
+            encoded_codes, topic = db.execute("""SELECT codes,json_extract(selection,'$.topic') FROM writing_versions
+                WHERE version_id=?""", (self.version_id,)).fetchone()
+            codes = {code["reference_id"]:code for code in json.loads(encoded_codes)}
             if any(i not in codes for i in ids) or len({codes[i]["frontier_id"] for i in ids}) != 1:
                 raise CommandError("invalid_conflict", "请选择同一范围的要求；前沿要求优先于冲突的全局要求")
             if db.execute("SELECT 1 FROM writing_draft_versions WHERE version_id=?", (self.version_id,)).fetchone():
@@ -106,8 +140,8 @@ class WritingBasis:
             encoded = json.dumps(ids)
             if pending and pending[0] != encoded:
                 raise CommandError("choice_pending", "请先完成待选要求")
-            question = "本版写作要求发生冲突，请仅回复所选要求的编号或完整标识。\n" + "\n".join(
-                f"{n}. {codes[i]['text']} ({i})" for n,i in enumerate(ids,1))
+            question = f"《{topic}》的写作要求发生冲突，请仅回复所选编号。多篇同时待选时请回复带版本的完整选项。\n" + "\n".join(
+                f"{n}. {codes[i]['text']} (选项 {self.version_id}/{turn}/{n})" for n,i in enumerate(ids,1))
             db.execute("INSERT OR IGNORE INTO writing_choices(version_id,code_ids,question,asked_turn) VALUES(?,?,?,?)",
                        (self.version_id, encoded, question, turn))
             if db.execute("SELECT selected_id FROM writing_choices WHERE version_id=? AND code_ids=?",
@@ -128,23 +162,19 @@ class WritingBasis:
                 raise error
             if frontier is not None and frontier != version[2]:
                 raise error
-            pending = db.execute("""SELECT code_ids,asked_turn FROM writing_choices WHERE version_id=?
-                AND (selected_id IS NULL OR (selected_id=? AND answered_by=?)) ORDER BY asked_turn DESC LIMIT 1""",
-                (version_id, selected, child["child_id"])).fetchone()
-            if not pending or child["input_version"] <= pending[1]:
+            previous = db.execute("""SELECT 1 FROM writing_choices WHERE version_id=? AND
+                selected_id=? AND answered_by=? AND answered_turn=?""",
+                (version_id, selected, child["child_id"], child["input_version"])).fetchone()
+            if previous:
+                return cls(home, version_id)
+            resolved = _resolve_reply(db, child["task_id"], child["input_version"])
+            if not resolved or (resolved[0], resolved[3]) != (version_id, selected):
                 raise error
-            ids = json.loads(pending[0])
-            reply = db.execute("""SELECT json_extract(result,'$.text') FROM agent_turns WHERE task_id=?
-                AND json_extract(result,'$.input_version')=?""", (child["task_id"],child["input_version"])).fetchone()
-            if selected not in ids or not reply or reply[0].strip() not in (selected,str(ids.index(selected)+1)):
+            changed = db.execute("""UPDATE writing_choices SET selected_id=?,answered_by=?,answered_turn=?
+                WHERE version_id=? AND code_ids=? AND selected_id IS NULL AND asked_turn<?""",
+                (selected,child["child_id"],child["input_version"],version_id,resolved[2],child["input_version"]))
+            if not changed.rowcount:
                 raise error
-            if reply[0].strip() != selected and db.execute("""SELECT 1 FROM writing_choices
-                JOIN writing_versions USING(version_id) WHERE task_id=? AND version_id!=?
-                AND (selected_id IS NULL OR answered_turn=?)""",
-                (child["task_id"], version_id, child["input_version"])).fetchone():
-                raise CommandError("ambiguous_choice", "同时有多篇报道待选，请回复所选要求的完整标识")
-            db.execute("UPDATE writing_choices SET selected_id=?,answered_by=?,answered_turn=? WHERE version_id=? AND code_ids=?",
-                       (selected, child["child_id"],child["input_version"],version_id,pending[0]))
         return cls(home, version_id)
 
     def require_resolved(self):
