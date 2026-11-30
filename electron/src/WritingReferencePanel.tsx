@@ -1,4 +1,6 @@
 import {useEffect, useLayoutEffect, useRef, useState} from 'react';
+import {ReferenceCodes, type ReferenceCode} from './ReferenceCodes';
+import type {FrontierSummary} from './KnowledgePanel';
 import {ModuleHeading} from './ModuleHeading';
 import type {ArchiveReport} from './ArchiveReportsPanel';
 import {editableBody, renderLocalHtml, editedDocument} from './LocalHtml';
@@ -46,7 +48,7 @@ function DocumentEditor({initial, save, cancel, busy}:{initial:DocumentDraft; sa
   </form>;
 }
 
-export function WritingReferencePanel({docs,reports}:{docs:ReferenceSummary[];reports:ArchiveReport[]}) {
+export function WritingReferencePanel({docs,reports,codes,frontiers}:{docs:ReferenceSummary[];reports:ArchiveReport[];codes:ReferenceCode[];frontiers:FrontierSummary[]}) {
   const [draft,setDraft]=useState<DocumentDraft|null>(null);
   const [view,setView]=useState<DocumentDraft|null>(null);
   const [removing,setRemoving]=useState<ReferenceSummary|null>(null);
@@ -98,5 +100,6 @@ export function WritingReferencePanel({docs,reports}:{docs:ReferenceSummary[];re
       <Button disabled={busy} aria-label={'删除 '+row.title} onClick={()=>{reset();setRemoving(row);}}>删除</Button>
     </li>)}</ul>
     {view&&<article aria-label="参照文档正文" className="local-html"><h3>{view.title}</h3>{renderLocalHtml(view.html)}</article>}
+    <ReferenceCodes codes={codes} frontiers={frontiers}/>
   </section>;
 }

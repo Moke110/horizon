@@ -26,6 +26,7 @@
 | [style.css](style.css) | Desktop layout and control styles. |
 | [TestCleanupPanel.tsx](TestCleanupPanel.tsx) | Previews test content cleanup and displays affected references. |
 | [ThemePanel.tsx](ThemePanel.tsx) | Edits Theme judgments, conditions and supporting or opposing evidence. |
+| [ReferenceCodes.tsx](ReferenceCodes.tsx) | Edits plain-text writing requirements and their Frontier scope. |
 | [WritingReferencePanel.tsx](WritingReferencePanel.tsx) | Maintains independent writing reference documents through the Librarian. |
 | [window-caption.css](window-caption.css) | Styles the in-window title bar and native window controls. |
 

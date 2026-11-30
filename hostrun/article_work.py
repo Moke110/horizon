@@ -87,13 +87,12 @@ class ArticleWriting(ArticleMaterials):
         self.drafts = {}
 
     def context(self, event):
-        from library.writer_reference.editor_preferences import PreferenceService
-        from library.writer_reference.writer_reference import list_examples, open_example
+        from library.writer_reference.writer_reference import list_codes, list_examples, open_example
         action = event.get("action")
         if action == "read_material":
             return self.read_material(event)
         if action == "writing_references":
-            return {"preferences":PreferenceService(self.home, token=self.token).effective(token=self.token),
+            return {"codes":list_codes(self.home),
                     "examples":list_examples(self.home)}
         if action == "open_example":
             return open_example(self.home, event.get("referenceId"), event.get("offset", 0))

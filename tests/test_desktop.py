@@ -519,10 +519,29 @@ def test_librarian_writes_each_module_and_reviewers_read_results(tmp_path):
         assert call("char-librarian", kind, "create", requestId=key, fields=fields)["status"] == "pending"
         owner.decide(key, "confirm", token=app.service_token, origin="agent:role-test")
         assert len(call("char-reviewer", kind, "list")) == 1
-    call("char-librarian", "writer_reference_request", "save", requestId="pref",
-         fields={"key":"length","value":"concise","expected_version":0})
-    result = call("char-reviewer", "writer_reference_request", "list")
-    assert result["preferences"][0]["value"] == "concise"
+    call("char-librarian", "writer_reference_request", "save_code", requestId="pref",
+         fields={"text":"Give the result first."})
+    from hostrun.agent_service import CommandError
+    from library.pedia.frontier import FrontierService
+    from test_frontier import frontier_command
+    frontier = FrontierService(tmp_path, token="desktop").create(frontier_command(), token="desktop")
+    scoped = call("char-librarian", "writer_reference_request", "save_code", requestId="scoped",
+                  fields={"text":"Keep all units.", "frontier_id":frontier["frontier_id"]})
+    for role in ("char-main", "char-retriever", "char-editor", "char-writer", "char-reviewer", "char-librarian"):
+        codes = call(role, "writer_reference_request", "list")["codes"]
+        assert [(row["text"], row["frontier_id"]) for row in codes] == [
+            ("Give the result first.", None), ("Keep all units.", frontier["frontier_id"])]
+    with pytest.raises(CommandError) as denied:
+        call("char-writer", "writer_reference_request", "delete_code", requestId="wrong-role",
+             fields={"reference_id":scoped["reference_id"], "expected_version":1})
+    assert denied.value.code == "role_forbidden"
+    with pytest.raises(CommandError):
+        call("char-librarian", "writer_reference_request", "save_code", requestId="bad-frontier",
+             fields={"text":"Invalid scope.", "frontier_id":"unknown"})
+    with pytest.raises(CommandError) as stale:
+        call("char-librarian", "writer_reference_request", "delete_code", requestId="old-version",
+             fields={"reference_id":scoped["reference_id"], "expected_version":0})
+    assert stale.value.code == "version_conflict"
 
 def test_only_main_can_maintain_timers_and_every_role_can_read_them(tmp_path):
     from hostrun.agent_service import AgentService, CommandError
@@ -560,8 +579,8 @@ def test_same_original_is_independent_writing_example_for_writer_and_reviewer(tm
     source = owner.decide("evidence","confirm",token="desktop",origin="agent:sample")["results"][0]
     fields = {"title":"Style example","summary":"Lead with findings","html":"<b>First edition</b>"}
     example = call("char-librarian","writer_reference_request","save_doc",requestId="example",fields=fields)
-    call("char-librarian", "writer_reference_request", "save", requestId="style",
-         fields={"key":"length","value":"concise","expected_version":0})
+    call("char-librarian", "writer_reference_request", "save_code", requestId="style",
+         fields={"text":"Give the result first."})
     Path(source["file_path"]).write_text("Updated original", encoding="utf-8")
     call("char-main","task_cache_request","clear",requestId="clear")
     assert not Path(cached["file_path"]).exists()
@@ -569,7 +588,7 @@ def test_same_original_is_independent_writing_example_for_writer_and_reviewer(tm
     for role in ("char-writer","char-reviewer"):
         listed = call(role,"writer_reference_request","list")
         assert listed["examples"] == [example]
-        assert listed["preferences"][0]["value"] == "concise"
+        assert listed["codes"][0]["text"] == "Give the result first."
         opened = call(role,"writer_reference_request","open_example",fields={"reference_id":example["reference_id"]})
         assert opened["text"] == "<b>First edition</b>"
     assert example["reference_id"] != source["source_id"]
@@ -589,14 +608,14 @@ def test_same_original_is_independent_writing_example_for_writer_and_reviewer(tm
         "covered_docs":[source["source_id"]]},token="desktop",origin="agent:sample")
     report = owner.decide("valid","confirm",token="desktop",origin="agent:sample")["results"][0]
     assert report["covered_docs"] == [source["source_id"]]
-    edited = owner.change_reference_doc("save_doc", "edit-example", {
+    edited = owner.change_reference("save_doc", "edit-example", {
         **fields, "html": "<p>Edited</p>", "reference_id": example["reference_id"], "expected_version": 1
     }, token="desktop")
     with pytest.raises(CommandError, match="已更改"):
-        owner.change_reference_doc("delete_doc", "stale", {
+        owner.change_reference("delete_doc", "stale", {
             "reference_id": edited["reference_id"], "expected_version": 1
         }, token="desktop")
-    removed = owner.change_reference_doc("delete_doc", "delete-example", {
+    removed = owner.change_reference("delete_doc", "delete-example", {
         "reference_id": edited["reference_id"], "expected_version": 2
     }, token="desktop")
     assert removed["deleted"]
