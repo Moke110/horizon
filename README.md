@@ -9,7 +9,7 @@ Horizon (地平线) calls each person using the software an **Explorer (探索�
 
 Horizon has four parts: retrieving original sources (papers, news, posts and blogs); managing its own Knowledge Base with automatic and manual Knowledge Card and Theme updates; writing explanations grounded in what the Explorer already knows and their accumulated preferences; and an Agent that schedules retrieval, writing and delivery.
 
-The Horizon GUI provides reading, ratings and negotiation about interpretations, preferences and knowledge updates. Feishu is an optional external interaction and delivery channel. Collecting a source does not mean the Explorer has mastered its knowledge.
+Use the Horizon desktop to read archived reports and discuss interpretations and knowledge updates in a conversation. Feishu is an optional external interaction and delivery channel. Collecting a source does not mean the Explorer has mastered its knowledge.
 
 
 ## Modular architecture
@@ -58,6 +58,8 @@ Open Automatic tasks to create, edit, pause or resume a plan. Supply an explicit
 To add a local document, open **资料库 → 添加资料** and choose a PDF, image or HTML file up to 10 MiB. Edit the suggested filename title, enter a summary and optionally add a citation. Submit the form, then confirm the Library request. Open the resulting document card to read the original.
 
 Ask the Agent in a conversation to research and write a report. Confirm the selected originals through the Librarian. For each article, Editor selects materials, Writer drafts the HTML and Reviewer checks the draft. The main agent requests publication through Librarian with the document IDs the report covers. Confirm publication in the originating conversation. Open published reports from **资料库 → 报道** to read the original HTML, covered documents and current assessment.
+
+In **资料库**, choose the report filter to find saved Editor versions from older workspaces. Select a version to read its original claims and open their pinned citations.
 
 For an older workspace, `python -m library.archive.retire_pasted --home "<data directory>"` previews legacy text-only records eligible for cleanup. Add `--apply` to remove the listed database records. Each run checks their original registration and reference history.
 
@@ -108,7 +110,7 @@ Open **百科 → 前沿** to create a question, record progress and link its su
 
 Open **知识库 → 知识卡片** and enter a title and content. Add aliases or related cards as needed. To cite material, select a saved item, enter a locator and copy an excerpt from its text. Horizon records the source snapshot and version. A card without a verified citation from captured public web or academic material shows **用户陈述 · 来源待补充**. Mark uncertainty with **存疑**.
 
-**编辑（读取完整版本）** pins the draft to a committed version. If another edit was saved first, the panel keeps your draft and shows its differences from the latest version. Review the changes before reapplying the draft or discarding it. Archived cards stay readable and leave the active known set. Reopening Horizon restores committed cards and their versions. Reading and rating leave knowledge unchanged.
+**编辑（读取完整版本）** pins the draft to a committed version. If another edit was saved first, the panel keeps your draft and shows its differences from the latest version. Review the changes before reapplying the draft or discarding it. Archived cards stay readable and leave the active known set. Reopening Horizon restores committed cards and their versions. Reading a card leaves its saved knowledge unchanged.
 
 ### Knowledge Themes
 
@@ -128,9 +130,9 @@ Academic sources include OpenAlex, arXiv, Europe PMC, Crossref, PubMed, PubMed C
 
 Choose **选项 → 飞书适配器** in the installed Windows desktop. Install or verify the pinned official CLI, then enter the App ID and App Secret for your Feishu custom app. Use the displayed developer console link or QR code to grant the listed permissions and publish the app. The setup panel gives separate instructions for message subscription, card callbacks and private-chat binding. The bot identity check is read-only.
 
-## Using horizon
+## Using the console and Feishu
 
-Use the console or Feishu:
+The following commands and push feedback apply to the console and its Feishu integration.
 
 - **Console** (existing command interface): the foreground window shows scheduled runs,
   Feishu messages and card clicks, agent-run summaries and errors; the input line at the

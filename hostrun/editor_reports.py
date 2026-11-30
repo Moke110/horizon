@@ -7,9 +7,6 @@ import re
 import uuid
 
 from hostrun.agent_service import CommandError
-from library.writer_reference.editor_preferences import record_feedback_candidate
-from library.pedia.knowledge_cards import KnowledgeCardService
-from hostrun.librarian import Librarian
 from library.archive.library_materials import MaterialsService, citation_anchors
 from hostrun.managed_database import database_connection
 
@@ -110,72 +107,24 @@ class ReportService:
                 report_id TEXT NOT NULL, version INTEGER NOT NULL, operation_id TEXT UNIQUE NOT NULL,
                 task_id TEXT NOT NULL, request_digest TEXT NOT NULL, result TEXT NOT NULL,
                 PRIMARY KEY(report_id, version))""")
-            db.execute("""CREATE TABLE IF NOT EXISTS editor_report_feedback(
-                report_id TEXT NOT NULL, version INTEGER NOT NULL, revision INTEGER NOT NULL,
-                operation_id TEXT UNIQUE NOT NULL, result TEXT NOT NULL,
-                PRIMARY KEY(report_id, version, revision))""")
-
-    def prepare_feedback_handoff(self, report_id, task_id, version, *, owner, note,
-                                 claim_index=None, frontier_id=None, token):
-        """Bind a cross-domain feedback draft to an owned report and publish no change."""
-        if type(version) is not int or version < 1 or owner not in ("knowledge", "frontier"):
-            raise CommandError("invalid_feedback", "请选择报道版本与反馈所属流程")
-        if not isinstance(note, str) or not 1 <= len(note.strip()) <= 2000:
-            raise CommandError("invalid_feedback", "请填写反馈内容")
-        report = self._read(report_id, task_id, version=version, token=token)
-        if claim_index is not None and (type(claim_index) is not int or not 0 <= claim_index < len(report["claims"])):
-            raise CommandError("invalid_feedback", "请选择该版本的有效段落")
-
-        original_frontier = report["context_versions"].get("writing_frontier_id")
-        scope = None
-        if owner == "frontier":
-            target = frontier_id or original_frontier
-            if not target:
-                raise CommandError("invalid_feedback", "请为范围调整选择 Frontier")
-            librarian = Librarian(KnowledgeCardService(self.home, token=token, materials=self.materials), token=token)
-            frontier = librarian.view_frontier(target, token=token)
-            scope = {"frontier_id": target, "version": frontier["version"], "question": frontier["question"]}
-        return {"owner": owner, "task_id": task_id, "report_id": report_id, "report_version": version,
-                "claim_index": claim_index, "claim_text": report["claims"][claim_index]["text"]
-                if claim_index is not None else None, "note": note.strip(),
-                "report_frontier_id": original_frontier, "frontier_scope": scope}
-
-    def set_feedback(self, report_id, task_id, version, operation_id, expected_revision,
-                     *, score, reason=None, claim_index=None, token):
-        if type(version) is not int or version < 1:
-            raise CommandError("invalid_version", "请指定报道版本")
-        report = self._read(report_id, task_id, version=version, token=token)
-        if (type(expected_revision) is not int or expected_revision < 0
-                or not isinstance(operation_id, str) or not 1 <= len(operation_id) <= 128
-                or score is not None and (type(score) is not int or not 1 <= score <= 5)
-                or reason is not None and (not isinstance(reason, str) or len(reason) > 2000)
-                or claim_index is not None and (type(claim_index) is not int or not 0 <= claim_index < len(report["claims"]))
-                or score is None and (reason is not None or claim_index is not None)):
-            raise CommandError("invalid_feedback", "评分、原因或段落无效")
-        feedback = {"revision": expected_revision + 1, "score": score,
-                    "reason": reason, "claim_index": claim_index}
-        with database_connection(self.home) as db, db:
-            db.execute("BEGIN IMMEDIATE")
-            prior = db.execute(
-                "SELECT report_id, version, result FROM editor_report_feedback WHERE operation_id=?",
-                (operation_id,)).fetchone()
-            if prior:
-                if tuple(prior[:2]) != (report_id, version) or json.loads(prior[2]) != feedback:
-                    raise CommandError("operation_conflict", "操作标识与已保存反馈冲突")
-                return feedback
-            current = self._feedback(db, report_id, version)
-            if expected_revision != (current["revision"] if current else 0):
-                raise CommandError("version_conflict", "反馈已更新，请重新读取该报道版本")
-            db.execute("INSERT INTO editor_report_feedback VALUES(?,?,?,?,?)",
-                       (report_id, version, feedback["revision"], operation_id, json.dumps(feedback)))
-            record_feedback_candidate(db, report_id, version, task_id, feedback)
-        return feedback
-
-    def _feedback(self, db, report_id, version):
-        row = db.execute(
-            "SELECT result FROM editor_report_feedback WHERE report_id=? AND version=? ORDER BY revision DESC LIMIT 1",
-            (report_id, version)).fetchone()
-        return json.loads(row[0]) if row else None
+    def list_versions(self, *, token):
+        """List historical Editor versions for the desktop Library without loading claim bodies."""
+        self._authorize(token)
+        with database_connection(self.home) as db:
+            rows = db.execute("""
+                SELECT report_id, task_id, version, json_extract(result, '$.title')
+                FROM editor_report_versions
+                UNION ALL
+                SELECT report_id, task_id, 1, json_extract(result, '$.title')
+                FROM editor_reports AS original
+                WHERE NOT EXISTS (
+                    SELECT 1 FROM editor_report_versions AS saved
+                    WHERE saved.report_id = original.report_id AND saved.version = 1
+                )
+                ORDER BY 4, 1, 3 DESC
+            """)
+            return [dict(report_id=identity, task_id=task, version=version, title=title)
+                    for identity, task, version, title in rows]
 
     def _authorize(self, token):
         if not isinstance(token, str) or not hmac.compare_digest(token, self._token):
@@ -344,10 +293,6 @@ class ReportService:
 
     def get(self, report_id, task_id, *, token, version=None):
         report = self._read(report_id, task_id, version=version, token=token)
-        with database_connection(self.home) as db, db:
-            feedback = self._feedback(db, report_id, report["version"])
-        if feedback is not None:
-            report["feedback"] = feedback
         for claim in report["claims"]:
             for citation in claim["citations"]:
                 if citation.get("status") == "abstract":

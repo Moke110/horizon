@@ -26,10 +26,9 @@ import {BulletinBoard,type BulletinLink,type BoardKind} from './BulletinBoard';
 import {convergenceLabel,type Convergence} from './ConvergenceSelect';
 import {HpediaPanel,type Question} from './HpediaPanel';
 import {KnowledgeWorkbench} from './KnowledgeWorkbench';
-import {EditorReports} from './EditorReports';
+import {EditorReportView,type ReportVersion} from './EditorReports';
 import {CleanupEntries,TestCleanupPanel,TestTag,type CleanupPlan} from './TestCleanupPanel';
 import {FeishuSetup} from './FeishuSetup';
-import type {FeedbackHandoff} from './EditorFeedbackPreview';
 type Child={child_id:string;session_id:string;parent_session_id:string;role:string;input_version:number;status:string;artifact_ref:string;result?:string;error?:string};
 type TermConfirmation={entity?:'question'|'source'|'report'|'frontier'|'progress'|'test_cleanup';operation_id:string;status:string;expires_at:number;changes:[string,Record<string,unknown>][];summaries?:string[];cleanup?:CleanupPlan;error?:{code:string;message:string}};
 
@@ -118,8 +117,8 @@ const closeDetail=()=>{
   if(active instanceof HTMLElement && active.matches('button,a,[role=button]') && !active.closest('.workspace-detail')){
     detailLauncher.current=active;
   }
-  setBoardLink(null);requestedMaterial.current=null;requestedSource.current=null;requestedReport.current=null;setArchiveReport(null);setDetail(null);setSourceUrl(null);setArchiveDocument(null);};
-const [feedbackHandoff,setFeedbackHandoff]=useState<FeedbackHandoff|null>(null);
+  setBoardLink(null);setSelectedVersion(null);requestedMaterial.current=null;requestedSource.current=null;requestedReport.current=null;setArchiveReport(null);setDetail(null);setSourceUrl(null);setArchiveDocument(null);};
+const [selectedVersion,setSelectedVersion]=useState<ReportVersion|null>(null);
 const [provider,setProvider]=useState(''),[configuring,setConfiguring]=useState(false),[configError,setConfigError]=useState('');
 const [frontierView,setFrontierView]=useState<Frontier|null>(null),[frontierViewEvent,setFrontierViewEvent]=useState<FrontierViewEvent|null>(null),[frontierError,setFrontierError]=useState<FrontierCommandError|null>(null);
 const [cardView,setCardView]=useState<KnowledgeCard|null>(null),[cardViewEvent,setCardViewEvent]=useState<CardViewEvent|null>(null),[cardError,setCardError]=useState<CardCommandError|null>(null);
@@ -157,8 +156,6 @@ function chooseOption(action: () => void) {
   action();
 }
 const chat=state.chats[state.current];
-const ownerFeedback=feedbackHandoff?.task_id===chat?.task_id?feedbackHandoff:null;
-const closeOwnerFeedback=()=>setFeedbackHandoff(null);
 const conversationOpen=Boolean(chat) && ['chat','trace'].includes(tab);
 const submit=()=>{if(!text.trim()||state.busy||state.configuring)return;setTools([]);const operation_id=crypto.randomUUID();pending.current[operation_id]=text;send({action:'send',text,operation_id,expected_version:state.chats[state.current]?.version||1});setText('');};
 const navigate=(next:string)=>{closeDetail();setTab(next);};
@@ -177,13 +174,6 @@ const navigation:[string,React.ReactNode,string][]=[
   ['materials','▱','资料库'],['hpedia',<HpediaIcon/>,'百科'],['writing-reference','✎','写作参考'],['bulletin',<span className="bulletin-icon"/>,'白板'],
   ['retriever','⌕','检索器'],['schedules','◷','自动任务'],
 ];
-const reports = chat && <EditorReports key={chat.task_id} initiallyOpen={tab==='trace'} taskId={chat.task_id} detailHost={detail==='report'?detailHost:null} onOpenDetail={()=>{closeDetail();setDetail('report');}}
-  children={state.children}
-  frontiers={state.frontiers || []} handoff={(draft:FeedbackHandoff)=>{
-    setFeedbackHandoff(draft);
-    navigate('knowledge');
-  }}
-  send={send}/>;
 return <div className={'shell'+(navCollapsed?' navigation-collapsed':'')}>
   <div className="window-bar">
     <Button className="navigation-toggle" aria-controls="workspace-navigation" aria-expanded={!navCollapsed}
@@ -246,17 +236,17 @@ return <div className={'shell'+(navCollapsed?' navigation-collapsed':'')}>
   {boardLink?.kind==='frontier'?<div key={boardLink.id}>{renderFrontiers(()=>false,0,undefined,state.frontiers?.find(item=>item.frontier_id===boardLink.id))}</div>:
     boardLink?<HpediaPanel deleted={state.hpedia_deleted} key={boardLink.kind+boardLink.id} boardLink={boardLink} renderFrontiers={renderFrontiers} frontierRows={state.frontiers} questions={state.questions||[]} terms={state.cards||[]} send={send} closeDetail={closeDetail} cardEditor={{materials:state.materials||[],selected:cardView,viewEvent:cardViewEvent,commandError:cardError}}
   detailHost={detail==='hpedia'?detailHost:null} openDetail={()=>setDetail('hpedia')}/>:null}</>:tab==='hpedia'?<HpediaPanel deleted={state.hpedia_deleted} renderFrontiers={renderFrontiers} frontierRows={state.frontiers} questions={state.questions||[]} terms={state.cards||[]} send={send} closeDetail={closeDetail} cardEditor={{materials:state.materials||[],selected:cardView,viewEvent:cardViewEvent,commandError:cardError}}
-  detailHost={detail==='hpedia'?detailHost:null} openDetail={()=>{closeDetail();setDetail('hpedia');}}/>:tab==='feishu'?<FeishuSetup send={send} close={()=>setTab('chat')}/>:tab==='retriever'?<RetrieverPanel send={send}/>:['knowledge','themes'].includes(tab)?<KnowledgeWorkbench key="knowledge" editorFeedback={ownerFeedback} closeEditorFeedback={closeOwnerFeedback} initialType={tab==='themes'?'theme':'all'} frontiers={state.frontiers||[]} cards={state.cards||[]} themes={state.themes||[]} materials={state.materials||[]} cardSelected={cardView} cardViewEvent={cardViewEvent} cardError={cardError} frontierSelected={frontierView} frontierViewEvent={frontierViewEvent} frontierError={frontierError} themeSelected={themeView} themeViewEvent={themeViewEvent} themeError={themeError}  onCommand={send}/>:tab==='materials'?null:tab==='schedules'?<SchedulePanel schedules={state.schedules||[]} limits={state.schedule_limits||{main:2,children:4}} onCommand={send}/>:tab==='trace'?<section className="trace" aria-label="轨迹">
+  detailHost={detail==='hpedia'?detailHost:null} openDetail={()=>{closeDetail();setDetail('hpedia');}}/>:tab==='feishu'?<FeishuSetup send={send} close={()=>setTab('chat')}/>:tab==='retriever'?<RetrieverPanel send={send}/>:['knowledge','themes'].includes(tab)?<KnowledgeWorkbench key="knowledge" initialType={tab==='themes'?'theme':'all'} frontiers={state.frontiers||[]} cards={state.cards||[]} themes={state.themes||[]} materials={state.materials||[]} cardSelected={cardView} cardViewEvent={cardViewEvent} cardError={cardError} frontierSelected={frontierView} frontierViewEvent={frontierViewEvent} frontierError={frontierError} themeSelected={themeView} themeViewEvent={themeViewEvent} themeError={themeError}  onCommand={send}/>:tab==='materials'?null:tab==='schedules'?<SchedulePanel schedules={state.schedules||[]} limits={state.schedule_limits||{main:2,children:4}} onCommand={send}/>:tab==='trace'?<section className="trace" aria-label="轨迹">
     <h2>运行记录</h2>
     {state.turns.length===0?<p>当前会话还没有运行记录。</p>:<ul>{state.turns.map(turn=><li key={turn.turn_id}>
       {({running:'进行中',completed:'已完成',failed:'失败',cancelled:'已取消'} as Record<string,string>)[turn.status]||turn.status}
       {turn.error && <p role="alert">{turn.error}</p>}
     </li>)}</ul>}
-    {reports}
-  </section>:<><div className="messages">{reports}
+  </section>:<><div className="messages">
 {!chat?.messages.length&&!state.busy?<div className="welcome"><div className="hero">◈</div><h1>从一个问题，开始研究</h1><p>与 Horizon 一起阅读文献、整理知识、探索新的发现。</p><div className="suggestions">{['总结当前知识库的研究进展','帮我梳理一个研究问题','查看可用的研究工作流'].map(t=><Button key={t} onClick={()=>setText(t)}>{t} ↗</Button>)}</div></div>:chat?.messages.map((m,i)=><article key={i} className={m.role==='You'?'user':'assistant'}>{m.role!=='You'&&<div className="author">◈ Horizon</div>}<Markdown>{m.text}</Markdown></article>)}{chat&&state.term_confirmations?.map(card=><TermConfirmationCard key={card.operation_id} card={card} terms={state.cards||[]} sources={state.archive_sources||[]}
   decide={choice=>send({action:'agent_term_confirm',task_id:chat.task_id,operation_id:card.operation_id,choice})}/>)}{state.busy&&<article className="assistant"><div className="author">◈ Horizon <span className="pulse">●</span></div><Markdown>{stream||'正在思考…'}</Markdown></article>}<div ref={bottom}/></div><div className="compose-wrap">{tools.length>0&&<div className="activity">⌁ {tools[tools.length-1]}</div>}<div className="composer"><MultilineInput aria-label="发送消息" placeholder="发送消息，开始你的研究…" value={text} onChange={e=>setText(e.target.value)} onKeyDown={e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.nativeEvent.isComposing){e.preventDefault();submit();}}}/><div className="compose-footer">{state.configured?<FixedSelect aria-label="选择模型" value={state.model} disabled={state.busy||state.configuring||configuring} onChange={e=>send({action:'select_model',model:e.target.value})}>{Array.from(new Set([state.model,...(state.models||[])])).filter(Boolean).map(m=><option key={m} value={m}>{m}</option>)}</FixedSelect>:<Button onClick={()=>openSettings()}>配置模型 <span aria-hidden="true" className="disclosure-indicator"/></Button>}{state.busy?<Button className="send" aria-label="停止" onClick={()=>send({action:'stop'})}>■</Button>:<Button className="send" aria-label="发送" disabled={!text.trim()||state.configuring} onClick={submit}><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 20V4m-7 7 7-7 7 7"/></svg></Button>}</div></div><footer>{state.busy?'Agent 正在运行':'就绪'} · Enter 发送 · Shift + Enter 换行</footer></div></>}
 {tab==='materials'&&<LibraryPanel sources={state.archive_sources||[]} reports={state.archive_reports||[]}
+  selectedVersion={selectedVersion} openVersion={row=>{closeDetail();setSelectedVersion(row);setDetail('report');}}
   selectedDocument={detail==='archive-document'?archiveDocument?.document.source_id:undefined}
   selectedReport={detail==='archive-report'?archiveReport?.report.report_id:undefined}
   openDocument={openArchiveSource} openReport={openArchiveReport}/>}
@@ -272,6 +262,8 @@ return <div className={'shell'+(navCollapsed?' navigation-collapsed':'')}>
     <section className="workspace-detail" aria-label="工作区详情" style={{width:detailWidth}}>
       <div className="detail-toolbar"><Button aria-label="关闭详情" onClick={dismissDetail}>×</Button></div>
       <div className="detail-body" ref={setDetailHost}>
+        {detail==='report' && selectedVersion && <EditorReportView key={selectedVersion.report_id+':'+selectedVersion.version}
+          entry={selectedVersion} frontiers={state.frontiers||[]}/>}
         {detail==='archive-document'&&archiveDocument&&<ArchiveDocumentView entry={archiveDocument} send={send}/>}
         {detail==='archive-report'&&archiveReport&&(state.archive_reports?.some(row=>row.report_id===archiveReport.report.report_id)===false
           ? <p role="status">报道已删除</p>
