@@ -12,6 +12,7 @@ import uuid
 from hostrun.diagnostics import record_event, export_report
 from hostrun.agent_delivery import DeliveryService
 from library.archive.library_materials import MaterialsService
+from library.writer_reference.writer_reference import list_examples, list_codes
 from library.pedia.frontier import FrontierService
 from library.pedia.knowledge_cards import KnowledgeCardService
 from hostrun.librarian import Librarian
@@ -355,6 +356,7 @@ def serve(resolved):
                             'hpedia_deleted':librarian.deleted_entries(token=token),
                            'archive_sources':librarian.list_sources(token=token),
                            'archive_reports':librarian.list_reports(token=token),
+                           'reference_docs':list_examples(app.home), 'reference_codes':list_codes(app.home),
                            'gui_term_confirmations':[card for origin in ('gui', 'gui:hpedia')
                                 for card in librarian.confirmations(token=token,origin=origin)
                                 if card['status']=='pending'],
@@ -566,6 +568,24 @@ def serve(resolved):
                                 payload['file_id'] = cached['file_id']
                             librarian.request_source(operation, payload, token=token, origin='gui')
                         state()
+                    elif action in ('reference_doc_open', 'reference_report_copy'):
+                        if action == 'reference_doc_open':
+                            document = librarian.reference_doc(cmd.get('reference_id'), token=token)
+                        else:
+                            source = librarian.open_report(cmd.get('report_id'), token=token)
+                            if not source['html']:
+                                raise CommandError('missing_original', '报道原文不可用')
+                            document = {'title': source['report']['title'], 'summary': '', 'html': source['html']}
+                        emit('reference_doc', {'operation_id': cmd.get('operation_id'), 'document': document})
+                    elif action in ('reference_doc_save', 'reference_doc_delete'):
+                        operation = 'save_doc' if action == 'reference_doc_save' else 'delete_doc'
+                        result = librarian.change_reference(operation, cmd.get('operation_id'),
+                                                              cmd.get('fields'), token=token)
+                        emit('reference_doc_saved', {'operation_id': cmd.get('operation_id'), **result})
+                    elif action in ('reference_code_save', 'reference_code_delete'):
+                        operation = 'save_code' if action == 'reference_code_save' else 'delete_code'
+                        result = librarian.change_reference(operation, cmd.get('operation_id'), cmd.get('fields'), token=token)
+                        emit('reference_code_saved', {'operation_id': cmd.get('operation_id'), **result})
                     elif action == 'archive_report_open':
                         emit('archive_report', librarian.open_report(cmd.get('report_id'), token=token))
                     elif action == 'source_open':

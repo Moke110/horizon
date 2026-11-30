@@ -99,20 +99,20 @@ class DesktopWorker:
         if action not in LIBRARY_READS[kind] and role != "char-librarian":
             raise CommandError("role_forbidden", "只有 Librarian 可写入图书馆")
         if kind == "writer_reference_request":
-            from library.writer_reference.editor_preferences import PreferenceService
-            service = PreferenceService(self.home, token=self.service_token)
-            from library.writer_reference.writer_reference import add_example, list_examples, open_example
+            from library.writer_reference.writer_reference import list_codes, list_examples, open_example
             if action == "list":
-                return {**service.list(token=self.service_token, task_id=self.task_id), "examples":list_examples(self.home)}
+                return {"codes": list_codes(self.home), "examples": list_examples(self.home)}
             fields = event.get("fields", {})
             if not isinstance(fields, dict):
                 raise CommandError("invalid_preference", "需要写作偏好字段")
             if action == "open_example":
                 return open_example(self.home, fields.get("reference_id"), fields.get("offset", 0))
-            if action == "add_example":
-                return add_example(self.home, event.get("requestId"), fields)
-            return service.change({**fields,"action":action,"operation_id":event.get("requestId")},
-                                  token=self.service_token, task_id=self.task_id)
+            if action in ("save_doc", "delete_doc", "save_code", "delete_code"):
+                from hostrun.librarian import Librarian
+                from library.pedia.knowledge_cards import KnowledgeCardService
+                owner = Librarian(KnowledgeCardService(self.home, token=self.service_token), token=self.service_token)
+                return owner.change_reference(action, event.get("requestId"), fields, token=self.service_token)
+            raise CommandError("invalid_reference", "未知写作参考操作")
         return self._term_request(event)
 
     def _workspace_view(self, module):

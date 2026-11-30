@@ -12,6 +12,8 @@ import Markdown from 'react-markdown';
 import './style.css';
 import './window-caption.css';
 import {SchedulePanel,type Schedule} from './SchedulePanel';
+import type {ReferenceCode} from './ReferenceCodes';
+import {WritingReferencePanel, type ReferenceSummary} from './WritingReferencePanel';
 import {LibraryPanel} from './LibraryPanel';
 import {ArchiveDocumentView,type ArchiveDocument,type ArchiveSource} from './ArchiveSourcesPanel';
 import {ArchiveReportView,assessmentBases,assessmentDecisions,type ArchiveReport,type ArchiveReportOriginal} from './ArchiveReportsPanel';
@@ -82,7 +84,7 @@ type Chat={task_id:string;version:number;title:string;messages:{role:string;text
 declare global {interface Window {horizon:{send:(c:unknown)=>void;subscribe:(f:(e:any)=>void)=>()=>void}}}
 const childRoleLabel=(role:string)=>role;
 function App(){
-const [state,setState]=useState<{hpedia_deleted?:Record<string,string>;migration_reviews?:MigrationReview[];archive_sources?:ArchiveSource[];archive_reports?:ArchiveReport[];materials?:(MaterialSummary&{version?:number})[];frontiers?:FrontierSummary[];cards?:CardSummary[];questions?:Question[];bulletin_links?:BulletinLink[];term_confirmations?:TermConfirmation[];gui_term_confirmations?:TermConfirmation[];themes?:ThemeSummary[];deliveries?:{delivery_id:string;version:number;status:string;attempts:unknown[];receipts:unknown[];checked?:boolean}[];delivery_enabled?:boolean;schedules?:Schedule[];schedule_limits?:{main:number;children:number};chats:Chat[];current:number;busy:boolean;model:string;provider:string;turns:{turn_id:string;status:string;version:number;error?:string;failure?:{category:string;retryable:boolean;attempts:number;message:string}}[];children:Child[];configured:boolean;configuring:boolean;providers:{id:string;label:string}[];models:string[]}>({chats:[],current:0,busy:false,model:'',provider:'',turns:[],children:[],configured:false,configuring:false,providers:[],models:[]});
+const [state,setState]=useState<{hpedia_deleted?:Record<string,string>;migration_reviews?:MigrationReview[];archive_sources?:ArchiveSource[];archive_reports?:ArchiveReport[];reference_docs?:ReferenceSummary[];reference_codes?:ReferenceCode[];materials?:(MaterialSummary&{version?:number})[];frontiers?:FrontierSummary[];cards?:CardSummary[];questions?:Question[];bulletin_links?:BulletinLink[];term_confirmations?:TermConfirmation[];gui_term_confirmations?:TermConfirmation[];themes?:ThemeSummary[];deliveries?:{delivery_id:string;version:number;status:string;attempts:unknown[];receipts:unknown[];checked?:boolean}[];delivery_enabled?:boolean;schedules?:Schedule[];schedule_limits?:{main:number;children:number};chats:Chat[];current:number;busy:boolean;model:string;provider:string;turns:{turn_id:string;status:string;version:number;error?:string;failure?:{category:string;retryable:boolean;attempts:number;message:string}}[];children:Child[];configured:boolean;configuring:boolean;providers:{id:string;label:string}[];models:string[]}>({chats:[],current:0,busy:false,model:'',provider:'',turns:[],children:[],configured:false,configuring:false,providers:[],models:[]});
 const [text,setText]=useState(''),[stream,setStream]=useState(''),[tab,setTab]=useState('chat'),[tools,setTools]=useState<string[]>([]),[settings,setSettings]=useState(false),[notice,setNotice]=useState('');
 const [boardLink,setBoardLink]=useState<BulletinLink|null>(null);
 const [boardKind,setBoardKind]=useState<BoardKind>('frontier');
@@ -169,7 +171,7 @@ const renderFrontiers=(matches:React.ComponentProps<typeof FrontierTracking>['ma
     openDetail={()=>{closeDetail();setDetail('frontier');}} send={send} openSource={openArchiveSource} openReport={openArchiveReport}
     />;
 const navigation:[string,React.ReactNode,string][]=[
-  ['materials','▱','资料库'],['hpedia',<HpediaIcon/>,'百科'],['bulletin',<span className="bulletin-icon"/>,'白板'],
+  ['materials','▱','资料库'],['hpedia',<HpediaIcon/>,'百科'],['writing-reference','✎','写作参考'],['bulletin',<span className="bulletin-icon"/>,'白板'],
   ['retriever','⌕','检索器'],['schedules','◷','自动任务'],
 ];
 return <div className={'shell'+(navCollapsed?' navigation-collapsed':'')}>
@@ -229,7 +231,7 @@ return <div className={'shell'+(navCollapsed?' navigation-collapsed':'')}>
 {state.migration_reviews?.map(review=><MigrationReviewCard key={review.id} review={review} decide={target=>send({action:'hpedia_migration_decide',review_id:review.id,target})}/>)}
 {state.gui_term_confirmations?.map(card=><TermConfirmationCard key={card.operation_id} card={card} terms={state.cards||[]} sources={state.archive_sources||[]}
   decide={choice=>send({action:card.entity==='question'?'question_confirm':card.entity==='source'?'source_confirm':card.entity==='frontier'?'frontier_confirm':card.entity==='progress'?'progress_confirm':card.entity==='test_cleanup'?'test_cleanup_confirm':'card_confirm',operation_id:card.operation_id,choice})}/>)}
-{tab==='test-cleanup'?<TestCleanupPanel send={send} pending={Boolean(state.gui_term_confirmations?.some(card=>card.entity==='test_cleanup'))}/>:tab==='bulletin'?<><BulletinBoard deleted={state.hpedia_deleted} kind={boardKind} changeKind={setBoardKind} links={state.bulletin_links||[]} terms={state.cards||[]}
+{tab==='writing-reference'?<WritingReferencePanel codes={state.reference_codes||[]} frontiers={state.frontiers||[]} docs={state.reference_docs||[]} reports={state.archive_reports||[]}/>:tab==='test-cleanup'?<TestCleanupPanel send={send} pending={Boolean(state.gui_term_confirmations?.some(card=>card.entity==='test_cleanup'))}/>:tab==='bulletin'?<><BulletinBoard deleted={state.hpedia_deleted} kind={boardKind} changeKind={setBoardKind} links={state.bulletin_links||[]} terms={state.cards||[]}
   selected={boardLink} onOpen={link=>{closeDetail();setBoardLink(link);setDetail(link.kind==='frontier'?'frontier':'hpedia');}}/>
   {boardLink?.kind==='frontier'?<div key={boardLink.id}>{renderFrontiers(()=>false,0,undefined,state.frontiers?.find(item=>item.frontier_id===boardLink.id))}</div>:
     boardLink?<HpediaPanel deleted={state.hpedia_deleted} key={boardLink.kind+boardLink.id} boardLink={boardLink} renderFrontiers={renderFrontiers} frontierRows={state.frontiers} questions={state.questions||[]} terms={state.cards||[]} send={send} closeDetail={closeDetail} cardEditor={{materials:state.materials||[],selected:cardView,viewEvent:cardViewEvent,commandError:cardError}}
