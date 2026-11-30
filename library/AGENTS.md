@@ -44,5 +44,4 @@ The desktop roles read the Archive, encyclopedia and writing reference. Libraria
 
 ### writer-reference
 
-- [editor_preferences.py](writer-reference/editor_preferences.py)
 - [writer_reference.py](writer-reference/writer_reference.py)
