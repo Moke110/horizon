@@ -1,16 +1,16 @@
 {
   "light": {
-    "surface-0": "#FFFCF8",
-    "surface-1": "#EEEAE5",
-    "text-1": "#545459",
-    "text-2": "#24242C",
+    "surface-0": "#FFFFFF",
+    "surface-1": "#EAEAEA",
+    "text-1": "#545454",
+    "text-2": "#242424",
     "theme": "#26C6DA",
     "warning": "#DF505C",
-    "field-rest": "#F5F2EE",
-    "field-active": "#E4DED8",
-    "action-rest": "#EEEAE5",
-    "action-active": "#DAD4CE",
-    "border-visible": "#79777C",
+    "field-rest": "#F2F2F2",
+    "field-active": "#DEDEDE",
+    "action-rest": "#EAEAEA",
+    "action-active": "#D4D4D4",
+    "border-visible": "#777777",
     "border-none": "transparent"
   },
   "dark": {
