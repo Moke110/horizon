@@ -101,7 +101,7 @@ class DesktopWorker:
         if kind == "writer_reference_request":
             from library.writer_reference.editor_preferences import PreferenceService
             service = PreferenceService(self.home, token=self.service_token)
-            from library.writer_reference.writer_reference import add_example, list_examples, open_example
+            from library.writer_reference.writer_reference import list_examples, open_example
             if action == "list":
                 return {**service.list(token=self.service_token, task_id=self.task_id), "examples":list_examples(self.home)}
             fields = event.get("fields", {})
@@ -109,8 +109,11 @@ class DesktopWorker:
                 raise CommandError("invalid_preference", "需要写作偏好字段")
             if action == "open_example":
                 return open_example(self.home, fields.get("reference_id"), fields.get("offset", 0))
-            if action == "add_example":
-                return add_example(self.home, event.get("requestId"), fields)
+            if action in ("save_doc", "delete_doc"):
+                from hostrun.librarian import Librarian
+                from library.pedia.knowledge_cards import KnowledgeCardService
+                owner = Librarian(KnowledgeCardService(self.home, token=self.service_token), token=self.service_token)
+                return owner.change_reference_doc(action, event.get("requestId"), fields, token=self.service_token)
             return service.change({**fields,"action":action,"operation_id":event.get("requestId")},
                                   token=self.service_token, task_id=self.task_id)
         return self._term_request(event)

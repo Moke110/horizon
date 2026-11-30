@@ -105,9 +105,9 @@ A search accepts up to five queries. Outcomes retain query order and associate e
 
 ### Writing references
 
-The Librarian's `writer_reference(add_example)` operation takes a title and a task `cache_ref`. Registration copies the bytes and media type into durable library storage. Repeating a successful registration with its original operation ID returns the same example, including after cache cleanup. The public reference identifies only this copy.
+Each reference-doc has its own identity, title, summary, HTML body and version. The writing reference starts with an empty reference-doc collection when opening a workspace with legacy examples. An Explorer can copy a report's original HTML from the Archive, supply a summary and independently edit the copy. This leaves the Archive record and original intact.
 
-All business roles can list examples alongside writing preferences and page through an example with `open_example`. Text uses character offsets and binary content uses byte offsets. Report coverage accepts Archive source IDs only.
+The desktop panel writes through the Librarian. The role tool exposes `save_doc` and `delete_doc` to the Librarian. Edits and deletions require the reference ID and expected version. The operation ID makes successful writes replayable. All business roles can list reference summaries and page through the independent HTML with `open_example` using character offsets. Report coverage accepts Archive source IDs only.
 
 ## Assigned report comparison
 
