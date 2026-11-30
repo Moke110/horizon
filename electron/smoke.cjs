@@ -59,18 +59,27 @@ for(const [prompt,validity] of [['q2','valid'],['q3','questionable']]) {
 }
 let unexpectedDraftPlans = 0;
 
+const reportCss = fs.readFileSync(path.join(__dirname, '../writer/templates/push.css'), 'utf8');
+const reportHtml = fs.readFileSync(path.join(__dirname, '../writer/templates/push.html'), 'utf8')
+  .replace('{{CSS}}', reportCss).replaceAll('{{TITLE}}', 'Published report original')
+  .replace('{{BODY}}', '<p><span class="source-pill generated">Generated figure</span><span class="source-pill">Original</span></p>');
+
+const webCss = fs.readFileSync(path.join(__dirname, '../writer/templates/push-web.css'), 'utf8');
+const webOriginal = '<style>' + webCss + '</style><header class="masthead"><div class="kicker">Writer</div></header>' +
+  '<h1 style="color: #724ab3; background-color: #f5ebff">Original HTML snapshot</h1><script>bad()</script>';
+
 const server = net.createServer(socket => socket.on('data', chunk => {
   for (const line of chunk.toString().trim().split('\n')) {
     if(line.includes('"action":"source_open"')){
       const doc=libraryState.archive_sources.find(row=>row.source_id===JSON.parse(line).source_id);
       if(doc?.sha256){
-        const original=doc.source_id==='d-pdf'?blankPdf():Buffer.from('<h1>Original HTML snapshot</h1><script>bad()</script>').toString('base64');
+        const original=doc.source_id==='d-pdf'?blankPdf():Buffer.from(webOriginal).toString('base64');
         if(doc.source_id==='d-pdf')socket.write(JSON.stringify({kind:'private_pdf',data:{id:doc.source_id,data:original}})+'\n');
         socket.write(JSON.stringify({kind:'archive_document',data:{document:doc,available:true,original}})+'\n');
       }
     }
     if(line.includes('"action":"archive_report_open"')&&JSON.parse(line).report_id==='r-html'){
-      socket.write(JSON.stringify({kind:'archive_report',data:{report:libraryState.archive_reports[0],html:'<h1>Published report original</h1>'}})+'\n');
+      socket.write(JSON.stringify({kind:'archive_report',data:{report:libraryState.archive_reports[0],html:reportHtml}})+'\n');
     }
     if(line.includes('"action":"schedule_command"')){
       const cmd=JSON.parse(line);
@@ -156,7 +165,7 @@ app.on('browser-window-created', (_, win) => win.webContents.once('did-finish-lo
     if (process.env.HORIZON_SMOKE_NARROW) {win.setSize(920,760);win.focus();}
     const expectedAppearance = process.env.HORIZON_SMOKE_INITIAL_APPEARANCE || 'system';
     if (nativeTheme.themeSource !== expectedAppearance) throw Error('Unexpected initial appearance '+nativeTheme.themeSource);
-    const expectedColor = nativeTheme.shouldUseDarkColors ? '#0a0a12' : '#fffcf8';
+    const expectedColor = nativeTheme.shouldUseDarkColors ? '#0a0a12' : '#ffffff';
     if (win.getBackgroundColor().toLowerCase() !== expectedColor) throw Error('Unexpected native window background '+win.getBackgroundColor());
     const result = await win.webContents.executeJavaScript(`(async () => { try {
       const wait = async (get) => {
@@ -196,13 +205,13 @@ app.on('browser-window-created', (_, win) => win.webContents.once('did-finish-lo
         appearancePicker.dispatchEvent(new Event('change', {bubbles:true}));
         if (mode !== 'system') {
           await wait(() => matchMedia('(prefers-color-scheme: '+mode+')').matches);
-          const expected = mode === 'dark' ? 'rgb(10, 10, 18)' : 'rgb(255, 252, 248)';
-          const field = mode === 'light' ? 'rgb(245, 242, 238)' : 'rgb(25, 25, 34)';
-          const action = mode === 'light' ? 'rgb(238, 234, 229)' : 'rgb(37, 37, 48)';
-          const text = mode === 'light' ? 'rgb(84, 84, 89)' : 'rgb(198, 197, 206)';
-          const newChat = getComputedStyle(navigation.querySelector('button.new'));
-          if (newChat.borderTopWidth !== '0px' || newChat.backgroundColor !== getComputedStyle(navigation).backgroundColor)
-            throw Error('Resting new chat button must blend into the sidebar');
+          const expected = mode === 'dark' ? 'rgb(10, 10, 18)' : 'rgb(255, 255, 255)';
+          const field = mode === 'light' ? 'rgb(242, 242, 242)' : 'rgb(25, 25, 34)';
+          const action = mode === 'light' ? 'rgb(234, 234, 234)' : 'rgb(37, 37, 48)';
+          const text = mode === 'light' ? 'rgb(84, 84, 84)' : 'rgb(198, 197, 206)';
+          const newChat = getComputedStyle(navigation.querySelector('button[aria-label="新会话"]'));
+          if (newChat.backgroundColor !== 'rgb(38, 198, 218)' || newChat.color !== 'rgb(36, 36, 36)')
+            throw Error('New chat must have a solid theme fill and contrasting label or icon');
           const background = selector => getComputedStyle(document.querySelector(selector)).backgroundColor;
           if (background('.composer') !== field || background('.gui-collapsible > summary') !== action) throw Error('History or composer retained an incorrect control fill');
           if (getComputedStyle(document.querySelector('.composer textarea'),'::placeholder').color !== text ||
@@ -222,7 +231,7 @@ app.on('browser-window-created', (_, win) => win.webContents.once('did-finish-lo
       const modelDialog=await wait(()=>document.querySelector('dialog[aria-label="模型设置"]:modal'));
       const configuringKey=modelDialog.querySelector('input[type=password]');
       const panelDark=matchMedia('(prefers-color-scheme: dark)').matches;
-      if(getComputedStyle(configuringKey).backgroundColor!==(panelDark?'rgb(25, 25, 34)':'rgb(245, 242, 238)'))throw Error('Wrong model credential field fill');
+      if(getComputedStyle(configuringKey).backgroundColor!==(panelDark?'rgb(25, 25, 34)':'rgb(242, 242, 242)'))throw Error('Wrong model credential field fill');
       modelDialog.dispatchEvent(new Event('cancel',{cancelable:true}));
       await wait(()=>!modelDialog.isConnected && document.activeElement===optionsOpener);
       navigation.querySelector('button[aria-label="自动任务"]').click();
@@ -410,7 +419,7 @@ app.on('browser-window-created', (_, win) => win.webContents.once('did-finish-lo
       await wait(()=>!dialog.isConnected);
       dialog=await openTermList('来源');
       const darkPanel=matchMedia('(prefers-color-scheme: dark)').matches;
-      const fieldFill=darkPanel?'rgb(25, 25, 34)':'rgb(245, 242, 238)';
+      const fieldFill=darkPanel?'rgb(25, 25, 34)':'rgb(242, 242, 242)';
       if(getComputedStyle(dialog.querySelector('textarea')).backgroundColor!==fieldFill ||
          getComputedStyle(query).backgroundColor!==fieldFill) throw Error('Encyclopedia search or draft field has the wrong theme');
       const sourceMaterial = root => root.querySelector('select[aria-label="已保存的资料"]');
@@ -460,6 +469,11 @@ app.on('browser-window-created', (_, win) => win.webContents.once('did-finish-lo
       await wait(()=>libraryCards().length===1);
       libraryCards()[0].click();
       await wait(()=>document.querySelector('[aria-label="报道原文"] h1')?.textContent==='Published report original');
+      const [generated, original] = [...document.querySelectorAll('[aria-label="报道原文"] main p span')].map(item => getComputedStyle(item));
+      if (generated.color !== 'rgb(154, 63, 8)' || generated.backgroundColor !== 'rgb(253, 236, 225)' ||
+          original.color !== 'rgb(15, 76, 92)' || original.backgroundColor !== 'rgb(232, 241, 242)')
+        throw Error('Archived report lost its writer stylesheet colors');
+
       document.querySelector('[aria-label="关闭详情"]').click();
       setField(libraryQuery,'unmatched');
       await wait(()=>library.querySelector('[role="status"]')?.textContent.includes('没有匹配'));
@@ -472,6 +486,15 @@ app.on('browser-window-created', (_, win) => win.webContents.once('did-finish-lo
       const detail = await wait(() => document.querySelector('[aria-label="工作区详情"]'));
       await wait(() => detail.textContent.includes('Original HTML snapshot'));
       if (main.getBoundingClientRect().width >= full || !main.contains(material)) throw Error('Main panel was replaced');
+      const originalHeading = [...detail.querySelectorAll('h1')].find(item => item.textContent === 'Original HTML snapshot');
+      if (getComputedStyle(originalHeading).color !== 'rgb(114, 74, 179)' ||
+          getComputedStyle(originalHeading).backgroundColor !== 'rgb(245, 235, 255)')
+        throw Error('Stored HTML lost its original text or background color');
+      const masthead = detail.querySelector('[aria-label="文档原文"] header');
+      const darkOriginal = matchMedia('(prefers-color-scheme: dark)').matches;
+      if (getComputedStyle(masthead.firstElementChild).color !== (darkOriginal ? 'rgb(240, 163, 94)' : 'rgb(180, 83, 9)') ||
+          getComputedStyle(masthead).borderTopColor !== (darkOriginal ? 'rgb(127, 196, 212)' : 'rgb(15, 76, 92)'))
+        throw Error('Original Writer colors must follow its own preferred-color-scheme rules');
       if(detail.querySelector('script'))throw Error('Stored HTML script isolation failed');
       const before = detail.getBoundingClientRect().width;
       document.querySelector('[role="separator"]').dispatchEvent(new KeyboardEvent('keydown', {key:'ArrowRight', bubbles:true}));
@@ -623,7 +646,7 @@ app.on('browser-window-created', (_, win) => win.webContents.once('did-finish-lo
     await new Promise(resolve => setTimeout(resolve, 80));
     if (!await win.webContents.executeJavaScript(`(() => {
       const option = document.querySelector('${termPicker}').options[1];
-      return option.matches(':hover') && getComputedStyle(option).backgroundColor === (matchMedia('(prefers-color-scheme: dark)').matches ? 'rgb(53, 53, 67)' : 'rgb(218, 212, 206)');
+      return option.matches(':hover') && getComputedStyle(option).backgroundColor === (matchMedia('(prefers-color-scheme: dark)').matches ? 'rgb(53, 53, 67)' : 'rgb(212, 212, 212)');
     })()`)) throw Error('The hovered option did not highlight');
     win.webContents.sendInputEvent({type:'keyDown', keyCode:'Escape'});
     win.webContents.sendInputEvent({type:'keyUp', keyCode:'Escape'});
