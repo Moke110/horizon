@@ -701,13 +701,13 @@ dialog.modal {position:fixed;inset:0;margin:auto;color:var(--text-1)}
 .shell section[aria-label="飞书适配器"] .gui-text:enabled:is(:hover,:focus-visible) {background:var(--field-active)}
 
 /* Workspace navigation and conversation tabs share a borderless surface. */
-#workspace-navigation :is(button, input, select), .shell .window-bar .navigation-toggle, .shell .tabs button.gui-button {
+#workspace-navigation :is(button:where(:not(.gui-button-primary)), input, select), .shell .window-bar .navigation-toggle, .shell .tabs button.gui-button {
   border: 0;
   background: var(--surface-1);
   color: var(--text-2);
 }
 .shell .tabs button.gui-button { background: var(--surface-0); }
-#workspace-navigation :is(button,input,select):is(:enabled:hover,:active,[aria-current=true],[aria-pressed=true]),
+#workspace-navigation :is(button:where(:not(.gui-button-primary)),input,select):is(:enabled:hover,:active,[aria-current=true],[aria-pressed=true]),
 .shell .window-bar button.navigation-toggle:enabled:hover, .shell .tabs button.gui-button:is(:hover,.active) { background: var(--action-active); }
 
 .shell :is(input.gui-text, select:not([multiple]):not([size])) {

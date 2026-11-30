@@ -7,6 +7,13 @@ const contentTags=new Set([
 ]);
 const inactiveTags=new Set(['script','style','template','noscript','iframe','object','embed','title']);
 
+// Copy only color declarations accepted by the browser. Other inline styles stay inert.
+function originalColors(node: Element): React.CSSProperties | undefined {
+  if (!(node instanceof HTMLElement)) return;
+  const {color, backgroundColor} = node.style;
+  if (color || backgroundColor) return {color, backgroundColor};
+}
+
 function renderNode(node:Node,key:number):ReactNode {
   if(node.nodeType===Node.TEXT_NODE)return node.textContent;
   if(!(node instanceof Element))return null;
@@ -21,7 +28,7 @@ function renderNode(node:Node,key:number):ReactNode {
   const children=Array.from(node.childNodes,renderNode);
   if(tag==='hr'||tag==='br')return React.createElement(tag,{key});
   return contentTags.has(tag)
-    ? React.createElement(tag,{key},children)
+    ? React.createElement(tag,{key, style:originalColors(node)},children)
     : <React.Fragment key={key}>{children}</React.Fragment>;
 }
 
