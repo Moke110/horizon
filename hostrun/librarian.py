@@ -54,12 +54,12 @@ class Librarian:
         with self.library.connect() as db:
             return read_doc(db, reference_id)
 
-    def change_reference_doc(self, action, operation_id, fields, *, token):
-        from library.writer_reference.writer_reference import change_doc
+    def change_reference(self, action, operation_id, fields, *, token):
+        from library.writer_reference.writer_reference import change_reference
         self.library.authorize(token)
         with self.library.connect() as db:
             db.execute("BEGIN IMMEDIATE")
-            return change_doc(db, action, operation_id, fields)
+            return change_reference(db, action, operation_id, fields)
 
     def list_frontiers(self, *, token):
         return self.library.list_frontiers(token=token)

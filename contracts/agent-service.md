@@ -109,6 +109,8 @@ Each reference-doc has its own identity, title, summary, HTML body and version. 
 
 The desktop panel writes through the Librarian. The role tool exposes `save_doc` and `delete_doc` to the Librarian. Edits and deletions require the reference ID and expected version. The operation ID makes successful writes replayable. All business roles can list reference summaries and page through the independent HTML with `open_example` using character offsets. Report coverage accepts Archive source IDs only.
 
+The same panel and role tool expose reference-code entries. Each entry has a permanent ID, version, plain text and optional Frontier ID. Multiple entries can share a scope. An omitted Frontier applies globally. The Librarian validates the selected Frontier on save and enforces expected versions on edits and deletes. Legacy structured preferences and rating-derived candidates are retired when opening the updated writing reference.
+
 ## Assigned report comparison
 
 A `report-reconciliation-request` binds a Librarian child to one published Archive report. Its context exposes the verified report original and a read-only snapshot of Hpedia questions and frontiers, paged independently. The owner rejects other business calls for that child. Its `report-reconciliation` return must identify the assigned report. Each match contains the candidate kind and ID, a quotation found in the report's visible text and an answer or progress finding. An empty match set carries the explicit outcome `no_match`. Unavailable report originals fail the assignment. Publication and import do not launch a comparison.

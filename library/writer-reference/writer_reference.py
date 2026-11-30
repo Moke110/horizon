@@ -14,7 +14,12 @@ def initialize(db):
         html TEXT NOT NULL, version INTEGER NOT NULL)""")
     db.execute("""CREATE TABLE IF NOT EXISTS reference_doc_operations(
         operation_id TEXT PRIMARY KEY, digest TEXT NOT NULL, result TEXT NOT NULL)""")
+    db.execute("""CREATE TABLE IF NOT EXISTS reference_codes(
+        reference_id TEXT PRIMARY KEY, text TEXT NOT NULL, frontier_id TEXT, version INTEGER NOT NULL)""")
     db.execute("DROP TABLE IF EXISTS writer_examples")
+    db.execute("DROP TABLE IF EXISTS editor_writing_preferences")
+    db.execute("DROP TABLE IF EXISTS editor_writing_candidates")
+    db.execute("DROP TABLE IF EXISTS editor_writing_operations")
 
 
 def list_examples(home):
@@ -38,9 +43,52 @@ def open_example(home, reference_id, offset=0):
         return artifact_page(read_doc(db, reference_id)["html"].encode(), "text/html", offset)
 
 
-def change_doc(db, action, operation_id, fields):
+def codes_in_transaction(db):
+    return [dict(zip(("reference_id", "text", "frontier_id", "version"), row)) for row in
+            db.execute("SELECT reference_id,text,frontier_id,version FROM reference_codes ORDER BY rowid")]
+
+
+def list_codes(home):
+    with database_connection(home) as db, db:
+        initialize(db)
+        return codes_in_transaction(db)
+
+
+def _change_code(db, action, fields):
+    from library.pedia.frontier import FrontierService
+    identity = fields.get("reference_id")
+    version = 1
+    if identity is not None:
+        if not isinstance(identity, str):
+            raise CommandError("invalid_reference", "参照要求标识无效")
+        current = db.execute("SELECT version FROM reference_codes WHERE reference_id=?", (identity,)).fetchone()
+        if not current:
+            raise CommandError("unknown_reference", "未找到参照要求")
+        if type(fields.get("expected_version")) is not int or fields["expected_version"] != current[0]:
+            raise CommandError("version_conflict", "参照要求已更改，请重新打开")
+        version = current[0] + 1
+    if action == "delete_code":
+        if not identity:
+            raise CommandError("invalid_reference", "请选择要删除的参照要求")
+        db.execute("DELETE FROM reference_codes WHERE reference_id=?", (identity,))
+        return {"reference_id": identity, "deleted": True}
+    text, frontier = fields.get("text"), fields.get("frontier_id")
+    if not isinstance(text, str) or not text.strip():
+        raise CommandError("invalid_reference", "请填写参照要求")
+    if frontier is not None:
+        row = FrontierService.read_in_transaction(db, frontier)
+        if row["status"] == "deleted":
+            raise CommandError("unknown_frontier", "此前沿已删除")
+    identity = identity or "refcode-" + uuid.uuid4().hex
+    db.execute("""INSERT INTO reference_codes VALUES(?,?,?,?) ON CONFLICT(reference_id) DO UPDATE SET
+               text=excluded.text,frontier_id=excluded.frontier_id,version=excluded.version""",
+               (identity, text.strip(), frontier, version))
+    return {"reference_id": identity, "text": text.strip(), "frontier_id": frontier, "version": version}
+
+
+def change_reference(db, action, operation_id, fields):
     if not isinstance(operation_id, str) or not 0 < len(operation_id) <= 256 or not isinstance(fields, dict):
-        raise CommandError("invalid_reference", "参照文档操作无效")
+        raise CommandError("invalid_reference", "写作参考操作无效")
     initialize(db)
     digest = hashlib.sha256(json.dumps([action, fields], sort_keys=True).encode()).hexdigest()
     prior = db.execute("SELECT digest,result FROM reference_doc_operations WHERE operation_id=?", (operation_id,)).fetchone()
@@ -48,6 +96,15 @@ def change_doc(db, action, operation_id, fields):
         if prior[0] != digest:
             raise CommandError("operation_conflict", "该操作已用于其他文档")
         return json.loads(prior[1])
+    if action in ("save_code", "delete_code"):
+        result = _change_code(db, action, fields)
+    else:
+        result = _change_doc(db, action, fields)
+    db.execute("INSERT INTO reference_doc_operations VALUES(?,?,?)", (operation_id, digest, json.dumps(result)))
+    return result
+
+
+def _change_doc(db, action, fields):
     identity = fields.get("reference_id")
     if identity is not None:
         current = read_doc(db, identity)
@@ -68,5 +125,4 @@ def change_doc(db, action, operation_id, fields):
         result = {"reference_id": identity, "title": title.strip(), "summary": summary.strip(), "version": version}
     else:
         raise CommandError("invalid_reference", "参照文档操作无效")
-    db.execute("INSERT INTO reference_doc_operations VALUES(?,?,?)", (operation_id, digest, json.dumps(result)))
     return result
