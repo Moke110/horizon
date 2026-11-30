@@ -7,6 +7,7 @@
 | [agent_delivery.py](agent_delivery.py) | Agent-owned durable delivery ledger; channels never own task state. |
 | [agent_run.py](agent_run.py) | Run the bundled Horizon Pi agent with bounded execution, events and leases. |
 | [agent_service.py](agent_service.py) | Agent-owned persistent commands and queries for authenticated desktop clients. |
+| [writing_basis.py](writing_basis.py) | Bind writing references and Explorer choices to a draft version. |
 | [article_work.py](article_work.py) | Bind Editor selections and Writer drafts to assigned source materials. |
 | [audit.py](audit.py) | Existing-data audit: compare the cloud libraries with the migration baseline. |
 | [base.py](base.py) | Config, Base-client factory and executable resolution for host runs. |

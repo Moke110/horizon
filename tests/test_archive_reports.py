@@ -504,3 +504,76 @@ def test_cache_clear_retries_file_cleanup_after_a_windows_sharing_failure(tmp_pa
         assert blocked.is_file()
     assert TaskCache(tmp_path).clear(operation_id="clear") == {"cleared": 2}
     assert not blocked.exists()
+
+def test_writer_and_reviewer_share_frozen_reference_version(tmp_path):
+    from hostrun.article_work import ArticleWriting
+    from hostrun.report_review import ArticleReview
+    from library.writer_reference.writer_reference import change_reference
+    from hostrun.managed_database import database_connection
+    from cache.task_cache import TaskCache
+
+    with database_connection(tmp_path) as db, db:
+        doc = change_reference(db, "save_doc", "example",
+                               {"title":"Opening", "summary":"Short opening", "html":"<p>Original.</p>"})
+        code = change_reference(db, "save_code", "code", {"text":"Use metric units."})
+    ref = TaskCache(tmp_path).put(b"Source data", "text/plain")["cache_ref"]
+    selection = [{"type":"article-selection", "value":{"topic":"Measured result", "materials":[
+        {"material_ref":ref, "reason":"Measurement", "summary":"Observed data"}]}}]
+    writer = ArticleWriting(tmp_path, TOKEN, selection)
+    with database_connection(tmp_path) as db, db:
+        change_reference(db, "delete_doc", "delete", {**doc, "expected_version":1})
+        change_reference(db, "save_code", "edit", {**code, "text":"Use feet.", "expected_version":1})
+    basis = writer.context({"action":"writing_references"})
+    assert [rule["text"] for rule in basis["codes"]] == ["Use metric units."]
+    writer.context({"action":"read_material", "index":0})
+    draft = writer.context({"action":"stage_draft", "coveredIndices":[0], "html":"<p>Measured.</p>"})
+    reviewer = ArticleReview(tmp_path, TOKEN, draft["instances"])
+    assert reviewer.context({"action":"writing_references"}) == basis
+    assert reviewer.context({"action":"open_example", "referenceId":doc["reference_id"]})["text"] == "<p>Original.</p>"
+    revised = ArticleWriting(tmp_path, TOKEN, selection).context({"action":"writing_references"})
+    assert revised["version_id"] != basis["version_id"] and revised["examples"] == []
+    assert revised["codes"][0]["text"] == "Use feet."
+
+def test_scoped_conflict_resumes_original_version_only_after_explorer_reply(tmp_path):
+    from hostrun.agent_service import AgentService
+    from hostrun.role_communication import bind_context
+    from hostrun.managed_database import database_connection
+    from library.writer_reference.writer_reference import change_reference
+    from library.pedia.frontier import FrontierService
+    from test_frontier import frontier_command
+
+    service = AgentService(tmp_path, token=TOKEN)
+    task = service.create_task({"schema_version":1, "operation_id":"task", "title":"Write"}, token=TOKEN)
+    frontier = FrontierService(tmp_path, token=TOKEN).create(frontier_command(), token=TOKEN)["frontier_id"]
+    with database_connection(tmp_path) as db, db:
+        change_reference(db, "save_code", "global", {"text":"Use imperial units."})
+        ids = [change_reference(db, "save_code", text, {"text":text,"frontier_id":frontier})["reference_id"]
+               for text in ("Use meters.", "Use feet.")]
+    selection = {"type":"article-selection", "value":{"topic":"Distances","materials":[]}}
+    scope = {"type":"writing-frontier", "value":{"frontier_id":frontier}}
+    def writer(instances, version, child):
+        return bind_context(tmp_path, TOKEN, "char-writer", {"instances":[selection,*instances]},
+                            child={"task_id":task["task_id"],"input_version":version,"child_id":child})
+    original = writer([scope], 1, "first")
+    basis = original.context({"action":"writing_references"})
+    assert [c["text"] for c in basis["codes"]] == ["Use imperial units.", "Use meters.", "Use feet."]
+    assert len(writer([], 1, "global-only").context({"action":"writing_references"})["codes"]) == 1
+    with pytest.raises(CommandError):
+        original.context({"action":"request_choice","codeIds":[basis["codes"][0]["reference_id"],ids[0]]})
+    question = original.context({"action":"request_choice","codeIds":ids})["instances"]
+    original.validate(question)
+    with pytest.raises(CommandError):
+        writer([scope], 1, "bypass")
+    recovered = writer([scope], 1, "first")
+    assert recovered.context({"action":"writing_references"})["version_id"] == basis["version_id"]
+    choice = {"type":"reference-choice","value":{"version_id":basis["version_id"],"selected_id":ids[1]}}
+    with pytest.raises(CommandError):
+        writer([choice], 1, "self-elected")
+    turn = service.begin_turn({"schema_version":1,"operation_id":"reply","task_id":task["task_id"],
+                               "expected_version":1,"text":"2"}, token=TOKEN)
+    with pytest.raises(CommandError):
+        writer([{**choice, "value":{**choice["value"],"selected_id":ids[0]}}], turn["input_version"], "wrong")
+    resumed = writer([choice], turn["input_version"], "continued")
+    after = resumed.context({"action":"writing_references"})
+    assert after["version_id"] == basis["version_id"]
+    assert after["choices"] == [{"code_ids":ids, "selected_id":ids[1]}]

@@ -2,6 +2,7 @@
 from io import BytesIO
 
 from hostrun.agent_service import CommandError
+from hostrun.writing_basis import WritingBasis
 from library.pedia.knowledge_cards import KnowledgeCardService
 from hostrun.librarian import Librarian
 from cache.task_cache import TaskCache, artifact_page
@@ -80,22 +81,32 @@ class ArticleSelection(ArticleMaterials):
 
 
 class ArticleWriting(ArticleMaterials):
-    def __init__(self, home, token, instances):
+    def __init__(self, home, token, instances, *, child=None):
         article = next(item["value"] for item in instances if item["type"] == "article-selection")
         super().__init__(home, token, [item["material_ref"] for item in article["materials"]])
+        choices = [i["value"] for i in instances if i["type"] == "reference-choice"]
+        scopes = [i["value"]["frontier_id"] for i in instances if i["type"] == "writing-frontier"]
+        if len(choices) > 1 or len(scopes) > 1:
+            raise CommandError("invalid_selection", "每版写作只能指定一个前沿和一次选择")
+        scope = next(iter(scopes), None)
+        self.turn = child["input_version"] if child else 0
+        self.basis = (WritingBasis.resume(home, article, choices[0], child, scope) if choices
+                      else WritingBasis.start(home, article, frontier=scope,
+                                              task_id=child["task_id"] if child else None,
+                                              child_id=child["child_id"] if child else None))
+        self.conflict = None
         self.topic = article["topic"]
         self.drafts = {}
 
     def context(self, event):
-        from library.writer_reference.writer_reference import list_codes, list_examples, open_example
         action = event.get("action")
         if action == "read_material":
             return self.read_material(event)
-        if action == "writing_references":
-            return {"codes":list_codes(self.home),
-                    "examples":list_examples(self.home)}
-        if action == "open_example":
-            return open_example(self.home, event.get("referenceId"), event.get("offset", 0))
+        if action in ("writing_references", "open_example"):
+            return self.basis.read(event)
+        if action == "request_choice":
+            self.conflict = self.basis.request_choice(event.get("codeIds"), self.turn)
+            return {"instances":[self.conflict]}
         if action == "open_reference_report":
             report = self.library.open_report(event.get("referenceId"), token=self.token)
             if report["html"] is None:
@@ -114,7 +125,12 @@ class ArticleWriting(ArticleMaterials):
             if ref not in self.opened or ref in covered:
                 raise CommandError("invalid_draft", "需打开实际采用的材料原件，每份材料仅列一次")
             covered.append(ref)
-        receipt = self.cache.put(html.encode("utf-8"), "text/html", operation_id=event.get("requestId"))
+        self.basis.require_resolved()
+        self.basis.require_consulted()
+        operation = event.get("requestId")
+        receipt = self.cache.put(html.encode("utf-8"), "text/html",
+                                 operation_id=f"{self.basis.version_id}:{operation}" if operation else None)
+        self.basis.bind_draft(receipt["cache_ref"])
         draft = {"topic":self.topic, "cache_ref":receipt["cache_ref"], "covered_materials":covered}
         self.drafts[draft["cache_ref"]] = draft
         return {"instances":[{"type":"article-draft", "value":draft}]}
@@ -123,6 +139,9 @@ class ArticleWriting(ArticleMaterials):
         if len(instances) == 1:
             item = instances[0]
             value = item["value"]
+            if item == self.conflict:
+                return
+            self.basis.require_resolved()
             if item["type"] == "evidence-gap" and value["question"].strip():
                 return
             if item["type"] == "article-draft" and self.drafts.get(value["cache_ref"]) == value:

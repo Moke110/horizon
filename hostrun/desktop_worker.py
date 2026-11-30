@@ -503,7 +503,7 @@ class DesktopWorker:
             if self.cancelled.is_set() or self._children_cancelled.is_set():
                 raise RuntimeError('Task cancelled')
             envelope = assignment(child['input_text'])
-            bound_context = bind_context(self.home, self.service_token, child['role'], envelope)
+            bound_context = bind_context(self.home, self.service_token, child['role'], envelope, child=child)
             task = json.dumps(envelope, ensure_ascii=False)
             argv = embedded_agent.argv(self.home, task, kind='agent',
                 code=Path(self.resolved['code']), session_id=child['session_id'])
