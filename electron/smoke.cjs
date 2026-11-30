@@ -51,7 +51,7 @@ const libraryState = {
     {source_id:'s-url',title:'Legacy URL',url:'https://example.com/'},
   ],
   archive_reports:[{report_id:'r-html',title:'Shared title',summary:'Review',covered_docs:['d-html'],status:'completed'}],
-  providers:[], materials:[{material_id:'material', title:'Test source', source:{label:'Source'}}, {material_id:'pdf', title:'Test PDF', source:{label:'Source'}}],
+  turns:[], providers:[], materials:[{material_id:'material', title:'Test source', source:{label:'Source'}}, {material_id:'pdf', title:'Test PDF', source:{label:'Source'}}],
 };
 libraryState.frontiers=['following','paused'].map(status=>({frontier_id:status,version:1,question:status,status,tracked:status==='following'}));
 for(const [prompt,validity] of [['q2','valid'],['q3','questionable']]) {
@@ -180,6 +180,26 @@ app.on('browser-window-created', (_, win) => win.webContents.once('did-finish-lo
       const navigation = document.getElementById('workspace-navigation');
       if (navigation.textContent.includes('RESEARCH') || document.querySelector('.compose-footer').textContent.includes('研究助手') ||
           document.querySelector('[aria-label="刷新模型列表"]')) throw Error('Obsolete conversation chrome is visible');
+      async function measureHeader(opener, workspace) {
+        opener.click();
+        const panel = await wait(() => document.querySelector('.workzone[data-workspace="'+workspace+'"]'));
+        const header = panel.querySelector('main header');
+        const title = header?.querySelector('h1');
+        if (!title) throw Error('Missing primary heading in '+workspace);
+        const style = getComputedStyle(title);
+        const bounds = header.getBoundingClientRect();
+        const titleBounds = title.getBoundingClientRect();
+        return [style.fontFamily, style.fontSize, style.fontWeight, bounds.height,
+          bounds.top, titleBounds.top + titleBounds.height / 2].join('|');
+      }
+      const openPanel = label => navigation.querySelector('button[aria-label="'+label+'"]');
+      const expectedHeading = await measureHeader(openPanel('百科'), 'hpedia');
+      for (const [label, workspace] of [['白板','bulletin'], ['资料库','materials'], ['检索器','retriever'],
+          ['自动任务','schedules'], ['Smoke','chat'], ['轨迹','trace'], ['对话','chat']]) {
+        const opener = openPanel(label) || Array.from(document.querySelectorAll('.tabs button')).find(b=>b.textContent===label);
+        const actual = await measureHeader(opener, workspace);
+        if (actual !== expectedHeading) throw Error(workspace+' heading '+actual+' differs from 百科 '+expectedHeading);
+      }
       const composer = document.querySelector('.composer');
       const message = composer.querySelector('textarea');
       message.focus();
