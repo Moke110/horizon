@@ -59,6 +59,8 @@ To add a local document, open **资料库 → 添加资料** and choose a PDF, i
 
 Ask the Agent in a conversation to research and write a report. Confirm the selected originals through the Librarian. For each article, Editor selects materials, Writer drafts the HTML and Reviewer checks the draft. The main agent requests publication through Librarian with the document IDs the report covers. Confirm publication in the originating conversation. Open published reports from **资料库 → 报道** to read the original HTML, covered documents and current assessment.
 
+Open **写作参考** to maintain the examples and instructions used for writing. Give each example a title and summary, then enter formatted text or select an archived report to copy. Editing the copy preserves the archived original. Under **参照要求**, save each plain-text instruction for all reports or select a Frontier. Changes take effect on save. Deletion asks you to confirm the selected item. Older workspaces start with an empty writing reference.
+
 In **资料库**, choose the report filter to find saved Editor versions from older workspaces. Select a version to read its original claims and open their pinned citations.
 
 For an older workspace, `python -m library.archive.retire_pasted --home "<data directory>"` previews legacy text-only records eligible for cleanup. Add `--apply` to remove the listed database records. Each run checks their original registration and reference history.

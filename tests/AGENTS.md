@@ -16,7 +16,6 @@
 | [test_desktop_processes.py](test_desktop_processes.py) | Behavioral checks for desktop processes. |
 | [test_desktop_runtime.py](test_desktop_runtime.py) | Behavioral checks for desktop runtime. |
 | [test_diagnostics.py](test_diagnostics.py) | Behavioral checks for diagnostics. |
-| [test_editor_preferences.py](test_editor_preferences.py) | Writing style precedence and feedback adoption. |
 | [test_editor_reports.py](test_editor_reports.py) | Editor report persistence and original source reading. |
 | [test_embedded_agent.py](test_embedded_agent.py) | Behavioral checks for embedded agent. |
 | [test_frontier.py](test_frontier.py) | Behavioral checks for frontier. |
