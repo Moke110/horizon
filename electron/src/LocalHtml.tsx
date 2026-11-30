@@ -39,8 +39,9 @@ function colorRule(rule: CSSStyleRule): string {
   if (!declarations.length) return '';
 
   const selectors = selectorText.split(',').map(part => part.trim())
-    .filter(part => /^(?:[a-z][\w-]*|\.[\w-]+)(?:[ .][\w-]+)*$/i.test(part) || part === ':root')
-    .map(part => part.replace(/^(?:html|body|:root)(?= |$)/, ':scope')
+    .filter(part => part.split(/\s*[>+~]\s*|\s+/).every(compound =>
+      compound === ':root' || /^(?:[a-z][\w-]*|\.[\w-]+)(?:\.[\w-]+)*$/i.test(compound)))
+    .map(part => part.replace(/^(?:html|body|:root)(?=[ >+~]|$)/, ':scope')
       .replace(/\.([\w-]+)/g, '[data-archive-classes~="$1"]'));
   return selectors.length ? selectors.join(',') + '{' + declarations.join(';') + '}' : '';
 }

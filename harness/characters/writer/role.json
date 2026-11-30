@@ -97,6 +97,7 @@
         ],
         "additionalProperties": false
       },
+      "interruptType": "reference-conflict",
       "bindChildIdentity": true
     }
   }

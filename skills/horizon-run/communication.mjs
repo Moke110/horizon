@@ -36,6 +36,12 @@ export function delivery(role, instances) {
 }
 
 
+export function selectInstance(role, inbox, assignedCount, index, path, targetType) {
+  if (!Number.isSafeInteger(index) || !Object.hasOwn(inbox, index)) throw Error("Unknown instance index");
+  const recipient = index < assignedCount ? role : "char-main";
+  return delivery(recipient, [inbox[index]]).select(0, path, targetType);
+}
+
 export function assignmentProfile(role, instances) {
   const declarations = roles[role]?.assignments ?? {};
   const selected = instances.filter(item => Object.hasOwn(declarations, item.type));
@@ -68,7 +74,10 @@ export function validateChildDelivery(role, assignment, instances) {
   const profile = assignmentProfile(role, assignment.instances ?? []);
   const required = new Set([...(assignment.requiredTypes ?? []), ...(profile?.requiredTypes ?? [])]);
   const present = new Set(instances.map(item => item.type));
-  for (const type of required) if (!present.has(type)) throw Error("Required instance missing");
+  const interrupted = instances.length === 1 && instances[0].type === profile?.interruptType;
+  if (!interrupted) {
+    for (const type of required) if (!present.has(type)) throw Error("Required instance missing");
+  }
   for (const declaration of Object.values(roles)) {
     for (const context of Object.values(declaration.assignments ?? {})) {
       for (const type of context.reservedTypes ?? context.requiredTypes) {

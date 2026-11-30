@@ -22,11 +22,18 @@ def initialize(db):
     db.execute("DROP TABLE IF EXISTS editor_writing_operations")
 
 
+def documents_in_transaction(db, *, include_html=False):
+    columns = ("reference_id", "title", "summary", "version")
+    if include_html:
+        columns += ("html",)
+    rows = db.execute("SELECT " + ",".join(columns) + " FROM reference_docs ORDER BY rowid")
+    return [dict(zip(columns, row)) for row in rows]
+
+
 def list_examples(home):
     with database_connection(home) as db, db:
         initialize(db)
-        return [dict(zip(("reference_id", "title", "summary", "version"), row)) for row in
-                db.execute("SELECT reference_id,title,summary,version FROM reference_docs ORDER BY rowid")]
+        return documents_in_transaction(db)
 
 
 def read_doc(db, reference_id):

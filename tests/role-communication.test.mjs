@@ -38,3 +38,13 @@ test("bound assignments reject extra required outputs before launch", async () =
     assert.doesNotThrow(() => validateAssignment(role,[{type:input}],[output]));
   }
 });
+
+test("Writer can forward its host-issued conflict by index while selection inputs stay role-checked", async () => {
+  const {selectInstance, validateChildDelivery} = await import("../skills/horizon-run/communication.mjs");
+  const selection = {type:"article-selection", value:{topic:"Units", materials:[]}};
+  const conflict = {type:"reference-conflict", value:{version_id:"v",code_ids:["a","b"],question:"Which?"}};
+  validateChildDelivery("char-writer",{instances:[selection],requiredTypes:["article-draft"]},[conflict]);
+  const inbox = [selection, conflict];
+  assert.deepEqual(selectInstance("char-writer", inbox, 1, 1, [], "reference-conflict"), conflict.value);
+  assert.throws(()=>selectInstance("char-writer", inbox, 2, 1, [], "reference-conflict"));
+});

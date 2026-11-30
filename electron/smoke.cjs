@@ -51,6 +51,7 @@ const libraryState = {
     {source_id:'s-url',title:'Legacy URL',url:'https://example.com/'},
   ],
   archive_reports:[{report_id:'r-html',title:'Shared title',summary:'Review',covered_docs:['d-html'],status:'completed'}],
+  reference_codes:[{reference_id:"old-rule",text:"Retired scope",frontier_id:"retired",version:1}],
   turns:[], providers:[], materials:[{material_id:'material', title:'Test source', source:{label:'Source'}}, {material_id:'pdf', title:'Test PDF', source:{label:'Source'}}],
 };
 libraryState.frontiers=['following','paused'].map(status=>({frontier_id:status,version:1,question:status,status,tracked:status==='following'}));
@@ -65,7 +66,7 @@ const reportHtml = fs.readFileSync(path.join(__dirname, '../writer/templates/pus
   .replace('{{BODY}}', '<p><span class="source-pill generated">Generated figure</span><span class="source-pill">Original</span></p>');
 
 const webCss = fs.readFileSync(path.join(__dirname, '../writer/templates/push-web.css'), 'utf8');
-const webOriginal = '<style>' + webCss + '</style><header class="masthead"><div class="kicker">Writer</div></header>' +
+const webOriginal = '<style>' + webCss + 'article > p + p {color: #197142}</style><article><p>First</p><p>Second</p></article><header class="masthead"><div class="kicker">Writer</div></header>' +
   '<h1 style="color: #724ab3; background-color: #f5ebff">Original HTML snapshot</h1><script>bad()</script>';
 
 const server = net.createServer(socket => socket.on('data', chunk => {
@@ -196,6 +197,12 @@ app.on('browser-window-created', (_, win) => win.webContents.once('did-finish-lo
           bounds.top, titleBounds.top + titleBounds.height / 2].join('|');
       }
       const openPanel = label => navigation.querySelector('button[aria-label="'+label+'"]');
+      openPanel('写作参考').click();
+      (await wait(()=>document.querySelector('[aria-label="编辑 Retired scope"]'))).click();
+      const referenceForm=await wait(()=>document.querySelector('form[aria-label="编辑参照要求"]'));
+      referenceForm.querySelector('textarea').value='Changed text';
+      referenceForm.requestSubmit();
+      await wait(()=>document.querySelector('[role="alert"]')?.textContent.includes('适用范围'));
       const expectedHeading = await measureHeader(openPanel('百科'), 'hpedia');
       for (const [label, workspace] of [['白板','bulletin'], ['资料库','materials'], ['检索器','retriever'],
           ['自动任务','schedules'], ['Smoke','chat'], ['轨迹','trace'], ['对话','chat']]) {
@@ -512,6 +519,8 @@ app.on('browser-window-created', (_, win) => win.webContents.once('did-finish-lo
       if (getComputedStyle(originalHeading).color !== 'rgb(114, 74, 179)' ||
           getComputedStyle(originalHeading).backgroundColor !== 'rgb(245, 235, 255)')
         throw Error('Stored HTML lost its original text or background color');
+      const second=Array.from(detail.querySelectorAll('p')).find(p=>p.textContent==='Second');
+      if(getComputedStyle(second).color!=='rgb(25, 113, 66)')throw Error('Child and sibling selector colors lost');
       const masthead = detail.querySelector('[aria-label="文档原文"] header');
       const darkOriginal = matchMedia('(prefers-color-scheme: dark)').matches;
       if (getComputedStyle(masthead.firstElementChild).color !== (darkOriginal ? 'rgb(240, 163, 94)' : 'rgb(180, 83, 9)') ||
