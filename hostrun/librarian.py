@@ -7,14 +7,15 @@ from library.pedia import frontier_progress
 from hostrun import library_cleanup
 from library.pedia import hpedia_identity, hpedia_migration
 from hostrun.agent_service import CommandError
+from library.locations import archive_execute
 from library.storage import Library
 
 
 class Librarian:
     confirmation_lifetime = 72 * 60 * 60
 
-    def __init__(self, cards, *, token, clock=time.time, frontiers=None):
-        self.library = Library(cards, token=token, frontiers=frontiers, clock=clock)
+    def __init__(self, cards, *, token, clock=time.time, frontiers=None, locations=None):
+        self.library = Library(cards, token=token, frontiers=frontiers, clock=clock, locations=locations)
         self.clock = clock
         with self.library.connect() as db:
             db.execute("BEGIN IMMEDIATE")
@@ -92,6 +93,16 @@ class Librarian:
             raise CommandError("invalid_command", "需要前沿或进展变更内容")
         return self.request_batch(command.get("operation_id"), [(action, command)],
                                   token=token, origin=origin, entity=entity)
+
+    def archive_occupied(self, *, token):
+        self.library.authorize(token)
+        with self.library.connect() as db:
+            return db.execute("""
+                SELECT 1 FROM librarian_term_requests
+                WHERE expires_at > ? AND json_extract(result, '$.status') = 'pending'
+                  AND json_extract(result, '$.entity') IN ('source', 'report', 'progress', 'test_cleanup')
+                LIMIT 1
+            """, (self.clock(),)).fetchone() is not None
 
     def list_sources(self, *, token):
         self.library.authorize(token)
@@ -485,8 +496,7 @@ class Librarian:
                 raise CommandError("not_found", "本会话没有该类型的确认请求")
             if card["status"] != "pending":
                 return card
-            if choice == "confirm" and card.get("entity") == "report" and db.execute(
-                    "SELECT 1 FROM library_report_publications WHERE request_id=?", (request_id,)).fetchone():
+            if choice == "confirm" and card.get("entity") == "report" and archive_execute(db, "SELECT 1 FROM {archive}.library_report_publications WHERE request_id=?", (request_id,)).fetchone():
                 self.library.reports.begin_publications(db, request_id)
                 db.commit()
                 db.execute("BEGIN IMMEDIATE")

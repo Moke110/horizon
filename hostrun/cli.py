@@ -63,6 +63,8 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument("--offline", action="store_true", help="use JSON Base/Drive fixtures")
     sub = parser.add_subparsers(dest="cmd", required=True)
+    locations = sub.add_parser("library-location", help="show the Library storage directory")
+    locations.add_argument("kind", choices=("archive",))
 
     # ------------------------------------------------------------------ install
     p = sub.add_parser("install", help="installation probes, progress and report")
@@ -305,6 +307,14 @@ def main(argv: list[str] | None = None) -> int:
     try:
         raw = layout_mod.cli_argv(argv)
         args = build_parser().parse_args(_normalize(raw))
+        if args.cmd == "library-location":
+            from hostrun.agent_service import CommandError
+            from library.locations import LibraryLocations
+            try:
+                emit(LibraryLocations(args.code or layout_mod.repo_root()).current(args.kind))
+                return 0
+            except CommandError as exc:
+                raise HostRunError(str(exc)) from exc
         resolved = layout_mod.resolve_for_cli(args)
         # Establishing the new layout is idempotent and writes no file.
         layout_mod.ensure(resolved)

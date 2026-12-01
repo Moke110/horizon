@@ -6,6 +6,7 @@ import re
 import uuid
 
 from hostrun.agent_service import CommandError
+from library.locations import archive_execute, archive_executemany
 from library.archive.archive_documents import DOCUMENT_ID, MAX_SOURCE_BYTES, SHA256
 
 
@@ -22,22 +23,22 @@ class ArchiveReports:
 
     @staticmethod
     def initialize(db):
-        db.execute("""CREATE TABLE IF NOT EXISTS library_archive_reports (
+        archive_execute(db, """CREATE TABLE IF NOT EXISTS {archive}.library_archive_reports (
             report_id TEXT PRIMARY KEY, record TEXT NOT NULL)""")
-        db.execute("""CREATE TABLE IF NOT EXISTS library_report_drafts (
+        archive_execute(db, """CREATE TABLE IF NOT EXISTS {archive}.library_report_drafts (
             origin TEXT NOT NULL, draft_id TEXT NOT NULL, html BLOB NOT NULL,
             PRIMARY KEY (origin, draft_id))""")
-        db.execute("""CREATE TABLE IF NOT EXISTS library_report_origins (
+        archive_execute(db, """CREATE TABLE IF NOT EXISTS {archive}.library_report_origins (
             report_id TEXT PRIMARY KEY, origin TEXT NOT NULL)""")
-        db.execute("""CREATE TABLE IF NOT EXISTS library_report_publications (
+        archive_execute(db, """CREATE TABLE IF NOT EXISTS {archive}.library_report_publications (
             request_id TEXT NOT NULL, report_id TEXT NOT NULL, sha256 TEXT NOT NULL, started INTEGER NOT NULL DEFAULT 0,
             PRIMARY KEY (request_id, report_id))""")
-        db.execute("""CREATE TABLE IF NOT EXISTS library_retired_reports (
+        archive_execute(db, """CREATE TABLE IF NOT EXISTS {archive}.library_retired_reports (
             report_id TEXT PRIMARY KEY, pending_original TEXT)""")
-        db.execute("""CREATE TABLE IF NOT EXISTS library_report_assessments (
+        archive_execute(db, """CREATE TABLE IF NOT EXISTS {archive}.library_report_assessments (
             operation_id TEXT PRIMARY KEY, report_id TEXT NOT NULL, decision TEXT NOT NULL,
             basis TEXT NOT NULL, reason TEXT NOT NULL, evidence TEXT NOT NULL)""")
-        db.execute("""CREATE INDEX IF NOT EXISTS library_report_assessments_by_report
+        archive_execute(db, """CREATE INDEX IF NOT EXISTS {archive}.library_report_assessments_by_report
             ON library_report_assessments(report_id)""")
 
     def stage(self, html, origin):
@@ -52,7 +53,7 @@ class ArchiveReports:
         digest = hashlib.sha256(original).hexdigest()
         with self.connect() as db:
             self.initialize(db)
-            db.execute("INSERT OR IGNORE INTO library_report_drafts VALUES (?,?,?)",
+            archive_execute(db, "INSERT OR IGNORE INTO {archive}.library_report_drafts VALUES (?,?,?)",
                        (origin, digest, original))
         return {"draft_id": digest, "sha256": digest}
 
@@ -83,7 +84,7 @@ class ArchiveReports:
         reason = self._text(command["reason"], 2000, "重评理由")
         evidence = self._text(command["evidence"], 4000, "重评证据")
         if publish:
-            db.execute("INSERT INTO library_report_assessments VALUES (?,?,?,?,?,?)",
+            archive_execute(db, "INSERT INTO {archive}.library_report_assessments VALUES (?,?,?,?,?,?)",
                        (command["operation_id"], report["report_id"], decision, basis, reason, evidence))
         return {**report, "assessment": dict(decision=decision, basis=basis, reason=reason, evidence=evidence)}
 
@@ -109,7 +110,7 @@ class ArchiveReports:
         if replace:
             old_id = command["replaces_report_id"]
             old = self.read_in_transaction(db, old_id)
-            if db.execute("SELECT 1 FROM library_report_origins WHERE report_id=? AND origin=?",
+            if archive_execute(db, "SELECT 1 FROM {archive}.library_report_origins WHERE report_id=? AND origin=?",
                           (old_id, origin)).fetchone():
                 raise CommandError("correction_requires_new_task", "请另起任务更正报道")
             record["replaces_report_id"] = old_id
@@ -117,10 +118,10 @@ class ArchiveReports:
         self.register(db, record, original, origin=origin, publish=publish)
         if publish:
             if old is not None:
-                db.execute("INSERT INTO library_retired_reports VALUES (?,?)",
+                archive_execute(db, "INSERT INTO {archive}.library_retired_reports VALUES (?,?)",
                            (old_id, old["sha256"] if old["file_path"] else None))
-                db.execute("DELETE FROM library_archive_reports WHERE report_id=?", (old_id,))
-                db.execute("DELETE FROM library_report_origins WHERE report_id=?", (old_id,))
+                archive_execute(db, "DELETE FROM {archive}.library_archive_reports WHERE report_id=?", (old_id,))
+                archive_execute(db, "DELETE FROM {archive}.library_report_origins WHERE report_id=?", (old_id,))
         return record
 
     def import_existing(self, db, command, *, origin, publish):
@@ -165,7 +166,7 @@ class ArchiveReports:
     def read_draft(db, origin, draft_id):
         if not isinstance(draft_id, str) or not SHA256.fullmatch(draft_id):
             raise CommandError("invalid_report", "需要当前会话缓存的报道稿件")
-        row = db.execute("SELECT html FROM library_report_drafts WHERE origin=? AND draft_id=?",
+        row = archive_execute(db, "SELECT html FROM {archive}.library_report_drafts WHERE origin=? AND draft_id=?",
                          (origin, draft_id)).fetchone()
         if row is None or hashlib.sha256(row[0]).hexdigest() != draft_id:
             raise CommandError("report_unavailable", "当前会话缓存的报道稿件不可用")
@@ -183,37 +184,36 @@ class ArchiveReports:
     def register(self, db, record, original, *, origin, publish):
         report_id = record["report_id"]
         self._check_retired(db, report_id)
-        if db.execute("SELECT 1 FROM library_archive_reports WHERE report_id=?", (report_id,)).fetchone():
+        if archive_execute(db, "SELECT 1 FROM {archive}.library_archive_reports WHERE report_id=?", (report_id,)).fetchone():
             raise CommandError("immutable_report", "已登记报道不能修改")
         if publish:
             if original is not None:
                 self.files.publish(self.path(report_id), original, record["sha256"])
-            db.execute("INSERT INTO library_archive_reports VALUES (?,?)",
+            archive_execute(db, "INSERT INTO {archive}.library_archive_reports VALUES (?,?)",
                        (report_id, json.dumps(record, ensure_ascii=False)))
-            db.execute("INSERT INTO library_report_origins VALUES (?,?)", (report_id, origin))
-            db.execute("DELETE FROM library_report_publications WHERE report_id=?", (report_id,))
+            archive_execute(db, "INSERT INTO {archive}.library_report_origins VALUES (?,?)", (report_id, origin))
+            archive_execute(db, "DELETE FROM {archive}.library_report_publications WHERE report_id=?", (report_id,))
         return record
 
     def track_publications(self, db, request_id, publications):
-        db.executemany("INSERT OR IGNORE INTO library_report_publications (request_id, report_id, sha256) VALUES (?,?,?)",
+        archive_executemany(db, "INSERT OR IGNORE INTO {archive}.library_report_publications (request_id, report_id, sha256) VALUES (?,?,?)",
                        [(request_id, identity, digest) for identity, digest in publications])
 
     def begin_publications(self, db, request_id):
         # Once confirmed, journal potential outputs before the write transaction
         # can touch the filesystem. Existing files do not belong to this attempt.
-        for report_id, in db.execute(
-                "SELECT report_id FROM library_report_publications WHERE request_id=? AND started=0", (request_id,)):
+        for report_id, in archive_execute(db, "SELECT report_id FROM {archive}.library_report_publications WHERE request_id=? AND started=0", (request_id,)):
             path = self.path(report_id)
             if not path.exists() and not path.is_symlink():
-                db.execute("UPDATE library_report_publications SET started=1 WHERE request_id=? AND report_id=?",
+                archive_execute(db, "UPDATE {archive}.library_report_publications SET started=1 WHERE request_id=? AND report_id=?",
                            (request_id, report_id))
 
     def recover_publications(self, db):
         self.initialize(db)
-        for request_id, report_id, digest, started, status in db.execute("""
+        for request_id, report_id, digest, started, status in archive_execute(db, """
             SELECT publication.request_id, publication.report_id, publication.sha256,
                    publication.started, json_extract(review.result, '$.status')
-            FROM library_report_publications AS publication
+            FROM {archive}.library_report_publications AS publication
             LEFT JOIN librarian_term_requests AS review ON review.id=publication.request_id
         """).fetchall():
             if started:
@@ -222,7 +222,7 @@ class ArchiveReports:
                 except (CommandError, OSError):
                     continue
             if status != "pending":
-                db.execute("DELETE FROM library_report_publications WHERE request_id=? AND report_id=?",
+                archive_execute(db, "DELETE FROM {archive}.library_report_publications WHERE request_id=? AND report_id=?",
                            (request_id, report_id))
 
     def purge_retired_originals(self):
@@ -230,14 +230,13 @@ class ArchiveReports:
         # this durable cleanup pending without re-exposing the retired report.
         with self.connect() as db:
             self.initialize(db)
-            for report_id, digest in db.execute(
-                "SELECT report_id, pending_original FROM library_retired_reports WHERE pending_original IS NOT NULL"
+            for report_id, digest in archive_execute(db, "SELECT report_id, pending_original FROM {archive}.library_retired_reports WHERE pending_original IS NOT NULL"
             ).fetchall():
                 try:
                     self._remove_verified_original(report_id, digest)
                 except (CommandError, OSError):
                     continue
-                db.execute("UPDATE library_retired_reports SET pending_original=NULL WHERE report_id=?", (report_id,))
+                archive_execute(db, "UPDATE {archive}.library_retired_reports SET pending_original=NULL WHERE report_id=?", (report_id,))
 
     def _remove_verified_original(self, report_id, digest):
         path = self.path(report_id)
@@ -255,7 +254,7 @@ class ArchiveReports:
 
     @staticmethod
     def _check_retired(db, report_id):
-        if db.execute("SELECT 1 FROM library_retired_reports WHERE report_id=?", (report_id,)).fetchone():
+        if archive_execute(db, "SELECT 1 FROM {archive}.library_retired_reports WHERE report_id=?", (report_id,)).fetchone():
             raise CommandError("report_deleted", "报道已删除")
 
     def list(self):
@@ -263,14 +262,13 @@ class ArchiveReports:
         with self.connect() as db:
             db.execute("BEGIN IMMEDIATE")
             self.recover_publications(db)
-            return [self.project_assessment(db, json.loads(record)) for (record,) in db.execute(
-                "SELECT record FROM library_archive_reports ORDER BY rowid DESC")]
+            return [self.project_assessment(db, json.loads(record)) for (record,) in archive_execute(db, "SELECT record FROM {archive}.library_archive_reports ORDER BY rowid DESC")]
 
     @staticmethod
     def read_in_transaction(db, report_id):
         if not isinstance(report_id, str) or not REPORT_ID.fullmatch(report_id):
             raise CommandError("invalid_report", "需要有效的报道 ID")
-        row = db.execute("SELECT record FROM library_archive_reports WHERE report_id=?",
+        row = archive_execute(db, "SELECT record FROM {archive}.library_archive_reports WHERE report_id=?",
                          (report_id,)).fetchone()
         if not row:
             ArchiveReports._check_retired(db, report_id)
@@ -279,7 +277,7 @@ class ArchiveReports:
 
     @staticmethod
     def project_assessment(db, report):
-        row = db.execute("""SELECT decision, basis, reason, evidence FROM library_report_assessments
+        row = archive_execute(db, """SELECT decision, basis, reason, evidence FROM {archive}.library_report_assessments
             WHERE report_id=? ORDER BY rowid DESC LIMIT 1""", (report["report_id"],)).fetchone()
         if row is None:
             return report

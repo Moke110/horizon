@@ -4,26 +4,31 @@ import json
 from urllib.parse import urlsplit
 
 from hostrun.agent_service import CommandError
+from library.locations import archive_execute
 from library.archive.archive_documents import ArchiveDocuments, DOCUMENT_ID
 
 _FIELDS = {"title", "label", "url", "material_id"}
 
 
 class ArchiveSources:
-    def __init__(self, connect, materials):
+    def __init__(self, connect, materials, locations=None):
         self._connect = connect
         self._materials = materials
-        self.documents = ArchiveDocuments(materials.home, connect)
+        self.documents = ArchiveDocuments(materials.home, connect, locations)
 
     @staticmethod
     def _initialized(db):
-        return db.execute("SELECT 1 FROM sqlite_master WHERE name='library_archive_sources'").fetchone()
+        return archive_execute(db, "SELECT 1 FROM {archive}.sqlite_master WHERE name='library_archive_sources'").fetchone()
+
+    @staticmethod
+    def create_table(db):
+        archive_execute(db, """CREATE TABLE {archive}.library_archive_sources(
+            source_id TEXT PRIMARY KEY, record TEXT NOT NULL)""")
 
     def initialize(self, db):
         if self._initialized(db):
             return
-        db.execute("""CREATE TABLE library_archive_sources(
-            source_id TEXT PRIMARY KEY, record TEXT NOT NULL)""")
+        self.create_table(db)
 
         rows = db.execute("SELECT result FROM library_materials ORDER BY rowid").fetchall()
         for (payload,) in rows:
@@ -44,7 +49,7 @@ class ArchiveSources:
     def list(self):
         with self._connect() as db:
             self._ensure_initialized(db)
-            rows = db.execute("""SELECT record FROM library_archive_sources
+            rows = archive_execute(db, """SELECT record FROM {archive}.library_archive_sources
                 WHERE json_extract(record, '$.status')='active' ORDER BY rowid DESC""").fetchall()
         return [json.loads(row[0]) for row in rows]
 
@@ -94,7 +99,7 @@ class ArchiveSources:
     def read_in_transaction(db, source_id):
         if not isinstance(source_id, str):
             raise CommandError("invalid_command", "需要资料库来源标识")
-        row = db.execute("SELECT record FROM library_archive_sources WHERE source_id=?",
+        row = archive_execute(db, "SELECT record FROM {archive}.library_archive_sources WHERE source_id=?",
                          (source_id,)).fetchone()
         if row:
             record = json.loads(row[0])
@@ -104,14 +109,14 @@ class ArchiveSources:
 
     @staticmethod
     def _save(db, record):
-        db.execute("""INSERT INTO library_archive_sources VALUES(?,?)
+        archive_execute(db, """INSERT INTO {archive}.library_archive_sources VALUES(?,?)
             ON CONFLICT(source_id) DO UPDATE SET record=excluded.record""",
                    (record["source_id"], json.dumps(record, ensure_ascii=False)))
 
     def apply(self, db, action, command, *, publish=False):
         if action == "register":
             record = self.documents.prepare(db, command, publish=publish)
-            db.execute("INSERT INTO library_archive_sources VALUES(?,?)",
+            archive_execute(db, "INSERT INTO {archive}.library_archive_sources VALUES(?,?)",
                        (record["source_id"], json.dumps(record, ensure_ascii=False)))
             return record
         if action == "restore":
