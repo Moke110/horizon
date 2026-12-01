@@ -171,3 +171,11 @@ def archive_execute(db, sql, parameters=()):
 
 def archive_executemany(db, sql, parameters):
     return db.executemany(sql.replace("{archive}", getattr(db, "archive_schema", "main")), parameters)
+
+def connected_archive_references(db, item):
+    sources = item["source_ids"]
+    if not hasattr(db, "archive_schema"):
+        return sources
+    identity = archive_execute(db, "SELECT identity FROM {archive}.library_identity").fetchone()[0]
+    bindings = item.get("source_libraries", {})
+    return [source_id for source_id in sources if bindings.get(source_id) == identity]

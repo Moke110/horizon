@@ -138,3 +138,67 @@ def test_frontier_progress_references_archive_documents_and_reports_without_owni
     assert reopened.list_progress(frontier_id, token="s") == []
     assert reopened.source_original(document_id, token="s")[1] == source
     assert reopened.open_report(report_id, token="s")["html"] == html
+
+def test_progress_source_disconnects_and_recovers_after_switch(tmp_path):
+    from library.locations import LibraryLocations
+
+    project = tmp_path / "project"
+    locations = LibraryLocations(project)
+    original = locations.current("archive")
+    locations.current("pedia")
+    librarian = Librarian(KnowledgeCardService(tmp_path / "state", token="s", locations=locations),
+                          token="s", locations=locations)
+    frontier_id = confirm(librarian, "frontier", "create", "frontier", question="Optics")["frontier_id"]
+    source = seed_source(librarian, title="Original evidence", label="Evidence", url="https://example.com")
+    progress = confirm(librarian, "progress", "create", "progress", frontier_id=frontier_id,
+                       content="Reported progress", source_ids=[source["source_id"]])
+    locations.select("archive", str(project / "alternate"), occupied=lambda: False)
+    with librarian.library.connect() as db:
+        import json
+        db.execute("INSERT INTO library_archive_sources VALUES(?,?)",
+                   (source["source_id"], json.dumps({**source, "title": "Unrelated evidence"})))
+    disconnected, = librarian.list_progress(frontier_id, token="s")
+    assert disconnected["disconnected_source_ids"] == [source["source_id"]]
+    assert disconnected["content"] == progress["content"]
+    confirm(librarian, "progress", "update", "edit", frontier_id=frontier_id,
+            progress_id=progress["progress_id"], expected_version=1, content="Edited while disconnected",
+            source_ids=[source["source_id"]])
+    locations.select("archive", original["path"], occupied=lambda: False)
+    recovered, = librarian.list_progress(frontier_id, token="s")
+    assert not recovered.get("disconnected_source_ids")
+    assert recovered["source_ids"] == [source["source_id"]]
+    assert librarian.view_source(source["source_id"], token="s")["title"] == "Original evidence"
+
+def test_scoped_writing_reference_ignores_same_id_in_another_pedia(tmp_path):
+    import json
+    from library.locations import LibraryLocations
+    from library.writer_reference.writer_reference import list_codes
+    from hostrun.writing_basis import WritingBasis
+
+    project = tmp_path / "project"
+    locations = LibraryLocations(project)
+    locations.current("archive")
+    locations.current("writer-reference")
+    original = locations.current("pedia")
+    librarian = Librarian(KnowledgeCardService(tmp_path / "state", token="s", locations=locations),
+                          token="s", locations=locations)
+    frontier = confirm(librarian, "frontier", "create", "frontier", question="Original frontier")
+    frontier_id = frontier["frontier_id"]
+    librarian.change_reference("save_code", "code", {"text": "Original scope", "frontier_id": frontier_id}, token="s")
+
+    def create_version(version):
+        return WritingBasis.start(librarian.library.home, {"title":"Draft"}, frontier=frontier_id,
+                                  child_id=version, locations=locations,
+                                  read_frontier=lambda identity: librarian.view_frontier(identity, token="s"))
+
+    original_basis = create_version("original")
+    locations.select("pedia", str(project / "alternate"), occupied=lambda: False)
+    with librarian.library.connect() as db:
+        db.execute("INSERT INTO library_pedia.frontiers VALUES (?,?)",
+                   (frontier_id, json.dumps({**frontier, "question":"Unrelated frontier"})))
+    disconnected, = list_codes(librarian.library.home, locations=locations)
+    assert disconnected["scope_disconnected"] is True
+    assert create_version("alternate").read({'action':'list'})["codes"] == []
+    assert [code["text"] for code in original_basis.read({'action':'list'})["codes"]] == ["Original scope"]
+    locations.select("pedia", original["path"], occupied=lambda: False)
+    assert [code["text"] for code in create_version("restored").read({'action':'list'})["codes"]] == ["Original scope"]

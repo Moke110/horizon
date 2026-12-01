@@ -70,6 +70,9 @@ For `frontier_tracking` progress, `source_ids` can contain both document `d-`
 and report `r-` IDs in reference order. Open evidence through `archive_source`
 or `archive_report`. Progress references point to separately registered
 Archive entries, which remain readable after progress is deleted.
+In the independent Library layout, these IDs are bound to the originating Archive.
+Read responses include `disconnected_source_ids` when a different Archive is
+selected. Those IDs remain in the progress and resolve again after reconnecting.
 
 The NDJSON stream contains `session`, `text`, `tool_call`, `tool_result`, `final`,
 `status` and `error`. The existing runner keeps logs, cancellation, timeouts,

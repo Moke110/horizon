@@ -109,7 +109,7 @@ Each reference-doc has its own identity, title, summary, HTML body and version. 
 
 The desktop panel writes through the Librarian. The role tool exposes `save_doc` and `delete_doc` to the Librarian. Edits and deletions require the reference ID and expected version. The operation ID makes successful writes replayable. All business roles can list reference summaries and page through the independent HTML with `open_example` using character offsets. Report coverage accepts Archive source IDs only.
 
-The same panel and role tool expose reference-code entries. Each entry has a permanent ID, version, plain text and optional Frontier ID. Multiple entries can share a scope. An omitted Frontier applies globally. The Librarian validates the selected Frontier on save and enforces expected versions on edits and deletes. Legacy structured preferences and rating-derived candidates are retired when opening the updated writing reference.
+The same panel and role tool expose reference-code entries. Each entry has a permanent ID, version, plain text and optional Frontier ID. Multiple entries can share a scope. An omitted Frontier applies globally. The Librarian validates the selected Frontier on save and enforces expected versions on edits and deletes. Scoped codes bind the Frontier ID to the source Pedia library. A disconnected scope remains readable as `scope_disconnected`, is excluded from new writing versions, and reconnects when that Pedia is selected again. Existing writing-version snapshots are unchanged. Legacy structured preferences and rating-derived candidates are retired when opening the updated writing reference.
 
 ## Assigned report comparison
 

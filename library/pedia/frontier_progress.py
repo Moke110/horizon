@@ -23,7 +23,7 @@ def list_for_frontier(db, frontier_id):
     return [json.loads(row[0]) for row in rows]
 
 
-def apply(db, action, command, *, frontier, check_reference, now=None):
+def apply(db, action, command, *, frontier, check_reference, archive_identity=None, now=None):
     allowed = {"schema_version", "operation_id", "frontier_id"}
     if action == "create":
         allowed.add("test_data")
@@ -70,9 +70,19 @@ def apply(db, action, command, *, frontier, check_reference, now=None):
         ):
             raise CommandError("invalid_command", "进展最多可关联 32 个资料库条目")
         source_ids = list(dict.fromkeys(source_ids))
+        previous_sources = progress.get("source_ids", [])
+        previous_libraries = progress.get("source_libraries", {})
+        source_libraries = {}
         for source_id in source_ids:
-            check_reference(source_id, source_id in progress.get("source_ids", []))
+            retained = source_id in previous_sources
+            library_id = previous_libraries.get(source_id) if retained else archive_identity
+            if archive_identity is None or library_id == archive_identity:
+                check_reference(source_id, retained)
+            if library_id is not None:
+                source_libraries[source_id] = library_id
         progress.update(content=content.strip(), source_ids=source_ids)
+        if archive_identity is not None:
+            progress["source_libraries"] = source_libraries
     progress.update(version=progress["version"] + 1, updated_at=int(now))
     pedia_execute(db, """INSERT INTO {pedia}.frontier_progress VALUES(?,?,?)
         ON CONFLICT(progress_id) DO UPDATE SET result=excluded.result""",

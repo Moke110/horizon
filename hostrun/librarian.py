@@ -8,7 +8,7 @@ from library.pedia.database import pedia_execute
 from hostrun import library_cleanup
 from library.pedia import hpedia_identity, hpedia_migration
 from hostrun.agent_service import CommandError
-from library.locations import archive_execute
+from library.locations import archive_execute, connected_archive_references
 from library.storage import Library
 from library.writer_reference import writer_reference
 
@@ -68,6 +68,8 @@ class Librarian:
                 read_frontier=(lambda frontier: self.library.view_frontier(frontier, token=token))
                 if self.library.locations is not None else None,
                 legacy=self.library.locations is None,
+                pedia_identity=self.library.locations.current("pedia")["identity"]
+                if self.library.locations is not None else None,
             )
 
     def list_frontiers(self, *, token):
@@ -476,7 +478,7 @@ class Librarian:
                         summaries.append(proposed["content"])
                         term_ids.add("frontier:" + proposed["frontier_id"])
                         if action != "delete":
-                            term_ids.update("archive:" + source_id for source_id in proposed["source_ids"])
+                            term_ids.update("archive:" + source_id for source_id in connected_archive_references(db, proposed))
                     else:
                         term_id = command.get("card_id")
                         if action != "create" and isinstance(term_id, str):

@@ -5,7 +5,7 @@ from functools import cached_property
 from copy import copy
 
 from hostrun.managed_database import database_connection
-from library.locations import DATABASE, ArchiveConnection
+from library.locations import DATABASE, ArchiveConnection, connected_archive_references
 
 from library.archive.archive_reports import ArchiveReports, REPORT_ID
 from library.archive.archive_sources import ArchiveSources
@@ -124,7 +124,14 @@ class Library:
         with self.connect() as db:
             self._frontiers.read_in_transaction(db, frontier_id)
             frontier_progress.initialize(db)
-            return frontier_progress.list_for_frontier(db, frontier_id)
+            progress = frontier_progress.list_for_frontier(db, frontier_id)
+            if self.locations is not None:
+                for item in progress:
+                    connected = set(connected_archive_references(db, item))
+                    detached = [identity for identity in item["source_ids"] if identity not in connected]
+                    if detached:
+                        item["disconnected_source_ids"] = detached
+            return progress
 
     def check_frontier_lock(self, db, frontier_id, *, now=None):
         self._frontiers.check_write_lock(db, frontier_id, now=now)
@@ -140,7 +147,12 @@ class Library:
         return frontier_progress.apply(
             db, action, command, frontier=frontier, now=now,
             check_reference=lambda identity, retained: self._check_progress_reference(db, identity, retained),
+            archive_identity=self._archive_identity(db) if self.locations is not None else None,
         )
+
+    @staticmethod
+    def _archive_identity(db):
+        return db.execute("SELECT identity FROM library_archive.library_identity").fetchone()[0]
 
     def _check_progress_reference(self, db, identity, retained):
         if REPORT_ID.fullmatch(identity):
