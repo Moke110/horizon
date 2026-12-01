@@ -85,8 +85,10 @@ class WritingBasis:
                     if locations is not None:
                         reference_db.execute("BEGIN")
                     docs = writer_reference.documents_in_transaction(reference_db, include_html=True)
-                    codes = [code for code in writer_reference.codes_in_transaction(reference_db)
-                             if code["frontier_id"] in (None, frontier)]
+                    pedia_identity = locations.current("pedia")["identity"] if locations else None
+                    codes = [code for code in writer_reference.codes_in_transaction(
+                        reference_db, pedia_identity=pedia_identity)
+                        if not code.get("scope_disconnected") and code["frontier_id"] in (None, frontier)]
                 db.execute("INSERT INTO writing_versions VALUES(?,?,?,?,?,?)",
                            (version_id, json.dumps(article, sort_keys=True), task_id, frontier,
                             json.dumps(docs), json.dumps(codes)))

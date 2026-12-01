@@ -11,7 +11,7 @@ import {KnowledgePanel,type Frontier,type FrontierCommandError,type FrontierSumm
 import type {ArchiveSource} from './ArchiveSourcesPanel';
 import type {ArchiveReport} from './ArchiveReportsPanel';
 
-type Progress={tags?:string[];progress_id:string;frontier_id:string;version:number;content:string;source_ids:string[]};
+type Progress={tags?:string[];progress_id:string;frontier_id:string;version:number;content:string;source_ids:string[];disconnected_source_ids?:string[]};
 type Selection={kind:'create';nonce:string}|{kind:'open';nonce:string;id:string;version:number};
 type Tracking={frontier_id:string;progress:Progress[]};
 
@@ -104,23 +104,27 @@ export function FrontierTracking({frontiers,terms,deleted={},matches,createReque
           setDraft('new');
         }}>
           <label>进展内容<MultilineInput name="content" required maxLength={12000} defaultValue={draft==='new'?'':draft.content}/></label>
-          <fieldset><legend>文档和来源</legend>{sources.map(source=><Checkbox key={source.source_id} name="source_ids" value={source.source_id}
+          <fieldset><legend>文档和来源</legend>{sources.filter(source=>draft==='new'||!draft.disconnected_source_ids?.includes(source.source_id)).map(source=><Checkbox key={source.source_id} name="source_ids" value={source.source_id}
               defaultChecked={draft!=='new'&&draft.source_ids.includes(source.source_id)}>
             {source.title}
           </Checkbox>)}</fieldset>
-          <fieldset><legend>报道</legend>{reports.map(report=><Checkbox key={report.report_id} name="source_ids" value={report.report_id}
+          <fieldset><legend>报道</legend>{reports.filter(report=>draft==='new'||!draft.disconnected_source_ids?.includes(report.report_id)).map(report=><Checkbox key={report.report_id} name="source_ids" value={report.report_id}
               defaultChecked={draft!=='new'&&draft.source_ids.includes(report.report_id)}>
             {report.title}
-          </Checkbox>)}{draft!=='new'&&draft.source_ids.filter(id=>id.startsWith('r-')&&
+          </Checkbox>)}{draft!=='new'&&draft.source_ids.filter(id=>id.startsWith('r-')&&!draft.disconnected_source_ids?.includes(id)&&
             !reports.some(report=>report.report_id===id)).map(id=><Checkbox key={id} name="source_ids" value={id} defaultChecked>
             报道已删除
           </Checkbox>)}</fieldset>
+          {draft!=='new'&&draft.disconnected_source_ids?.map(id=><Checkbox key={id} name="source_ids" value={id} defaultChecked>
+            来源库未连接 · {id}
+          </Checkbox>)}
           <button type="submit">提交进展审核</button>
           <button type="reset" onClick={()=>setDraft('new')}>取消</button>
         </form>}
         {progress.length===0?<p>尚无进展。</p>:progress.map(item=><article key={item.progress_id}>
           <p>{item.content} <TestTag tags={item.tags}/></p>
           {item.source_ids.length>0&&<ul aria-label="进展来源">{item.source_ids.map(id=>{
+            if(item.disconnected_source_ids?.includes(id))return <li key={id}>来源库未连接 · {id}</li>;
             if(id.startsWith('r-')){
               const report=reports.find(row=>row.report_id===id);
               return <li key={id}>{report?<button type="button" onClick={()=>openReport(id)}>报道 · {report.title}</button>:'报道已删除'}</li>;

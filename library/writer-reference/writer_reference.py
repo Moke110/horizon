@@ -72,23 +72,38 @@ def open_example(home, reference_id, offset=0, *, locations=None):
         return artifact_page(read_doc(db, reference_id)["html"].encode(), "text/html", offset)
 
 
-def codes_in_transaction(db):
-    return [dict(zip(("reference_id", "text", "frontier_id", "version"), row)) for row in
+def codes_in_transaction(db, *, pedia_identity=None):
+    codes = [dict(zip(("reference_id", "text", "frontier_id", "version"), row)) for row in
             db.execute("SELECT reference_id,text,frontier_id,version FROM reference_codes ORDER BY rowid")]
+    if pedia_identity is not None:
+        bindings = _scope_libraries(db)
+        for code in codes:
+            if code["frontier_id"] is not None and bindings.get(code["reference_id"]) != pedia_identity:
+                code["scope_disconnected"] = True
+    return codes
+
+
+def _scope_libraries(db):
+    if not db.execute("SELECT 1 FROM sqlite_master WHERE name='reference_code_libraries'").fetchone():
+        return {}
+    return dict(db.execute("SELECT reference_id, pedia_identity FROM reference_code_libraries"))
 
 
 def list_codes(home, *, locations=None):
     with connect(home, locations) as db:
-        return codes_in_transaction(db)
+        return codes_in_transaction(db, pedia_identity=locations.current("pedia")["identity"] if locations else None)
 
 
-def _change_code(db, action, fields, read_frontier):
+def _change_code(db, action, fields, read_frontier, pedia_identity):
     identity = fields.get("reference_id")
     version = 1
+    if pedia_identity is not None:
+        db.execute("""CREATE TABLE IF NOT EXISTS reference_code_libraries(
+            reference_id TEXT PRIMARY KEY, pedia_identity TEXT NOT NULL)""")
     if identity is not None:
         if not isinstance(identity, str):
             raise CommandError("invalid_reference", "参照要求标识无效")
-        current = db.execute("SELECT version FROM reference_codes WHERE reference_id=?", (identity,)).fetchone()
+        current = db.execute("SELECT version,frontier_id FROM reference_codes WHERE reference_id=?", (identity,)).fetchone()
         if not current:
             raise CommandError("unknown_reference", "未找到参照要求")
         if type(fields.get("expected_version")) is not int or fields["expected_version"] != current[0]:
@@ -98,11 +113,16 @@ def _change_code(db, action, fields, read_frontier):
         if not identity:
             raise CommandError("invalid_reference", "请选择要删除的参照要求")
         db.execute("DELETE FROM reference_codes WHERE reference_id=?", (identity,))
+        if pedia_identity is not None:
+            db.execute("DELETE FROM reference_code_libraries WHERE reference_id=?", (identity,))
         return {"reference_id": identity, "deleted": True}
     text, frontier = fields.get("text"), fields.get("frontier_id")
     if not isinstance(text, str) or not text.strip():
         raise CommandError("invalid_reference", "请填写参照要求")
     if frontier is not None:
+        if (pedia_identity is not None and identity is not None and current[1] == frontier
+                and _scope_libraries(db).get(identity) != pedia_identity):
+            raise CommandError("source_library_disconnected", "来源库未连接，请重新选择适用范围")
         if read_frontier is None:
             from library.pedia.frontier import FrontierService
             row = FrontierService.read_in_transaction(db, frontier)
@@ -114,10 +134,14 @@ def _change_code(db, action, fields, read_frontier):
     db.execute("""INSERT INTO reference_codes VALUES(?,?,?,?) ON CONFLICT(reference_id) DO UPDATE SET
                text=excluded.text,frontier_id=excluded.frontier_id,version=excluded.version""",
                (identity, text.strip(), frontier, version))
+    if pedia_identity is not None:
+        db.execute("DELETE FROM reference_code_libraries WHERE reference_id=?", (identity,))
+        if frontier is not None:
+            db.execute("INSERT INTO reference_code_libraries VALUES(?, ?)", (identity, pedia_identity))
     return {"reference_id": identity, "text": text.strip(), "frontier_id": frontier, "version": version}
 
 
-def change_reference(db, action, operation_id, fields, *, read_frontier=None, legacy=True):
+def change_reference(db, action, operation_id, fields, *, read_frontier=None, legacy=True, pedia_identity=None):
     if not isinstance(operation_id, str) or not 0 < len(operation_id) <= 256 or not isinstance(fields, dict):
         raise CommandError("invalid_reference", "写作参考操作无效")
     if legacy:
@@ -129,7 +153,7 @@ def change_reference(db, action, operation_id, fields, *, read_frontier=None, le
             raise CommandError("operation_conflict", "该操作已用于其他文档")
         return json.loads(prior[1])
     if action in ("save_code", "delete_code"):
-        result = _change_code(db, action, fields, read_frontier)
+        result = _change_code(db, action, fields, read_frontier, pedia_identity)
     else:
         result = _change_doc(db, action, fields)
     db.execute("INSERT INTO reference_doc_operations VALUES(?,?,?)", (operation_id, digest, json.dumps(result)))
