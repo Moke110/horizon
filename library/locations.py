@@ -4,6 +4,7 @@ import os
 import sqlite3
 import tempfile
 from contextlib import closing, contextmanager
+from functools import cache
 from pathlib import Path
 from threading import RLock
 from uuid import uuid4
@@ -13,6 +14,40 @@ from hostrun.agent_service import CommandError
 
 KINDS = ("archive", "pedia", "writer-reference")
 DATABASE = "library.sqlite3"
+
+
+def _initialize_schema(db, kind):
+    db.execute("CREATE TABLE library_identity (kind TEXT NOT NULL, identity TEXT NOT NULL)")
+    if kind == "archive":
+        from library.archive.archive_sources import ArchiveSources
+        from library.archive.archive_reports import ArchiveReports
+        from library.archive.archive_documents import ArchiveDocuments
+
+        ArchiveSources.create_table(db)
+        ArchiveReports.initialize(db)
+        ArchiveDocuments.initialize(db)
+    elif kind == "pedia":
+        from library.pedia.database import initialize_pedia
+
+        initialize_pedia(db)
+    elif kind == "writer-reference":
+        from library.writer_reference import writer_reference
+
+        writer_reference.initialize(db, legacy=False)
+
+
+def _table_columns(db, table):
+    return {row[1] for row in db.execute("SELECT * FROM pragma_table_info(?)", (table,))}
+
+
+@cache
+def _required_schema(kind):
+    with closing(sqlite3.connect(":memory:")) as db:
+        _initialize_schema(db, kind)
+        return {
+            table: _table_columns(db, table)
+            for (table,) in db.execute("SELECT name FROM sqlite_schema WHERE type='table' AND name NOT LIKE 'sqlite_%'")
+        }
 
 
 class LibraryLocations:
@@ -55,68 +90,70 @@ class LibraryLocations:
                     raise CommandError("invalid_library_location", "三个图书馆目录不能相同或互相嵌套")
         return path
 
+    def _read_identity(self, path, kind, *, full=False):
+        self.check_database(path)
+        with closing(sqlite3.connect((path / DATABASE).as_uri() + "?mode=ro", uri=True)) as db:
+            rows = db.execute("SELECT kind, identity FROM library_identity LIMIT 2").fetchall()
+            if len(rows) != 1 or rows[0][0] != kind or not isinstance(rows[0][1], str) or not rows[0][1]:
+                raise ValueError("incorrect Library identity")
+            if full:
+                if (db.execute("PRAGMA quick_check").fetchall() != [("ok",)]
+                        or db.execute("PRAGMA journal_mode").fetchone() != ("delete",)):
+                    raise ValueError("corrupt Library")
+                tables = {row[0] for row in db.execute("SELECT name FROM sqlite_schema WHERE type='table'")}
+                if any(table not in tables or not columns <= _table_columns(db, table)
+                       for table, columns in _required_schema(kind).items()):
+                    raise ValueError("incomplete Library schema")
+            return rows[0][1]
+
     def _open(self, path, kind):
-        database = path / DATABASE
         try:
             if any((parent / DATABASE).exists()
                    for parent in path.parents if parent.is_relative_to(self.project)):
                 raise ValueError("nested Library directory")
             if path.exists() and any(path.iterdir()):
-                self.check_database(path)
                 for original in (path / "originals", path / "originals" / "documents", path / "originals" / "reports"):
                     if original.resolve() != original:
                         raise ValueError("linked original directory")
-                with closing(sqlite3.connect(database.as_uri() + "?mode=ro", uri=True)) as db:
-                    row = db.execute("SELECT kind, identity FROM library_identity").fetchone()
-                    if (row is None or row[0] != kind or not row[1]
-                            or db.execute("PRAGMA quick_check").fetchone() != ("ok",)
-                            or db.execute("PRAGMA journal_mode").fetchone() != ("delete",)):
-                        raise ValueError("incorrect or corrupt Library")
-                    if kind == "archive":
-                        db.execute("SELECT source_id, record FROM library_archive_sources LIMIT 0")
-                        db.execute("SELECT report_id, record FROM library_archive_reports LIMIT 0")
-                    elif kind == "pedia":
-                        for table, columns in (("knowledge_cards", "card_id, result"), ("frontiers", "frontier_id, result"),
-                                               ("hpedia_questions", "question_id, result"), ("frontier_progress", "progress_id, result"),
-                                               ("hpedia_identities", "body, prefix"), ("hpedia_deleted", "id, version")):
-                            db.execute(f"SELECT {columns} FROM {table} LIMIT 0")
-                    elif kind == "writer-reference":
-                        from library.writer_reference import writer_reference
-                        writer_reference.validate(db)
-                    return row[1]
-            path.mkdir(parents=True, exist_ok=True)
-            handle, temporary = tempfile.mkstemp(prefix=".library-", dir=path)
+                return self._read_identity(path, kind, full=True)
+
+            # Stage under the locked settings directory, so an interruption
+            # never leaves initialization files in the selected directory.
+            handle, temporary = tempfile.mkstemp(prefix=".library-", dir=self.settings.parent)
             os.close(handle)
             try:
                 with closing(sqlite3.connect(temporary)) as db, db:
                     db.execute("BEGIN IMMEDIATE")
+                    _initialize_schema(db, kind)
                     identity = uuid4().hex
-                    db.execute("CREATE TABLE library_identity (kind TEXT NOT NULL, identity TEXT NOT NULL)")
                     db.execute("INSERT INTO library_identity VALUES (?, ?)", (kind, identity))
-                    if kind == "archive":
-                        from library.archive.archive_sources import ArchiveSources
-                        from library.archive.archive_reports import ArchiveReports
-                        from library.archive.archive_documents import ArchiveDocuments
-                        ArchiveSources.create_table(db)
-                        ArchiveReports.initialize(db)
-                        ArchiveDocuments.initialize(db)
-                    elif kind == "pedia":
-                        from library.pedia.database import initialize_pedia
-                        initialize_pedia(db)
-                    elif kind == "writer-reference":
-                        from library.writer_reference import writer_reference
-                        writer_reference.initialize(db, legacy=False)
-                os.link(temporary, database)
+                path.mkdir(parents=True, exist_ok=True)
+                if any(path.iterdir()):
+                    raise ValueError("Library directory changed during initialization")
+                os.rename(temporary, path / DATABASE)
                 return identity
             finally:
-                Path(temporary).unlink()
+                Path(temporary).unlink(missing_ok=True)
         except (OSError, ValueError, sqlite3.Error) as error:
             raise CommandError("invalid_library_location", "该目录不是有效的同类图书馆，或无法打开") from error
 
+    def active(self, kind):
+        """Open a previously selected library without a full integrity scan."""
+        with self.guard:
+            path = self.path(kind)
+            if not path.exists() or not any(path.iterdir()):
+                return self.current(kind)
+            try:
+                return {"kind": kind, "path": str(path), "identity": self._read_identity(path, kind)}
+            except (OSError, ValueError, sqlite3.Error) as error:
+                raise CommandError("invalid_library_location", "无法打开已选择的图书馆") from error
+
     @staticmethod
-    def check_database(path):
-        database = path / DATABASE
-        if not database.is_file() or database.resolve() != database or database.stat().st_nlink != 1:
+    def check_database(path, *, name=DATABASE, missing_ok=False):
+        database = path / name
+        if (database.resolve() != database or
+                (database.exists() and (not database.is_file() or database.stat().st_nlink != 1))
+                or (not database.exists() and not missing_ok)):
             raise ValueError("missing or linked database")
         for suffix in ("-journal", "-shm", "-wal"):
             sidecar = database.with_name(database.name + suffix)
@@ -159,7 +196,7 @@ class LibraryLocations:
             self.guard.release()
 
 
-class ArchiveConnection(sqlite3.Connection):
+class LibraryConnection(sqlite3.Connection):
     archive_schema = "library_archive"
     pedia_schema = "library_pedia"
 

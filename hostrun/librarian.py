@@ -68,7 +68,7 @@ class Librarian:
                 read_frontier=(lambda frontier: self.library.view_frontier(frontier, token=token))
                 if self.library.locations is not None else None,
                 legacy=self.library.locations is None,
-                pedia_identity=self.library.locations.current("pedia")["identity"]
+                pedia_identity=self.library.locations.active("pedia")["identity"]
                 if self.library.locations is not None else None,
             )
 

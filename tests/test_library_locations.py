@@ -114,3 +114,52 @@ def test_writing_reference_switches_documents_and_codes_but_keeps_draft_basis(tm
     locations.select("writer-reference", initial["path"], occupied=lambda: False)
     assert list_examples(home, locations=locations)[0]["reference_id"] == doc["reference_id"]
     assert list_examples(home)[0]["title"] == "Legacy"
+
+@pytest.mark.parametrize(("kind", "missing_table"), [
+    ("archive", "library_report_drafts"),
+    ("pedia", "knowledge_card_operations"),
+    ("writer-reference", "reference_doc_operations"),
+])
+def test_incomplete_library_does_not_replace_current_location(tmp_path, kind, missing_table):
+    import sqlite3
+
+    locations = LibraryLocations(tmp_path)
+    initial = locations.current(kind)
+    alternate = tmp_path / "alternate"
+    locations.select(kind, str(alternate), occupied=lambda: False)
+    locations.select(kind, initial["path"], occupied=lambda: False)
+    with sqlite3.connect(alternate / "library.sqlite3") as db:
+        db.execute(f"DROP TABLE {missing_table}")
+    before = (alternate / "library.sqlite3").read_bytes()
+    with pytest.raises(CommandError):
+        locations.select(kind, str(alternate), occupied=lambda: False)
+    assert locations.current(kind) == initial
+    assert (alternate / "library.sqlite3").read_bytes() == before
+
+
+def test_pre_split_confirmation_is_not_visible_or_actionable_in_new_library(tmp_path):
+    token = "desktop"
+    cards = KnowledgeCardService(tmp_path / "desktop", token=token)
+    legacy = Librarian(cards, token=token)
+    original = tmp_path / "original.html"
+    original.write_text("<p>Legacy</p>", encoding="utf-8")
+    fields = {"operation_id": "same", "title": "Legacy", "summary": "Summary"}
+    legacy.request_document_file(original, fields, token=token, origin="gui")
+
+    locations = LibraryLocations(tmp_path / "project")
+    locations.current("archive")
+    library = Librarian(cards, token=token, locations=locations)
+    assert not library.archive_occupied(token=token)
+    assert library.confirmations(token=token, origin="gui") == []
+    with pytest.raises(CommandError):
+        library.decide("same", "confirm", token=token, origin="gui")
+    library.request_document_file(original, {**fields, "title": "Current"}, token=token, origin="gui")
+    library.decide("same", "confirm", token=token, origin="gui")
+    assert legacy.confirmations(token=token, origin="gui")[0]["status"] == "pending"
+    assert library.list_sources(token=token)[0]["title"] == "Current"
+
+    initial = locations.current("archive")
+    locations.select("archive", str(tmp_path / "project" / "other"), occupied=lambda: False)
+    assert library.confirmations(token=token, origin="gui") == []
+    locations.select("archive", initial["path"], occupied=lambda: False)
+    assert library.confirmations(token=token, origin="gui")[0]["status"] == "confirmed"

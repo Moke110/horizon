@@ -41,7 +41,7 @@ def connect(home, locations=None):
             yield db
         return
     with locations.guard:
-        path = Path(locations.current("writer-reference")["path"])
+        path = Path(locations.active("writer-reference")["path"])
         with closing(sqlite3.connect((path / DATABASE).as_uri() + "?mode=rw", uri=True)) as db, db:
             yield db
 
@@ -91,7 +91,7 @@ def _scope_libraries(db):
 
 def list_codes(home, *, locations=None):
     with connect(home, locations) as db:
-        return codes_in_transaction(db, pedia_identity=locations.current("pedia")["identity"] if locations else None)
+        return codes_in_transaction(db, pedia_identity=locations.active("pedia")["identity"] if locations else None)
 
 
 def _change_code(db, action, fields, read_frontier, pedia_identity):
