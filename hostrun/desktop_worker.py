@@ -107,12 +107,14 @@ class DesktopWorker:
         if kind == "writer_reference_request":
             from library.writer_reference.writer_reference import list_codes, list_examples, open_example
             if action == "list":
-                return {"codes": list_codes(self.home), "examples": list_examples(self.home)}
+                return {"codes": list_codes(self.home, locations=self.library_locations),
+                        "examples": list_examples(self.home, locations=self.library_locations)}
             fields = event.get("fields", {})
             if not isinstance(fields, dict):
                 raise CommandError("invalid_preference", "需要写作偏好字段")
             if action == "open_example":
-                return open_example(self.home, fields.get("reference_id"), fields.get("offset", 0))
+                return open_example(self.home, fields.get("reference_id"), fields.get("offset", 0),
+                                    locations=self.library_locations)
             if action in ("save_doc", "delete_doc", "save_code", "delete_code"):
                 from hostrun.librarian import Librarian
                 from library.pedia.knowledge_cards import KnowledgeCardService

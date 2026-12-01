@@ -12,7 +12,7 @@ class ArticleMaterials:
     def __init__(self, home, token, refs, *, locations=None):
         self.home, self.token = home, token
         self.refs = refs
-        self.library = Librarian(KnowledgeCardService(home, token=token), token=token, locations=locations)
+        self.library = Librarian(KnowledgeCardService(home, token=token, locations=locations), token=token, locations=locations)
         self.cache = TaskCache(home)
         self.opened = set()
 
@@ -93,7 +93,10 @@ class ArticleWriting(ArticleMaterials):
         self.basis = (WritingBasis.resume(home, article, choices[0], child, scope) if choices
                       else WritingBasis.start(home, article, frontier=scope,
                                               task_id=child["task_id"] if child else None,
-                                              child_id=child["child_id"] if child else None))
+                                              child_id=child["child_id"] if child else None,
+                                              locations=locations,
+                                              read_frontier=(lambda frontier: self.library.view_frontier(frontier, token=token))
+                                              if locations is not None else None))
         self.conflict = None
         self.topic = article["topic"]
         self.drafts = {}

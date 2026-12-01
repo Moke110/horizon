@@ -37,6 +37,10 @@ class Library:
     def reports(self):
         return ArchiveReports(self.connect, self.archive)
 
+    @property
+    def home(self):
+        return self._cards.home
+
     def authorize(self, token):
         self._cards._authorize(token)
 

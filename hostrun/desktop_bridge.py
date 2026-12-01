@@ -229,7 +229,7 @@ def serve(resolved):
     code = Path(resolved['code'])
     home = source_home(resolved['runtime'])
     locations = LibraryLocations(code)
-    selected_locations = {kind: locations.current(kind) for kind in ("archive", "pedia")}
+    selected_locations = {kind: locations.current(kind) for kind in ("archive", "pedia", "writer-reference")}
     executable = desktop_runtime.executable(code)
     env = dict(os.environ)
     env.pop('ELECTRON_RUN_AS_NODE', None)
@@ -360,7 +360,7 @@ def serve(resolved):
                             'hpedia_deleted':librarian.deleted_entries(token=token),
                            'archive_sources':librarian.list_sources(token=token),
                            'archive_reports':librarian.list_reports(token=token),
-                           'reference_docs':list_examples(app.home), 'reference_codes':list_codes(app.home),
+                           'reference_docs':list_examples(app.home, locations=locations), 'reference_codes':list_codes(app.home, locations=locations),
                            'gui_term_confirmations':[card for origin in ('gui', 'gui:hpedia')
                                 for card in librarian.confirmations(token=token,origin=origin)
                                 if card['status']=='pending'],
@@ -397,7 +397,11 @@ def serve(resolved):
         finally:
             state()
 
-    location_occupied = {"archive": librarian.archive_occupied, "pedia": librarian.pedia_occupied}
+    location_occupied = {
+        "archive": lambda: librarian.archive_occupied(token=token),
+        "pedia": lambda: librarian.pedia_occupied(token=token),
+        "writer-reference": lambda: False,
+    }
 
     def commands():
         nonlocal current, response
@@ -419,7 +423,7 @@ def serve(resolved):
                             selected_locations[kind] = locations.select(
                                 kind, cmd['path'].strip(),
                                 occupied=lambda: app.busy or any(thread.is_alive() for _, thread in scheduler.workers.values())
-                                or location_occupied[kind](token=token),
+                                or location_occupied[kind](),
                             )
                         except (CommandError, OSError) as error:
                             emit('library_location_error', str(error))

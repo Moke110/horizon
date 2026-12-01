@@ -80,6 +80,9 @@ class LibraryLocations:
                                                ("hpedia_questions", "question_id, result"), ("frontier_progress", "progress_id, result"),
                                                ("hpedia_identities", "body, prefix"), ("hpedia_deleted", "id, version")):
                             db.execute(f"SELECT {columns} FROM {table} LIMIT 0")
+                    elif kind == "writer-reference":
+                        from library.writer_reference import writer_reference
+                        writer_reference.validate(db)
                     return row[1]
             path.mkdir(parents=True, exist_ok=True)
             handle, temporary = tempfile.mkstemp(prefix=".library-", dir=path)
@@ -100,6 +103,9 @@ class LibraryLocations:
                     elif kind == "pedia":
                         from library.pedia.database import initialize_pedia
                         initialize_pedia(db)
+                    elif kind == "writer-reference":
+                        from library.writer_reference import writer_reference
+                        writer_reference.initialize(db, legacy=False)
                 os.link(temporary, database)
                 return identity
             finally:
