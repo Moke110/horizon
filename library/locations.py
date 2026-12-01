@@ -75,6 +75,11 @@ class LibraryLocations:
                     if kind == "archive":
                         db.execute("SELECT source_id, record FROM library_archive_sources LIMIT 0")
                         db.execute("SELECT report_id, record FROM library_archive_reports LIMIT 0")
+                    elif kind == "pedia":
+                        for table, columns in (("knowledge_cards", "card_id, result"), ("frontiers", "frontier_id, result"),
+                                               ("hpedia_questions", "question_id, result"), ("frontier_progress", "progress_id, result"),
+                                               ("hpedia_identities", "body, prefix"), ("hpedia_deleted", "id, version")):
+                            db.execute(f"SELECT {columns} FROM {table} LIMIT 0")
                     return row[1]
             path.mkdir(parents=True, exist_ok=True)
             handle, temporary = tempfile.mkstemp(prefix=".library-", dir=path)
@@ -92,6 +97,9 @@ class LibraryLocations:
                         ArchiveSources.create_table(db)
                         ArchiveReports.initialize(db)
                         ArchiveDocuments.initialize(db)
+                    elif kind == "pedia":
+                        from library.pedia.database import initialize_pedia
+                        initialize_pedia(db)
                 os.link(temporary, database)
                 return identity
             finally:
@@ -147,6 +155,7 @@ class LibraryLocations:
 
 class ArchiveConnection(sqlite3.Connection):
     archive_schema = "library_archive"
+    pedia_schema = "library_pedia"
 
 
 def archive_execute(db, sql, parameters=()):

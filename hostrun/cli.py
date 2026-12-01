@@ -64,7 +64,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--offline", action="store_true", help="use JSON Base/Drive fixtures")
     sub = parser.add_subparsers(dest="cmd", required=True)
     locations = sub.add_parser("library-location", help="show the Library storage directory")
-    locations.add_argument("kind", choices=("archive",))
+    locations.add_argument("kind", choices=("archive", "pedia"))
 
     # ------------------------------------------------------------------ install
     p = sub.add_parser("install", help="installation probes, progress and report")

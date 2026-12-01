@@ -145,19 +145,29 @@ useEffect(()=>window.horizon.subscribe(event=>{
 }),[state.provider,state.providers]);
 const [appearance,setAppearance]=useState('system');
 const [librarySettings,setLibrarySettings]=useState(false);
-const [archiveDirectory,setArchiveDirectory]=useState('');
+const libraryRows = [['archive', '资料库'], ['pedia', '百科']] as const;
+const [libraryDirectories,setLibraryDirectories]=useState<Record<string,string>>({});
 const [libraryLocationError,setLibraryLocationError]=useState('');
+const [pediaViewKey,setPediaViewKey]=useState(0);
 useEffect(()=>window.horizon.subscribe(event=>{
   if(event.kind==='library_locations'){
-    setArchiveDirectory(event.data.archive.path);
+    setLibraryDirectories(Object.fromEntries(libraryRows.map(([kind])=>[kind,event.data[kind].path])));
     setLibraryLocationError('');
     if(event.data.changed==='archive')closeDetail();
+    if(event.data.changed==='pedia'){
+      closeDetail();
+      setPediaViewKey(current=>current+1);
+      setFrontierView(null);
+      setCardView(null);
+      setFrontierViewEvent(null);
+      setCardViewEvent(null);
+    }
   }
-  if(event.kind==='library_directory_selected')setArchiveDirectory(event.data);
+  if(event.kind==='library_directory_selected')setLibraryDirectories(current=>({...current,[event.data.kind]:event.data.path}));
   if(event.kind==='library_location_error')setLibraryLocationError(event.data);
 }),[]);
 const openLibrarySettings=()=>{
-  setArchiveDirectory('');
+  setLibraryDirectories({});
   setLibraryLocationError('');
   setLibrarySettings(true);
   send({action:'library_locations'});
@@ -254,7 +264,7 @@ return <div className={'shell'+(navCollapsed?' navigation-collapsed':'')}>
   selected={boardLink} onOpen={link=>{closeDetail();setBoardLink(link);setDetail(link.kind==='frontier'?'frontier':'hpedia');}}/>
   {boardLink?.kind==='frontier'?<div key={boardLink.id}>{renderFrontiers(()=>false,0,undefined,state.frontiers?.find(item=>item.frontier_id===boardLink.id))}</div>:
     boardLink?<HpediaPanel deleted={state.hpedia_deleted} key={boardLink.kind+boardLink.id} boardLink={boardLink} renderFrontiers={renderFrontiers} frontierRows={state.frontiers} questions={state.questions||[]} terms={state.cards||[]} send={send} closeDetail={closeDetail} cardEditor={{materials:state.materials||[],selected:cardView,viewEvent:cardViewEvent,commandError:cardError}}
-  detailHost={detail==='hpedia'?detailHost:null} openDetail={()=>setDetail('hpedia')}/>:null}</>:tab==='hpedia'?<HpediaPanel deleted={state.hpedia_deleted} renderFrontiers={renderFrontiers} frontierRows={state.frontiers} questions={state.questions||[]} terms={state.cards||[]} send={send} closeDetail={closeDetail} cardEditor={{materials:state.materials||[],selected:cardView,viewEvent:cardViewEvent,commandError:cardError}}
+  detailHost={detail==='hpedia'?detailHost:null} openDetail={()=>setDetail('hpedia')}/>:null}</>:tab==='hpedia'?<HpediaPanel key={pediaViewKey} deleted={state.hpedia_deleted} renderFrontiers={renderFrontiers} frontierRows={state.frontiers} questions={state.questions||[]} terms={state.cards||[]} send={send} closeDetail={closeDetail} cardEditor={{materials:state.materials||[],selected:cardView,viewEvent:cardViewEvent,commandError:cardError}}
   detailHost={detail==='hpedia'?detailHost:null} openDetail={()=>{closeDetail();setDetail('hpedia');}}/>:tab==='feishu'?<FeishuSetup send={send} close={()=>setTab('chat')}/>:tab==='retriever'?<RetrieverPanel send={send}/>:['knowledge','themes'].includes(tab)?<KnowledgeWorkbench key="knowledge" initialType={tab==='themes'?'theme':'all'} frontiers={state.frontiers||[]} cards={state.cards||[]} themes={state.themes||[]} materials={state.materials||[]} cardSelected={cardView} cardViewEvent={cardViewEvent} cardError={cardError} frontierSelected={frontierView} frontierViewEvent={frontierViewEvent} frontierError={frontierError} themeSelected={themeView} themeViewEvent={themeViewEvent} themeError={themeError}  onCommand={send}/>:tab==='materials'?null:tab==='schedules'?<SchedulePanel schedules={state.schedules||[]} limits={state.schedule_limits||{main:2,children:4}} onCommand={send}/>:tab==='trace'?<section className="trace" aria-label="轨迹">
     <h2>运行记录</h2>
     {state.turns.length===0?<p>当前会话还没有运行记录。</p>:<ul>{state.turns.map(turn=><li key={turn.turn_id}>
@@ -303,14 +313,17 @@ return <div className={'shell'+(navCollapsed?' navigation-collapsed':'')}>
   </>}
 </div>{librarySettings&&<dialog className="modal" aria-label="图书馆目录"
   ref={node=>{if(node&&!node.open)node.showModal();}} onClose={()=>setLibrarySettings(false)}>
-  <form onSubmit={event=>{event.preventDefault();setLibraryLocationError('');send({action:'switch_library',kind:'archive',path:archiveDirectory});}}>
-    <h2>图书馆目录</h2>
-    <label>资料库目录<input value={archiveDirectory} onChange={event=>setArchiveDirectory(event.target.value)} required /></label>
-    <Button type="button" onClick={()=>send({action:'choose_library_directory'})}>选择目录</Button>
-    {libraryLocationError&&<p role="alert">{libraryLocationError}</p>}
-    <Button type="submit">切换资料库</Button>
-    <Button type="button" onClick={()=>setLibrarySettings(false)}>关闭</Button>
-  </form>
+  <h2>图书馆目录</h2>
+  {libraryRows.map(([kind,label])=><form key={kind} onSubmit={event=>{
+    event.preventDefault();setLibraryLocationError('');send({action:'switch_library',kind,path:libraryDirectories[kind]});
+  }}>
+    <label>{label}目录<input value={libraryDirectories[kind]||''}
+      onChange={event=>{const path=event.target.value;setLibraryDirectories(current=>({...current,[kind]:path}));}} required /></label>
+    <Button type="button" aria-label={`选择${label}目录`} onClick={()=>send({action:'choose_library_directory',kind})}>选择目录</Button>
+    <Button type="submit">切换{label}</Button>
+  </form>)}
+  {libraryLocationError&&<p role="alert">{libraryLocationError}</p>}
+  <Button type="button" onClick={()=>setLibrarySettings(false)}>关闭</Button>
 </dialog>}{settings&&<dialog className="modal" aria-label="模型设置" ref={node=>{if(node&&!node.open)node.showModal();}}
   onCancel={event=>{event.preventDefault();if(!configuring)setSettings(false);}}><form onSubmit={e=>{e.preventDefault();const d=new FormData(e.currentTarget);setConfiguring(true);setConfigError('');send({action:'configure',provider,url:d.get('url')||'',key:d.get('key')});}}><h2>模型设置</h2><p>选择提供商并输入 API Key，查询该凭据可见的模型。</p><label>模型提供商<FixedSelect name="provider" value={provider} disabled={configuring} onChange={e=>setProvider(e.target.value)}>{state.providers.map(p=><option key={p.id} value={p.id}>{p.label}</option>)}</FixedSelect></label>{provider==='custom'&&<label>API 地址<TextInput name="url" required type="url" placeholder="https://example.com/v1" disabled={configuring}/></label>}<label>API Key<TextInput name="key" type="password" required autoComplete="off" disabled={configuring}/></label><p className="hint">查询成功后，在对话框右下角选择模型。模型是否可调用还取决于账户权限与额度。</p>{configError&&<p role="alert">{configError}</p>}<div className="modal-actions"><Button type="button" disabled={configuring} onClick={()=>setSettings(false)}>取消</Button><Button disabled={state.busy||state.configuring||configuring}>{configuring?'正在查询…':'确认并查询模型'}</Button></div></form></dialog>}</div>;
 }

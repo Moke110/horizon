@@ -229,7 +229,7 @@ def serve(resolved):
     code = Path(resolved['code'])
     home = source_home(resolved['runtime'])
     locations = LibraryLocations(code)
-    archive_location = locations.current("archive")
+    selected_locations = {kind: locations.current(kind) for kind in ("archive", "pedia")}
     executable = desktop_runtime.executable(code)
     env = dict(os.environ)
     env.pop('ELECTRON_RUN_AS_NODE', None)
@@ -272,8 +272,8 @@ def serve(resolved):
     deliveries = DeliveryService(service)
     materials = MaterialsService(service.home,token=token)
     reports = ReportService(service.home, token=token)
-    frontier = FrontierService(service.home,token=token,on_change=lambda event:app.events.put(('frontier_changed',event['frontier_id'])))
-    knowledge_cards = KnowledgeCardService(service.home,token=token,materials=materials,on_change=lambda event:app.events.put(('card_changed',event['card_id'])))
+    frontier = FrontierService(service.home,token=token,locations=locations,on_change=lambda event:app.events.put(('frontier_changed',event['frontier_id'])))
+    knowledge_cards = KnowledgeCardService(service.home,token=token,materials=materials,locations=locations,on_change=lambda event:app.events.put(('card_changed',event['card_id'])))
     librarian = Librarian(knowledge_cards, token=token, frontiers=frontier, locations=locations)
     knowledge_themes = KnowledgeThemeService(service.home,token=token,cards=librarian,materials=materials,on_change=lambda event:app.events.put(('theme_changed',event['theme_id'])))
     knowledge_workbench = KnowledgeWorkbenchService(service.home,token=token,cards=librarian,themes=knowledge_themes,frontiers=frontier)
@@ -397,8 +397,10 @@ def serve(resolved):
         finally:
             state()
 
+    location_occupied = {"archive": librarian.archive_occupied, "pedia": librarian.pedia_occupied}
+
     def commands():
-        nonlocal current, response, archive_location
+        nonlocal current, response
         for line in incoming:
             with dispatch_lock:
                 try:
@@ -407,20 +409,22 @@ def serve(resolved):
                     if configuring.is_set() and action in ('configure', 'refresh_models', 'select_model', 'send'):
                         raise CommandError('configuration_busy', '正在查询模型，请稍后重试')
                     if action == 'library_locations':
-                        emit('library_locations', {'archive': archive_location})
+                        emit('library_locations', selected_locations)
                     elif action == 'switch_library':
                         try:
-                            if cmd.get('kind') != 'archive' or not isinstance(cmd.get('path'), str) or not cmd['path'].strip():
-                                raise CommandError('invalid_library_location', '请选择资料库目录')
-                            archive_location = locations.select(
-                                'archive', cmd['path'].strip(),
+                            kind = cmd.get('kind')
+                            if (not isinstance(kind, str) or kind not in location_occupied
+                                    or not isinstance(cmd.get('path'), str) or not cmd['path'].strip()):
+                                raise CommandError('invalid_library_location', '请选择图书馆目录')
+                            selected_locations[kind] = locations.select(
+                                kind, cmd['path'].strip(),
                                 occupied=lambda: app.busy or any(thread.is_alive() for _, thread in scheduler.workers.values())
-                                or librarian.archive_occupied(token=token),
+                                or location_occupied[kind](token=token),
                             )
                         except (CommandError, OSError) as error:
                             emit('library_location_error', str(error))
                         else:
-                            emit('library_locations', {'archive': archive_location, 'changed': 'archive'})
+                            emit('library_locations', {**selected_locations, 'changed': kind})
                             state()
                     elif action in ('enqueue_delivery','send_delivery','reconcile_delivery','resend_delivery'):
                         if exiting.is_set(): raise CommandError('exiting','Desktop is exiting')

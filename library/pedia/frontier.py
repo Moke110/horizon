@@ -1,6 +1,7 @@
 """Persist Pedia Frontiers, tracking choices and resolution history."""
 
 from __future__ import annotations
+from library.pedia.database import pedia_connection, pedia_execute
 
 import json
 import time
@@ -12,7 +13,6 @@ from library.pedia.hpedia import referenced_terms
 from hostrun.agent_service import CommandError
 from hostrun.library_tags import new_test_tags, visible_tags
 from hostrun.knowledge_history import set_path, validate_reason
-from hostrun.managed_database import database_connection
 
 FRONTIER_STATUSES = ("following", "paused", "resolved", "deleted")
 ACTIVE_STATUS = "following"
@@ -95,10 +95,13 @@ class FrontierService:
         "editable": (("question",), ("description",), ("status",), ("relations",)),
     }
 
-    def __init__(self, home, *, token, clock=time.time, on_change=None):
+    def __init__(self, home, *, token, clock=time.time, on_change=None, locations=None):
         if not isinstance(token, str) or not token:
             raise ValueError("A launch token is required")
         self.home = Path(home)
+        self.locations = locations
+        if locations is not None:
+            locations.current("pedia")
         self._token = token
         self.clock = clock
         self.on_change = on_change or (lambda event: None)
@@ -116,7 +119,7 @@ class FrontierService:
 
     @contextmanager
     def _connect(self):
-        with database_connection(self.home) as db:
+        with pedia_connection(self.home, self.locations) as db:
             try:
                 yield db
                 db.commit()
@@ -141,7 +144,7 @@ class FrontierService:
     def _replay(db, command, action, origin="manual"):
         request = {"action": action, "command": command}
         encoded = json.dumps(request, sort_keys=True)
-        row = db.execute("SELECT request,result FROM frontier_operations WHERE operation_id=?",
+        row = pedia_execute(db, "SELECT request,result FROM {pedia}.frontier_operations WHERE operation_id=?",
                          (command["operation_id"],)).fetchone()
         if row:
             if row[0] != encoded:
@@ -241,10 +244,10 @@ class FrontierService:
             if frontier["status"] == "resolved":
                 frontier["resolved_at"] = now
             _project(frontier)
-            db.execute("INSERT INTO frontiers VALUES(?,?)", (frontier_id, json.dumps(frontier)))
-            db.execute("INSERT INTO frontier_operations VALUES(?,?,?)",
+            pedia_execute(db, "INSERT INTO {pedia}.frontiers VALUES(?,?)", (frontier_id, json.dumps(frontier)))
+            pedia_execute(db, "INSERT INTO {pedia}.frontier_operations VALUES(?,?,?)",
                        (command["operation_id"], encoded, json.dumps(frontier)))
-            db.execute("INSERT INTO frontier_events(operation_id,event) VALUES(?,?)",
+            pedia_execute(db, "INSERT INTO {pedia}.frontier_events(operation_id,event) VALUES(?,?)",
                        (command["operation_id"], self._event_json(
                            {"schema_version": 1, "type": "frontier.created",
                             "frontier_id": frontier_id,
@@ -280,11 +283,11 @@ class FrontierService:
         if updated["status"] == "resolved" and frontier["status"] != "resolved":
             updated["resolved_at"] = updated["updated_at"]
         _project(updated)
-        db.execute("UPDATE frontiers SET result=? WHERE frontier_id=?",
+        pedia_execute(db, "UPDATE {pedia}.frontiers SET result=? WHERE frontier_id=?",
                    (json.dumps(updated), frontier_id))
-        db.execute("INSERT INTO frontier_operations VALUES(?,?,?)",
+        pedia_execute(db, "INSERT INTO {pedia}.frontier_operations VALUES(?,?,?)",
                    (command["operation_id"], encoded, json.dumps(updated)))
-        db.execute("INSERT INTO frontier_events(operation_id,event) VALUES(?,?)",
+        pedia_execute(db, "INSERT INTO {pedia}.frontier_events(operation_id,event) VALUES(?,?)",
                    (command["operation_id"], self._event_json(
                        {"schema_version": 1, "type": event_type,
                         "frontier_id": frontier_id,
@@ -295,7 +298,7 @@ class FrontierService:
     @classmethod
     def query_all_in_transaction(cls, db):
         """Read every committed Frontier, newest row first, on the caller's transaction."""
-        rows = db.execute("SELECT result FROM frontiers ORDER BY rowid DESC").fetchall()
+        rows = pedia_execute(db, "SELECT result FROM {pedia}.frontiers ORDER BY rowid DESC").fetchall()
         return [_project(json.loads(row[0])) for row in rows]
 
     def list(self, *, token):
@@ -322,7 +325,7 @@ class FrontierService:
     def _read(db, frontier_id):
         if not isinstance(frontier_id, str) or not frontier_id.strip():
             raise CommandError("not_found", "Unknown Frontier")
-        row = db.execute("SELECT result FROM frontiers WHERE frontier_id=?", (frontier_id,)).fetchone()
+        row = pedia_execute(db, "SELECT result FROM {pedia}.frontiers WHERE frontier_id=?", (frontier_id,)).fetchone()
         if not row:
             raise CommandError("not_found", "Unknown Frontier")
         return _project(json.loads(row[0]))

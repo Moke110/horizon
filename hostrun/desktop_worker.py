@@ -116,7 +116,7 @@ class DesktopWorker:
             if action in ("save_doc", "delete_doc", "save_code", "delete_code"):
                 from hostrun.librarian import Librarian
                 from library.pedia.knowledge_cards import KnowledgeCardService
-                owner = Librarian(KnowledgeCardService(self.home, token=self.service_token), token=self.service_token,
+                owner = Librarian(KnowledgeCardService(self.home, token=self.service_token, locations=self.library_locations), token=self.service_token,
                                   locations=self.library_locations)
                 return owner.change_reference(action, event.get("requestId"), fields, token=self.service_token)
             raise CommandError("invalid_reference", "未知写作参考操作")
@@ -134,7 +134,7 @@ class DesktopWorker:
             from library.pedia.knowledge_cards import KnowledgeCardService
             from hostrun.librarian import Librarian
             token = self.service_token
-            return Librarian(KnowledgeCardService(self.home, token=token), token=token, locations=self.library_locations).bulletin_links(token=token)
+            return Librarian(KnowledgeCardService(self.home, token=token, locations=self.library_locations), token=token, locations=self.library_locations).bulletin_links(token=token)
         from hostrun.agent_service import CommandError
         raise CommandError("unknown_module", "未知业务模块")
 
@@ -178,7 +178,7 @@ class DesktopWorker:
         from library.pedia.knowledge_cards import KnowledgeCardService
         from hostrun.librarian import Librarian
         token = self.service_token
-        librarian = Librarian(KnowledgeCardService(self.home, token=token), token=token, locations=self.library_locations)
+        librarian = Librarian(KnowledgeCardService(self.home, token=token, locations=self.library_locations), token=token, locations=self.library_locations)
         operation = event.get("action")
         if event.get("type") == "report_request":
             return self._report_request(librarian, operation, event, token=token)
