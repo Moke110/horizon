@@ -93,7 +93,10 @@ class ArticleWriting(ArticleMaterials):
         self.basis = (WritingBasis.resume(home, article, choices[0], child, scope) if choices
                       else WritingBasis.start(home, article, frontier=scope,
                                               task_id=child["task_id"] if child else None,
-                                              child_id=child["child_id"] if child else None))
+                                              child_id=child["child_id"] if child else None,
+                                              locations=locations,
+                                              read_frontier=(lambda frontier: self.library.view_frontier(frontier, token=token))
+                                              if locations is not None else None))
         self.conflict = None
         self.topic = article["topic"]
         self.drafts = {}

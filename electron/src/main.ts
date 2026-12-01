@@ -59,7 +59,7 @@ ipcMain.on('command',async(event,value)=>{
  if(value?.action==='choose_library_directory'){
    try {
      const selected=await dialog.showOpenDialog(win,{properties:['openDirectory','createDirectory']});
-     if(!selected.canceled)send({kind:'library_directory_selected',data:selected.filePaths[0]});
+     if(!selected.canceled)send({kind:'library_directory_selected',data:{kind:value.kind,path:selected.filePaths[0]}});
    } catch {
      send({kind:'library_location_error',data:'无法打开目录选择器。'});
    }

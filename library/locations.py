@@ -75,6 +75,9 @@ class LibraryLocations:
                     if kind == "archive":
                         db.execute("SELECT source_id, record FROM library_archive_sources LIMIT 0")
                         db.execute("SELECT report_id, record FROM library_archive_reports LIMIT 0")
+                    if kind == "writer-reference":
+                        from library.writer_reference import writer_reference
+                        writer_reference.validate(db)
                     return row[1]
             path.mkdir(parents=True, exist_ok=True)
             handle, temporary = tempfile.mkstemp(prefix=".library-", dir=path)
@@ -92,6 +95,9 @@ class LibraryLocations:
                         ArchiveSources.create_table(db)
                         ArchiveReports.initialize(db)
                         ArchiveDocuments.initialize(db)
+                    if kind == "writer-reference":
+                        from library.writer_reference import writer_reference
+                        writer_reference.initialize(db, legacy=False)
                 os.link(temporary, database)
                 return identity
             finally:

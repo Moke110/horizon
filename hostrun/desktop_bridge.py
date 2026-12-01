@@ -229,7 +229,11 @@ def serve(resolved):
     code = Path(resolved['code'])
     home = source_home(resolved['runtime'])
     locations = LibraryLocations(code)
-    archive_location = locations.current("archive")
+    available_locations = {
+        'archive': lambda: librarian.archive_occupied(token=token),
+        'writer-reference': lambda: False,
+    }
+    library_locations = {kind: locations.current(kind) for kind in available_locations}
     executable = desktop_runtime.executable(code)
     env = dict(os.environ)
     env.pop('ELECTRON_RUN_AS_NODE', None)
@@ -360,7 +364,8 @@ def serve(resolved):
                             'hpedia_deleted':librarian.deleted_entries(token=token),
                            'archive_sources':librarian.list_sources(token=token),
                            'archive_reports':librarian.list_reports(token=token),
-                           'reference_docs':list_examples(app.home), 'reference_codes':list_codes(app.home),
+                           'reference_docs':list_examples(app.home, locations=locations),
+                           'reference_codes':list_codes(app.home, locations=locations),
                            'gui_term_confirmations':[card for origin in ('gui', 'gui:hpedia')
                                 for card in librarian.confirmations(token=token,origin=origin)
                                 if card['status']=='pending'],
@@ -398,7 +403,7 @@ def serve(resolved):
             state()
 
     def commands():
-        nonlocal current, response, archive_location
+        nonlocal current, response
         for line in incoming:
             with dispatch_lock:
                 try:
@@ -407,20 +412,21 @@ def serve(resolved):
                     if configuring.is_set() and action in ('configure', 'refresh_models', 'select_model', 'send'):
                         raise CommandError('configuration_busy', '正在查询模型，请稍后重试')
                     if action == 'library_locations':
-                        emit('library_locations', {'archive': archive_location})
+                        emit('library_locations', library_locations)
                     elif action == 'switch_library':
                         try:
-                            if cmd.get('kind') != 'archive' or not isinstance(cmd.get('path'), str) or not cmd['path'].strip():
-                                raise CommandError('invalid_library_location', '请选择资料库目录')
-                            archive_location = locations.select(
-                                'archive', cmd['path'].strip(),
+                            kind, path = cmd.get('kind'), cmd.get('path')
+                            if not isinstance(kind, str) or kind not in available_locations or not isinstance(path, str) or not path.strip():
+                                raise CommandError('invalid_library_location', '请选择图书馆目录')
+                            library_locations[kind] = locations.select(
+                                kind, path.strip(),
                                 occupied=lambda: app.busy or any(thread.is_alive() for _, thread in scheduler.workers.values())
-                                or librarian.archive_occupied(token=token),
+                                or available_locations[kind](),
                             )
                         except (CommandError, OSError) as error:
                             emit('library_location_error', str(error))
                         else:
-                            emit('library_locations', {'archive': archive_location, 'changed': 'archive'})
+                            emit('library_locations', {**library_locations, 'changed': kind})
                             state()
                     elif action in ('enqueue_delivery','send_delivery','reconcile_delivery','resend_delivery'):
                         if exiting.is_set(): raise CommandError('exiting','Desktop is exiting')
