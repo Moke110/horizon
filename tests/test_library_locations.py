@@ -72,3 +72,45 @@ def test_running_archive_switches_its_records_and_originals(tmp_path):
             reopened.select("archive", str(target), occupied=occupied)
         assert reopened.current("archive") == initial
     assert list(invalid.iterdir()) == [invalid / "unrelated.txt"]
+
+
+def test_writing_reference_switches_documents_and_codes_but_keeps_draft_basis(tmp_path, capsys):
+    from hostrun.writing_basis import WritingBasis
+    from library.writer_reference.writer_reference import list_codes, list_examples
+
+    home = tmp_path / "desktop"
+    project = tmp_path / "project"
+    token = "desktop"
+    cards = KnowledgeCardService(home, token=token)
+    legacy = Librarian(cards, token=token)
+    fields = {"title": "Example", "summary": "Summary", "html": "<p>Example</p>"}
+    legacy.change_reference("save_doc", "legacy", {**fields, "title": "Legacy"}, token=token)
+
+    locations = LibraryLocations(project)
+    archive = locations.current("archive")
+    initial = locations.current("writer-reference")
+    assert Path(initial["path"]) == project / "horizon-library" / "writer-reference"
+    librarian = Librarian(cards, token=token, locations=locations)
+    assert list_examples(home, locations=locations) == []
+
+    doc = librarian.change_reference("save_doc", "example", fields, token=token)
+    code = librarian.change_reference("save_code", "code", {"text": "Keep citations"}, token=token)
+    basis = WritingBasis.start(home, {"topic": "Draft"}, locations=locations)
+    basis.bind_draft("draft")
+    selected = locations.select("writer-reference", str(project / "other"), occupied=lambda: False)
+    assert list_examples(home, locations=locations) == []
+    assert list_codes(home, locations=locations) == []
+    assert LibraryLocations(project).current("writer-reference") == selected
+    assert main(["--code", str(project), "library-location", "writer-reference"]) == 0
+    assert json.loads(capsys.readouterr().out) == selected
+    with pytest.raises(CommandError):
+        locations.select("writer-reference", archive["path"], occupied=lambda: False)
+    assert locations.current("archive") == archive
+    assert locations.current("writer-reference") == selected
+
+    frozen = WritingBasis.for_draft(home, "draft").read({"action": "writing_references"})
+    assert frozen["examples"][0]["reference_id"] == doc["reference_id"]
+    assert frozen["codes"] == [code]
+    locations.select("writer-reference", initial["path"], occupied=lambda: False)
+    assert list_examples(home, locations=locations)[0]["reference_id"] == doc["reference_id"]
+    assert list_examples(home)[0]["title"] == "Legacy"

@@ -1,14 +1,18 @@
 """Independent HTML writing references in the local Library."""
+from contextlib import closing, contextmanager
 import hashlib
 import json
+from pathlib import Path
+import sqlite3
 import uuid
 
 from hostrun.agent_service import CommandError
 from hostrun.managed_database import database_connection
 from cache.task_cache import artifact_page
+from library.locations import DATABASE
 
 
-def initialize(db):
+def initialize(db, *, legacy=True):
     db.execute("""CREATE TABLE IF NOT EXISTS reference_docs(
         reference_id TEXT PRIMARY KEY, title TEXT NOT NULL, summary TEXT NOT NULL,
         html TEXT NOT NULL, version INTEGER NOT NULL)""")
@@ -16,10 +20,30 @@ def initialize(db):
         operation_id TEXT PRIMARY KEY, digest TEXT NOT NULL, result TEXT NOT NULL)""")
     db.execute("""CREATE TABLE IF NOT EXISTS reference_codes(
         reference_id TEXT PRIMARY KEY, text TEXT NOT NULL, frontier_id TEXT, version INTEGER NOT NULL)""")
-    db.execute("DROP TABLE IF EXISTS writer_examples")
-    db.execute("DROP TABLE IF EXISTS editor_writing_preferences")
-    db.execute("DROP TABLE IF EXISTS editor_writing_candidates")
-    db.execute("DROP TABLE IF EXISTS editor_writing_operations")
+    if legacy:
+        db.execute("DROP TABLE IF EXISTS writer_examples")
+        db.execute("DROP TABLE IF EXISTS editor_writing_preferences")
+        db.execute("DROP TABLE IF EXISTS editor_writing_candidates")
+        db.execute("DROP TABLE IF EXISTS editor_writing_operations")
+
+
+def validate(db):
+    db.execute("SELECT reference_id,title,summary,html,version FROM reference_docs LIMIT 0")
+    db.execute("SELECT operation_id,digest,result FROM reference_doc_operations LIMIT 0")
+    db.execute("SELECT reference_id,text,frontier_id,version FROM reference_codes LIMIT 0")
+
+
+@contextmanager
+def connect(home, locations=None):
+    if locations is None:
+        with database_connection(home) as db, db:
+            initialize(db)
+            yield db
+        return
+    with locations.guard:
+        path = Path(locations.current("writer-reference")["path"])
+        with closing(sqlite3.connect((path / DATABASE).as_uri() + "?mode=rw", uri=True)) as db, db:
+            yield db
 
 
 def documents_in_transaction(db, *, include_html=False):
@@ -30,14 +54,12 @@ def documents_in_transaction(db, *, include_html=False):
     return [dict(zip(columns, row)) for row in rows]
 
 
-def list_examples(home):
-    with database_connection(home) as db, db:
-        initialize(db)
+def list_examples(home, *, locations=None):
+    with connect(home, locations) as db:
         return documents_in_transaction(db)
 
 
 def read_doc(db, reference_id):
-    initialize(db)
     row = db.execute("SELECT reference_id,title,summary,version,html FROM reference_docs WHERE reference_id=?",
                      (reference_id,)).fetchone()
     if not row:
@@ -45,8 +67,8 @@ def read_doc(db, reference_id):
     return dict(zip(("reference_id", "title", "summary", "version", "html"), row))
 
 
-def open_example(home, reference_id, offset=0):
-    with database_connection(home) as db, db:
+def open_example(home, reference_id, offset=0, *, locations=None):
+    with connect(home, locations) as db:
         return artifact_page(read_doc(db, reference_id)["html"].encode(), "text/html", offset)
 
 
@@ -55,14 +77,12 @@ def codes_in_transaction(db):
             db.execute("SELECT reference_id,text,frontier_id,version FROM reference_codes ORDER BY rowid")]
 
 
-def list_codes(home):
-    with database_connection(home) as db, db:
-        initialize(db)
+def list_codes(home, *, locations=None):
+    with connect(home, locations) as db:
         return codes_in_transaction(db)
 
 
-def _change_code(db, action, fields):
-    from library.pedia.frontier import FrontierService
+def _change_code(db, action, fields, read_frontier):
     identity = fields.get("reference_id")
     version = 1
     if identity is not None:
@@ -83,7 +103,11 @@ def _change_code(db, action, fields):
     if not isinstance(text, str) or not text.strip():
         raise CommandError("invalid_reference", "请填写参照要求")
     if frontier is not None:
-        row = FrontierService.read_in_transaction(db, frontier)
+        if read_frontier is None:
+            from library.pedia.frontier import FrontierService
+            row = FrontierService.read_in_transaction(db, frontier)
+        else:
+            row = read_frontier(frontier)
         if row["status"] == "deleted":
             raise CommandError("unknown_frontier", "此前沿已删除")
     identity = identity or "refcode-" + uuid.uuid4().hex
@@ -93,10 +117,11 @@ def _change_code(db, action, fields):
     return {"reference_id": identity, "text": text.strip(), "frontier_id": frontier, "version": version}
 
 
-def change_reference(db, action, operation_id, fields):
+def change_reference(db, action, operation_id, fields, *, read_frontier=None, legacy=True):
     if not isinstance(operation_id, str) or not 0 < len(operation_id) <= 256 or not isinstance(fields, dict):
         raise CommandError("invalid_reference", "写作参考操作无效")
-    initialize(db)
+    if legacy:
+        initialize(db)
     digest = hashlib.sha256(json.dumps([action, fields], sort_keys=True).encode()).hexdigest()
     prior = db.execute("SELECT digest,result FROM reference_doc_operations WHERE operation_id=?", (operation_id,)).fetchone()
     if prior:
@@ -104,7 +129,7 @@ def change_reference(db, action, operation_id, fields):
             raise CommandError("operation_conflict", "该操作已用于其他文档")
         return json.loads(prior[1])
     if action in ("save_code", "delete_code"):
-        result = _change_code(db, action, fields)
+        result = _change_code(db, action, fields, read_frontier)
     else:
         result = _change_doc(db, action, fields)
     db.execute("INSERT INTO reference_doc_operations VALUES(?,?,?)", (operation_id, digest, json.dumps(result)))

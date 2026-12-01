@@ -145,19 +145,22 @@ useEffect(()=>window.horizon.subscribe(event=>{
 }),[state.provider,state.providers]);
 const [appearance,setAppearance]=useState('system');
 const [librarySettings,setLibrarySettings]=useState(false);
-const [archiveDirectory,setArchiveDirectory]=useState('');
+const [libraryDirectories,setLibraryDirectories]=useState<Record<string,string>>({});
+const libraryKinds=[['archive','资料库'],['writer-reference','写作参考']];
 const [libraryLocationError,setLibraryLocationError]=useState('');
+const [writerReferenceIdentity,setWriterReferenceIdentity]=useState('');
 useEffect(()=>window.horizon.subscribe(event=>{
   if(event.kind==='library_locations'){
-    setArchiveDirectory(event.data.archive.path);
+    setLibraryDirectories(Object.fromEntries(Object.entries(event.data).filter(([kind])=>kind!=='changed').map(([kind,value])=>[kind,(value as {path:string}).path])));
     setLibraryLocationError('');
     if(event.data.changed==='archive')closeDetail();
+    if(event.data.changed==='writer-reference')setWriterReferenceIdentity(event.data['writer-reference'].identity);
   }
-  if(event.kind==='library_directory_selected')setArchiveDirectory(event.data);
+  if(event.kind==='library_directory_selected')setLibraryDirectories(current=>({...current,[event.data.kind]:event.data.path}));
   if(event.kind==='library_location_error')setLibraryLocationError(event.data);
 }),[]);
 const openLibrarySettings=()=>{
-  setArchiveDirectory('');
+  setLibraryDirectories({});
   setLibraryLocationError('');
   setLibrarySettings(true);
   send({action:'library_locations'});
@@ -250,7 +253,7 @@ return <div className={'shell'+(navCollapsed?' navigation-collapsed':'')}>
 {state.migration_reviews?.map(review=><MigrationReviewCard key={review.id} review={review} decide={target=>send({action:'hpedia_migration_decide',review_id:review.id,target})}/>)}
 {state.gui_term_confirmations?.map(card=><TermConfirmationCard key={card.operation_id} card={card} terms={state.cards||[]} sources={state.archive_sources||[]}
   decide={choice=>send({action:card.entity==='question'?'question_confirm':card.entity==='source'?'source_confirm':card.entity==='frontier'?'frontier_confirm':card.entity==='progress'?'progress_confirm':card.entity==='test_cleanup'?'test_cleanup_confirm':'card_confirm',operation_id:card.operation_id,choice})}/>)}
-{tab==='writing-reference'?<WritingReferencePanel codes={state.reference_codes||[]} frontiers={state.frontiers||[]} docs={state.reference_docs||[]} reports={state.archive_reports||[]}/>:tab==='test-cleanup'?<TestCleanupPanel send={send} pending={Boolean(state.gui_term_confirmations?.some(card=>card.entity==='test_cleanup'))}/>:tab==='bulletin'?<><BulletinBoard deleted={state.hpedia_deleted} kind={boardKind} changeKind={setBoardKind} links={state.bulletin_links||[]} terms={state.cards||[]}
+{tab==='writing-reference'?<WritingReferencePanel key={writerReferenceIdentity} codes={state.reference_codes||[]} frontiers={state.frontiers||[]} docs={state.reference_docs||[]} reports={state.archive_reports||[]}/>:tab==='test-cleanup'?<TestCleanupPanel send={send} pending={Boolean(state.gui_term_confirmations?.some(card=>card.entity==='test_cleanup'))}/>:tab==='bulletin'?<><BulletinBoard deleted={state.hpedia_deleted} kind={boardKind} changeKind={setBoardKind} links={state.bulletin_links||[]} terms={state.cards||[]}
   selected={boardLink} onOpen={link=>{closeDetail();setBoardLink(link);setDetail(link.kind==='frontier'?'frontier':'hpedia');}}/>
   {boardLink?.kind==='frontier'?<div key={boardLink.id}>{renderFrontiers(()=>false,0,undefined,state.frontiers?.find(item=>item.frontier_id===boardLink.id))}</div>:
     boardLink?<HpediaPanel deleted={state.hpedia_deleted} key={boardLink.kind+boardLink.id} boardLink={boardLink} renderFrontiers={renderFrontiers} frontierRows={state.frontiers} questions={state.questions||[]} terms={state.cards||[]} send={send} closeDetail={closeDetail} cardEditor={{materials:state.materials||[],selected:cardView,viewEvent:cardViewEvent,commandError:cardError}}
@@ -303,14 +306,14 @@ return <div className={'shell'+(navCollapsed?' navigation-collapsed':'')}>
   </>}
 </div>{librarySettings&&<dialog className="modal" aria-label="图书馆目录"
   ref={node=>{if(node&&!node.open)node.showModal();}} onClose={()=>setLibrarySettings(false)}>
-  <form onSubmit={event=>{event.preventDefault();setLibraryLocationError('');send({action:'switch_library',kind:'archive',path:archiveDirectory});}}>
-    <h2>图书馆目录</h2>
-    <label>资料库目录<input value={archiveDirectory} onChange={event=>setArchiveDirectory(event.target.value)} required /></label>
-    <Button type="button" onClick={()=>send({action:'choose_library_directory'})}>选择目录</Button>
-    {libraryLocationError&&<p role="alert">{libraryLocationError}</p>}
-    <Button type="submit">切换资料库</Button>
-    <Button type="button" onClick={()=>setLibrarySettings(false)}>关闭</Button>
-  </form>
+  <h2>图书馆目录</h2>
+  {libraryKinds.map(([kind,label])=><form key={kind} onSubmit={event=>{event.preventDefault();setLibraryLocationError('');send({action:'switch_library',kind,path:libraryDirectories[kind]});}}>
+    <label>{label}目录<input value={libraryDirectories[kind]||''} onChange={event=>setLibraryDirectories(current=>({...current,[kind]:event.target.value}))} required /></label>
+    <Button type="button" onClick={()=>send({action:'choose_library_directory',kind})}>选择目录</Button>
+    <Button type="submit">切换{label}</Button>
+  </form>)}
+  {libraryLocationError&&<p role="alert">{libraryLocationError}</p>}
+  <Button type="button" onClick={()=>setLibrarySettings(false)}>关闭</Button>
 </dialog>}{settings&&<dialog className="modal" aria-label="模型设置" ref={node=>{if(node&&!node.open)node.showModal();}}
   onCancel={event=>{event.preventDefault();if(!configuring)setSettings(false);}}><form onSubmit={e=>{e.preventDefault();const d=new FormData(e.currentTarget);setConfiguring(true);setConfigError('');send({action:'configure',provider,url:d.get('url')||'',key:d.get('key')});}}><h2>模型设置</h2><p>选择提供商并输入 API Key，查询该凭据可见的模型。</p><label>模型提供商<FixedSelect name="provider" value={provider} disabled={configuring} onChange={e=>setProvider(e.target.value)}>{state.providers.map(p=><option key={p.id} value={p.id}>{p.label}</option>)}</FixedSelect></label>{provider==='custom'&&<label>API 地址<TextInput name="url" required type="url" placeholder="https://example.com/v1" disabled={configuring}/></label>}<label>API Key<TextInput name="key" type="password" required autoComplete="off" disabled={configuring}/></label><p className="hint">查询成功后，在对话框右下角选择模型。模型是否可调用还取决于账户权限与额度。</p>{configError&&<p role="alert">{configError}</p>}<div className="modal-actions"><Button type="button" disabled={configuring} onClick={()=>setSettings(false)}>取消</Button><Button disabled={state.busy||state.configuring||configuring}>{configuring?'正在查询…':'确认并查询模型'}</Button></div></form></dialog>}</div>;
 }
