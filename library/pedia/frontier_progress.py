@@ -4,6 +4,7 @@ import json
 import time
 import uuid
 
+from library.pedia.database import pedia_execute
 from hostrun.agent_service import CommandError
 from hostrun.library_tags import new_test_tags
 
@@ -16,7 +17,7 @@ def initialize(db):
 
 
 def list_for_frontier(db, frontier_id):
-    rows = db.execute("""SELECT result FROM frontier_progress WHERE frontier_id=?
+    rows = pedia_execute(db, """SELECT result FROM {pedia}.frontier_progress WHERE frontier_id=?
         AND json_extract(result,'$.status')='active' ORDER BY rowid DESC""",
                       (frontier_id,)).fetchall()
     return [json.loads(row[0]) for row in rows]
@@ -47,7 +48,7 @@ def apply(db, action, command, *, frontier, check_reference, now=None):
         progress_id = command.get("progress_id")
         if not isinstance(progress_id, str):
             raise CommandError("invalid_command", "需要进展标识")
-        row = db.execute("SELECT result FROM frontier_progress WHERE frontier_id=? AND progress_id=?",
+        row = pedia_execute(db, "SELECT result FROM {pedia}.frontier_progress WHERE frontier_id=? AND progress_id=?",
                          (frontier_id, progress_id)).fetchone()
         if not row:
             raise CommandError("not_found", "未找到前沿进展")
@@ -73,7 +74,7 @@ def apply(db, action, command, *, frontier, check_reference, now=None):
             check_reference(source_id, source_id in progress.get("source_ids", []))
         progress.update(content=content.strip(), source_ids=source_ids)
     progress.update(version=progress["version"] + 1, updated_at=int(now))
-    db.execute("""INSERT INTO frontier_progress VALUES(?,?,?)
+    pedia_execute(db, """INSERT INTO {pedia}.frontier_progress VALUES(?,?,?)
         ON CONFLICT(progress_id) DO UPDATE SET result=excluded.result""",
                (progress["progress_id"], frontier_id, json.dumps(progress, ensure_ascii=False)))
     return progress

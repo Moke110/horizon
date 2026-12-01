@@ -39,7 +39,7 @@ class Reconciliation:
         if len(requests) != 1:
             raise CommandError("invalid_assignment", "每次核对需要一篇指定报道")
         self.report_id = requests[0]["report_id"]
-        self.library = Librarian(KnowledgeCardService(home, token=token), token=token, locations=locations)
+        self.library = Librarian(KnowledgeCardService(home, token=token, locations=locations), token=token, locations=locations)
         self.token = token
         self.text = None
         self.candidates = []

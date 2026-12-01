@@ -2,6 +2,7 @@
 
 import json
 import re
+from library.pedia.database import pedia_execute, pedia_executemany
 from library.pedia.hpedia_identity import allocate, import_version, mark_deleted
 
 from hostrun.agent_service import CommandError
@@ -40,9 +41,9 @@ def migrate_legacy_themes(db):
 
 
 def check_term_removal(db, term_id):
-    exists = db.execute("""SELECT 1 FROM sqlite_schema
+    exists = pedia_execute(db, """SELECT 1 FROM {pedia}.sqlite_schema
         WHERE type='table' AND name='hpedia_term_references'""").fetchone()
-    if exists and db.execute("SELECT 1 FROM hpedia_term_references WHERE term_id=? LIMIT 1",
+    if exists and pedia_execute(db, "SELECT 1 FROM {pedia}.hpedia_term_references WHERE term_id=? LIMIT 1",
                              (term_id,)).fetchone():
         raise CommandError("term_referenced", "请先移除百科中对该术语的引用")
 
@@ -50,7 +51,7 @@ def check_term_removal(db, term_id):
 def read(db, question_id):
     if not isinstance(question_id, str) or not question_id:
         raise CommandError("invalid_question", "需要百科问题标识")
-    row = db.execute("SELECT result FROM hpedia_questions WHERE question_id=?", (question_id,)).fetchone()
+    row = pedia_execute(db, "SELECT result FROM {pedia}.hpedia_questions WHERE question_id=?", (question_id,)).fetchone()
     if row is None:
         raise CommandError("not_found", "百科问题不存在")
     question = json.loads(row[0])
@@ -62,7 +63,7 @@ def referenced_terms(*texts):
 
 
 def list_questions(db):
-    rows = db.execute("SELECT result FROM hpedia_questions ORDER BY rowid DESC").fetchall()
+    rows = pedia_execute(db, "SELECT result FROM {pedia}.hpedia_questions ORDER BY rowid DESC").fetchall()
     questions = [json.loads(encoded) for (encoded,) in rows]
     return [{**question, **attributes(question)} for question in questions]
 
@@ -86,10 +87,10 @@ def apply(db, action, command, *, read_term, check_question_lock, now, import_id
         if type(command.get("expected_version")) is not int or command["expected_version"] != question["version"]:
             raise CommandError("version_conflict", "百科问题已更新，请重新打开")
     identity = question["question_id"]
-    db.execute("DELETE FROM hpedia_term_references WHERE question_id=?", (identity,))
+    pedia_execute(db, "DELETE FROM {pedia}.hpedia_term_references WHERE question_id=?", (identity,))
     if action == "delete":
         mark_deleted(db, identity, question["version"] + 1)
-        db.execute("DELETE FROM hpedia_questions WHERE question_id=?", (identity,))
+        pedia_execute(db, "DELETE FROM {pedia}.hpedia_questions WHERE question_id=?", (identity,))
         return {**question, "status": "deleted"}
     prompt = _text(command.get("prompt", question.get("prompt")), "题干")
     answer = _text(command.get("answer", question.get("answer")), "解答")
@@ -110,9 +111,9 @@ def apply(db, action, command, *, read_term, check_question_lock, now, import_id
         question["convergence"] = compatibility_state(question)
     elif "convergence" in command:
         question["convergence"] = validate(command["convergence"])
-    db.execute("""INSERT INTO hpedia_questions VALUES(?,?)
+    pedia_execute(db, """INSERT INTO {pedia}.hpedia_questions VALUES(?,?)
         ON CONFLICT(question_id) DO UPDATE SET result=excluded.result""",
                (identity, json.dumps(question)))
-    db.executemany("INSERT INTO hpedia_term_references VALUES(?,?)",
+    pedia_executemany(db, "INSERT INTO {pedia}.hpedia_term_references VALUES(?,?)",
                    [(identity, term_id) for term_id in term_ids])
     return question

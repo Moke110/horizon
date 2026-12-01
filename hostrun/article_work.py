@@ -12,7 +12,7 @@ class ArticleMaterials:
     def __init__(self, home, token, refs, *, locations=None):
         self.home, self.token = home, token
         self.refs = refs
-        self.library = Librarian(KnowledgeCardService(home, token=token), token=token, locations=locations)
+        self.library = Librarian(KnowledgeCardService(home, token=token, locations=locations), token=token, locations=locations)
         self.cache = TaskCache(home)
         self.opened = set()
 

@@ -75,7 +75,12 @@ class LibraryLocations:
                     if kind == "archive":
                         db.execute("SELECT source_id, record FROM library_archive_sources LIMIT 0")
                         db.execute("SELECT report_id, record FROM library_archive_reports LIMIT 0")
-                    if kind == "writer-reference":
+                    elif kind == "pedia":
+                        for table, columns in (("knowledge_cards", "card_id, result"), ("frontiers", "frontier_id, result"),
+                                               ("hpedia_questions", "question_id, result"), ("frontier_progress", "progress_id, result"),
+                                               ("hpedia_identities", "body, prefix"), ("hpedia_deleted", "id, version")):
+                            db.execute(f"SELECT {columns} FROM {table} LIMIT 0")
+                    elif kind == "writer-reference":
                         from library.writer_reference import writer_reference
                         writer_reference.validate(db)
                     return row[1]
@@ -95,7 +100,10 @@ class LibraryLocations:
                         ArchiveSources.create_table(db)
                         ArchiveReports.initialize(db)
                         ArchiveDocuments.initialize(db)
-                    if kind == "writer-reference":
+                    elif kind == "pedia":
+                        from library.pedia.database import initialize_pedia
+                        initialize_pedia(db)
+                    elif kind == "writer-reference":
                         from library.writer_reference import writer_reference
                         writer_reference.initialize(db, legacy=False)
                 os.link(temporary, database)
@@ -153,6 +161,7 @@ class LibraryLocations:
 
 class ArchiveConnection(sqlite3.Connection):
     archive_schema = "library_archive"
+    pedia_schema = "library_pedia"
 
 
 def archive_execute(db, sql, parameters=()):

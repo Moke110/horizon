@@ -2,6 +2,7 @@
 
 from contextlib import contextmanager
 from functools import cached_property
+from copy import copy
 
 from hostrun.managed_database import database_connection
 from library.locations import DATABASE, ArchiveConnection
@@ -10,6 +11,7 @@ from library.archive.archive_reports import ArchiveReports, REPORT_ID
 from library.archive.archive_sources import ArchiveSources
 
 from library.pedia import frontier_progress
+from library.pedia.database import attach_pedia
 from hostrun import convergence
 from library.pedia import hpedia
 from library.pedia.frontier import FrontierService
@@ -19,10 +21,13 @@ from hostrun.agent_service import CommandError
 
 class Library:
     def __init__(self, cards, *, token, frontiers, clock, locations=None):
-        self._cards = cards
+        self._cards = copy(cards) if cards.locations is not locations else cards
+        self._cards.locations = locations
         self.locations = locations
+        if locations is not None and not (locations.path("pedia") / DATABASE).is_file():
+            locations.current("pedia")
         self.authorize(token)
-        self._frontiers = frontiers if frontiers is not None else FrontierService(cards.home, token=token, clock=clock)
+        self._frontiers = frontiers if frontiers is not None else FrontierService(cards.home, token=token, clock=clock, locations=locations)
 
     @cached_property
     def archive(self):
@@ -56,6 +61,7 @@ class Library:
             for schema in ("main", "library_archive"):
                 if db.execute(f"PRAGMA {schema}.journal_mode").fetchone() != ("delete",):
                     raise CommandError("invalid_library_location", "图书馆事务需要 SQLite 回滚日志")
+            attach_pedia(db, self.locations)
             yield db
 
     def list(self, *, token):

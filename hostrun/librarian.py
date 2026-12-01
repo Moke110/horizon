@@ -4,6 +4,7 @@ import json
 import time
 
 from library.pedia import frontier_progress
+from library.pedia.database import pedia_execute
 from hostrun import library_cleanup
 from library.pedia import hpedia_identity, hpedia_migration
 from hostrun.agent_service import CommandError
@@ -21,24 +22,27 @@ class Librarian:
         with self.library.connect() as db:
             db.execute("BEGIN IMMEDIATE")
             self.library.initialize_questions(db)
-            hpedia_migration.migrate(db)
-            hpedia_identity.migrate_deleted(db)
+            if locations is None:
+                hpedia_migration.migrate(db)
+                hpedia_identity.migrate_deleted(db)
             self.library.reports.recover_publications(db)
 
     def deleted_entries(self, *, token):
         self.library.authorize(token)
         with self.library.connect() as db:
-            return {identity: "条目已删除" for identity, in db.execute("SELECT id FROM hpedia_deleted")}
+            return {identity: "条目已删除" for identity, in pedia_execute(db, "SELECT id FROM {pedia}.hpedia_deleted")}
 
     def migration_reviews(self, *, token):
         self.library.authorize(token)
         with self.library.connect() as db:
-            return hpedia_migration.reviews(db)
+            return hpedia_migration.reviews(db) if self.library.locations is None else []
 
     def decide_migration(self, review_id, target, *, token):
         self.library.authorize(token)
         with self.library.connect() as db:
             db.execute("BEGIN IMMEDIATE")
+            if self.library.locations is not None:
+                raise CommandError("not_found", "百科参考审核不存在")
             hpedia_migration.decide(db, review_id, target)
 
     def list(self, *, token):
@@ -107,6 +111,21 @@ class Librarian:
                   AND json_extract(result, '$.entity') IN ('source', 'report', 'progress', 'test_cleanup')
                 LIMIT 1
             """, (self.clock(),)).fetchone() is not None
+
+    def pedia_occupied(self, *, token):
+        self.library.authorize(token)
+        with self.library.connect() as db:
+            pending = db.execute("""
+                SELECT 1 FROM librarian_term_requests
+                WHERE expires_at > ? AND json_extract(result, '$.status') = 'pending'
+                  AND COALESCE(json_extract(result, '$.entity'), 'term') IN ('term', 'question', 'frontier', 'progress', 'test_cleanup')
+                LIMIT 1
+            """, (self.clock(),)).fetchone()
+            importing = pedia_execute(db, """
+                SELECT 1 FROM {pedia}.hpedia_imports
+                WHERE json_extract(card, '$.status') = 'pending' LIMIT 1
+            """).fetchone()
+            return pending is not None or importing is not None
 
     def list_sources(self, *, token):
         self.library.authorize(token)
@@ -355,8 +374,8 @@ class Librarian:
         self.library.authorize(token)
         with self.library.connect() as db:
             hpedia_transfer.initialize(db)
-            return [json.loads(card) for card, in db.execute(
-                """SELECT card FROM hpedia_imports WHERE origin=? AND json_extract(card,'$.status')='pending'
+            return [json.loads(card) for card, in pedia_execute(db,
+                """SELECT card FROM {pedia}.hpedia_imports WHERE origin=? AND json_extract(card,'$.status')='pending'
                 AND json_extract(card,'$.expires_at')>? ORDER BY rowid""", (origin, self.clock()))]
 
     def decide_import(self, request_id, choices, *, token, origin):
