@@ -9,6 +9,7 @@
 | [0005-module-boundaries.md](0005-module-boundaries.md) | 重构后的模块归属、读写权限与信息源凭据 |
 | [0006-source-layout-and-retirement.md](0006-source-layout-and-retirement.md) | 源码模块目录、运行时角色身份与旧部署链路退役 |
 | [0007-desktop-appearance.md](0007-desktop-appearance.md) | 桌面共享调色盘、控件复用与百科状态标记 |
+| [0008-writer-reference.md](0008-writer-reference.md) | 写作参考的切换范围、维护方式与报道版本快照 |
 
 ## Verification
 

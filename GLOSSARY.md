@@ -11,7 +11,7 @@
 | Library | 图书馆 | Archive, Pedia and Writer Reference. Every role can read Library data; only the Librarian can write it. |
 | Term | 术语 | One vocabulary entry and its definition, corresponding to one existing Knowledge Card |
 | Pedia | 百科 | The Library collection of Terms, Questions and Frontiers, previously called Hpedia. |
-| Writer Reference | 写作参照 | Independent copies of reference materials and user preference entries used to guide report writing. |
+| Writer Reference | 写作参考 | The Library collection of reference-doc and reference-code entries that guide report writing. |
 | Cache | 缓存区 | Temporary task files that every role can read and write. Clearing the cache does not affect archived materials. |
 | Hpedia entry | 百科条目 | A Term, Question or Frontier with its own identity in Hpedia |
 | Hpedia ID | 百科 ID | The permanent identifier of an Hpedia entry, with a type prefix and a hexadecimal body. References use the same ID across workspaces. |
@@ -24,7 +24,8 @@
 | Update | 进展 | A distinct development under a Frontier |
 | Archive | 资料库 | The Library collection of source documents, Horizon reports and their entries, independent of Hpedia. |
 | source-material | 原材料 | An original file supplied by the Explorer or collected by an Agent for research or reporting; previously called source-doc. |
-| reference-material | 参考材料 | An independent copy kept in Writer Reference to guide writing. Its use as a writing example does not itself make it a covered document. |
+| reference-doc | 参照文档 | An independent writing example with a title, summary and HTML body. Using it as an example does not itself make it a covered document. |
+| reference-code | 参照要求 | A single writing instruction expressed in plain text. It applies globally by default and can be scoped to a Frontier. |
 | doc-entry | 文档 | The Archive record identifying exactly one source file. Its permanent d- ID never switches to another file. |
 | horizon-report | 报道原文 | The HTML report drafted by Writer and reviewed by Reviewer before publication. Once completed, its text is final; a correction is a separate report. |
 | report-entry | 报道 | The immutable Archive record for one Horizon report, with its own permanent `r-` ID and covered documents. |
