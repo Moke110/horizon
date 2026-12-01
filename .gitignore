@@ -24,4 +24,5 @@ node_modules/
 /.pytest-*/
 /.gh-cache/
 /horizon-archive/
+/horizon-library/
 /.venv/
