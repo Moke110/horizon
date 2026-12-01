@@ -156,10 +156,10 @@ class KnowledgeCardService:
     @staticmethod
     def initialize_database(db):
         KnowledgeCardService.initialize_entries(db)
-        db.execute("""CREATE TABLE IF NOT EXISTS librarian_term_requests(
+        db.execute("""CREATE TABLE IF NOT EXISTS main.librarian_term_requests(
             id TEXT PRIMARY KEY, origin TEXT NOT NULL, request TEXT NOT NULL,
             expires_at REAL NOT NULL, result TEXT NOT NULL)""")
-        db.execute("""CREATE TABLE IF NOT EXISTS librarian_term_locks(
+        db.execute("""CREATE TABLE IF NOT EXISTS main.librarian_term_locks(
             term_id TEXT PRIMARY KEY, request_id TEXT NOT NULL)""")
 
     @contextmanager

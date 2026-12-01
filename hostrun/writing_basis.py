@@ -85,7 +85,7 @@ class WritingBasis:
                     if locations is not None:
                         reference_db.execute("BEGIN")
                     docs = writer_reference.documents_in_transaction(reference_db, include_html=True)
-                    pedia_identity = locations.current("pedia")["identity"] if locations else None
+                    pedia_identity = locations.active("pedia")["identity"] if locations else None
                     codes = [code for code in writer_reference.codes_in_transaction(
                         reference_db, pedia_identity=pedia_identity)
                         if not code.get("scope_disconnected") and code["frontier_id"] in (None, frontier)]

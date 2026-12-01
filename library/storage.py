@@ -5,7 +5,8 @@ from functools import cached_property
 from copy import copy
 
 from hostrun.managed_database import database_connection
-from library.locations import DATABASE, ArchiveConnection, connected_archive_references
+from library.locations import DATABASE, LibraryConnection, connected_archive_references
+from library.confirmations import attach_confirmations
 
 from library.archive.archive_reports import ArchiveReports, REPORT_ID
 from library.archive.archive_sources import ArchiveSources
@@ -50,7 +51,7 @@ class Library:
             with self._cards._connect() as db:
                 yield db
             return
-        with self.locations.guard, database_connection(self._cards.home, factory=ArchiveConnection) as db, db:
+        with self.locations.guard, database_connection(self._cards.home, factory=LibraryConnection) as db, db:
             # Persistent main + rollback journals preserve cross-file commits.
             archive = self.locations.path("archive")
             try:
@@ -62,6 +63,7 @@ class Library:
                 if db.execute(f"PRAGMA {schema}.journal_mode").fetchone() != ("delete",):
                     raise CommandError("invalid_library_location", "图书馆事务需要 SQLite 回滚日志")
             attach_pedia(db, self.locations)
+            attach_confirmations(db, self.locations, archive=True)
             yield db
 
     def list(self, *, token):

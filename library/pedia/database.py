@@ -5,7 +5,8 @@ import sqlite3
 
 from hostrun.agent_service import CommandError
 from hostrun.managed_database import database_connection
-from library.locations import DATABASE, ArchiveConnection
+from library.locations import DATABASE, LibraryConnection
+from library.confirmations import attach_confirmations
 
 
 def pedia_execute(db, sql, parameters=()):
@@ -33,10 +34,11 @@ def pedia_connection(home, locations):
         with database_connection(home) as db:
             yield db
         return
-    with locations.guard, database_connection(home, factory=ArchiveConnection) as db:
+    with locations.guard, database_connection(home, factory=LibraryConnection) as db:
         attach_pedia(db, locations)
         if db.execute("PRAGMA main.journal_mode").fetchone() != ("delete",):
             raise CommandError("invalid_library_location", "图书馆事务需要 SQLite 回滚日志")
+        attach_confirmations(db, locations)
         yield db
 
 

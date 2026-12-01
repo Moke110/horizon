@@ -9,6 +9,7 @@ if exist "%HORIZON_PYTHON%" goto ready
 echo Horizon Python runtime is missing.
 goto failed
 :ready
+if defined HORIZON_ARCHIVE for %%A in ("%HORIZON_ARCHIVE%") do set "HORIZON_ARCHIVE=%%~fA"
 cd /d "%HORIZON_CODE%"
 if not "%~1"=="" goto command
 start "Horizon" "%HORIZON_PYTHON:python.exe=pythonw.exe%" -X utf8 -m hostrun.desktop --code "%HORIZON_CODE%"
@@ -18,7 +19,6 @@ if not defined HORIZON_ARCHIVE (
   "%HORIZON_PYTHON%" -X utf8 -m hostrun.cli --code "%HORIZON_CODE%" %*
   exit /b
 )
-for %%A in ("%HORIZON_ARCHIVE%") do set "HORIZON_ARCHIVE=%%~fA"
 "%HORIZON_PYTHON%" -X utf8 -m hostrun.cli --code "%HORIZON_CODE%" --archive "%HORIZON_ARCHIVE%" %*
 exit /b %errorlevel%
 :failed
