@@ -9,10 +9,10 @@ from cache.task_cache import TaskCache, artifact_page
 
 
 class ArticleMaterials:
-    def __init__(self, home, token, refs):
+    def __init__(self, home, token, refs, *, locations=None):
         self.home, self.token = home, token
         self.refs = refs
-        self.library = Librarian(KnowledgeCardService(home, token=token), token=token)
+        self.library = Librarian(KnowledgeCardService(home, token=token, locations=locations), token=token, locations=locations)
         self.cache = TaskCache(home)
         self.opened = set()
 
@@ -51,9 +51,9 @@ class ArticleMaterials:
 
 
 class ArticleSelection(ArticleMaterials):
-    def __init__(self, home, token, instances):
+    def __init__(self, home, token, instances, *, locations=None):
         materials = next(item["value"] for item in instances if item["type"] == "material-list")
-        super().__init__(home, token, materials["ids"])
+        super().__init__(home, token, materials["ids"], locations=locations)
 
     def context(self, event):
         if event.get("action") != "read_material":
@@ -81,9 +81,9 @@ class ArticleSelection(ArticleMaterials):
 
 
 class ArticleWriting(ArticleMaterials):
-    def __init__(self, home, token, instances, *, child=None):
+    def __init__(self, home, token, instances, *, child=None, locations=None):
         article = next(item["value"] for item in instances if item["type"] == "article-selection")
-        super().__init__(home, token, [item["material_ref"] for item in article["materials"]])
+        super().__init__(home, token, [item["material_ref"] for item in article["materials"]], locations=locations)
         choices = [i["value"] for i in instances if i["type"] == "reference-choice"]
         scopes = [i["value"]["frontier_id"] for i in instances if i["type"] == "writing-frontier"]
         if len(choices) > 1 or len(scopes) > 1:
@@ -93,7 +93,10 @@ class ArticleWriting(ArticleMaterials):
         self.basis = (WritingBasis.resume(home, article, choices[0], child, scope) if choices
                       else WritingBasis.start(home, article, frontier=scope,
                                               task_id=child["task_id"] if child else None,
-                                              child_id=child["child_id"] if child else None))
+                                              child_id=child["child_id"] if child else None,
+                                              locations=locations,
+                                              read_frontier=(lambda frontier: self.library.view_frontier(frontier, token=token))
+                                              if locations is not None else None))
         self.conflict = None
         self.topic = article["topic"]
         self.drafts = {}

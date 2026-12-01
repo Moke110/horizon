@@ -1,11 +1,18 @@
 """Library storage boundary for the Librarian."""
 
+from contextlib import contextmanager
 from functools import cached_property
+from copy import copy
+
+from hostrun.managed_database import database_connection
+from library.locations import DATABASE, LibraryConnection, connected_archive_references
+from library.confirmations import attach_confirmations
 
 from library.archive.archive_reports import ArchiveReports, REPORT_ID
 from library.archive.archive_sources import ArchiveSources
 
 from library.pedia import frontier_progress
+from library.pedia.database import attach_pedia
 from hostrun import convergence
 from library.pedia import hpedia
 from library.pedia.frontier import FrontierService
@@ -14,24 +21,50 @@ from hostrun.agent_service import CommandError
 
 
 class Library:
-    def __init__(self, cards, *, token, frontiers, clock):
-        self._cards = cards
+    def __init__(self, cards, *, token, frontiers, clock, locations=None):
+        self._cards = copy(cards) if cards.locations is not locations else cards
+        self._cards.locations = locations
+        self.locations = locations
+        if locations is not None and not (locations.path("pedia") / DATABASE).is_file():
+            locations.current("pedia")
         self.authorize(token)
-        self._frontiers = frontiers if frontiers is not None else FrontierService(cards.home, token=token, clock=clock)
+        self._frontiers = frontiers if frontiers is not None else FrontierService(cards.home, token=token, clock=clock, locations=locations)
 
     @cached_property
     def archive(self):
-        return ArchiveSources(self.connect, self._cards.materials)
+        return ArchiveSources(self.connect, self._cards.materials, self.locations)
 
     @cached_property
     def reports(self):
         return ArchiveReports(self.connect, self.archive)
 
+    @property
+    def home(self):
+        return self._cards.home
+
     def authorize(self, token):
         self._cards._authorize(token)
 
+    @contextmanager
     def connect(self):
-        return self._cards._connect()
+        if self.locations is None:
+            with self._cards._connect() as db:
+                yield db
+            return
+        with self.locations.guard, database_connection(self._cards.home, factory=LibraryConnection) as db, db:
+            # Persistent main + rollback journals preserve cross-file commits.
+            archive = self.locations.path("archive")
+            try:
+                self.locations.check_database(archive)
+                db.execute("ATTACH DATABASE ? AS library_archive", ((archive / DATABASE).as_uri() + "?mode=rw",))
+            except (OSError, ValueError) as error:
+                raise CommandError("invalid_library_location", "无法访问资料库数据库") from error
+            for schema in ("main", "library_archive"):
+                if db.execute(f"PRAGMA {schema}.journal_mode").fetchone() != ("delete",):
+                    raise CommandError("invalid_library_location", "图书馆事务需要 SQLite 回滚日志")
+            attach_pedia(db, self.locations)
+            attach_confirmations(db, self.locations, archive=True)
+            yield db
 
     def list(self, *, token):
         return self._cards.list(token=token)
@@ -93,7 +126,14 @@ class Library:
         with self.connect() as db:
             self._frontiers.read_in_transaction(db, frontier_id)
             frontier_progress.initialize(db)
-            return frontier_progress.list_for_frontier(db, frontier_id)
+            progress = frontier_progress.list_for_frontier(db, frontier_id)
+            if self.locations is not None:
+                for item in progress:
+                    connected = set(connected_archive_references(db, item))
+                    detached = [identity for identity in item["source_ids"] if identity not in connected]
+                    if detached:
+                        item["disconnected_source_ids"] = detached
+            return progress
 
     def check_frontier_lock(self, db, frontier_id, *, now=None):
         self._frontiers.check_write_lock(db, frontier_id, now=now)
@@ -109,7 +149,12 @@ class Library:
         return frontier_progress.apply(
             db, action, command, frontier=frontier, now=now,
             check_reference=lambda identity, retained: self._check_progress_reference(db, identity, retained),
+            archive_identity=self._archive_identity(db) if self.locations is not None else None,
         )
+
+    @staticmethod
+    def _archive_identity(db):
+        return db.execute("SELECT identity FROM library_archive.library_identity").fetchone()[0]
 
     def _check_progress_reference(self, db, identity, retained):
         if REPORT_ID.fullmatch(identity):

@@ -4,39 +4,45 @@ import json
 import time
 
 from library.pedia import frontier_progress
+from library.pedia.database import pedia_execute
 from hostrun import library_cleanup
 from library.pedia import hpedia_identity, hpedia_migration
 from hostrun.agent_service import CommandError
+from library.locations import archive_execute, connected_archive_references
 from library.storage import Library
+from library.writer_reference import writer_reference
 
 
 class Librarian:
     confirmation_lifetime = 72 * 60 * 60
 
-    def __init__(self, cards, *, token, clock=time.time, frontiers=None):
-        self.library = Library(cards, token=token, frontiers=frontiers, clock=clock)
+    def __init__(self, cards, *, token, clock=time.time, frontiers=None, locations=None):
+        self.library = Library(cards, token=token, frontiers=frontiers, clock=clock, locations=locations)
         self.clock = clock
         with self.library.connect() as db:
             db.execute("BEGIN IMMEDIATE")
             self.library.initialize_questions(db)
-            hpedia_migration.migrate(db)
-            hpedia_identity.migrate_deleted(db)
+            if locations is None:
+                hpedia_migration.migrate(db)
+                hpedia_identity.migrate_deleted(db)
             self.library.reports.recover_publications(db)
 
     def deleted_entries(self, *, token):
         self.library.authorize(token)
         with self.library.connect() as db:
-            return {identity: "条目已删除" for identity, in db.execute("SELECT id FROM hpedia_deleted")}
+            return {identity: "条目已删除" for identity, in pedia_execute(db, "SELECT id FROM {pedia}.hpedia_deleted")}
 
     def migration_reviews(self, *, token):
         self.library.authorize(token)
         with self.library.connect() as db:
-            return hpedia_migration.reviews(db)
+            return hpedia_migration.reviews(db) if self.library.locations is None else []
 
     def decide_migration(self, review_id, target, *, token):
         self.library.authorize(token)
         with self.library.connect() as db:
             db.execute("BEGIN IMMEDIATE")
+            if self.library.locations is not None:
+                raise CommandError("not_found", "百科参考审核不存在")
             hpedia_migration.decide(db, review_id, target)
 
     def list(self, *, token):
@@ -49,17 +55,22 @@ class Librarian:
         return self.library.view(term_id, token=token)
 
     def reference_doc(self, reference_id, *, token):
-        from library.writer_reference.writer_reference import read_doc
         self.library.authorize(token)
-        with self.library.connect() as db:
-            return read_doc(db, reference_id)
+        with writer_reference.connect(self.library.home, self.library.locations) as db:
+            return writer_reference.read_doc(db, reference_id)
 
     def change_reference(self, action, operation_id, fields, *, token):
-        from library.writer_reference.writer_reference import change_reference
         self.library.authorize(token)
-        with self.library.connect() as db:
+        with writer_reference.connect(self.library.home, self.library.locations) as db:
             db.execute("BEGIN IMMEDIATE")
-            return change_reference(db, action, operation_id, fields)
+            return writer_reference.change_reference(
+                db, action, operation_id, fields,
+                read_frontier=(lambda frontier: self.library.view_frontier(frontier, token=token))
+                if self.library.locations is not None else None,
+                legacy=self.library.locations is None,
+                pedia_identity=self.library.locations.active("pedia")["identity"]
+                if self.library.locations is not None else None,
+            )
 
     def list_frontiers(self, *, token):
         return self.library.list_frontiers(token=token)
@@ -92,6 +103,31 @@ class Librarian:
             raise CommandError("invalid_command", "需要前沿或进展变更内容")
         return self.request_batch(command.get("operation_id"), [(action, command)],
                                   token=token, origin=origin, entity=entity)
+
+    def archive_occupied(self, *, token):
+        self.library.authorize(token)
+        with self.library.connect() as db:
+            return db.execute("""
+                SELECT 1 FROM librarian_term_requests
+                WHERE expires_at > ? AND json_extract(result, '$.status') = 'pending'
+                  AND json_extract(result, '$.entity') IN ('source', 'report', 'progress', 'test_cleanup')
+                LIMIT 1
+            """, (self.clock(),)).fetchone() is not None
+
+    def pedia_occupied(self, *, token):
+        self.library.authorize(token)
+        with self.library.connect() as db:
+            pending = db.execute("""
+                SELECT 1 FROM librarian_term_requests
+                WHERE expires_at > ? AND json_extract(result, '$.status') = 'pending'
+                  AND COALESCE(json_extract(result, '$.entity'), 'term') IN ('term', 'question', 'frontier', 'progress', 'test_cleanup')
+                LIMIT 1
+            """, (self.clock(),)).fetchone()
+            importing = pedia_execute(db, """
+                SELECT 1 FROM {pedia}.hpedia_imports
+                WHERE json_extract(card, '$.status') = 'pending' LIMIT 1
+            """).fetchone()
+            return pending is not None or importing is not None
 
     def list_sources(self, *, token):
         self.library.authorize(token)
@@ -340,8 +376,8 @@ class Librarian:
         self.library.authorize(token)
         with self.library.connect() as db:
             hpedia_transfer.initialize(db)
-            return [json.loads(card) for card, in db.execute(
-                """SELECT card FROM hpedia_imports WHERE origin=? AND json_extract(card,'$.status')='pending'
+            return [json.loads(card) for card, in pedia_execute(db,
+                """SELECT card FROM {pedia}.hpedia_imports WHERE origin=? AND json_extract(card,'$.status')='pending'
                 AND json_extract(card,'$.expires_at')>? ORDER BY rowid""", (origin, self.clock()))]
 
     def decide_import(self, request_id, choices, *, token, origin):
@@ -442,7 +478,7 @@ class Librarian:
                         summaries.append(proposed["content"])
                         term_ids.add("frontier:" + proposed["frontier_id"])
                         if action != "delete":
-                            term_ids.update("archive:" + source_id for source_id in proposed["source_ids"])
+                            term_ids.update("archive:" + source_id for source_id in connected_archive_references(db, proposed))
                     else:
                         term_id = command.get("card_id")
                         if action != "create" and isinstance(term_id, str):
@@ -485,8 +521,7 @@ class Librarian:
                 raise CommandError("not_found", "本会话没有该类型的确认请求")
             if card["status"] != "pending":
                 return card
-            if choice == "confirm" and card.get("entity") == "report" and db.execute(
-                    "SELECT 1 FROM library_report_publications WHERE request_id=?", (request_id,)).fetchone():
+            if choice == "confirm" and card.get("entity") == "report" and archive_execute(db, "SELECT 1 FROM {archive}.library_report_publications WHERE request_id=?", (request_id,)).fetchone():
                 self.library.reports.begin_publications(db, request_id)
                 db.commit()
                 db.execute("BEGIN IMMEDIATE")

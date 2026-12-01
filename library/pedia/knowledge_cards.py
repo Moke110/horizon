@@ -18,6 +18,7 @@ full committed cards with their versions so a caller can pin what it read.
 """
 
 from __future__ import annotations
+from library.pedia.database import pedia_connection, pedia_execute
 
 import json
 import time
@@ -29,7 +30,6 @@ from hostrun.agent_service import CommandError
 from hostrun.library_tags import new_test_tags, visible_tags
 from hostrun.convergence import attributes, compatibility_state, current as current_convergence, validate as validate_convergence
 from hostrun.knowledge_history import set_path, validate_reason
-from hostrun.managed_database import database_connection
 from library.archive.library_materials import MaterialsService
 
 # Bounded budgets keep a card editable in the desktop form and printable in a
@@ -131,10 +131,13 @@ class KnowledgeCardService:
                      ("tracked",): lambda record: attributes(record)["tracked"]},
     }
 
-    def __init__(self, home, *, token, clock=time.time, on_change=None, materials=None):
+    def __init__(self, home, *, token, clock=time.time, on_change=None, locations=None, materials=None):
         if not isinstance(token, str) or not token:
             raise ValueError("A launch token is required")
         self.home = Path(home)
+        self.locations = locations
+        if locations is not None:
+            locations.current("pedia")
         self._token = token
         self.materials = materials if materials is not None else MaterialsService(home, token=token)
         self.clock = clock
@@ -143,22 +146,25 @@ class KnowledgeCardService:
             self.initialize_database(db)
 
     @staticmethod
-    def initialize_database(db):
+    def initialize_entries(db):
         # Keep executescript() out of the transaction path: Frontier may
         # resolve knowledge inside their own BEGIN IMMEDIATE.
         db.execute("CREATE TABLE IF NOT EXISTS knowledge_cards(card_id TEXT PRIMARY KEY,result TEXT NOT NULL)")
         db.execute("CREATE TABLE IF NOT EXISTS knowledge_card_operations(operation_id TEXT PRIMARY KEY,request TEXT NOT NULL,result TEXT NOT NULL)")
         db.execute("CREATE TABLE IF NOT EXISTS knowledge_card_events(sequence INTEGER PRIMARY KEY AUTOINCREMENT,operation_id TEXT UNIQUE NOT NULL,event TEXT NOT NULL)")
 
-        db.execute("""CREATE TABLE IF NOT EXISTS librarian_term_requests(
+    @staticmethod
+    def initialize_database(db):
+        KnowledgeCardService.initialize_entries(db)
+        db.execute("""CREATE TABLE IF NOT EXISTS main.librarian_term_requests(
             id TEXT PRIMARY KEY, origin TEXT NOT NULL, request TEXT NOT NULL,
             expires_at REAL NOT NULL, result TEXT NOT NULL)""")
-        db.execute("""CREATE TABLE IF NOT EXISTS librarian_term_locks(
+        db.execute("""CREATE TABLE IF NOT EXISTS main.librarian_term_locks(
             term_id TEXT PRIMARY KEY, request_id TEXT NOT NULL)""")
 
     @contextmanager
     def _connect(self):
-        with database_connection(self.home) as db:
+        with pedia_connection(self.home, self.locations) as db:
             try:
                 yield db
                 db.commit()
@@ -183,7 +189,7 @@ class KnowledgeCardService:
     def _replay(db, command, action, origin="manual"):
         request = {"action": action, "command": command}
         encoded = json.dumps(request, sort_keys=True)
-        row = db.execute("SELECT request,result FROM knowledge_card_operations WHERE operation_id=?",
+        row = pedia_execute(db, "SELECT request,result FROM {pedia}.knowledge_card_operations WHERE operation_id=?",
                          (command["operation_id"],)).fetchone()
         if row:
             if row[0] != encoded:
@@ -362,11 +368,11 @@ class KnowledgeCardService:
                 fields["convergence"] = compatibility_state(card)
             if "convergence" in fields:
                 card["convergence"] = fields["convergence"]
-            db.execute("INSERT INTO knowledge_cards VALUES(?,?)",
+            pedia_execute(db, "INSERT INTO {pedia}.knowledge_cards VALUES(?,?)",
                        (card_id, json.dumps(card)))
-            db.execute("INSERT INTO knowledge_card_operations VALUES(?,?,?)",
+            pedia_execute(db, "INSERT INTO {pedia}.knowledge_card_operations VALUES(?,?,?)",
                        (command["operation_id"], encoded, json.dumps(card)))
-            db.execute("INSERT INTO knowledge_card_events(operation_id,event) VALUES(?,?)",
+            pedia_execute(db, "INSERT INTO {pedia}.knowledge_card_events(operation_id,event) VALUES(?,?)",
                        (command["operation_id"], self._event_json({
                            "schema_version": 1, "type": "knowledge_card.created",
                            "card_id": card_id, "operation_id": command["operation_id"]}, origin)))
@@ -425,12 +431,12 @@ class KnowledgeCardService:
         updated["version"] = card["version"] + 1
         updated["updated_at"] = int(self.clock())
         if action == "delete_entry":
-            db.execute("DELETE FROM knowledge_cards WHERE card_id=?", (card["card_id"],))
+            pedia_execute(db, "DELETE FROM {pedia}.knowledge_cards WHERE card_id=?", (card["card_id"],))
         else:
-            db.execute("UPDATE knowledge_cards SET result=? WHERE card_id=?", (json.dumps(updated), card["card_id"]))
-        db.execute("INSERT INTO knowledge_card_operations VALUES(?,?,?)",
+            pedia_execute(db, "UPDATE {pedia}.knowledge_cards SET result=? WHERE card_id=?", (json.dumps(updated), card["card_id"]))
+        pedia_execute(db, "INSERT INTO {pedia}.knowledge_card_operations VALUES(?,?,?)",
                    (command["operation_id"], encoded, json.dumps(updated)))
-        db.execute("INSERT INTO knowledge_card_events(operation_id,event) VALUES(?,?)",
+        pedia_execute(db, "INSERT INTO {pedia}.knowledge_card_events(operation_id,event) VALUES(?,?)",
                    (command["operation_id"], self._event_json({
                        "schema_version": 1, "type": event_type,
                        "card_id": card["card_id"],
@@ -441,7 +447,7 @@ class KnowledgeCardService:
     @classmethod
     def query_all_in_transaction(cls, db):
         """Read every committed card, newest row first, on the caller's transaction."""
-        rows = db.execute("SELECT result FROM knowledge_cards ORDER BY rowid DESC").fetchall()
+        rows = pedia_execute(db, "SELECT result FROM {pedia}.knowledge_cards ORDER BY rowid DESC").fetchall()
         return [_read_snapshot(row[0]) for row in rows]
 
     def list(self, *, token):
@@ -510,7 +516,7 @@ class KnowledgeCardService:
     def _read(db, card_id):
         if not isinstance(card_id, str) or not card_id.strip():
             raise CommandError("not_found", "Unknown Knowledge Card")
-        row = db.execute("SELECT result FROM knowledge_cards WHERE card_id=?",
+        row = pedia_execute(db, "SELECT result FROM {pedia}.knowledge_cards WHERE card_id=?",
                          (card_id,)).fetchone()
         if not row:
             raise CommandError("not_found", "Unknown Knowledge Card")

@@ -35,11 +35,11 @@ def test_windows_launcher_supplies_lexical_archive_paths(tmp_path):
     probe.mkdir()
     (probe / '__init__.py').touch()
     (probe / 'cli.py').write_text(
-        'import json, os, sys\nprint(json.dumps([sys.argv[1:], os.environ["HORIZON_ARCHIVE"]]))\n',
+        'import json, os, sys\nprint(json.dumps([sys.argv[1:], os.getenv("HORIZON_ARCHIVE")]))\n',
         encoding='utf-8',
     )
     custom = tmp_path / 'explicit & separate archive'
-    for override, expected in [(None, checkout.parent / 'horizon-archive'),
+    for override, expected in [(None, None),
                                (str(custom), custom), ('relative archive', tmp_path / 'relative archive')]:
         env = dict(os.environ)
         env.pop('HORIZON_ARCHIVE', None)
@@ -48,6 +48,11 @@ def test_windows_launcher_supplies_lexical_archive_paths(tmp_path):
         completed = subprocess.run([str(checkout / 'Horizon.cmd'), 'status'], cwd=tmp_path,
                                    env=env, capture_output=True, text=True, check=True)
         args, archive = json.loads(completed.stdout)
-        assert archive == str(expected)
-        assert args[args.index('--archive') + 1] == archive
-        assert not expected.exists()
+        if expected is None:
+            assert archive is None
+            assert '--archive' not in args
+            assert not (checkout.parent / 'horizon-archive').exists()
+        else:
+            assert archive == str(expected)
+            assert args[args.index('--archive') + 1] == archive
+            assert not expected.exists()

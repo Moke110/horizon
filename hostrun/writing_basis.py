@@ -1,4 +1,5 @@
 """Versioned Writer and Reviewer access to the article's original writing references."""
+from contextlib import nullcontext
 import json
 from uuid import uuid4
 
@@ -59,9 +60,10 @@ class WritingBasis:
         self.consulted = False
 
     @classmethod
-    def start(cls, home, article, *, frontier=None, child_id=None, task_id=None):
+    def start(cls, home, article, *, frontier=None, child_id=None, task_id=None, locations=None, read_frontier=None):
         version_id = child_id or uuid4().hex
-        with database_connection(home) as db, db:
+        guard = locations.guard if locations is not None else nullcontext()
+        with guard, database_connection(home) as db, db:
             db.execute("BEGIN IMMEDIATE")
             initialize(db)
             if not db.execute("SELECT 1 FROM writing_versions WHERE version_id=?", (version_id,)).fetchone():
@@ -70,13 +72,23 @@ class WritingBasis:
                     (task_id, json.dumps(article, sort_keys=True))).fetchone()
                 if pending:
                     raise CommandError("choice_pending", "请续写原版本并提交探索者选择")
-                writer_reference.initialize(db)
                 if frontier is not None:
-                    from library.pedia.frontier import FrontierService
-                    FrontierService.read_in_transaction(db, frontier)
-                docs = writer_reference.documents_in_transaction(db, include_html=True)
-                codes = [code for code in writer_reference.codes_in_transaction(db)
-                         if code["frontier_id"] in (None, frontier)]
+                    if read_frontier is None:
+                        from library.pedia.frontier import FrontierService
+                        FrontierService.read_in_transaction(db, frontier)
+                    else:
+                        read_frontier(frontier)
+                if locations is None:
+                    writer_reference.initialize(db)
+                references = writer_reference.connect(home, locations) if locations is not None else nullcontext(db)
+                with references as reference_db:
+                    if locations is not None:
+                        reference_db.execute("BEGIN")
+                    docs = writer_reference.documents_in_transaction(reference_db, include_html=True)
+                    pedia_identity = locations.active("pedia")["identity"] if locations else None
+                    codes = [code for code in writer_reference.codes_in_transaction(
+                        reference_db, pedia_identity=pedia_identity)
+                        if not code.get("scope_disconnected") and code["frontier_id"] in (None, frontier)]
                 db.execute("INSERT INTO writing_versions VALUES(?,?,?,?,?,?)",
                            (version_id, json.dumps(article, sort_keys=True), task_id, frontier,
                             json.dumps(docs), json.dumps(codes)))

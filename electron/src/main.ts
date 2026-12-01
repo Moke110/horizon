@@ -56,6 +56,15 @@ ipcMain.on('command',async(event,value)=>{
    }
    return;
  }
+ if(value?.action==='choose_library_directory'){
+   try {
+     const selected=await dialog.showOpenDialog(win,{properties:['openDirectory','createDirectory']});
+     if(!selected.canceled)send({kind:'library_directory_selected',data:{kind:value.kind,path:selected.filePaths[0]}});
+   } catch {
+     send({kind:'library_location_error',data:'无法打开目录选择器。'});
+   }
+   return;
+ }
  if(value?.action==='discard_document_selection'){
   if(selectedDocument?.id===value.selectionId)selectedDocument=null;
   return;

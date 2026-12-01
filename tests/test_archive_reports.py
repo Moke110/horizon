@@ -10,6 +10,7 @@ import pytest
 from hostrun.agent_service import CommandError
 from library.pedia.knowledge_cards import KnowledgeCardService
 from hostrun.librarian import Librarian
+from library.locations import LibraryLocations
 
 
 TOKEN = "test"
@@ -31,10 +32,18 @@ def document(service):
     return result["results"][0]["source_id"]
 
 
-def test_confirming_completed_report_publishes_one_reopenable_original(tmp_path):
-    service = librarian(tmp_path)
+@pytest.mark.parametrize("independent", [False, True])
+def test_confirming_completed_report_publishes_one_reopenable_original(tmp_path, independent):
+    locations = LibraryLocations(tmp_path) if independent else None
+    if locations is not None:
+        locations.current("archive")
+
+    def reopen():
+        return Librarian(KnowledgeCardService(tmp_path, token=TOKEN), token=TOKEN, locations=locations)
+
+    service = reopen()
     covered = document(service)
-    review_draft(tmp_path, HTML, [covered])
+    review_draft(tmp_path, HTML, [covered], locations=locations)
     draft = service.stage_report(HTML, token=TOKEN, origin=ORIGIN)
     request = {
         "operation_id": "publish-report", "draft_id": draft["draft_id"],
@@ -43,10 +52,10 @@ def test_confirming_completed_report_publishes_one_reopenable_original(tmp_path)
     }
     card = service.request_report("create", request, token=TOKEN, origin=ORIGIN)
     assert card["status"] == "pending"
-    assert librarian(tmp_path).list_reports(token=TOKEN) == []
+    assert reopen().list_reports(token=TOKEN) == []
     assert list(tmp_path.glob("archive/originals/reports/*.html")) == []
 
-    decision = librarian(tmp_path).decide("publish-report", "confirm", token=TOKEN, origin=ORIGIN)
+    decision = reopen().decide("publish-report", "confirm", token=TOKEN, origin=ORIGIN)
     report, = decision["results"]
     assert decision["status"] == "confirmed"
     assert re.fullmatch(r"r-[0-9a-f]{32}", report["report_id"])
@@ -54,8 +63,8 @@ def test_confirming_completed_report_publishes_one_reopenable_original(tmp_path)
     assert report["covered_docs"] == [covered]
     assert report["sha256"] == hashlib.sha256(HTML.encode("utf-8")).hexdigest()
     assert Path(report["file_path"]).read_text(encoding="utf-8") == HTML
-    assert librarian(tmp_path).open_report(report["report_id"], token=TOKEN) == {"report": report, "html": HTML}
-    assert librarian(tmp_path).decide("publish-report", "confirm", token=TOKEN, origin=ORIGIN) == decision
+    assert reopen().open_report(report["report_id"], token=TOKEN) == {"report": report, "html": HTML}
+    assert reopen().decide("publish-report", "confirm", token=TOKEN, origin=ORIGIN) == decision
 
 
 def test_drafts_and_rejected_reports_do_not_escape_their_task_or_cache(tmp_path):

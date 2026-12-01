@@ -3,6 +3,7 @@ import json
 import re
 import uuid
 
+from library.pedia.database import pedia_execute, pedia_executemany
 from library.pedia import hpedia
 from hostrun.agent_service import CommandError
 
@@ -34,8 +35,8 @@ def _entries(db, library):
 
 def export(db, library):
     entries = _entries(db, library)
-    blocked = {key for key, in db.execute("""
-        SELECT DISTINCT json_extract(details,'$.key') FROM hpedia_reference_reviews
+    blocked = {key for key, in pedia_execute(db, """
+        SELECT DISTINCT json_extract(details,'$.key') FROM {pedia}.hpedia_reference_reviews
         WHERE json_extract(details,'$.table') IN ('knowledge_cards','hpedia_questions','frontiers')
     """)}
     blocked.update(item["id"] for item in entries
@@ -61,10 +62,10 @@ def invalid(message):
 
 def review(db, librarian, package):
     current = {row["id"]: row for row in _entries(db, librarian.library)}
-    deleted = dict(db.execute("SELECT id,version FROM hpedia_deleted"))
+    deleted = dict(pedia_execute(db, "SELECT id,version FROM {pedia}.hpedia_deleted"))
     owners = {identity[2:]: identity[0] for identity in current}
-    if db.execute("SELECT 1 FROM sqlite_schema WHERE name='hpedia_identities'").fetchone():
-        owners.update(db.execute("SELECT body,prefix FROM hpedia_identities"))
+    if pedia_execute(db, "SELECT 1 FROM {pedia}.sqlite_schema WHERE name='hpedia_identities'").fetchone():
+        owners.update(pedia_execute(db, "SELECT body,prefix FROM {pedia}.hpedia_identities"))
     grouped = {}
     items = []
     for entry in package["entries"]:
@@ -139,14 +140,14 @@ def request(db, librarian, request_id, package, origin, token):
         raise invalid("需要版本 1 的百科导出文件")
     initialize(db)
     encoded = json.dumps(package, sort_keys=True)
-    row = db.execute("SELECT origin, package, card FROM hpedia_imports WHERE id=?", (request_id,)).fetchone()
+    row = pedia_execute(db, "SELECT origin, package, card FROM {pedia}.hpedia_imports WHERE id=?", (request_id,)).fetchone()
     if row:
         if row[:2] != (origin, encoded):
             raise invalid("导入请求标识已使用")
         return json.loads(row[2])
     card = {"operation_id": request_id, "status": "pending", "items": review(db, librarian, package),
             "expires_at": librarian.clock() + librarian.confirmation_lifetime}
-    db.execute("INSERT INTO hpedia_imports VALUES(?,?,?,?)", (request_id, origin, encoded, json.dumps(card)))
+    pedia_execute(db, "INSERT INTO {pedia}.hpedia_imports VALUES(?,?,?,?)", (request_id, origin, encoded, json.dumps(card)))
     return card
 
 
@@ -179,7 +180,7 @@ def write(db, librarian, item, token):
 
 def decide(db, librarian, request_id, choices, origin, token):
     initialize(db)
-    row = db.execute("SELECT card,package FROM hpedia_imports WHERE id=? AND origin=?", (request_id, origin)).fetchone()
+    row = pedia_execute(db, "SELECT card,package FROM {pedia}.hpedia_imports WHERE id=? AND origin=?", (request_id, origin)).fetchone()
     if not row:
         raise invalid("找不到此导入确认")
     card = json.loads(row[0])
@@ -217,9 +218,9 @@ def decide(db, librarian, request_id, choices, origin, token):
         for item in restored:
             identity = item["id"]
             # The transaction retains the tombstone until the replacement and all references commit.
-            db.execute("DELETE FROM hpedia_identities WHERE body=? AND prefix=?", (identity[2:], identity[0]))
+            pedia_execute(db, "DELETE FROM {pedia}.hpedia_identities WHERE body=? AND prefix=?", (identity[2:], identity[0]))
             if item["kind"] == "frontier":
-                db.execute("DELETE FROM frontiers WHERE frontier_id=? AND json_extract(result,'$.status')='deleted'",
+                pedia_execute(db, "DELETE FROM {pedia}.frontiers WHERE frontier_id=? AND json_extract(result,'$.status')='deleted'",
                            (identity,))
         # Introduce all term identities before installing potentially cyclic links.
         deferred = []
@@ -233,10 +234,10 @@ def decide(db, librarian, request_id, choices, origin, token):
                 deferred.append(item)
         for item in deferred:
             write(db, librarian, item, token)
-        db.executemany("DELETE FROM hpedia_deleted WHERE id=?", [(item["id"],) for item in restored])
+        pedia_executemany(db, "DELETE FROM {pedia}.hpedia_deleted WHERE id=?", [(item["id"],) for item in restored])
         for item in card["items"]:
             if item["id"] in withheld:
                 item["status"] = "blocked" if item["status"] != "restore" else "skipped_restore"
         card["status"] = "confirmed"
-    db.execute("UPDATE hpedia_imports SET card=? WHERE id=?", (json.dumps(card), request_id))
+    pedia_execute(db, "UPDATE {pedia}.hpedia_imports SET card=? WHERE id=?", (json.dumps(card), request_id))
     return card

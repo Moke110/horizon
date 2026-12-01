@@ -5,6 +5,8 @@ import json
 
 from hostrun import convergence
 from hostrun.agent_service import CommandError
+from library.locations import archive_execute, connected_archive_references
+from library.pedia.database import pedia_execute
 from library.archive.archive_reports import ArchiveReports, REPORT_ID
 from hostrun.library_tags import TEST_TAG
 
@@ -24,7 +26,10 @@ def plan(db, selection=None):
     ArchiveReports.initialize(db)
     records = {}
     for kind, (table, payload, id_field, _) in _RECORDS.items():
-        for (raw,) in db.execute(f"SELECT {payload} FROM {table}"):
+        is_archive = kind in ("source", "report")
+        schema = "{archive}" if is_archive else "{pedia}"
+        execute = archive_execute if is_archive else pedia_execute
+        for (raw,) in execute(db, f"SELECT {payload} FROM {schema}.{table}"):
             item = json.loads(raw)
             if item.get("status") not in ("archived", "deleted"):
                 records[kind, item[id_field]] = item
@@ -72,7 +77,7 @@ def plan(db, selection=None):
                                             "title": source.get("title", "原文文件"), "effect": "retained"})
         elif kind == "progress":
             relate(key, ("frontier", item["frontier_id"]))
-            for target in item["source_ids"]:
+            for target in connected_archive_references(db, item):
                 relate(key, ("report" if REPORT_ID.fullmatch(target) else "source", target))
         elif kind == "report":
             for target in item["covered_docs"]:

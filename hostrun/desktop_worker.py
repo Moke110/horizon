@@ -35,6 +35,7 @@ def _agent_environment():
 class DesktopWorker:
     def __init__(self):
         self._children = set()
+        self.library_locations = None
         self._children_cancelled = threading.Event()
         self._child_lock = threading.Lock()
         self._reply_lock = threading.Lock()
@@ -106,16 +107,19 @@ class DesktopWorker:
         if kind == "writer_reference_request":
             from library.writer_reference.writer_reference import list_codes, list_examples, open_example
             if action == "list":
-                return {"codes": list_codes(self.home), "examples": list_examples(self.home)}
+                return {"codes": list_codes(self.home, locations=self.library_locations),
+                        "examples": list_examples(self.home, locations=self.library_locations)}
             fields = event.get("fields", {})
             if not isinstance(fields, dict):
                 raise CommandError("invalid_preference", "需要写作偏好字段")
             if action == "open_example":
-                return open_example(self.home, fields.get("reference_id"), fields.get("offset", 0))
+                return open_example(self.home, fields.get("reference_id"), fields.get("offset", 0),
+                                    locations=self.library_locations)
             if action in ("save_doc", "delete_doc", "save_code", "delete_code"):
                 from hostrun.librarian import Librarian
                 from library.pedia.knowledge_cards import KnowledgeCardService
-                owner = Librarian(KnowledgeCardService(self.home, token=self.service_token), token=self.service_token)
+                owner = Librarian(KnowledgeCardService(self.home, token=self.service_token, locations=self.library_locations), token=self.service_token,
+                                  locations=self.library_locations)
                 return owner.change_reference(action, event.get("requestId"), fields, token=self.service_token)
             raise CommandError("invalid_reference", "未知写作参考操作")
         return self._term_request(event)
@@ -132,7 +136,7 @@ class DesktopWorker:
             from library.pedia.knowledge_cards import KnowledgeCardService
             from hostrun.librarian import Librarian
             token = self.service_token
-            return Librarian(KnowledgeCardService(self.home, token=token), token=token).bulletin_links(token=token)
+            return Librarian(KnowledgeCardService(self.home, token=token, locations=self.library_locations), token=token, locations=self.library_locations).bulletin_links(token=token)
         from hostrun.agent_service import CommandError
         raise CommandError("unknown_module", "未知业务模块")
 
@@ -176,7 +180,7 @@ class DesktopWorker:
         from library.pedia.knowledge_cards import KnowledgeCardService
         from hostrun.librarian import Librarian
         token = self.service_token
-        librarian = Librarian(KnowledgeCardService(self.home, token=token), token=token)
+        librarian = Librarian(KnowledgeCardService(self.home, token=token, locations=self.library_locations), token=token, locations=self.library_locations)
         operation = event.get("action")
         if event.get("type") == "report_request":
             return self._report_request(librarian, operation, event, token=token)
@@ -508,7 +512,8 @@ class DesktopWorker:
             if self.cancelled.is_set() or self._children_cancelled.is_set():
                 raise RuntimeError('Task cancelled')
             envelope = assignment(child['input_text'])
-            bound_context = bind_context(self.home, self.service_token, child['role'], envelope, child=child)
+            bound_context = bind_context(self.home, self.service_token, child['role'], envelope, child=child,
+                                         library_locations=self.library_locations)
             task = json.dumps(envelope, ensure_ascii=False)
             argv = embedded_agent.argv(self.home, task, kind='agent',
                 code=Path(self.resolved['code']), session_id=child['session_id'])

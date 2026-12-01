@@ -12,6 +12,7 @@ import uuid
 from hostrun.diagnostics import record_event, export_report
 from hostrun.agent_delivery import DeliveryService
 from library.archive.library_materials import MaterialsService
+from library.locations import LibraryLocations
 from library.writer_reference.writer_reference import list_examples, list_codes
 from library.pedia.frontier import FrontierService
 from library.pedia.knowledge_cards import KnowledgeCardService
@@ -227,6 +228,8 @@ def serve(resolved):
     from hostrun.workspace_home import source_home
     code = Path(resolved['code'])
     home = source_home(resolved['runtime'])
+    locations = LibraryLocations(code)
+    selected_locations = {kind: locations.current(kind) for kind in ("archive", "pedia", "writer-reference")}
     executable = desktop_runtime.executable(code)
     env = dict(os.environ)
     env.pop('ELECTRON_RUN_AS_NODE', None)
@@ -258,6 +261,7 @@ def serve(resolved):
     finally:
         listener.close()
     app = DesktopWorker()
+    app.library_locations = locations
     app.resolved, app.home = resolved, Path(resolved['runtime'])
     app.events, app.answers = queue.Queue(), queue.Queue()
     app.closed, app.busy, app.process = False, False, None
@@ -268,16 +272,16 @@ def serve(resolved):
     deliveries = DeliveryService(service)
     materials = MaterialsService(service.home,token=token)
     reports = ReportService(service.home, token=token)
-    frontier = FrontierService(service.home,token=token,on_change=lambda event:app.events.put(('frontier_changed',event['frontier_id'])))
-    knowledge_cards = KnowledgeCardService(service.home,token=token,materials=materials,on_change=lambda event:app.events.put(('card_changed',event['card_id'])))
-    librarian = Librarian(knowledge_cards, token=token, frontiers=frontier)
+    frontier = FrontierService(service.home,token=token,locations=locations,on_change=lambda event:app.events.put(('frontier_changed',event['frontier_id'])))
+    knowledge_cards = KnowledgeCardService(service.home,token=token,materials=materials,locations=locations,on_change=lambda event:app.events.put(('card_changed',event['card_id'])))
+    librarian = Librarian(knowledge_cards, token=token, frontiers=frontier, locations=locations)
     knowledge_themes = KnowledgeThemeService(service.home,token=token,cards=librarian,materials=materials,on_change=lambda event:app.events.put(('theme_changed',event['theme_id'])))
     knowledge_workbench = KnowledgeWorkbenchService(service.home,token=token,cards=librarian,themes=knowledge_themes,frontiers=frontier)
     from hostrun.context_versions import query_versions
     app.version_provider = query_versions
     from automation.schedule_runtime import ScheduleRuntime
     from automation import agent_scheduling
-    scheduler = ScheduleRuntime(service, token, resolved, app.version_provider)
+    scheduler = ScheduleRuntime(service, token, resolved, app.version_provider, library_locations=locations)
     chats = service.list_tasks(token=token)
     current, response = 0, ''
     lock = threading.Lock()
@@ -356,7 +360,7 @@ def serve(resolved):
                             'hpedia_deleted':librarian.deleted_entries(token=token),
                            'archive_sources':librarian.list_sources(token=token),
                            'archive_reports':librarian.list_reports(token=token),
-                           'reference_docs':list_examples(app.home), 'reference_codes':list_codes(app.home),
+                           'reference_docs':list_examples(app.home, locations=locations), 'reference_codes':list_codes(app.home, locations=locations),
                            'gui_term_confirmations':[card for origin in ('gui', 'gui:hpedia')
                                 for card in librarian.confirmations(token=token,origin=origin)
                                 if card['status']=='pending'],
@@ -393,6 +397,12 @@ def serve(resolved):
         finally:
             state()
 
+    location_occupied = {
+        "archive": lambda: librarian.archive_occupied(token=token),
+        "pedia": lambda: librarian.pedia_occupied(token=token),
+        "writer-reference": lambda: False,
+    }
+
     def commands():
         nonlocal current, response
         for line in incoming:
@@ -402,7 +412,25 @@ def serve(resolved):
                     action = cmd.get('action')
                     if configuring.is_set() and action in ('configure', 'refresh_models', 'select_model', 'send'):
                         raise CommandError('configuration_busy', '正在查询模型，请稍后重试')
-                    if action in ('enqueue_delivery','send_delivery','reconcile_delivery','resend_delivery'):
+                    if action == 'library_locations':
+                        emit('library_locations', selected_locations)
+                    elif action == 'switch_library':
+                        try:
+                            kind = cmd.get('kind')
+                            if (not isinstance(kind, str) or kind not in location_occupied
+                                    or not isinstance(cmd.get('path'), str) or not cmd['path'].strip()):
+                                raise CommandError('invalid_library_location', '请选择图书馆目录')
+                            selected_locations[kind] = locations.select(
+                                kind, cmd['path'].strip(),
+                                occupied=lambda: app.busy or any(thread.is_alive() for _, thread in scheduler.workers.values())
+                                or location_occupied[kind](),
+                            )
+                        except (CommandError, OSError) as error:
+                            emit('library_location_error', str(error))
+                        else:
+                            emit('library_locations', {**selected_locations, 'changed': kind})
+                            state()
+                    elif action in ('enqueue_delivery','send_delivery','reconcile_delivery','resend_delivery'):
                         if exiting.is_set(): raise CommandError('exiting','Desktop is exiting')
                         threading.Thread(target=delivery_command,args=(dict(cmd),),daemon=True).start()
                     elif action in ('feishu_status', 'feishu_install', 'feishu_configure', 'feishu_check', 'feishu_qr'):

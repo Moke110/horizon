@@ -114,9 +114,9 @@ def validate_feedback(value, text, term_lookup):
 
 
 class ArticleReview(ArticleMaterials):
-    def __init__(self, home, token, instances):
+    def __init__(self, home, token, instances, *, locations=None):
         draft = next(row["value"] for row in instances if row["type"] == "article-draft")
-        super().__init__(home, token, draft["covered_materials"])
+        super().__init__(home, token, draft["covered_materials"], locations=locations)
         self.draft_ref = draft["cache_ref"]
         self.basis = WritingBasis.for_draft(home, self.draft_ref)
         self.text = None
