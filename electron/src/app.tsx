@@ -144,6 +144,24 @@ useEffect(()=>window.horizon.subscribe(event=>{
   if(event.kind==='open_settings') openSettings();
 }),[state.provider,state.providers]);
 const [appearance,setAppearance]=useState('system');
+const [librarySettings,setLibrarySettings]=useState(false);
+const [archiveDirectory,setArchiveDirectory]=useState('');
+const [libraryLocationError,setLibraryLocationError]=useState('');
+useEffect(()=>window.horizon.subscribe(event=>{
+  if(event.kind==='library_locations'){
+    setArchiveDirectory(event.data.archive.path);
+    setLibraryLocationError('');
+    if(event.data.changed==='archive')closeDetail();
+  }
+  if(event.kind==='library_directory_selected')setArchiveDirectory(event.data);
+  if(event.kind==='library_location_error')setLibraryLocationError(event.data);
+}),[]);
+const openLibrarySettings=()=>{
+  setArchiveDirectory('');
+  setLibraryLocationError('');
+  setLibrarySettings(true);
+  send({action:'library_locations'});
+};
 const appearanceMenu=useRef<HTMLDivElement>(null);
 useEffect(()=>{
   const unsubscribe=window.horizon.subscribe(event=>{if(event.kind==='appearance')setAppearance(event.data);});
@@ -217,6 +235,7 @@ return <div className={'shell'+(navCollapsed?' navigation-collapsed':'')}>
     }
   }}>
   <Button role="menuitem" onClick={()=>chooseOption(()=>appearanceMenu.current?.showPopover())}>外观</Button>
+  <Button role="menuitem" onClick={()=>chooseOption(openLibrarySettings)}>图书馆目录</Button>
   <Button role="menuitem" onClick={()=>chooseOption(()=>openSettings(document.querySelector<HTMLElement>('button.settings') || undefined))}>模型设置</Button>
   <Button role="menuitem" onClick={()=>chooseOption(()=>navigate('feishu'))}>飞书适配器</Button>
   <Button role="menuitem" onClick={()=>chooseOption(()=>navigate('test-cleanup'))}>清理测试内容</Button>
@@ -282,7 +301,17 @@ return <div className={'shell'+(navCollapsed?' navigation-collapsed':'')}>
       </div>
     </section>
   </>}
-</div>{settings&&<dialog className="modal" aria-label="模型设置" ref={node=>{if(node&&!node.open)node.showModal();}}
+</div>{librarySettings&&<dialog className="modal" aria-label="图书馆目录"
+  ref={node=>{if(node&&!node.open)node.showModal();}} onClose={()=>setLibrarySettings(false)}>
+  <form onSubmit={event=>{event.preventDefault();setLibraryLocationError('');send({action:'switch_library',kind:'archive',path:archiveDirectory});}}>
+    <h2>图书馆目录</h2>
+    <label>资料库目录<input value={archiveDirectory} onChange={event=>setArchiveDirectory(event.target.value)} required /></label>
+    <Button type="button" onClick={()=>send({action:'choose_library_directory'})}>选择目录</Button>
+    {libraryLocationError&&<p role="alert">{libraryLocationError}</p>}
+    <Button type="submit">切换资料库</Button>
+    <Button type="button" onClick={()=>setLibrarySettings(false)}>关闭</Button>
+  </form>
+</dialog>}{settings&&<dialog className="modal" aria-label="模型设置" ref={node=>{if(node&&!node.open)node.showModal();}}
   onCancel={event=>{event.preventDefault();if(!configuring)setSettings(false);}}><form onSubmit={e=>{e.preventDefault();const d=new FormData(e.currentTarget);setConfiguring(true);setConfigError('');send({action:'configure',provider,url:d.get('url')||'',key:d.get('key')});}}><h2>模型设置</h2><p>选择提供商并输入 API Key，查询该凭据可见的模型。</p><label>模型提供商<FixedSelect name="provider" value={provider} disabled={configuring} onChange={e=>setProvider(e.target.value)}>{state.providers.map(p=><option key={p.id} value={p.id}>{p.label}</option>)}</FixedSelect></label>{provider==='custom'&&<label>API 地址<TextInput name="url" required type="url" placeholder="https://example.com/v1" disabled={configuring}/></label>}<label>API Key<TextInput name="key" type="password" required autoComplete="off" disabled={configuring}/></label><p className="hint">查询成功后，在对话框右下角选择模型。模型是否可调用还取决于账户权限与额度。</p>{configError&&<p role="alert">{configError}</p>}<div className="modal-actions"><Button type="button" disabled={configuring} onClick={()=>setSettings(false)}>取消</Button><Button disabled={state.busy||state.configuring||configuring}>{configuring?'正在查询…':'确认并查询模型'}</Button></div></form></dialog>}</div>;
 }
 createRoot(document.getElementById('root')!).render(<App/>);

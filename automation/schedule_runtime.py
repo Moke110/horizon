@@ -6,8 +6,9 @@ from automation import agent_scheduling as schedules
 from hostrun.desktop_worker import DesktopWorker
 
 class ScheduleRuntime:
-    def __init__(self, service, token, resolved, version_provider):
+    def __init__(self, service, token, resolved, version_provider, *, library_locations=None):
         self.service,self.token,self.resolved,self.version_provider=service,token,resolved,version_provider
+        self.library_locations = library_locations
         self.workers={}
         self.stopped=False
 
@@ -63,7 +64,7 @@ class ScheduleRuntime:
         return changed
 
     def _start_worker(self, identity, turn):
-        worker=DesktopWorker();worker.home=self.service.home;worker.resolved=self.resolved
+        worker=DesktopWorker();worker.library_locations=self.library_locations;worker.home=self.service.home;worker.resolved=self.resolved
         worker.events=queue.Queue();worker.answers=queue.Queue();worker.closed=False;worker.cancelled=threading.Event();worker.process=None
         worker.service=self.service;worker.service_token=self.token;worker.version_provider=self.version_provider
         worker.task_id=turn['task_id'];worker.input_version=turn['input_version'];worker.turn=turn

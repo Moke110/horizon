@@ -1,6 +1,10 @@
 """Library storage boundary for the Librarian."""
 
+from contextlib import contextmanager
 from functools import cached_property
+
+from hostrun.managed_database import database_connection
+from library.locations import DATABASE, ArchiveConnection
 
 from library.archive.archive_reports import ArchiveReports, REPORT_ID
 from library.archive.archive_sources import ArchiveSources
@@ -14,14 +18,15 @@ from hostrun.agent_service import CommandError
 
 
 class Library:
-    def __init__(self, cards, *, token, frontiers, clock):
+    def __init__(self, cards, *, token, frontiers, clock, locations=None):
         self._cards = cards
+        self.locations = locations
         self.authorize(token)
         self._frontiers = frontiers if frontiers is not None else FrontierService(cards.home, token=token, clock=clock)
 
     @cached_property
     def archive(self):
-        return ArchiveSources(self.connect, self._cards.materials)
+        return ArchiveSources(self.connect, self._cards.materials, self.locations)
 
     @cached_property
     def reports(self):
@@ -30,8 +35,24 @@ class Library:
     def authorize(self, token):
         self._cards._authorize(token)
 
+    @contextmanager
     def connect(self):
-        return self._cards._connect()
+        if self.locations is None:
+            with self._cards._connect() as db:
+                yield db
+            return
+        with self.locations.guard, database_connection(self._cards.home, factory=ArchiveConnection) as db, db:
+            # Persistent main + rollback journals preserve cross-file commits.
+            archive = self.locations.path("archive")
+            try:
+                self.locations.check_database(archive)
+                db.execute("ATTACH DATABASE ? AS library_archive", ((archive / DATABASE).as_uri() + "?mode=rw",))
+            except (OSError, ValueError) as error:
+                raise CommandError("invalid_library_location", "无法访问资料库数据库") from error
+            for schema in ("main", "library_archive"):
+                if db.execute(f"PRAGMA {schema}.journal_mode").fetchone() != ("delete",):
+                    raise CommandError("invalid_library_location", "图书馆事务需要 SQLite 回滚日志")
+            yield db
 
     def list(self, *, token):
         return self._cards.list(token=token)

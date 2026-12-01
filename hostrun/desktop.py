@@ -13,7 +13,7 @@ from hostrun.diagnostics import record_event
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--code', required=True)
-    parser.add_argument('--archive', required=True)
+    parser.add_argument('--archive', help=argparse.SUPPRESS)
     args = parser.parse_args()
     from hostrun.workspace_home import source_home
     _run(args, source_home(desktop_home()))

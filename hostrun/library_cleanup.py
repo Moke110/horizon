@@ -5,6 +5,7 @@ import json
 
 from hostrun import convergence
 from hostrun.agent_service import CommandError
+from library.locations import archive_execute
 from library.archive.archive_reports import ArchiveReports, REPORT_ID
 from hostrun.library_tags import TEST_TAG
 
@@ -24,7 +25,8 @@ def plan(db, selection=None):
     ArchiveReports.initialize(db)
     records = {}
     for kind, (table, payload, id_field, _) in _RECORDS.items():
-        for (raw,) in db.execute(f"SELECT {payload} FROM {table}"):
+        schema = "{archive}." if kind in ("source", "report") else ""
+        for (raw,) in archive_execute(db, f"SELECT {payload} FROM {schema}{table}"):
             item = json.loads(raw)
             if item.get("status") not in ("archived", "deleted"):
                 records[kind, item[id_field]] = item

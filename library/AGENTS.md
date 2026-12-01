@@ -18,7 +18,7 @@ Start with [cli.py](cli.py) to inspect research PDF library management, reconcil
 
 ## Desktop library
 
-The desktop roles read the Archive, encyclopedia and writing reference. Librarian owns confirmed writes. The existing SQLite and original-file locations are shared across these modules.
+The desktop roles read the Archive, encyclopedia and writing reference. Librarian owns confirmed writes. Library directory validation and persistence live in [locations.py](locations.py).
 
 [storage.py](storage.py) connects the Librarian to the three library modules.
 

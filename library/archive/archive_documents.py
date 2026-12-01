@@ -12,6 +12,7 @@ from urllib.parse import urljoin
 
 from hostrun.workspace_home import source_home
 from hostrun.agent_service import CommandError
+from library.locations import archive_execute
 from hostrun.layout import archive_for_runtime
 from hostrun.library_tags import new_test_tags
 from information_sources.public_fetch import fetch_public, public_address
@@ -49,13 +50,14 @@ def fetch_original(url):
 
 
 class ArchiveDocuments:
-    def __init__(self, home, connect):
+    def __init__(self, home, connect, locations=None):
         self.home = source_home(home)
         self.connect = connect
+        self.locations = locations
 
     @staticmethod
     def initialize(db):
-        db.execute("CREATE TABLE IF NOT EXISTS library_source_cache (file_id TEXT PRIMARY KEY, original BLOB NOT NULL)")
+        archive_execute(db, "CREATE TABLE IF NOT EXISTS {archive}.library_source_cache (file_id TEXT PRIMARY KEY, original BLOB NOT NULL)")
 
     def cache_original(self, data, media_type):
         extension = EXTENSIONS.get(media_type) if isinstance(media_type, str) else None
@@ -65,7 +67,7 @@ class ArchiveDocuments:
         file_id = f"{digest}.{extension}"
         with self.connect() as db:
             self.initialize(db)
-            db.execute("INSERT OR IGNORE INTO library_source_cache VALUES(?,?)", (file_id, data))
+            archive_execute(db, "INSERT OR IGNORE INTO {archive}.library_source_cache VALUES(?,?)", (file_id, data))
         return {"file_id": file_id, "sha256": digest, "media_type": media_type, "byte_length": len(data)}
 
     def cache_local_file(self, file_path, *, expected_hash=None):
@@ -108,6 +110,8 @@ class ArchiveDocuments:
         return value.strip()
 
     def original_directory(self, kind):
+        if self.locations is not None:
+            return self.locations.path("archive") / "originals" / kind
         archive = archive_for_runtime(self.home)
         return (archive or self.home / "archive") / "originals" / kind
 
@@ -146,7 +150,7 @@ class ArchiveDocuments:
             raise CommandError("invalid_document", "需要已缓存的源文档")
         digest, extension = match.groups()
         self.initialize(db)
-        cached = db.execute("SELECT original FROM library_source_cache WHERE file_id=?", (file_id,)).fetchone()
+        cached = archive_execute(db, "SELECT original FROM {archive}.library_source_cache WHERE file_id=?", (file_id,)).fetchone()
         if cached is None or hashlib.sha256(cached[0]).hexdigest() != digest:
             raise CommandError("source_unavailable", "缓存中的源文档不可用或已更改")
         return digest, MEDIA_TYPES[extension], cached[0]
@@ -190,6 +194,8 @@ class ArchiveDocuments:
     @classmethod
     def _publish(cls, path, data, digest):
         try:
+            if path.parent.absolute() != path.parent.resolve():
+                raise OSError("Linked document directory")
             path.parent.mkdir(parents=True, exist_ok=True)
             if path.parent.absolute() != path.parent.resolve(strict=True):
                 raise OSError("Linked document directory")
