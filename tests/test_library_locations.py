@@ -72,4 +72,3 @@ def test_running_archive_switches_its_records_and_originals(tmp_path):
             reopened.select("archive", str(target), occupied=occupied)
         assert reopened.current("archive") == initial
     assert list(invalid.iterdir()) == [invalid / "unrelated.txt"]
-
