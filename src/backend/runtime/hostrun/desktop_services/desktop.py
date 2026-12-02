@@ -14,9 +14,13 @@ from hostrun.diagnostics import record_event
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--code', required=True)
+    parser.add_argument('--sample', action='store_true', help='Open the isolated development sample')
     parser.add_argument('--archive', help=argparse.SUPPRESS)
     args = parser.parse_args()
     from hostrun.workspace_home import source_home
+    if args.sample:
+        home = Path(args.code).resolve() / "tmp" / "development-sample" / "runtime"
+        os.environ["HORIZON_DATA_HOME"] = str(home)
     _run(args, source_home(desktop_home()))
 
 
@@ -29,6 +33,10 @@ def _run(args, home):
             return
         record_event(home,'desktop_started',pid=os.getpid())
         try:
+            if getattr(args, "sample", False):
+                from hostrun.development_sample import prepare_sample
+                prepare_sample(home.parent)
+                resolved["sample_project"] = str(home.parent)
             serve(resolved)
         except Exception as exc:
             record_event(home,'error',code=type(exc).__name__,pid=os.getpid())

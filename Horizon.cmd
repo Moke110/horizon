@@ -11,8 +11,12 @@ goto failed
 :ready
 if defined HORIZON_ARCHIVE for %%A in ("%HORIZON_ARCHIVE%") do set "HORIZON_ARCHIVE=%%~fA"
 cd /d "%HORIZON_CODE%"
+if /I "%~1"=="--sample" goto sample
 if not "%~1"=="" goto command
 start "Horizon" "%HORIZON_PYTHON:python.exe=pythonw.exe%" -X utf8 -m hostrun.desktop --code "%HORIZON_CODE%"
+exit /b 0
+:sample
+start "Horizon Sample" "%HORIZON_PYTHON:python.exe=pythonw.exe%" -X utf8 -m hostrun.desktop --code "%HORIZON_CODE%" --sample
 exit /b 0
 :command
 if not defined HORIZON_ARCHIVE (

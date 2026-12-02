@@ -77,6 +77,8 @@ The Trace tab is currently empty. A completed response or rewrite does not autho
 
 ### Desktop development
 
+Run `Horizon.cmd --sample` to open the development workspace with fictional coastal observations. It keeps its libraries, conversations, timers and desktop profile under `tmp/development-sample/`. Reopening it preserves your sample edits. The missing chart can be reconnected to `originals/recovered-chart.html` in that workspace.
+
 Choose **Exit Horizon** before updating your source checkout. Follow the setup commands above to refresh dependencies and rebuild, then open `Horizon.cmd` with your existing data home.
 
 Run `npm ci`, `npm run typecheck` and `npm run build` in `src/desktop/`, then run `Horizon.cmd` or run `python -m hostrun.desktop --code <code> --archive <archive>`. Python owns a token-authenticated loopback bridge and the Windows process job. Startup errors are recorded in `.horizon/desktop-error.log`; Electron logs are in `<data-home>/desktop-electron.log`.
