@@ -1,5 +1,28 @@
 # Desktop acceptance
 
+## Source layout and retired distribution files
+
+The source-checkout workflow and retirement decision are recorded in
+[ADR 0006](../adr/0006-source-layout-and-retirement.md). The package manifest
+schema from [#92](https://github.com/Moke110/horizon/issues/92) and
+[#93](https://github.com/Moke110/horizon/issues/93), along with its inactive
+wrapper generator, had no checkout callers after package build retirement.
+The earlier package and cleanup evidence below records the versions and
+environments tested at the time.
+[\[Ticket 20-6\] 清理已退役发行契约和重复导航](https://github.com/Moke110/horizon/issues/351)
+
+| Entry reviewed | Existing path or reason to retain it |
+| --- | --- |
+| PowerShell shortcut script | An operator can generate a direct, console-free `pythonw.exe -m hostrun.desktop` shortcut. The current source startup guide uses `Horizon.cmd`. The script remains available for explicit shortcut creation. |
+| DeliveryPanel | This panel currently stands alone as a renderer export. It defines the confirmation UI for delivery commands still handled by the bridge and delivery ledger. An earlier recovery test is recorded under [#190](https://github.com/Moke110/horizon/issues/190). |
+| HpediaTransfer | This panel currently stands alone as a renderer export. Its library import and export commands still have bridge handlers, Librarian implementations and regression tests. Historical transfer and database migration paths remain available. |
+
+Clean-checkout Windows launch, real Agent dispatch and the three registered
+libraries remain tracked in
+[\[Ticket 20-7\] 验收五目录布局与 Windows 真实启动链](https://github.com/Moke110/horizon/issues/352).
+
+## Earlier desktop and distribution checks
+
 The source-checkout launcher opens `hostrun.desktop` using pythonw. Native Tk widgets integrate the existing Console reader/output seams and the embedded Pi event stream. No release tag was published; packaged CPython still needs Tkinter before desktop distribution can be supported.
 
 Validation: 49 focused tests passed, including native Tk widget creation, session persistence, streamed event rendering, sidebar toggling, Console initialization and embedded Pi integration. The sandbox full suite had 923 passed, 82 failed, 3 skipped; failures include missing platform architecture in distribution compatibility checks. The unrestricted Windows full suite subsequently passed: 1007 passed, 3 skipped, with two cache-write warnings.
