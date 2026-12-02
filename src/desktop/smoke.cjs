@@ -210,6 +210,19 @@ app.on('browser-window-created', (_, win) => win.webContents.once('did-finish-lo
         const actual = await measureHeader(opener, workspace);
         if (actual !== expectedHeading) throw Error(workspace+' heading '+actual+' differs from 百科 '+expectedHeading);
       }
+      const cards = await wait(() => {
+        const buttons = Array.from(document.querySelectorAll('.home-board-grid button'));
+        return buttons.length === 3 && buttons;
+      });
+      const titles = cards.map(card => card.textContent);
+      if (new Set(titles).size !== 3) throw Error('Duplicate board preview');
+      cards.find(card => card.textContent === 'Related term').click();
+      const preview = await wait(() => document.querySelector('.home-preview[open]'));
+      if (!preview.textContent.includes('Definition only')) throw Error('Missing card content');
+      preview.querySelector('button').click();
+      await wait(() => !preview.open);
+      if (Array.from(document.querySelectorAll('.home-board-grid button'), b => b.textContent).join() !== titles.join())
+        throw Error('Closing preview resampled this home');
       const composer = document.querySelector('.composer');
       const message = composer.querySelector('textarea');
       message.focus();
@@ -243,8 +256,9 @@ app.on('browser-window-created', (_, win) => win.webContents.once('did-finish-lo
             throw Error('New chat must have a solid theme fill and contrasting label or icon');
           const background = selector => getComputedStyle(document.querySelector(selector)).backgroundColor;
           if (background('.composer') !== field) throw Error('Composer retained an incorrect control fill');
-          if (getComputedStyle(document.querySelector('.composer textarea'),'::placeholder').color !== text ||
-              getComputedStyle(document.querySelector('.suggestions button')).color !== text) throw Error('Suggestions or placeholder retained an incorrect text color');
+          if (document.querySelector('.welcome h1')?.textContent !== '检索，阅读，总结，成长') throw Error('Missing new conversation welcome');
+          if (getComputedStyle(document.querySelector('.composer textarea'),'::placeholder').color !== text) throw Error('Incorrect placeholder color');
+
           if (getComputedStyle(document.body).backgroundColor !== expected) throw Error('Window and workspace appearance disagree');
         }
       }
