@@ -1,0 +1,698 @@
+const {app, nativeTheme} = require('electron');
+const fs = require('node:fs');
+const net = require('node:net');
+const path = require('node:path');
+
+if (process.env.HORIZON_SMOKE_PROFILE) app.setPath('userData', process.env.HORIZON_SMOKE_PROFILE);
+
+let finished = false;
+const timeout = setTimeout(() => finish('Timed out', 1), 30000);
+function finish(result, code) {
+  if (finished) return;
+  finished = true;
+  clearTimeout(timeout);
+  fs.writeFileSync(process.env.HORIZON_SMOKE_RESULT, result);
+  server.close();
+  app.exit(code);
+}
+
+function blankPdf() {
+  const objects = [
+    '<</Type /Catalog /Pages 2 0 R>>',
+    '<</Type /Pages /Count 1 /Kids [3 0 R]>>',
+    '<</Type /Page /Parent 2 0 R /MediaBox [0 0 200 200]>>',
+  ];
+  let pdf = '%PDF-1.4\n';
+  const offsets = [];
+  for (const [index, object] of objects.entries()) {
+    offsets.push(pdf.length);
+    pdf += (index + 1) + ' 0 obj\n' + object + '\nendobj\n';
+  }
+  const start = pdf.length;
+  pdf += 'xref\n0 4\n0000000000 65535 f \n';
+  for (const offset of offsets) pdf += String(offset).padStart(10, '0') + ' 00000 n \n';
+  pdf += 'trailer\n<</Size 4 /Root 1 0 R>>\nstartxref\n' + start + '\n%%EOF\n';
+  return Buffer.from(pdf).toString('base64');
+}
+
+const libraryState = {
+  chats:[{task_id:'smoke', title:'Smoke', messages:[]}], current:0, busy:false,
+  cards:[{card_id:'related-term',version:1,title:'Related term',aliases:['Ａlternate name'],content:'Definition only',status:'active',updated_at:1}],
+  questions:[{question_id:'q1',version:1,prompt:'Prompt marker',answer:'Answer marker [[term:related-term]]',term_ids:['related-term']}],
+  bulletin_links:[
+    {kind:'term',id:'related-term',title:'Related term',summary:'Definition only',term_ids:['related-term'],validity:'valid'},
+    {kind:'question',id:'q1',title:'Prompt marker',summary:'Answer marker',term_ids:['related-term'],validity:'valid'},
+    {kind:'frontier',id:'following',title:'following',summary:'',term_ids:[]}
+  ],
+  children:[{child_id:'report',role:'editor',status:'succeeded',result:JSON.stringify({report_id:'report',version:1})}],
+  archive_sources:[
+    {source_id:'d-html',title:'Shared title',summary:'HTML document',sha256:'html',media_type:'text/html',version:1},
+    {source_id:'d-pdf',title:'Test PDF',summary:'Paper',sha256:'pdf',media_type:'application/pdf',version:1},
+    {source_id:'s-url',title:'Legacy URL',url:'https://example.com/'},
+  ],
+  archive_reports:[{report_id:'r-html',title:'Shared title',summary:'Review',covered_docs:['d-html'],status:'completed'}],
+  reference_codes:[{reference_id:"old-rule",text:"Retired scope",frontier_id:"retired",version:1}],
+  turns:[], providers:[], materials:[{material_id:'material', title:'Test source', source:{label:'Source'}}, {material_id:'pdf', title:'Test PDF', source:{label:'Source'}}],
+};
+libraryState.frontiers=['following','paused'].map(status=>({frontier_id:status,version:1,question:status,status,tracked:status==='following'}));
+for(const [prompt,validity] of [['q2','valid'],['q3','questionable']]) {
+  libraryState.questions.push({question_id:prompt,prompt,answer:'',term_ids:[],validity,tracked:true});
+}
+let unexpectedDraftPlans = 0;
+
+const reportCss = fs.readFileSync(path.join(__dirname, '../../writer/templates/push.css'), 'utf8');
+const reportHtml = fs.readFileSync(path.join(__dirname, '../../writer/templates/push.html'), 'utf8')
+  .replace('{{CSS}}', reportCss).replaceAll('{{TITLE}}', 'Published report original')
+  .replace('{{BODY}}', '<p><span class="source-pill generated">Generated figure</span><span class="source-pill">Original</span></p>');
+
+const webCss = fs.readFileSync(path.join(__dirname, '../../writer/templates/push-web.css'), 'utf8');
+const webOriginal = '<style>' + webCss + 'article > p + p {color: #197142}</style><article><p>First</p><p>Second</p></article><header class="masthead"><div class="kicker">Writer</div></header>' +
+  '<h1 style="color: #724ab3; background-color: #f5ebff">Original HTML snapshot</h1><script>bad()</script>';
+
+const server = net.createServer(socket => socket.on('data', chunk => {
+  for (const line of chunk.toString().trim().split('\n')) {
+    if(line.includes('"action":"report_versions"')){
+      socket.write(JSON.stringify({kind:'report_versions',data:[{report_id:'old-report',version:2,title:'Earlier bulletin',task_id:'earlier-task'}]})+'\n');
+    }
+    if(line.includes('"action":"source_open"')){
+      const doc=libraryState.archive_sources.find(row=>row.source_id===JSON.parse(line).source_id);
+      if(doc?.sha256){
+        const original=doc.source_id==='d-pdf'?blankPdf():Buffer.from(webOriginal).toString('base64');
+        if(doc.source_id==='d-pdf')socket.write(JSON.stringify({kind:'private_pdf',data:{id:doc.source_id,data:original}})+'\n');
+        socket.write(JSON.stringify({kind:'archive_document',data:{document:doc,available:true,original}})+'\n');
+      }
+    }
+    if(line.includes('"action":"archive_report_open"')&&JSON.parse(line).report_id==='r-html'){
+      socket.write(JSON.stringify({kind:'archive_report',data:{report:libraryState.archive_reports[0],html:reportHtml}})+'\n');
+    }
+    if(line.includes('"action":"schedule_command"')){
+      const cmd=JSON.parse(line);
+      socket.write(JSON.stringify({kind:'command_error',data:{operation_id:cmd.operation_id,code:'version_conflict',message:'Schedule changed'}})+'\n');
+    }
+    if(line.includes('"action":"voyager_create"'))unexpectedDraftPlans++;
+    if(line.includes('"action":"frontier_tracking"')){
+      socket.write(JSON.stringify({kind:'frontier_tracking',data:{frontier_id:JSON.parse(line).frontier_id,
+        progress:[]}})+'\n');
+    }
+    if(line.includes('"action":"frontier_open"')){
+      socket.write(JSON.stringify({kind:'frontier_view',data:{...libraryState.frontiers[0],
+        operation_id:'seed',read_operation_id:JSON.parse(line).operation_id,
+        description:'Board notes',relations:[]}})+'\n');
+    }
+    if(line.includes('"action":"card_create"') || line.includes('"action":"card_confirm"')){
+      const command=JSON.parse(line);
+      const review={operation_id:command.operation_id,status:command.action==='card_create'?'pending':'confirmed',
+        expires_at:Date.now()/1000+60,changes:[['create',{title:'Interaction test'}]],summaries:['Interaction test']};
+      socket.write(JSON.stringify({kind:'state',data:{...libraryState,gui_term_confirmations:[review]}})+'\n');
+    }
+    if (!line.includes('"action":"question_open"') && !line.includes('"action":"card_open"')) continue;
+    const command = JSON.parse(line);
+    const view = command.action === 'question_open'
+      ? {kind:'question_view',data:libraryState.questions.find(row=>row.question_id===command.question_id)}
+      : {kind:'card_view',data:{...libraryState.cards[0],questionable:true,sources:[],relations:[],known:true,read_operation_id:command.operation_id}};
+    socket.write(JSON.stringify(view)+'\n');
+  }
+  const questionLine = chunk.toString().split('\n')
+    .find(line => line.includes('"action":"question_create"') || line.includes('"action":"question_confirm"'));
+  if (questionLine) {
+    const command = JSON.parse(questionLine);
+    const confirm = command.action === 'question_confirm';
+    if (confirm && command.choice !== 'confirm') return;
+    const review = {entity:'question', operation_id:command.operation_id,
+      status:confirm ? 'confirmed' : 'pending', expires_at:Date.now()/1000+60,
+      changes:[['create',{prompt:command.prompt, answer:command.answer}]]};
+    socket.write(JSON.stringify({kind:'question_confirmation',data:review}) + '\n');
+    socket.write(JSON.stringify({kind:'state',data:{...libraryState,gui_term_confirmations:[review]}}) + '\n');
+    return;
+  }
+  if (chunk.toString().includes('"action":"report_open"')) {
+    socket.write(JSON.stringify({kind:'report_view',data:{
+      task_id:'earlier-task', report_id:'old-report', version:2, title:'Earlier bulletin',
+      claims:[{kind:'known',text:'Report body',citations:[]}],
+    }}) + '\n');
+  }
+  if (chunk.toString().includes('"material_id":"pdf"')) {
+    socket.write(JSON.stringify({kind:'private_pdf', data:{id:'pdf',data:blankPdf()}}) + '\n');
+    socket.write(JSON.stringify({kind:'material_package',data:{
+      material_id:'pdf', title:'Test PDF', source:{label:'Source',source_id:'source'},
+      snapshot:{snapshot_id:'snap',content_hash:'hash',extraction_version:'1'},
+      version:1, summary:null, original_text:'',
+      pdf:{anchors:[{page:1,start:0,end:0}],status:'available',reason:''},
+    }}) + '\n');
+    return;
+  }
+  if (chunk.toString().includes('"action":"materials_open"')) {
+    socket.write(JSON.stringify({kind:'material_package',data:{
+      material_id:'material', title:'Test source', source:{label:'Source',source_id:'source'},
+      snapshot:{snapshot_id:'snap',content_hash:'hash',extraction_version:'1'},
+      version:1, summary:null, original_text:'Original HTML snapshot',
+      web:{url:'https://example.com/',metadata:{},status:'available',anchors:[{id:'body',start:0,end:22}]},
+    }}) + '\n');
+  }
+  if (!chunk.toString().includes('"action":"ready"')) return;
+  socket.write(JSON.stringify({kind:'state',data:libraryState}) + '\n');
+}));
+server.listen(0, '127.0.0.1', () => {
+  process.env.HORIZON_DESKTOP_PORT = String(server.address().port);
+  process.env.HORIZON_DESKTOP_TOKEN = 'desktop-smoke';
+  require('./dist/main.cjs');
+});
+
+app.on('browser-window-created', (_, win) => {
+  win.webContents.on('console-message', details => {
+    if (details.level === 'error') fs.appendFileSync(process.env.HORIZON_SMOKE_RESULT+'.log', details.message+'\n');
+  });
+});
+app.on('browser-window-created', (_, win) => win.webContents.once('did-finish-load', async () => {
+  try {
+    win.webContents.setBackgroundThrottling(false);
+    if (process.env.HORIZON_SMOKE_NARROW) {win.setSize(920,760);win.focus();}
+    const expectedAppearance = process.env.HORIZON_SMOKE_INITIAL_APPEARANCE || 'system';
+    if (nativeTheme.themeSource !== expectedAppearance) throw Error('Unexpected initial appearance '+nativeTheme.themeSource);
+    const expectedColor = nativeTheme.shouldUseDarkColors ? '#0a0a12' : '#ffffff';
+    if (win.getBackgroundColor().toLowerCase() !== expectedColor) throw Error('Unexpected native window background '+win.getBackgroundColor());
+    const result = await win.webContents.executeJavaScript(`(async () => { try {
+      const wait = async (get) => {
+        for (let i = 0; i < 50; i++) {
+          const value = get();
+          if (value) return value;
+          await new Promise(resolve => setTimeout(resolve, 50));
+        }
+        throw Error('Missing UI: ' + get);
+      };
+      const toggle = await wait(() => document.querySelector('button[aria-controls="workspace-navigation"]'));
+      const navigation = document.getElementById('workspace-navigation');
+      if (navigation.textContent.includes('RESEARCH') || document.querySelector('.compose-footer').textContent.includes('研究助手') ||
+          document.querySelector('[aria-label="刷新模型列表"]')) throw Error('Obsolete conversation chrome is visible');
+      async function measureHeader(opener, workspace) {
+        opener.click();
+        const panel = await wait(() => document.querySelector('.workzone[data-workspace="'+workspace+'"]'));
+        const header = panel.querySelector('main header');
+        const title = header?.querySelector('h1');
+        if (!title) throw Error('Missing primary heading in '+workspace);
+        const style = getComputedStyle(title);
+        const bounds = header.getBoundingClientRect();
+        const titleBounds = title.getBoundingClientRect();
+        return [style.fontFamily, style.fontSize, style.fontWeight, bounds.height,
+          bounds.top, titleBounds.top + titleBounds.height / 2].join('|');
+      }
+      const openPanel = label => navigation.querySelector('button[aria-label="'+label+'"]');
+      openPanel('写作参考').click();
+      (await wait(()=>document.querySelector('[aria-label="编辑 Retired scope"]'))).click();
+      const referenceForm=await wait(()=>document.querySelector('form[aria-label="编辑参照要求"]'));
+      referenceForm.querySelector('textarea').value='Changed text';
+      referenceForm.requestSubmit();
+      await wait(()=>document.querySelector('[role="alert"]')?.textContent.includes('适用范围'));
+      const expectedHeading = await measureHeader(openPanel('百科'), 'hpedia');
+      for (const [label, workspace] of [['白板','bulletin'], ['资料库','materials'], ['检索器','retriever'],
+          ['自动任务','schedules'], ['Smoke','chat'], ['轨迹','trace'], ['对话','chat']]) {
+        const opener = openPanel(label) || Array.from(document.querySelectorAll('.tabs button')).find(b=>b.textContent===label);
+        const actual = await measureHeader(opener, workspace);
+        if (actual !== expectedHeading) throw Error(workspace+' heading '+actual+' differs from 百科 '+expectedHeading);
+      }
+      const composer = document.querySelector('.composer');
+      const message = composer.querySelector('textarea');
+      message.focus();
+      if (getComputedStyle(message).outlineStyle !== 'none' || getComputedStyle(composer).outlineStyle !== 'solid')
+        throw Error('Message input should indicate focus only on the composer');
+      const independentAction = composer.querySelector('button:enabled, select:enabled');
+      independentAction.focus();
+      if (getComputedStyle(composer).outlineStyle !== 'none' || getComputedStyle(independentAction).outlineStyle !== 'solid')
+        throw Error('Composer action must show its own keyboard focus');
+      const sessionSearchButton = navigation.querySelector('button[aria-label="搜索会话"]');
+      sessionSearchButton.click();
+      const sessionSearch = await wait(() => navigation.querySelector('input[aria-label="按会话标题搜索"]'));
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(sessionSearch,'Smoke');
+      sessionSearch.dispatchEvent(new Event('input',{bubbles:true}));
+      navigation.querySelector('button[aria-label="选项"]').click();
+      const appearance = await wait(() => [...document.querySelectorAll('[role="menuitem"]')].find(item => item.textContent === '外观'));
+      appearance.click();
+      const appearancePicker = await wait(() => document.querySelector('select[aria-label="外观模式"]'));
+      await wait(() => appearancePicker.value === ${JSON.stringify(expectedAppearance)});
+      const finalMode = ${JSON.stringify(process.env.HORIZON_SMOKE_FINAL_APPEARANCE || 'system')};
+      for (const mode of ['light', 'dark', 'system', finalMode]) {
+        appearancePicker.value = mode;
+        appearancePicker.dispatchEvent(new Event('change', {bubbles:true}));
+        if (mode !== 'system') {
+          await wait(() => matchMedia('(prefers-color-scheme: '+mode+')').matches);
+          const expected = mode === 'dark' ? 'rgb(10, 10, 18)' : 'rgb(255, 255, 255)';
+          const field = mode === 'light' ? 'rgb(242, 242, 242)' : 'rgb(25, 25, 34)';
+          const text = mode === 'light' ? 'rgb(84, 84, 84)' : 'rgb(198, 197, 206)';
+          const newChat = getComputedStyle(navigation.querySelector('button[aria-label="新会话"]'));
+          if (newChat.backgroundColor !== 'rgb(38, 198, 218)' || newChat.color !== 'rgb(36, 36, 36)')
+            throw Error('New chat must have a solid theme fill and contrasting label or icon');
+          const background = selector => getComputedStyle(document.querySelector(selector)).backgroundColor;
+          if (background('.composer') !== field) throw Error('Composer retained an incorrect control fill');
+          if (getComputedStyle(document.querySelector('.composer textarea'),'::placeholder').color !== text ||
+              getComputedStyle(document.querySelector('.suggestions button')).color !== text) throw Error('Suggestions or placeholder retained an incorrect text color');
+          if (getComputedStyle(document.body).backgroundColor !== expected) throw Error('Window and workspace appearance disagree');
+        }
+      }
+      document.querySelector('#appearance-options').hidePopover();
+      await wait(() => document.activeElement === navigation.querySelector('button[aria-label="选项"]'));
+      if (sessionSearch.value !== 'Smoke' || !sessionSearch.isConnected) throw Error('Appearance change lost the current search');
+      sessionSearch.focus();
+      sessionSearch.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}));
+      await wait(() => document.activeElement === sessionSearchButton && !sessionSearch.isConnected);
+      const optionsOpener=navigation.querySelector('button[aria-label="选项"]');
+      optionsOpener.click();
+      (await wait(()=>[...document.querySelectorAll('[role="menuitem"]')].find(item=>item.textContent==='模型设置'))).click();
+      const modelDialog=await wait(()=>document.querySelector('dialog[aria-label="模型设置"]:modal'));
+      const configuringKey=modelDialog.querySelector('input[type=password]');
+      const panelDark=matchMedia('(prefers-color-scheme: dark)').matches;
+      if(getComputedStyle(configuringKey).backgroundColor!==(panelDark?'rgb(25, 25, 34)':'rgb(242, 242, 242)'))throw Error('Wrong model credential field fill');
+      modelDialog.dispatchEvent(new Event('cancel',{cancelable:true}));
+      await wait(()=>!modelDialog.isConnected && document.activeElement===optionsOpener);
+      navigation.querySelector('button[aria-label="自动任务"]').click();
+      const createPlan = await wait(() => Array.from(document.querySelectorAll('main button')).find(b=>b.textContent==='新建计划'));
+      const limitSummary = Array.from(document.querySelectorAll('main summary')).find(s=>s.textContent==='执行上限');
+      if(!limitSummary || limitSummary.parentElement.open || document.querySelector('form[aria-label="计划配置"]')) throw Error('Schedule list exposed configuration before a user choice');
+      createPlan.click();
+      const plan = await wait(()=>document.querySelector('form[aria-label="计划配置"]'));
+      if(plan.querySelectorAll('input').length!==4) throw Error('Schedule edit fields must be directly available together');
+      const titleField=plan.querySelector('input');
+      const inputSetter=Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set;
+      for(const [field,value] of [[titleField,'Preserved plan'],[plan.querySelectorAll('input')[1],'Test task']]){
+        inputSetter.call(field,value);field.dispatchEvent(new Event('input',{bubbles:true}));
+      }
+      plan.requestSubmit();
+      await wait(()=>document.querySelector('[role=alert]')?.textContent.includes('Schedule changed'));
+      if(!plan.isConnected || titleField.value!=='Preserved plan' || titleField.matches(':disabled'))throw Error('Schedule conflict lost or locked draft');
+      plan.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}));
+      await wait(()=>document.activeElement===createPlan && !plan.isConnected);
+      navigation.querySelector('.sessions button').click();
+      const wide = navigation.getBoundingClientRect().width;
+      toggle.click();
+      await wait(() => navigation.getBoundingClientRect().width < wide);
+      toggle.click();
+      await wait(() => navigation.getBoundingClientRect().width === wide);
+      const overlay = navigator.windowControlsOverlay?.getTitlebarAreaRect();
+      if (navigator.userAgent.includes('Windows') && (!overlay?.height || overlay.width >= innerWidth)) {
+        throw Error('The native caption does not reserve space for Windows window buttons');
+      }
+      if (navigation.querySelector('button[aria-label="词典"]')) throw Error('Dictionary still has separate navigation');
+      navigation.querySelector('button[aria-label="百科"]').click();
+      const entryType = await wait(() => document.querySelector('select[aria-label="条目类型"]'));
+      if (document.querySelector('[aria-label="百科导入导出"]')) throw Error('Encyclopedia still displays file transfer controls');
+      if (entryType.value !== 'question') throw Error('Expected questions on entry');
+      const switchType = type => {
+        entryType.value=type;
+        entryType.dispatchEvent(new Event('change',{bubbles:true}));
+      };
+      const search = await wait(() => document.querySelector('form[aria-label="搜索导航栏"]'));
+      const query = search.querySelector('input[type="search"]');
+      const searchFor = async value => {
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(query,value);
+        query.dispatchEvent(new Event('input',{bubbles:true}));
+        await new Promise(resolve=>setTimeout(resolve,0));
+        search.requestSubmit();
+        await new Promise(resolve=>setTimeout(resolve,0));
+      };
+      const results = () => cards()[0];
+      const status=search.querySelector('.dictionary-scope'), tracking=search.querySelector('select[aria-label="追踪中"]');
+      const queryBounds = query.getBoundingClientRect();
+      for (const control of [query, entryType, status, tracking, search.querySelector('button[type=submit]')]) {
+        if (Math.abs(control.getBoundingClientRect().height - 36) > 0.5) throw Error('Incorrect height: '+control.outerHTML);
+      }
+      const searchButton = search.querySelector('button[type=submit]').getBoundingClientRect();
+      if (queryBounds.top === searchButton.top && Math.abs(searchButton.left - queryBounds.right - 8) > 1)
+        throw Error('Search input and button require an 8px gap');
+      const relatedTerm = search.querySelector('[role=combobox]');
+      relatedTerm.focus();
+      if (getComputedStyle(relatedTerm).outlineStyle !== 'none' || getComputedStyle(relatedTerm.parentElement).outlineStyle !== 'solid')
+        throw Error('Related term entry must indicate focus only on its container');
+      tracking.focus();
+      if (getComputedStyle(relatedTerm.parentElement).outlineStyle !== 'none') throw Error('Stale related term focus ring');
+      if(!tracking||tracking.value!=='all'||status.value!=='all') throw Error('Missing initial encyclopedia filters');
+      const choose=async (select,value)=>{
+        select.value=value;
+        select.dispatchEvent(new Event('change',{bubbles:true}));
+        await new Promise(resolve=>setTimeout(resolve,0));
+      };
+      const cards=()=>[...document.querySelectorAll('.hpedia-panel [data-result]')].filter(card=>card.checkVisibility());
+      const verifyMark=(card,label,dot)=>{
+        if(!card||card.title!==label||card.getAttribute('aria-description')!==label) throw Error('Missing accessible state '+label);
+        const validity=card.querySelector('.entry-validity')?.textContent;
+        if ((validity || null) !== (dot ? (label.includes('状态：有效')?'有效':'存疑') : null)) throw Error('Missing visible validity '+label);
+        const tracked=card.querySelector('.entry-tracking');
+        if (Boolean(tracked)!==label.endsWith('追踪中：是') || (tracked && (!tracked.querySelector('svg') || !tracked.textContent.includes('追踪中')))) throw Error('Missing visible bookmark '+label);
+      };
+      const green='rgb(98, 195, 135)', yellow='rgb(232, 190, 76)';
+      verifyMark(cards()[0],'状态：有效，追踪中：否',green);
+      verifyMark(cards()[1],'状态：有效，追踪中：是',green);
+      verifyMark(cards()[2],'状态：存疑，追踪中：是',yellow);
+      await choose(status,'questionable');
+      await choose(tracking,'no');
+      if(cards().length) throw Error('Filters must intersect');
+      await choose(tracking,'yes');
+      if(cards().length!==1||!cards()[0].textContent.includes('q3')) throw Error('Missing questionable followed question');
+      switchType('frontier');
+      await wait(()=>status.disabled && status.selectedOptions[0].textContent==='不适用');
+      verifyMark(cards()[0],'追踪中：是',null);
+      if(cards().length!==1) throw Error('Lost tracking filter');
+      await choose(tracking,'no');
+      verifyMark(cards()[0],'追踪中：否',null);
+      switchType('term');
+      await wait(()=>!status.disabled && status.value==='questionable');
+      if(cards().length) throw Error('Type switch lost validity filter');
+      await choose(status,'valid');
+      verifyMark(cards()[0],'状态：有效，追踪中：否',green);
+      await choose(status,'all');
+      await choose(tracking,'all');
+      switchType('question');
+      for (const value of ['Prompt marker','Answer marker']) {
+        await searchFor(value);
+        if (!results()?.textContent.includes('Prompt marker')) throw Error('Missing question for '+value);
+      }
+      results().click();
+      (await wait(()=>document.querySelector('.hpedia-term-link'))).click();
+      const linkedTerm=await wait(()=>document.querySelector('article[aria-label="术语"]'));
+      if(!linkedTerm.textContent.includes('Definition only')) throw Error('Linked term content missing');
+      if(!linkedTerm.textContent.includes('存疑 · 追踪中')) throw Error('Missing legacy questionable state');
+      linkedTerm.querySelector('button').click();
+      (await wait(()=>document.querySelector('[aria-label="关闭详情"]'))).click();
+      switchType('term');
+      await wait(()=>document.querySelector('[aria-label="百科术语结果"]'));
+      if(query.value!=='Answer marker'||results()) throw Error('Type switch lost query or mixed results');
+      for (const value of ['Related term','Alternate name','Definition only']) {
+        await searchFor(value);
+        if(!results()?.textContent.includes('Related term')) throw Error('Missing term for '+value);
+      }
+      results().click();
+      await wait(()=>Array.from(document.querySelectorAll('textarea')).some(field=>field.value==='Definition only'));
+      document.querySelector('[aria-label="关闭详情"]').click();
+      await searchFor('');
+      const queryBox = search.querySelector('input[type="search"]').getBoundingClientRect();
+      const submitButton = search.querySelector('button[type="submit"]');
+      const searchIcon = submitButton.getBoundingClientRect();
+      if (searchIcon.left < queryBox.right || Math.abs(searchIcon.top - queryBox.top) > 1 ||
+          !submitButton.querySelector('svg') || submitButton.textContent.trim()) {
+        throw Error('Dictionary search icon must sit beside the query input');
+      }
+      const picker = search.querySelector('[role="combobox"]');
+      picker.focus();
+      picker.click();
+      await wait(() => picker.getAttribute('aria-expanded') === 'true');
+      picker.dispatchEvent(new KeyboardEvent('keydown', {key:'Escape', bubbles:true}));
+      await wait(() => picker.getAttribute('aria-expanded') === 'false');
+      (await wait(() => document.querySelector('#hpedia-create [value=question]'))).click();
+      await wait(() => document.querySelector('[aria-label="工作区详情"] form'));
+      document.querySelector('[aria-label="关闭详情"]').click();
+      await wait(() => !document.querySelector('[aria-label="工作区详情"]'));
+      if (document.querySelector('[aria-label="条目类型"]').value !== 'term') throw Error('Cancel lost source type');
+      (await wait(() => document.querySelector('#hpedia-create [value=term]'))).click();
+      const termField = await wait(() => Array.from(document.querySelectorAll('form label'))
+        .find(label => label.textContent.trim() === '释义')?.querySelector('textarea'));
+      const singleLineHeight = termField.getBoundingClientRect().height;
+      termField.value = Array(10).fill('A long definition').join(String.fromCharCode(10));
+      const lineHeight = Number.parseFloat(getComputedStyle(termField).lineHeight);
+      if (!Number.isFinite(lineHeight) || Math.abs(termField.getBoundingClientRect().height - singleLineHeight - lineHeight * 5) > 1 ||
+          termField.scrollHeight <= termField.clientHeight) {
+        throw Error('Term definition did not grow to six visible lines and scroll');
+      }
+      const buttonByText = (root, text) => Array.from(root.querySelectorAll('button'))
+        .find(button => button.textContent.trim() === text);
+      const clickNamed = name => document.querySelector('button[aria-label="' + name + '"]').click();
+      const press = (element, key) => element.dispatchEvent(new KeyboardEvent('keydown', {key, bubbles:true}));
+      const setField = (field, value) => {
+        const proto = field instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype :
+          field instanceof HTMLSelectElement ? HTMLSelectElement.prototype : HTMLInputElement.prototype;
+        Object.getOwnPropertyDescriptor(proto, 'value').set.call(field, value);
+        field.dispatchEvent(new Event(field instanceof HTMLSelectElement ? 'change' : 'input', {bubbles:true}));
+      };
+      const openTermList = async label => {
+        clickNamed('编辑'+label);
+        return wait(() => document.querySelector('main [role="dialog"]'));
+      };
+      const existing = dialog => dialog.querySelector('select[aria-label="编辑项目"]');
+      const termFormTitle = Array.from(termField.form.querySelectorAll('label'))
+        .find(label => label.textContent.trim() === '标题').querySelector('input');
+      setField(termFormTitle, 'Interaction test');
+      setField(termField, 'A definition');
+      let dialog = await openTermList('别名');
+      let aliasInput=dialog.querySelector('input');
+      setField(aliasInput,'Term alias');
+      dialog.closest('.gui-dialog-layer').click();
+      await wait(()=>!dialog.isConnected);
+      dialog=await openTermList('别名');
+      if(dialog.querySelector('input').value!=='Term alias')throw Error('Alias did not reach the draft');
+      press(dialog.querySelector('input'),'Enter');
+      await wait(()=>!dialog.isConnected);
+      dialog=await openTermList('别名');
+      setField(dialog.querySelector('input'),'Discarded');
+      press(dialog.querySelector('input'),'Escape');
+      await wait(()=>!dialog.isConnected);
+      dialog=await openTermList('别名');
+      if(dialog.querySelector('input').value!=='Term alias')throw Error('Esc changed the alias');
+      buttonByText(dialog,'删除别名').click();
+      await wait(()=>!dialog.isConnected);
+      dialog=await openTermList('来源');
+      const darkPanel=matchMedia('(prefers-color-scheme: dark)').matches;
+      const fieldFill=darkPanel?'rgb(25, 25, 34)':'rgb(242, 242, 242)';
+      if(getComputedStyle(dialog.querySelector('textarea')).backgroundColor!==fieldFill ||
+         getComputedStyle(query).backgroundColor!==fieldFill) throw Error('Encyclopedia search or draft field has the wrong theme');
+      const sourceMaterial = root => root.querySelector('select[aria-label="已保存的资料"]');
+      setField(dialog.querySelector('input'),'Page 1');
+      buttonByText(dialog,'保存').click();
+      await wait(()=>dialog.querySelector('[role="alert"]')?.textContent.includes('请选择资料'));
+      setField(sourceMaterial(dialog),'material');
+      buttonByText(dialog,'保存').click();
+      await wait(()=>!dialog.isConnected);
+      const termForm=termField.form;
+      buttonByText(termForm,'创建术语').click();
+      await wait(()=>termForm.parentElement.querySelector('[role="status"]')?.textContent.includes('定位和原文摘录'));
+      dialog=await openTermList('来源');
+      if(sourceMaterial(dialog).value!=='material')throw Error('Draft source missing');
+      setField(existing(dialog),'1');
+      await wait(()=>sourceMaterial(dialog).value==='');
+      buttonByText(dialog,'取消').click();
+      await wait(()=>!dialog.isConnected);
+      dialog=await openTermList('来源');
+      if(existing(dialog).options.length!==2)throw Error('Cancel appended a draft source');
+      buttonByText(dialog,'删除来源').click();
+      await wait(()=>!dialog.isConnected);
+      dialog=await openTermList('关联术语');
+      setField(dialog.querySelector('select[aria-label="关联术语"]'),'related-term');
+      buttonByText(dialog,'保存').click();
+      await wait(()=>!dialog.isConnected);
+      dialog=await openTermList('关联术语');
+      if(dialog.querySelector('select[aria-label="关联术语"]').value!=='related-term')throw Error('Related term missing');
+      buttonByText(dialog,'删除关联术语').click();
+      await wait(()=>!dialog.isConnected);
+      buttonByText(termForm,'创建术语').click();
+      const termReview=await wait(()=>document.querySelector('article[aria-label="术语变更确认"]'));
+      if(!termReview.textContent.includes('Interaction test'))throw Error('Missing term draft confirmation');
+      buttonByText(termReview,'确认').click();
+      await wait(()=>!termReview.querySelector('button:not(:disabled)'));
+      navigation.querySelector('button[aria-label="资料库"]').click();
+      await wait(() => !dialog.isConnected && !document.querySelector('main > [inert]'));
+
+      const library=document.querySelector('section[aria-label="资料库"]');
+      const type=library.querySelector('select[aria-label="资料类型"]');
+      const libraryQuery=library.querySelector('input[type="search"]');
+      const libraryCards=()=>Array.from(library.querySelectorAll('button[data-result]'));
+      if(type.value!=='all'||libraryCards().length!==3||library.textContent.includes('Legacy URL'))throw Error('Mixed Library results incorrect');
+      setField(libraryQuery,'shared title');
+      await wait(()=>libraryCards().length===2);
+      setField(type,'report');
+      await wait(()=>libraryCards().length===1);
+      libraryCards()[0].click();
+      await wait(()=>document.querySelector('[aria-label="报道原文"] h1')?.textContent==='Published report original');
+      const [generated, original] = [...document.querySelectorAll('[aria-label="报道原文"] main p span')].map(item => getComputedStyle(item));
+      if (generated.color !== 'rgb(154, 63, 8)' || generated.backgroundColor !== 'rgb(253, 236, 225)' ||
+          original.color !== 'rgb(15, 76, 92)' || original.backgroundColor !== 'rgb(232, 241, 242)')
+        throw Error('Archived report lost its writer stylesheet colors');
+
+      document.querySelector('[aria-label="关闭详情"]').click();
+      setField(libraryQuery,'unmatched');
+      await wait(()=>library.querySelector('[role="status"]')?.textContent.includes('没有匹配'));
+      setField(libraryQuery,'shared title');
+      setField(type,'document');
+      const material=await wait(()=>libraryCards().length===1&&libraryCards()[0]);
+      const main = document.querySelector('main');
+      const full = main.getBoundingClientRect().width;
+      material.click();
+      const detail = await wait(() => document.querySelector('[aria-label="工作区详情"]'));
+      await wait(() => detail.textContent.includes('Original HTML snapshot'));
+      if (main.getBoundingClientRect().width >= full || !main.contains(material)) throw Error('Main panel was replaced');
+      const originalHeading = [...detail.querySelectorAll('h1')].find(item => item.textContent === 'Original HTML snapshot');
+      if (getComputedStyle(originalHeading).color !== 'rgb(114, 74, 179)' ||
+          getComputedStyle(originalHeading).backgroundColor !== 'rgb(245, 235, 255)')
+        throw Error('Stored HTML lost its original text or background color');
+      const second=Array.from(detail.querySelectorAll('p')).find(p=>p.textContent==='Second');
+      if(getComputedStyle(second).color!=='rgb(25, 113, 66)')throw Error('Child and sibling selector colors lost');
+      const masthead = detail.querySelector('[aria-label="文档原文"] header');
+      const darkOriginal = matchMedia('(prefers-color-scheme: dark)').matches;
+      if (getComputedStyle(masthead.firstElementChild).color !== (darkOriginal ? 'rgb(240, 163, 94)' : 'rgb(180, 83, 9)') ||
+          getComputedStyle(masthead).borderTopColor !== (darkOriginal ? 'rgb(127, 196, 212)' : 'rgb(15, 76, 92)'))
+        throw Error('Original Writer colors must follow its own preferred-color-scheme rules');
+      if(detail.querySelector('script'))throw Error('Stored HTML script isolation failed');
+      const before = detail.getBoundingClientRect().width;
+      document.querySelector('[role="separator"]').dispatchEvent(new KeyboardEvent('keydown', {key:'ArrowRight', bubbles:true}));
+      await wait(() => detail.getBoundingClientRect().width < before);
+      detail.querySelector('[aria-label="关闭详情"]').click();
+      await wait(() => main.getBoundingClientRect().width === full);
+
+      setField(libraryQuery,'Test PDF');
+      const pdf=await wait(()=>libraryCards().find(button=>button.textContent.includes('Test PDF')));
+      pdf.focus();
+      pdf.click();
+      await wait(() => document.querySelector('[aria-label="工作区详情"] canvas')?.height === 300);
+      document.querySelector('[aria-label="关闭详情"]').focus();
+      document.querySelector('[aria-label="关闭详情"]').click();
+      await wait(() => !document.querySelector('[aria-label="工作区详情"]'));
+      if (document.activeElement !== pdf) throw Error('Closing the PDF should restore focus to its launcher');
+      navigation.querySelector('button[aria-label="百科"]').click();
+      (await wait(() => document.querySelector('#hpedia-create [value=question]'))).click();
+      const question = await wait(() => document.querySelector('form.hpedia-form'));
+      const termPicker = question.querySelector('.hpedia-reference-picker select');
+      if (getComputedStyle(termPicker).appearance !== 'base-select') throw Error('Question reference is not a fixed single-select');
+      const fields = question.querySelectorAll('textarea');
+      setField(fields[0], 'Library smoke question');
+      setField(fields[1], 'Library smoke answer');
+      setField(termPicker, 'related-term');
+      (await wait(() => Array.from(question.querySelectorAll('button')).find(button => button.textContent === '引用到题干' && !button.disabled))).click();
+      await wait(() => fields[0].value.includes('[[term:related-term]]'));
+      question.requestSubmit();
+      const review = await wait(() => main.querySelector('[aria-label="百科问题变更确认"]'));
+      if (!review.textContent.includes('Library smoke answer')) throw Error('Question review payload did not reach the confirmation card');
+      Array.from(review.querySelectorAll('button')).find(button => button.textContent === '确认').click();
+      await wait(() => review.textContent.includes('已确认') && !review.querySelector('button'));
+      navigation.querySelector('button[aria-label="白板"]').click();
+      await wait(() => main.innerText.includes('前沿'));
+      (await wait(() => navigation.querySelector('.sessions button'))).click();
+      for (const label of ['对话','轨迹']) {
+        (await wait(()=>Array.from(main.querySelectorAll('.tabs button')).find(b=>b.textContent===label))).click();
+        await wait(()=>document.querySelector('.workzone').dataset.workspace===(label==='对话'?'chat':'trace'));
+        if (['历史报道','写作偏好','保存评分'].some(text=>main.textContent.includes(text)))
+          throw Error('Retired report controls visible in '+label);
+      }
+      navigation.querySelector('button[aria-label="资料库"]').click();
+      const historical = await wait(()=>Array.from(main.querySelectorAll('button')).find(b=>b.textContent.includes('Earlier bulletin')));
+      historical.click();
+      const savedVersion = await wait(()=>document.querySelector('[aria-label="报道正文"]'));
+      if(!savedVersion.textContent.includes('v2') || !savedVersion.textContent.includes('Report body') || savedVersion.querySelector('form'))
+        throw Error('Saved version unavailable or writable from Library');
+      return 'Desktop smoke passed: appearance choices, native background and workspace palette, dictionary input sizing, alias and source editing, related Terms, modal cancellation, Library navigation, question review, caption overlay, HTML snapshot, PDF rendering, read-only historical report versions, panel resize and close'; } catch(error) {console.error(String(error)); throw error;}
+    })()`);
+    const renderer = script => win.webContents.executeJavaScript(script);
+    await renderer("document.querySelector('button[aria-label=白板]').click()");
+    const boardType = ".bulletin-panel select[aria-label=类型]";
+    const currentType = () => renderer(`document.querySelector('${boardType}').value`);
+    const chooseType = value => renderer(`(() => {
+      const select = document.querySelector('${boardType}');
+      select.value = ${JSON.stringify(value)};
+      select.dispatchEvent(new Event('change', {bubbles:true}));
+    })()`);
+    if (await currentType() !== 'frontier') throw Error('Board must start on frontiers');
+    for (const kind of ['term', 'question', 'frontier']) {
+      await chooseType(kind);
+      await renderer("document.querySelector('.bulletin-panel [data-result]').click()");
+      const marker={term:'Related term',question:'Prompt marker',frontier:'following'}[kind];
+      await renderer(`(async()=>{
+        for(let n=0;n<100;n++){
+          const body=document.querySelector('.detail-body');
+          if(body && (body.textContent.includes(${JSON.stringify(marker)}) ||
+              [...body.querySelectorAll('input,textarea')].some(el=>el.value===${JSON.stringify(marker)})))return;
+          await new Promise(r=>setTimeout(r,25));
+        }
+        throw Error('Missing original board detail '+${JSON.stringify(kind)});
+      })()`);
+      await renderer("document.querySelector('[aria-label=关闭详情]').click()");
+    }
+    await chooseType('frontier');
+    await renderer("document.querySelector('.bulletin-panel [data-result]').click()");
+    await renderer(`(()=>{if([...document.querySelectorAll('.detail-body button')].some(b=>b.textContent.includes('在会话中检索')))throw Error('Retired Frontier retrieval action exposed');})()`);
+    await renderer(`(()=>{if(document.querySelector('main')?.textContent.includes('最近 50 条检索记录'))throw Error('Retired history visible');})()`);
+    if(unexpectedDraftPlans)throw Error('Opening a board entry started a retrieval plan');
+    await renderer("document.querySelector('button[aria-label=白板]').click()");
+    await chooseType('term');
+    await renderer("document.querySelector('button[aria-label=百科]').click()");
+    await renderer("document.querySelector('button[aria-label=白板]').click()");
+    if (await currentType() !== 'term') throw Error('Board lost type during navigation');
+    const realNow = Date.now;
+    try {
+      for (const duration of [3599999, 3600000]) {
+        let now = realNow();
+        Date.now = () => now;
+        const minimized = new Promise(resolve => win.once('minimize', resolve));
+        win.minimize();
+        await minimized;
+        now += duration;
+        const restored = new Promise(resolve => win.once('restore', resolve));
+        win.restore();
+        await restored;
+        if (await currentType() !== (duration < 3600000 ? 'term' : 'frontier')) {
+          throw Error('Incorrect board type after native restore at ' + duration + 'ms');
+        }
+      }
+    } finally {
+      Date.now = realNow;
+    }
+    const mouseClick = async selector => {
+      const bounds = await win.webContents.executeJavaScript(`(() => {
+        const element = document.querySelector(${JSON.stringify(selector)});
+        if (!element) throw new Error('Missing mouse target: ' + ${JSON.stringify(selector)});
+        element.scrollIntoView({block:'nearest'});
+        const bounds = element.getBoundingClientRect();
+        return {x: Math.round(bounds.left + bounds.width / 2), y: Math.round(bounds.top + bounds.height / 2)};
+      })()`);
+      win.webContents.sendInputEvent({type:'mouseMove', ...bounds});
+      win.webContents.sendInputEvent({type:'mouseDown', button:'left', clickCount:1, ...bounds});
+      win.webContents.sendInputEvent({type:'mouseUp', button:'left', clickCount:1, ...bounds});
+      await new Promise(resolve => setTimeout(resolve, 80));
+    };
+    win.show();
+    win.focus();
+    win.webContents.focus();
+    await mouseClick('#workspace-navigation button[aria-label="百科"]');
+    await mouseClick('#hpedia-create [value=question]');
+    const termPicker = '.hpedia-reference-picker select';
+    await mouseClick(termPicker);
+    if (!await win.webContents.executeJavaScript(`document.querySelector('${termPicker}').matches(':open')`)) {
+      throw Error('Mouse did not open the question reference picker');
+    }
+    const optionPosition = await win.webContents.executeJavaScript(`(() => {
+      const select = document.querySelector('${termPicker}');
+      const selected = select.selectedOptions[0];
+      const marker = getComputedStyle(selected, '::checkmark');
+      if (marker.display === 'none' || marker.order !== '1') {
+        throw Error('The selected option does not have a trailing checkmark');
+      }
+      const rect = select.options[1].getBoundingClientRect();
+      return {x: Math.round(rect.left + rect.width / 2), y: Math.round(rect.top + rect.height / 2)};
+    })()`);
+    win.webContents.sendInputEvent({type:'mouseMove', ...optionPosition});
+    await new Promise(resolve => setTimeout(resolve, 80));
+    if (!await win.webContents.executeJavaScript(`(() => {
+      const option = document.querySelector('${termPicker}').options[1];
+      return option.matches(':hover') && getComputedStyle(option).backgroundColor === (matchMedia('(prefers-color-scheme: dark)').matches ? 'rgb(53, 53, 67)' : 'rgb(212, 212, 212)');
+    })()`)) throw Error('The hovered option did not highlight');
+    win.webContents.sendInputEvent({type:'keyDown', keyCode:'Escape'});
+    win.webContents.sendInputEvent({type:'keyUp', keyCode:'Escape'});
+    await new Promise(resolve => setTimeout(resolve, 80));
+    if (!await win.webContents.executeJavaScript(`document.querySelector('${termPicker}').matches(':not(:open)') &&
+        document.querySelector('${termPicker}').value === ''`)) {
+      throw Error('Escape did not close the picker while keeping the selection');
+    }
+    await mouseClick('#workspace-navigation button[aria-label="百科"]');
+    await renderer("const type = document.querySelector('select[aria-label=条目类型]'); type.value='term'; type.dispatchEvent(new Event('change',{bubbles:true}))");
+    await mouseClick('#hpedia-create [value=term]');
+    await mouseClick('button[aria-label="编辑来源"]');
+    if (!await win.webContents.executeJavaScript(`!!document.querySelector('main [role="dialog"]')`)) {
+      throw Error('Native mouse did not open the source dialog');
+    }
+    win.webContents.sendInputEvent({type:'keyDown', keyCode:'Escape'});
+    win.webContents.sendInputEvent({type:'keyUp', keyCode:'Escape'});
+    await new Promise(resolve => setTimeout(resolve, 80));
+    if (await win.webContents.executeJavaScript(`!!document.querySelector('main [role="dialog"]')`)) {
+      throw Error('Native keyboard Escape did not dismiss the source dialog');
+    }
+    if (process.env.HORIZON_SMOKE_SCREENSHOT) {
+      fs.writeFileSync(process.env.HORIZON_SMOKE_SCREENSHOT, (await win.webContents.capturePage()).toPNG());
+    }
+    finish(result + '; Library type and keyword filters, same-title originals, empty results, all board detail links, Frontier tracking without a retrieval action and native minimize/restore threshold', 0);
+  } catch (error) {
+    finish(error.stack || String(error), 1);
+  }
+}));

@@ -43,8 +43,8 @@ uv pip install --python .venv\Scripts\python.exe -r requirements.txt
 .venv\Scripts\python.exe scripts\register_backend.py
 npm ci --prefix src/agent/pi
 npm --prefix src/agent/pi run build
-npm ci --prefix electron
-npm --prefix electron run build
+npm ci --prefix src/desktop
+npm --prefix src/desktop run build
 .\Horizon.cmd
 ```
 
@@ -79,7 +79,7 @@ The Trace tab is currently empty. A completed response or rewrite does not autho
 
 Choose **Exit Horizon** before updating your source checkout. Follow the setup commands above to refresh dependencies and rebuild, then open `Horizon.cmd` with your existing data home.
 
-Run `npm ci`, `npm run typecheck` and `npm run build` in `electron/`, then run `Horizon.cmd` or run `python -m hostrun.desktop --code <code> --archive <archive>`. Python owns a token-authenticated loopback bridge and the Windows process job. Startup errors are recorded in `.horizon/desktop-error.log`; Electron logs are in `<data-home>/desktop-electron.log`.
+Run `npm ci`, `npm run typecheck` and `npm run build` in `src/desktop/`, then run `Horizon.cmd` or run `python -m hostrun.desktop --code <code> --archive <archive>`. Python owns a token-authenticated loopback bridge and the Windows process job. Startup errors are recorded in `.horizon/desktop-error.log`; Electron logs are in `<data-home>/desktop-electron.log`.
 
 Desktop conversations retain their model context when you continue a completed task or reopen Horizon. Start a new conversation for separate context. Configure your model in Horizon settings; credentials remain in the backend data home.
 

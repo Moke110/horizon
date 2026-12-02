@@ -8,7 +8,7 @@ from hostrun.desktop_runtime import executable
 
 def test_runtime_deployment_reuses_cache_and_tracks_resource_changes(tmp_path):
     code = tmp_path / 'workspace'
-    source = code / 'electron/node_modules/electron/dist'
+    source = code / 'src/desktop/node_modules/electron/dist'
     source.mkdir(parents=True)
     (source / 'electron.exe').write_bytes(b'runtime')
     (source / 'icudtl.dat').write_bytes(b'first')
@@ -42,7 +42,7 @@ def test_gui_launch_does_not_apply_hidden_window_policy(monkeypatch):
 
 def test_installed_runtime_is_reused_when_install_lock_is_not_writable(tmp_path, monkeypatch):
     from hostrun import desktop_runtime
-    source = tmp_path / 'code/electron/node_modules/electron/dist'
+    source = tmp_path / 'code/src/desktop/node_modules/electron/dist'
     source.mkdir(parents=True)
     (source / 'electron.exe').write_bytes(b'runtime')
     (source / 'icudtl.dat').write_bytes(b'resource')
@@ -58,4 +58,4 @@ def test_installed_runtime_is_reused_when_install_lock_is_not_writable(tmp_path,
         executable(tmp_path / 'code', local_app_data=local)
     assert installed.read_bytes() == b'runtime'
 
-_ELECTRON = 'electron/node_modules/electron/dist'
+_ELECTRON = 'src/desktop/node_modules/electron/dist'

@@ -18,7 +18,7 @@ node_modules/
 
 /Horizon.lnk
 
-/electron/dist/
+/src/desktop/dist/
 /.pytest-desktop-*/
 
 /.pytest-*/
