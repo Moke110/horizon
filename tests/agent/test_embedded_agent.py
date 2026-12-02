@@ -63,7 +63,7 @@ def test_explicit_model_configuration_recovers_an_unreadable_legacy_file(tmp_pat
 
 
 @pytest.mark.skipif(not shutil.which("node") or not (ROOT / "src/agent/pi/dist/main.js").exists(), reason="build the Pi agent first")
-@pytest.mark.parametrize("kind", ["intent_judgement", "kb_read", "push", "push_tool", "push_private", "push_database", "push_snapshot", "push_hardlink", "read_skill", "read_contract", "read_source"])
+@pytest.mark.parametrize("kind", ["intent_judgement", "kb_read", "push", "push_tool", "push_private", "push_database", "push_snapshot", "push_hardlink", "read_skill", "read_contract", "read_source", "with_image"])
 def test_real_pi_stream_and_tool_policy(tmp_path, kind):
     requests = []
     database = tmp_path / "horizon.sqlite3"
@@ -110,13 +110,25 @@ def test_real_pi_stream_and_tool_policy(tmp_path, kind):
         embedded_agent.configure(tmp_path, provider="horizon-test", model="test-model", api_key="private-test-key",
                                  base_url=f"http://127.0.0.1:{server.server_port}/v1")
         import os, sys
-        proc = subprocess.run(embedded_agent.argv(tmp_path, "Say ready", kind=kind, code=ROOT), cwd=ROOT,
+        args = embedded_agent.argv(tmp_path, "Say ready", kind=kind, code=ROOT)
+        if kind == "with_image":
+            embedded_agent.configure(tmp_path, provider="openai", model="gpt-4o", api_key="private-test-key",
+                                     base_url=f"http://127.0.0.1:{server.server_port}/v1")
+            manifest = tmp_path / "attachments.json"
+            manifest.write_text(json.dumps([{"name":"original.png","mime":"image/png","data":"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jI8sAAAAASUVORK5CYII="},
+                                            {"name":"note.txt","text":"Document content from selected original"}]))
+            args.extend(["--attachments-file", str(manifest)])
+        proc = subprocess.run(args, cwd=ROOT,
                               env={**os.environ, "HORIZON_PYTHON": sys.executable}, capture_output=True,
                               text=True, encoding="utf-8", timeout=45)
         assert proc.returncode == 0, proc.stdout + proc.stderr
         events = [json.loads(line) for line in proc.stdout.splitlines()]
         assert next(e for e in events if e["type"] == "final")["text"] == "Horizon ready"
         assert "private-test-key" not in proc.stdout + proc.stderr
+        if kind == "with_image":
+            parts = next(msg["content"] for msg in requests[0]["messages"] if msg["role"] == "user")
+            assert any(item.get("image_url", {}).get("url") == "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jI8sAAAAASUVORK5CYII=" for item in parts), parts
+            assert any("Document content from selected original" in item.get("text", "") for item in parts), parts
         names = {t["function"]["name"] for t in requests[0].get("tools", [])}
         expected = set() if kind == "intent_judgement" else {"read_file"} if kind == "kb_read" else {"horizon_cli", "read_file", "write_file", "delegate"}
         assert names == expected
