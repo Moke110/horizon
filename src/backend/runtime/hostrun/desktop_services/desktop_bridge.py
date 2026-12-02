@@ -593,13 +593,16 @@ def serve(resolved):
                         if kind == 'question_confirmation':
                             show_librarian_return(data)
                             state()
-                    elif action in ('source_register_file', 'source_restore_file',
+                    elif action in ('source_register_content', 'source_register_file', 'source_restore_file',
                                     'source_update', 'source_delete', 'source_confirm'):
                         if exiting.is_set():raise CommandError('exiting','Desktop is exiting')
                         if action == 'source_confirm':
                             receipt = librarian.decide(cmd.get('operation_id'), cmd.get('choice'),
                                                        token=token, origin='gui', expected_entity='source')
                             show_librarian_return(receipt)
+                        elif action == 'source_register_content':
+                            librarian.request_content_material({k:v for k,v in cmd.items() if k!='action'}, token=token)
+                            emit('content_material_requested', {})
                         elif action == 'source_register_file':
                             librarian.request_document_file(cmd.get('path'), {
                                 'operation_id':cmd.get('operation_id'), 'title':cmd.get('title'),
@@ -782,7 +785,7 @@ def serve(resolved):
                     details = getattr(exc, 'details', None)
                     if details is not None:
                         error['details'] = details
-                    if cmd.get('action') == 'source_register_file':
+                    if cmd.get('action') in ('source_register_file', 'source_register_content'):
                         emit('document_intake_error', str(exc))
                     else:
                         emit('command_error', error)
@@ -790,7 +793,7 @@ def serve(resolved):
                 except Exception as exc:
                     if cmd.get('action') == 'schedule_command':
                         emit('command_error', {'operation_id': cmd.get('operation_id'), 'message': str(exc)})
-                    emit('document_intake_error' if cmd.get('action') == 'source_register_file' else 'notice', str(exc))
+                    emit('document_intake_error' if cmd.get('action') in ('source_register_file', 'source_register_content') else 'notice', str(exc))
     state()
     threading.Thread(target=commands, daemon=True).start()
     emit('console_done', None)

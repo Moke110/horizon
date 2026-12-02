@@ -19,7 +19,7 @@ from information_sources.public_fetch import fetch_public, public_address
 
 MAX_SOURCE_BYTES = 10 * 1024 * 1024
 EXTENSIONS = {
-    "application/pdf": "pdf", "text/html": "html", "application/xhtml+xml": "xhtml",
+    "text/plain": "txt", "application/pdf": "pdf", "text/html": "html", "application/xhtml+xml": "xhtml",
     "image/png": "png", "image/jpeg": "jpg", "image/gif": "gif", "image/webp": "webp",
     "image/bmp": "bmp", "image/tiff": "tiff", "image/avif": "avif", "image/svg+xml": "svg",
 }
@@ -116,7 +116,7 @@ class ArchiveDocuments:
         return (archive or self.home / "archive") / "originals" / kind
 
     def prepare(self, db, command, *, publish):
-        if set(command) - {"operation_id", "title", "summary", "source_files", "citation", "test_data", "judgment", "local_path"}:
+        if set(command) - {"operation_id", "title", "summary", "source_files", "citation", "test_data", "judgment", "local_path", "source_kind", "content"}:
             raise CommandError("invalid_document", "文档登记包含未知字段")
         files = command.get("source_files")
         if not isinstance(files, list) or len(files) != 1:
@@ -126,11 +126,17 @@ class ArchiveDocuments:
         source_id = "d-" + uuid.uuid5(uuid.NAMESPACE_URL, identity).hex
         path = self._path(source_id, media_type)
         record = self._record(command, source_id, digest, media_type, str(path))
-        if "local_path" in command:
+        if "local_path" in command or "source_kind" in command:
             judgment = command.get("judgment", "trusted")
             if judgment not in ("trusted", "questionable", "retired"):
                 raise CommandError("invalid_document", "请选择有效的资料状态")
-            record.update(local_path=command["local_path"], judgment=judgment)
+            record["judgment"] = judgment
+            if "local_path" in command:
+                record["local_path"] = command["local_path"]
+            else:
+                record.update(source_kind=command["source_kind"], content=command["content"])
+                if command["source_kind"] == "web":
+                    record["url"] = command["content"]
         if publish:
             self.publish(path, original, digest)
         return {**record, **new_test_tags(command)}

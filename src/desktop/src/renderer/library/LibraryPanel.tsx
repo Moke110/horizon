@@ -23,9 +23,14 @@ export function LibraryPanel({sources,reports,openDocument,openReport,openVersio
     return unsubscribe;
   },[]);
   const [selection,setSelection]=useState<{selectionId:string;fileName:string;filePath:string}|null>(null);
+  const [intake,setIntake]=useState<'choose'|'web'|'text'|null>(null);
+  const [content,setContent]=useState('');
+  const [contentTitle,setContentTitle]=useState('');
+  const [contentSummary,setContentSummary]=useState('');
   const [intakeError,setIntakeError]=useState('');
   useEffect(()=>window.horizon.subscribe(event=>{
     if(event.kind==='document_intake_error')setIntakeError(event.data);
+    if(event.kind==='content_material_requested'){setIntake(null);setContent('');setContentTitle('');setContentSummary('');setIntakeError('');}
     if(event.kind==='document_selected'){setIntakeError('');setSelection(event.data);}
   }),[]);
   useEffect(()=>()=>{
@@ -41,9 +46,32 @@ export function LibraryPanel({sources,reports,openDocument,openReport,openVersio
   const historical=versions.filter(row=>matches(row.title,row.report_id));
   return <section className="library-panel" aria-label="资料库">
     <ModuleHeading title="资料库" icon="materials">
-      <Button onClick={()=>window.horizon.send({action:'choose_archive_source'})}>添加资料</Button>
+      <Button onClick={()=>{setSelection(null);setIntake('choose');setIntakeError('');}}>添加资料</Button>
     </ModuleHeading>
     {intakeError&&<p role="alert" className="notice">{intakeError}</p>}
+    {intake==='choose'&&<div aria-label="资料来源">
+      <Button onClick={()=>{setIntake(null);window.horizon.send({action:'choose_archive_source'});}}>本地文件</Button>
+      {(['web','text'] as const).map(kind=><Button key={kind} onClick={()=>{setIntake(kind);setContent('');setContentTitle('');setContentSummary('');}}>{kind==='web'?'网页':'纯文本'}</Button>)}
+      <Button onClick={()=>setIntake(null)}>取消</Button>
+    </div>}
+    {(intake==='web'||intake==='text')&&<form className="library-intake" aria-label="添加资料" onSubmit={event=>{
+      event.preventDefault();
+      const fields=new FormData(event.currentTarget);
+      window.horizon.send({action:'source_register_content',operation_id:crypto.randomUUID(),source_kind:intake,
+        content,title:contentTitle,summary:contentSummary,judgment:fields.get('judgment')});
+    }}>
+      <label>{intake==='web'?'网页地址':'纯文本内容'}
+        {intake==='web'?<TextInput type="url" required value={content} onChange={event=>setContent(event.target.value)}
+          onBlur={()=>{if(!contentTitle)setContentTitle(content.slice(0,500));if(!contentSummary)setContentSummary(content.slice(0,2000));}}/>:
+          <MultilineInput required value={content} onChange={event=>setContent(event.target.value)}
+            onBlur={()=>{if(!contentTitle)setContentTitle(content.trim().split(/\r?\n/)[0].slice(0,500));if(!contentSummary)setContentSummary(content.trim().slice(0,2000));}}/>}
+      </label>
+      <label>标题<TextInput required maxLength={500} value={contentTitle} onChange={event=>setContentTitle(event.target.value)}/></label>
+      <label>摘要<MultilineInput required maxLength={2000} value={contentSummary} onChange={event=>setContentSummary(event.target.value)}/></label>
+      <label>状态<select name="judgment" defaultValue="trusted"><option value="trusted">可信</option>
+        <option value="questionable">存疑</option><option value="retired">弃用</option></select></label>
+      <Button type="submit">提交审核</Button><Button type="button" onClick={()=>setIntake(null)}>取消</Button>
+    </form>}
     {selection&&<form key={selection.selectionId} aria-label="添加资料" className="library-intake" onSubmit={event=>{
       event.preventDefault();
       const data=new FormData(event.currentTarget);
