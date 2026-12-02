@@ -37,7 +37,11 @@ function position(root: HTMLElement, index: number): [Node, number] {
 function pastedLinks(text:string, start:number): Link[] {
   const links:Link[]=[];
   for (const match of text.matchAll(/https?:\/\/[^\s<>"'，。！？；、]+/gi)) {
-    const url=match[0].replace(/[.,;:!?)\]）]+$/u,'');
+    let url=match[0].replace(/[.,;:!？!）]+$/u,'');
+    for(const [open,close] of [['(',')'],['[',']']]){
+      let excess=url.split(close).length-url.split(open).length;
+      while(excess>0 && url.endsWith(close)){url=url.slice(0,-1);excess--;}
+    }
     try {
       const address=new URL(url);
       if (!address.username && !address.password) links.push({url,start:start+match.index!,end:start+match.index!+url.length});
@@ -65,7 +69,7 @@ function markup(value:string,caret:number,links:Link[]) {
   }
   for (const match of value.matchAll(cardLinks)) {
     const node=document.createElement('a');
-    node.href=cardTarget(match[2] as BulletinLink['kind'],match[3]);
+    node.href=cardTarget(match[2] as BulletinLink['kind'],match[3],match[4]);
     node.dataset.cardSource=match[0];
     node.textContent=match[1].replace(/\\(.)/g,'$1');
     node.contentEditable='false';
@@ -154,7 +158,7 @@ export function RichComposer({value,change,submit,message,insertCard,openCard,pe
       const root=editor.current!;
       const saved=document.activeElement===root?selection():lastSelection.current;
       root.focus();
-      const target=cardTarget(card.kind,card.id);
+      const target=cardTarget(card.kind,card.id,card.owner);
       const existing=Array.from(root.querySelectorAll('a')).find(link=>link.getAttribute('href')===target);
       if(existing){
         const range=document.createRange(); range.selectNode(existing);

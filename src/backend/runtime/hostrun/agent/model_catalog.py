@@ -36,6 +36,7 @@ def discover(provider, api_key, base_url=''):
             raise ValueError('oversized')
         payload = json.loads(raw)
         ids = []
+        image_inputs = {}
         for item in payload['data']:
             name = item.get('id')
             if not isinstance(name, str) or not name or len(name) > 256 or api_key in name:
@@ -45,10 +46,16 @@ def discover(provider, api_key, base_url=''):
             caps = item.get('capabilities', {})
             if caps.get('completion_chat') is False:
                 continue
+            architecture = item.get('architecture') or {}
+            modalities = item.get('input_modalities',architecture.get('input_modalities'))
+            if isinstance(modalities,list):
+                image_inputs[name] = 'image' in modalities
+            elif isinstance(caps.get('vision'),bool):
+                image_inputs[name] = caps['vision']
             ids.append(name)
         models = sorted(set(ids))
         if not models:
             raise ValueError('empty')
-        return base, models
+        return base, models, image_inputs
     except Exception:
         raise HostRunError('无法获取模型列表，请检查 API Key、服务地址和网络后重试；原配置未更改') from None

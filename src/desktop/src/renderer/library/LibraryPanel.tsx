@@ -1,6 +1,6 @@
 import {useEffect,useState} from 'react';
 import {type ArchiveSource} from './ArchiveSourcesPanel';
-import {assessmentDecisions,type ArchiveReport} from './ArchiveReportsPanel';
+import {reportJudgments,type ArchiveReport} from './ArchiveReportsPanel';
 import {ModuleHeading} from '../common/ModuleHeading';
 import type {ReportVersion} from './EditorReports';
 import {ResultCard,ResultCards} from '../common/ResultCards';
@@ -96,7 +96,7 @@ export function LibraryPanel({sources,reports,openDocument,openReport,openVersio
           title={<>{source.title} <TestTag tags={source.tags}/></>} summary={source.summary??''}
           status={source.file_missing?"文件丢失 · NA":({trusted:"可信",questionable:"存疑",retired:"弃用"}[source.judgment??"trusted"])} selected={selectedDocument===source.source_id} onOpen={()=>openDocument(source)}/>)}
         {articles.map(report=><ResultCard key={'report:'+report.report_id}
-          title={report.title} summary={report.summary} status={assessmentDecisions[report.assessment?.decision??report.status]}
+          title={report.title} summary={report.summary} status={report.file_path===null?"文件丢失 · NA":reportJudgments[report.assessment?.decision??report.status]}
           selected={selectedReport===report.report_id} onOpen={()=>openReport(report.report_id)}/>)}
         {historical.map(row=><ResultCard key={row.report_id+':'+row.version} title={row.title}
           summary="" status={'v'+row.version}

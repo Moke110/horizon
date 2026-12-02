@@ -79,14 +79,17 @@ def frontier_command(librarian, command, *, token):
     return "frontier_confirmation", card
 
 
-def conversation_card_prompt(librarian, text, *, token):
-    matches = re.findall(r"\]\(#horizon-card/(term|question|frontier)/([a-zA-Z0-9_-]+)\)", text)
+def conversation_card_prompt(librarian, text, *, token, pedia_identity=None):
+    matches = re.findall(r"\]\(#horizon-card/(term|question|frontier)/([a-zA-Z0-9_-]+)(?:/([a-zA-Z0-9_-]+))?\)", text)
     if not matches:
         return text
     fields = {"term": ("title", "content"), "question": ("prompt", "answer"),
               "frontier": ("question", "description")}
     entries = []
-    for kind, identity in dict.fromkeys(matches):
+    for kind, identity, owner in dict.fromkeys(matches):
+        if owner and owner != pedia_identity:
+            entries.append({"kind":kind, "id":identity, "unavailable":True})
+            continue
         try:
             _, record = bulletin_board_command(librarian, {"action": "bulletin_open",
                                               "kind": kind, "id": identity}, token=token)
@@ -382,7 +385,8 @@ def serve(resolved):
     def state():
         with dispatch_lock:
             facts = embedded_agent.runtime(app.home, code=code)
-            emit('state', {'chats': chats, 'current': current, 'busy': app.busy,'materials':materials.list_summaries(token=token,include_version=True),'frontiers':librarian.list_frontiers(token=token),'cards':librarian.list(token=token),'questions':librarian.list_questions(token=token),'bulletin_links':librarian.bulletin_links(token=token),'themes':knowledge_themes.list(token=token),
+            emit('state', {'chats': chats, 'current': current, 'busy': app.busy,'materials':materials.list_summaries(token=token,include_version=True),'frontiers':librarian.list_frontiers(token=token),'cards':librarian.list(token=token),'questions':librarian.list_questions(token=token),'pedia_identity':selected_locations['pedia']['identity'],
+                           'bulletin_links':[{**card,'owner':selected_locations['pedia']['identity']} for card in librarian.bulletin_links(token=token)],'themes':knowledge_themes.list(token=token),
                             'term_confirmations':librarian.confirmations(token=token,origin='agent:'+chats[current]['task_id']) if chats else [],
                             'migration_reviews':librarian.migration_reviews(token=token),
                             'hpedia_deleted':librarian.deleted_entries(token=token),
@@ -400,7 +404,7 @@ def serve(resolved):
         chat = chats[current]
         response = ''; app.busy = True; app.cancelled.clear()
         app.task_id, app.input_version, app.turn = turn['task_id'], turn['input_version'], turn
-        prompt = conversation_card_prompt(librarian, turn['text'], token=token)
+        prompt = conversation_card_prompt(librarian, turn['text'], token=token, pedia_identity=selected_locations['pedia']['identity'])
         threading.Thread(target=app.run_agent, args=(prompt,turn['session_id'],chat['messages'][:-1]),daemon=True).start()
 
     def discover_models(command):
