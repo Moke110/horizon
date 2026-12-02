@@ -22,13 +22,14 @@
 | Scheduled task | 定时任务 | A schedule and task instruction. Each trigger starts a task session led by the main agent. |
 | Frontier | 前沿 | A Pedia entry for an open-ended research question, with zero or more Updates, a tracking choice and a record of resolution when solved. |
 | Update | 进展 | A distinct development under a Frontier |
-| Archive | 资料库 | The Library collection of source documents, Horizon reports and their entries, independent of Hpedia. |
+| Archive | 资料库 | The Library collection of materials. |
+| Material | 资料 | An Archive entry with a permanent `m-` Horizon ID, representing a local file, a web page or plain text. |
 | source-material | 原材料 | An original file supplied by the Explorer or collected by an Agent for research or reporting; previously called source-doc. |
 | reference-doc | 参照文档 | An independent writing example with a title, summary and HTML body. Using it as an example does not itself make it a covered document. |
 | reference-code | 参照要求 | A single writing instruction expressed in plain text. It applies globally by default and can be scoped to a Frontier. |
-| doc-entry | 文档 | The Archive record identifying exactly one source file. Its permanent d- ID never switches to another file. |
+| doc-entry | 文档（旧称） | A legacy Archive record for a source file. Its d- ID continues to refer to the corresponding material. |
 | horizon-report | 报道原文 | The HTML report drafted by Writer and reviewed by Reviewer before publication. Once completed, its text is final; a correction is a separate report. |
-| report-entry | 报道 | The immutable Archive record for one Horizon report, with its own permanent `r-` ID and covered documents. |
+| report-entry | 报道（旧分类） | A legacy Archive record for a Horizon report. Its r- ID and links to covered materials survive migration. |
 | Report reliability | 报道可信度 | The current assessment associated with a report: 已完成, 存疑 or 失效. It is separate from the report entry. |
 | covered-docs | 被报道文档 | The nonempty list of documents a report actually covers, not all inputs or background citations. Each missing document has its own `d-unknown` placeholder on import. The list is fixed at registration. |
 | Retriever | 检索器 | The role that tests information sources, runs searches and downloads original materials. |
