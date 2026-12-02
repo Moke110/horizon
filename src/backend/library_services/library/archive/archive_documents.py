@@ -158,7 +158,7 @@ class ArchiveDocuments:
     def _record(self, fields, source_id, digest, media_type, file_path):
         summary = self._text(fields, "summary", 2000)
         return {
-            "source_id": source_id, "version": 1, "status": "active", "title": self._text(fields, "title", 500),
+            "source_id": source_id, "horizon_id": "m-" + source_id, "version": 1, "status": "active", "title": self._text(fields, "title", 500),
             "summary": summary, "label": summary, "citation": self._text(fields, "citation", 2000, optional=True),
             "media_type": media_type, "sha256": digest, "file_path": file_path, "material_id": None, "url": None,
         }

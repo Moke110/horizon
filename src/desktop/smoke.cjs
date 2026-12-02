@@ -489,10 +489,10 @@ app.on('browser-window-created', (_, win) => win.webContents.once('did-finish-lo
       const type=library.querySelector('select[aria-label="资料类型"]');
       const libraryQuery=library.querySelector('input[type="search"]');
       const libraryCards=()=>Array.from(library.querySelectorAll('button[data-result]'));
-      if(type.value!=='all'||libraryCards().length!==3||library.textContent.includes('Legacy URL'))throw Error('Mixed Library results incorrect');
+      if(type!==null||libraryCards().length!==3||library.textContent.includes('Legacy URL'))throw Error('Mixed Library results incorrect');
       setField(libraryQuery,'shared title');
       await wait(()=>libraryCards().length===2);
-      setField(type,'report');
+      setField(libraryQuery,'Review');
       await wait(()=>libraryCards().length===1);
       libraryCards()[0].click();
       await wait(()=>document.querySelector('[aria-label="报道原文"] h1')?.textContent==='Published report original');
@@ -505,7 +505,7 @@ app.on('browser-window-created', (_, win) => win.webContents.once('did-finish-lo
       setField(libraryQuery,'unmatched');
       await wait(()=>library.querySelector('[role="status"]')?.textContent.includes('没有匹配'));
       setField(libraryQuery,'shared title');
-      setField(type,'document');
+      setField(libraryQuery,'HTML document');
       const material=await wait(()=>libraryCards().length===1&&libraryCards()[0]);
       const main = document.querySelector('main');
       const full = main.getBoundingClientRect().width;

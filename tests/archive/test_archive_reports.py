@@ -64,6 +64,8 @@ def test_confirming_completed_report_publishes_one_reopenable_original(tmp_path,
     assert report["sha256"] == hashlib.sha256(HTML.encode("utf-8")).hexdigest()
     assert Path(report["file_path"]).read_text(encoding="utf-8") == HTML
     assert reopen().open_report(report["report_id"], token=TOKEN) == {"report": report, "html": HTML}
+    assert reopen().open_report(report["horizon_id"], token=TOKEN) == {"report": report, "html": HTML}
+    assert reopen().view_source(covered, token=TOKEN)["horizon_id"] != report["horizon_id"]
     assert reopen().decide("publish-report", "confirm", token=TOKEN, origin=ORIGIN) == decision
 
 
@@ -631,3 +633,11 @@ def test_parallel_articles_require_unambiguous_explorer_choice(tmp_path, reply, 
     forged = {"type":"reference-choice","value":{"version_id":"second","selected_id":ids[0]}}
     with pytest.raises(CommandError):
         bind("B", "unselected", turn["input_version"], [forged])
+
+def test_archive_material_identity_survives_reopen(tmp_path):
+    service = librarian(tmp_path)
+    legacy = document(service)
+    material = service.view_source(legacy, token=TOKEN)
+    identity = material["horizon_id"]
+    assert identity.startswith("m-")
+    assert librarian(tmp_path).view_source(identity, token=TOKEN) == material

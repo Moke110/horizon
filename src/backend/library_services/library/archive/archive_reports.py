@@ -174,7 +174,7 @@ class ArchiveReports:
 
     def entry(self, report_id, digest, fields, covered, path):
         return {
-            "report_id": report_id, "status": "completed",
+            "report_id": report_id, "horizon_id": "m-" + report_id, "status": "completed",
             "title": self._text(fields.get("title"), 500, "标题"),
             "summary": self._text(fields.get("summary"), 2000, "简介"),
             "sha256": digest, "file_path": str(path) if path is not None else None,
@@ -266,6 +266,8 @@ class ArchiveReports:
 
     @staticmethod
     def read_in_transaction(db, report_id):
+        if isinstance(report_id, str) and report_id.startswith("m-r-"):
+            report_id = report_id[2:]
         if not isinstance(report_id, str) or not REPORT_ID.fullmatch(report_id):
             raise CommandError("invalid_report", "需要有效的报道 ID")
         row = archive_execute(db, "SELECT record FROM {archive}.library_archive_reports WHERE report_id=?",
@@ -277,6 +279,7 @@ class ArchiveReports:
 
     @staticmethod
     def project_assessment(db, report):
+        report["horizon_id"] = "m-" + report["report_id"]
         row = archive_execute(db, """SELECT decision, basis, reason, evidence FROM {archive}.library_report_assessments
             WHERE report_id=? ORDER BY rowid DESC LIMIT 1""", (report["report_id"],)).fetchone()
         if row is None:
@@ -294,7 +297,7 @@ class ArchiveReports:
         if report["file_path"] is None:
             return {"report": report, "html": None}
         try:
-            html = self.files.read_file(self.path(report_id), report["sha256"]).decode("utf-8")
+            html = self.files.read_file(self.path(report["report_id"]), report["sha256"]).decode("utf-8")
         except (CommandError, UnicodeError):
             html = None
         return {"report": report, "html": html}
