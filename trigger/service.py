@@ -23,7 +23,7 @@ from publisher import feishu
 from question_queue.store import LEASE_MINUTES, QueueStore
 from trigger.keywords import parse, resolve_checkpoint
 
-PROMPT = """使用 horizon-run skill（{repo}/skills/horizon-run/SKILL.md）执行一次检索推送，只处理一篇论文。
+PROMPT = """使用 horizon-run skill（{repo}/src/agent/skills/horizon-run/SKILL.md）执行一次检索推送，只处理一篇论文。
 
 硬约束：
 - 工作目录 {repo}；运行时区 HORIZON_RUNTIME={home}（模块命令沿用该环境变量，不要再传位置参数）；
@@ -52,7 +52,7 @@ PROMPT = """使用 horizon-run skill（{repo}/skills/horizon-run/SKILL.md）执�
 
 CHECKPOINT_LINE = "- 本次只处理知识卡片：{checkpoint}"
 
-REVIEW_PROMPT = """使用 horizon-run skill（{repo}/skills/horizon-run/SKILL.md），按其 references/workflow.md 处理一条命题综述更新题：{item_id}。
+REVIEW_PROMPT = """使用 horizon-run skill（{repo}/src/agent/skills/horizon-run/SKILL.md），按其 references/workflow.md 处理一条命题综述更新题：{item_id}。
 
 硬约束：
 - 工作目录 {repo}；运行时区 HORIZON_RUNTIME={home}（模块命令沿用该环境变量，不要再传位置参数）；

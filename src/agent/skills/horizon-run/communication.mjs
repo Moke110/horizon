@@ -4,7 +4,7 @@ export const { characters, types } = JSON.parse(readFileSync(new URL("./communic
 
 export const roles = Object.fromEntries(characters.map(name => [
   "char-" + name,
-  JSON.parse(readFileSync(new URL("../../harness/characters/" + name + "/role.json", import.meta.url), "utf8"))
+  JSON.parse(readFileSync(new URL("../../characters/" + name + "/role.json", import.meta.url), "utf8"))
 ]));
 
 function matches(value, schema) {

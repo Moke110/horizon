@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { delivery } from "../../skills/horizon-run/communication.mjs";
+import { delivery } from "../../src/agent/skills/horizon-run/communication.mjs";
 
 test("a recipient can pass an ordered original value into a typed tool", () => {
   const inbox = delivery("char-writer", [
@@ -12,7 +12,7 @@ test("a recipient can pass an ordered original value into a typed tool", () => {
   assert.throws(() => delivery("char-writer", [{type:"material-list", value:{ids:[7]}}]));
 });
 test("an article assignment can request either Writer outcome, never both", async () => {
-  const { validateAssignment } = await import("../../skills/horizon-run/communication.mjs");
+  const { validateAssignment } = await import("../../src/agent/skills/horizon-run/communication.mjs");
   const article = [{type:"article-selection",value:{topic:"One",materials:[]}}];
   for (const required of [[], ["article-draft"], ["evidence-gap"]]) {
     assert.doesNotThrow(() => validateAssignment("char-writer", article, required));
@@ -20,7 +20,7 @@ test("an article assignment can request either Writer outcome, never both", asyn
   assert.throws(() => validateAssignment("char-writer", article, ["article-draft","evidence-gap"]), /article-draft or evidence-gap/);
 });
 test("a reserved result requires its declared assignment input before dispatch", async () => {
-  const { validateAssignment } = await import("../../skills/horizon-run/communication.mjs");
+  const { validateAssignment } = await import("../../src/agent/skills/horizon-run/communication.mjs");
   assert.throws(() => validateAssignment("char-writer", [], ["article-draft"]), /article-selection/);
   assert.throws(() => validateAssignment("char-editor", [], ["article-review"]), /char-reviewer.*article-draft/);
   assert.doesNotThrow(() => validateAssignment("char-writer", [], []));
@@ -28,7 +28,7 @@ test("a reserved result requires its declared assignment input before dispatch",
 });
 
 test("bound assignments reject extra required outputs before launch", async () => {
-  const { validateAssignment } = await import("../../skills/horizon-run/communication.mjs");
+  const { validateAssignment } = await import("../../src/agent/skills/horizon-run/communication.mjs");
   for (const [role,input,output] of [
     ["char-editor","material-list","article-selection"],
     ["char-reviewer","article-draft","article-review"],
@@ -40,7 +40,7 @@ test("bound assignments reject extra required outputs before launch", async () =
 });
 
 test("Writer can forward its host-issued conflict by index while selection inputs stay role-checked", async () => {
-  const {selectInstance, validateChildDelivery} = await import("../../skills/horizon-run/communication.mjs");
+  const {selectInstance, validateChildDelivery} = await import("../../src/agent/skills/horizon-run/communication.mjs");
   const selection = {type:"article-selection", value:{topic:"Units", materials:[]}};
   const conflict = {type:"reference-conflict", value:{version_id:"v",code_ids:["a","b"],question:"Which?"}};
   validateChildDelivery("char-writer",{instances:[selection],requiredTypes:["article-draft"]},[conflict]);

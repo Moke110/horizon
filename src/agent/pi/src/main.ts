@@ -74,12 +74,14 @@ async function main() {
   const model = models.getModel(config.provider, config.model);
   if (!model) throw new Error("Unknown model; configure a supported provider/model or an OpenAI-compatible base URL");
   const childRole = values["child-role"];
-  const communication = await import(pathToFileURL(join(code, "skills", "horizon-run", "communication.mjs")).href);
+  const skillsRoot = join(code, "src", "agent", "skills");
+  const horizonSkill = join(skillsRoot, "horizon-run");
+  const communication = await import(pathToFileURL(join(horizonSkill, "communication.mjs")).href);
   if (childRole === "char-main") throw Error("Main role cannot be delegated");
   const role = childRole ?? "char-main";
   const profile = Object.hasOwn(communication.roles, role) ? communication.roles[role] : undefined;
   const roleSkill = profile ? (await Promise.all(profile.skills.map((file:string) =>
-    readFile(join(code, "skills", "horizon-run", file), "utf8")))).join("\n") : "";
+    readFile(join(horizonSkill, file), "utf8")))).join("\n") : "";
   const assignment = childRole && profile ? JSON.parse(values.task) : undefined;
   const instances: any[] = [...(assignment?.instances ?? [])];
   const assignedCount = instances.length;
@@ -93,7 +95,7 @@ async function main() {
   if (childRole && !values["session-id"]) throw new Error("Child session identity required");
   const judgement = values.kind === "intent_judgement";
   const reading = values.kind === "kb_read";
-  const skill = judgement ? "" : await readFile(join(code, "skills", "horizon-run", "SKILL.md"), "utf8");
+  const skill = judgement ? "" : await readFile(join(horizonSkill, "SKILL.md"), "utf8");
   const retrievalInstructions = "Delegate searches to char-retriever. Preserve named source choices. Without a named source, use enabled trusted sources. Report missing evidence and failed downloads.";
   const loader = new DefaultResourceLoader({ cwd: code, agentDir, settingsManager: settings,
     noExtensions: true, noSkills: true, noPromptTemplates: true, noThemes: true, noContextFiles: true,
@@ -113,7 +115,7 @@ Use read_file and write_file for task JSON and artifacts. Do not claim delivery 
   const inside = (root: string, path: string) => { const rel = relative(root, path); return rel === "" || (!rel.startsWith("..") && !isAbsolute(rel)); };
   async function filePath(input: string, writing: boolean) {
     const path = resolve(code, input);
-    if (childRole && (writing || !(inside(join(code, "contracts"), path) || inside(join(code, "skills"), path)))) throw new Error("Child role cannot access this path");
+    if (childRole && (writing || !(inside(join(code, "contracts"), path) || inside(skillsRoot, path)))) throw new Error("Child role cannot access this path");
     // Resolve existing ancestors too, so junctions/symlinks cannot escape these roots.
     let ancestor = path;
     while (true) {
@@ -132,7 +134,7 @@ Use read_file and write_file for task JSON and artifacts. Do not claim delivery 
     }
     const archive = process.env.HORIZON_ARCHIVE;
     if (writing ? !inside(join(home, "outbox"), path) :
-      !(inside(home, path) || inside(join(code, "skills"), path) || inside(join(code, "contracts"), path) || (archive && inside(resolve(archive), path)))) throw new Error("Path is outside Horizon's artifact roots");
+      !(inside(home, path) || inside(skillsRoot, path) || inside(join(code, "contracts"), path) || (archive && inside(resolve(archive), path)))) throw new Error("Path is outside Horizon's artifact roots");
     return path;
   }
   const tools: ToolDefinition[] = [

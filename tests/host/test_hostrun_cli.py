@@ -76,8 +76,8 @@ def test_run_rejects_the_retired_listener_check_intent():
 # ---------------------------------------------------------- console install
 def test_console_install_uses_bundled_agent_without_starting_it(tmp_path, capsys):
     home = _home(tmp_path)
-    (home.parent / "harness/base/dist").mkdir(parents=True)
-    (home.parent / "harness/base/dist/main.js").write_text("")
+    (home.parent / "src/agent/pi/dist").mkdir(parents=True)
+    (home.parent / "src/agent/pi/dist/main.js").write_text("")
     (home.parent / "runtime").mkdir()
     (home.parent / "runtime/node.exe").write_text("")
     assert cli.main([*cli_locations(home), "console", "install"]) == 0

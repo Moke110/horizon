@@ -46,7 +46,7 @@ Single-context layout (`GLOSSARY.md` + `docs/adr/` at the repo root). See `docs/
 
 ### Runtime and user documentation
 
-`README.md` (English, primary) and `README.zh-CN.md` (Simplified Chinese) are the user-facing installation and usage guides; keep the two copies in step with each other, and keep development/acceptance status out of both — that belongs in `docs/acceptance/` and GitHub Issues. Horizon’s embedded Agent loads `skills/horizon-run/SKILL.md`; its installation and workflow references are runtime instructions, not development skills. Module contracts live in `contracts/`. Keep root documentation limited to `AGENTS.md`, `GLOSSARY.md`, `README.md` and `README.zh-CN.md`, with `LICENSE` retained at the root.
+`README.md` (English, primary) and `README.zh-CN.md` (Simplified Chinese) are the user-facing installation and usage guides; keep the two copies in step with each other, and keep development/acceptance status out of both — that belongs in `docs/acceptance/` and GitHub Issues. Horizon’s embedded Agent loads `src/agent/skills/horizon-run/SKILL.md`; its installation and workflow references are runtime instructions, not development skills. Module contracts live in `contracts/`. Keep root documentation limited to `AGENTS.md`, `GLOSSARY.md`, `README.md` and `README.zh-CN.md`, with `LICENSE` retained at the root.
 
 Keep `docs/adr/` for Matt-maintained decisions, `docs/agents/` for Matt skill configuration, and `docs/acceptance/README.md` for concise evidence and outstanding acceptance gaps. Put schemas/state machines in `contracts/`, sample/generated documentation beside its fixtures, and historical process logs in Git history rather than duplicate local trackers or reports.
 
@@ -84,7 +84,7 @@ Desktop process changes must follow [desktop process ownership](contracts/deskto
 ## Subdirectories
 
 - [.github](.github/AGENTS.md) — GitHub Actions configuration.
-- [harness](harness/base/AGENTS.md) — Embedded Pi runtime and character declarations.
+- [src/agent](src/agent/AGENTS.md) — Embedded Pi runtime and character declarations.
 - [automation](automation/AGENTS.md) — Persistent schedules and admission of scheduled desktop tasks.
 - [archive](archive/AGENTS.md) — Read and migrate the local research archive.
 - [cache](cache/AGENTS.md) — Temporary artifacts shared by roles.
@@ -103,7 +103,6 @@ Desktop process changes must follow [desktop process ownership](contracts/deskto
 - [question_queue](question_queue/AGENTS.md) — Persistent research question queue and CLI.
 - [retriever](retriever/AGENTS.md) — Discovery adapters and retrieval CLI.
 - [scripts](scripts/AGENTS.md) — Developer builds and source-runtime tooling.
-- [skills](skills/AGENTS.md) — Embedded Agent runtime skills.
 - [tests](tests/AGENTS.md) — Behavioral, compatibility and integration checks.
 - [trigger](trigger/AGENTS.md) — Keyword matching and trigger evaluation.
 - [writer](writer/AGENTS.md) — Research writing, evidence review and rendering.

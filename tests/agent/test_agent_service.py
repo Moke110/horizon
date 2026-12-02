@@ -88,8 +88,8 @@ def test_fresh_desktop_home_can_inspect_embedded_runtime(tmp_path):
     code = tmp_path / 'installation'
     (code / 'runtime').mkdir(parents=True)
     (code / 'runtime/node.exe').touch()
-    (code / 'harness/base/dist').mkdir(parents=True)
-    (code / 'harness/base/dist/main.js').touch()
+    (code / 'src/agent/pi/dist').mkdir(parents=True)
+    (code / 'src/agent/pi/dist/main.js').touch()
     facts = embedded_agent.runtime(tmp_path / 'fresh-data', code=code)
     assert facts['ok']
     assert facts['configured'] is False
