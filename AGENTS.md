@@ -73,7 +73,6 @@ Desktop process changes must follow [desktop process ownership](contracts/deskto
 | File | Responsibility |
 |---|---|
 | [.gitignore](.gitignore) | Paths excluded from version control. |
-| [common.py](common.py) | Shared, domain-free helpers for all prototype modules. |
 | [GLOSSARY.md](GLOSSARY.md) | Horizon（地平线） |
 | [Horizon.cmd](Horizon.cmd) | Windows source-checkout launch command. |
 | [LICENSE](LICENSE) | Project license. |
@@ -83,31 +82,14 @@ Desktop process changes must follow [desktop process ownership](contracts/deskto
 
 ## Subdirectories
 
-- [src/agent](src/agent/AGENTS.md) — Embedded Pi runtime and character declarations.
-- [automation](automation/AGENTS.md) — Persistent schedules and admission of scheduled desktop tasks.
-- [archive](archive/AGENTS.md) — Read and migrate the local research archive.
-- [cache](cache/AGENTS.md) — Temporary artifacts shared by roles.
+- [src](src/AGENTS.md) — Product source for the desktop, embedded Agent and Python backend.
 - [contracts](contracts/AGENTS.md) — Versioned behavior and data contracts for public boundaries.
-- [electron](src/desktop/AGENTS.md) — Electron application and renderer build configuration.
 - [docs](docs/AGENTS.md) — Project decisions, development conventions and acceptance evidence.
-- [editor](editor/AGENTS.md) — Editorial selection and review of research items.
-- [horizon](horizon/AGENTS.md) — Research orchestration CLI and shared domain model.
-- [hostrun](hostrun/AGENTS.md) — Desktop bridge, Agent tasks, trusted source retrieval, local knowledge and Librarian confirmations.
-- [information_sources](information_sources/AGENTS.md) — Trusted source registry, adapters and role operations.
-- [initial_build](initial_build/AGENTS.md) — Initial local knowledge construction and review.
-- [knowledge](knowledge/AGENTS.md) — Knowledge CLI and Feishu Bitable adapter.
-- [library](library/AGENTS.md) — Research PDF library management, reconciliation and search.
-- [pdf_ingest](pdf_ingest/AGENTS.md) — PDF ingestion and page-level evidence anchors.
-- [publisher](publisher/AGENTS.md) — Publication, alerts and interactive delivery cards.
-- [question_queue](question_queue/AGENTS.md) — Persistent research question queue and CLI.
-- [retriever](retriever/AGENTS.md) — Discovery adapters and retrieval CLI.
 - [scripts](scripts/AGENTS.md) — Developer builds and source-runtime tooling.
-- [tests](tests/AGENTS.md) — Behavioral, compatibility and integration checks.
-- [trigger](trigger/AGENTS.md) — Keyword matching and trigger evaluation.
-- [writer](writer/AGENTS.md) — Research writing, evidence review and rendering.
+- [tests](tests/AGENTS.md) — Behavioral, compatibility and integration checks with reproducible examples.
 
 ## Verification
 
-Follow [hostrun](hostrun/AGENTS.md) to role-bound library and retrieval operations, or [electron](src/desktop/AGENTS.md) to the Electron build and window entry.
+Follow [hostrun](src/backend/runtime/hostrun/AGENTS.md) to role-bound library and retrieval operations, or [desktop](src/desktop/AGENTS.md) to the Electron build and window entry.
 
 Generated output trees are outside this directory guide. The tracked historical push and figures in `tests/fixtures/historical-writing/` are examples of writer output. The same exclusion applies to local temporary runs, virtual environments, downloaded dependencies, build output and Git metadata.
