@@ -231,8 +231,39 @@ app.on('browser-window-created', (_, win) => win.webContents.once('did-finish-lo
       if (Array.from(document.querySelectorAll('.home-board-grid button'), b => b.textContent).join() !== homeTitles.join())
         throw Error('Closing preview resampled this home');
       const composer = document.querySelector('.composer');
-      const message = composer.querySelector('textarea');
+      const message = composer.querySelector('[role=textbox]');
+      if (!message) throw Error('Rich composer missing');
       message.focus();
+      const clipboard = new DataTransfer();
+      clipboard.setData('text/plain','看 https://example.org/docs。 **加粗** ');
+      message.dispatchEvent(new ClipboardEvent('paste',{bubbles:true, cancelable:true, clipboardData:clipboard}));
+      await wait(()=>message.querySelector('a')?.getAttribute('href')==='https://example.org/docs' && message.querySelector('strong')?.textContent==='加粗');
+      const mathPaste=new DataTransfer();
+      mathPaste.setData('text/plain',' $x^2$ ');
+      message.dispatchEvent(new ClipboardEvent('paste',{bubbles:true,cancelable:true,clipboardData:mathPaste}));
+      await wait(()=>message.querySelector('math msup'));
+      const strongNode=message.querySelector('strong').firstChild;
+      window.getSelection().setBaseAndExtent(strongNode,1,strongNode,1);
+      await wait(()=>!message.querySelector('strong') && message.innerText.includes('**加粗**'));
+      message.blur();
+      await wait(()=>message.querySelector('strong'));
+      message.focus();
+      document.execCommand('selectAll');
+      document.execCommand('delete');
+      document.execCommand('insertText',false,'https://typed.example');
+      if(message.querySelector('a')) throw Error('Typed URL was linked');
+      document.execCommand('selectAll');
+      document.execCommand('insertText',false,'1. item');
+      const key=(name,shiftKey=false)=>message.dispatchEvent(new KeyboardEvent('keydown',{key:name,bubbles:true,cancelable:true,shiftKey}));
+      key('Enter');
+      await wait(()=>message.textContent.endsWith('2. '));
+      key('Tab');
+      await wait(()=>message.textContent.endsWith('  2. '));
+      key('Tab',true);
+      key('Enter');
+      await wait(()=>!message.textContent.includes('2. '));
+      document.execCommand('selectAll');
+      document.execCommand('delete');
       if (getComputedStyle(message).outlineStyle !== 'none' || getComputedStyle(composer).outlineStyle !== 'solid')
         throw Error('Message input should indicate focus only on the composer');
       const independentAction = composer.querySelector('button:enabled, select:enabled');
@@ -264,7 +295,7 @@ app.on('browser-window-created', (_, win) => win.webContents.once('did-finish-lo
           const background = selector => getComputedStyle(document.querySelector(selector)).backgroundColor;
           if (background('.composer') !== field) throw Error('Composer retained an incorrect control fill');
           if (document.querySelector('.welcome h1')?.textContent !== '检索，阅读，总结，成长') throw Error('Missing new conversation welcome');
-          if (getComputedStyle(document.querySelector('.composer textarea'),'::placeholder').color !== text) throw Error('Incorrect placeholder color');
+          if (getComputedStyle(document.querySelector('.composer [role=textbox]'),'::before').color !== text) throw Error('Incorrect placeholder color');
 
           if (getComputedStyle(document.body).backgroundColor !== expected) throw Error('Window and workspace appearance disagree');
         }
