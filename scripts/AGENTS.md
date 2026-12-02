@@ -13,7 +13,7 @@
 
 ## Subdirectories
 
-- [licenses](licenses/AGENTS.md) — Third-party license texts for packaged tools.
+- [licenses](licenses/AGENTS.md) — Third-party license notices for Node.js and Pi.
 
 ## Verification
 
