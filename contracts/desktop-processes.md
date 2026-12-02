@@ -13,4 +13,4 @@ The user-started GUI owns every background process it creates. No worker may out
 - Cleanup of pre-existing processes must identify the exact Horizon invocation and descendants; never kill all python/node/cmd processes by name. Do not delete locks, logs, or archive data as a substitute for stopping their owners.
 - Local shortcut installation removes download blocking only from the launcher/runtime files used by the shortcut. It must not disable SmartScreen, Defender, UAC, or global attachment policy.
 
-Verification: tests/test_desktop_processes.py runs isolated real Windows job owners and checks cleanup after both normal and forced exit. GUI startup/close and zero remaining Horizon descendants must also be checked on the interactive desktop.
+Verification: tests/desktop/test_desktop_processes.py runs isolated real Windows job owners and checks cleanup after both normal and forced exit. GUI startup/close and zero remaining Horizon descendants must also be checked on the interactive desktop.

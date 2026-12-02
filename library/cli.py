@@ -223,7 +223,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--dry-run", action="store_true")
 
     p = sub.add_parser("backfill", help="batch-import the existing PDF corpus")
-    p.add_argument("--manifest", default="fixtures/pdf-manifest.jsonl")
+    p.add_argument("--manifest", default="tests/fixtures/pdf-manifest.jsonl")
     p.add_argument("--limit", type=int)
     p.add_argument("--dry-run", action="store_true")
 

@@ -91,9 +91,7 @@ Desktop process changes must follow [desktop process ownership](contracts/deskto
 - [contracts](contracts/AGENTS.md) — Versioned behavior and data contracts for public boundaries.
 - [electron](electron/AGENTS.md) — Electron application and renderer build configuration.
 - [docs](docs/AGENTS.md) — Project decisions, development conventions and acceptance evidence.
-- [drafts](drafts/AGENTS.md) — Tracked initial knowledge-building examples.
 - [editor](editor/AGENTS.md) — Editorial selection and review of research items.
-- [fixtures](fixtures/AGENTS.md) — Offline research records and reproducible input examples.
 - [horizon](horizon/AGENTS.md) — Research orchestration CLI and shared domain model.
 - [hostrun](hostrun/AGENTS.md) — Desktop bridge, Agent tasks, trusted source retrieval, local knowledge and Librarian confirmations.
 - [information_sources](information_sources/AGENTS.md) — Trusted source registry, adapters and role operations.
@@ -114,4 +112,4 @@ Desktop process changes must follow [desktop process ownership](contracts/deskto
 
 Follow [hostrun](hostrun/AGENTS.md) to role-bound library and retrieval operations, or [electron](electron/AGENTS.md) to the Electron build and window entry.
 
-Generated output trees are outside this directory guide. The tracked historical push and figures in `outbox/` are examples of writer output. The same exclusion applies to local temporary runs, virtual environments, downloaded dependencies, build output and Git metadata.
+Generated output trees are outside this directory guide. The tracked historical push and figures in `tests/fixtures/historical-writing/` are examples of writer output. The same exclusion applies to local temporary runs, virtual environments, downloaded dependencies, build output and Git metadata.

@@ -1,75 +1,14 @@
 # Behavioral, compatibility and integration checks
 
-| File | Responsibility |
-|---|---|
-| [conftest.py](conftest.py) | Defines `cli_locations`, `kl_home`, `fixtures_dir`, `offline_home`. |
-| [native_registration.py](native_registration.py) | Fault injection at the real Windows registration publication boundary. |
-| [test_agent_delivery.py](test_agent_delivery.py) | Behavioral checks for agent delivery. |
-| [test_agent_retry.py](test_agent_retry.py) | Behavioral checks for agent retry. |
-| [test_agent_scheduling.py](test_agent_scheduling.py) | Behavioral checks for agent scheduling. |
-| [test_agent_service.py](test_agent_service.py) | Behavioral checks for agent service. |
-| [test_agent_tasks.py](test_agent_tasks.py) | Behavioral checks for agent tasks. |
-| [test_archive.py](test_archive.py) | Behavioral checks for archive. |
-| [test_archive_reports.py](test_archive_reports.py) | Behavioral checks for Writer and Reviewer drafts, Librarian confirmation and immutable Archive reports. |
-| [test_bitable.py](test_bitable.py) | Behavioral checks for bitable. |
-| [test_desktop.py](test_desktop.py) | Behavioral checks for desktop. |
-| [test_desktop_processes.py](test_desktop_processes.py) | Behavioral checks for desktop processes. |
-| [test_desktop_runtime.py](test_desktop_runtime.py) | Behavioral checks for desktop runtime. |
-| [test_diagnostics.py](test_diagnostics.py) | Behavioral checks for diagnostics. |
-| [test_editor_reports.py](test_editor_reports.py) | Editor report persistence and original source reading. |
-| [test_embedded_agent.py](test_embedded_agent.py) | Behavioral checks for embedded agent. |
-| [test_frontier.py](test_frontier.py) | Behavioral checks for frontier. |
-| [test_horizon.py](test_horizon.py) | Behavioral checks for horizon. |
-| [test_hostrun_agent_run.py](test_hostrun_agent_run.py) | Behavioral checks for hostrun agent run. |
-| [test_hostrun_base.py](test_hostrun_base.py) | Behavioral checks for hostrun base. |
-| [test_hostrun_cli.py](test_hostrun_cli.py) | Behavioral checks for hostrun cli. |
-| [test_hostrun_console.py](test_hostrun_console.py) | Behavioral checks for hostrun console. |
-| [test_hostrun_console_events.py](test_hostrun_console_events.py) | Behavioral checks for hostrun console events. |
-| [test_hostrun_console_init.py](test_hostrun_console_init.py) | Behavioral checks for hostrun console init. |
-| [test_hostrun_console_init_completion.py](test_hostrun_console_init_completion.py) | Behavioral checks for hostrun console init completion. |
-| [test_hostrun_console_init_lark.py](test_hostrun_console_init_lark.py) | Behavioral checks for hostrun console init lark. |
-| [test_hostrun_console_init_transport.py](test_hostrun_console_init_transport.py) | Behavioral checks for hostrun console init transport. |
-| [test_hostrun_console_service.py](test_hostrun_console_service.py) | Behavioral checks for hostrun console service. |
-| [test_hostrun_facilities.py](test_hostrun_facilities.py) | Behavioral checks for hostrun facilities. |
-| [test_hostrun_feedback.py](test_hostrun_feedback.py) | Behavioral checks for hostrun feedback. |
-| [test_hostrun_initialize.py](test_hostrun_initialize.py) | Behavioral checks for hostrun initialize. |
-| [test_hostrun_install.py](test_hostrun_install.py) | Behavioral checks for hostrun install. |
-| [test_hostrun_intent_judgement.py](test_hostrun_intent_judgement.py) | Behavioral checks for hostrun intent judgement. |
-| [test_hostrun_intents.py](test_hostrun_intents.py) | Behavioral checks for hostrun intents. |
-| [test_hostrun_kb.py](test_hostrun_kb.py) | Behavioral checks for hostrun kb. |
-| [test_hostrun_lark.py](test_hostrun_lark.py) | Behavioral checks for hostrun lark. |
-| [test_hostrun_layout.py](test_hostrun_layout.py) | Behavioral checks for hostrun layout. |
-| [test_hostrun_migrate.py](test_hostrun_migrate.py) | Behavioral checks for hostrun migrate. |
-| [test_hostrun_operations.py](test_hostrun_operations.py) | Behavioral checks for hostrun operations. |
-| [test_hostrun_runtime.py](test_hostrun_runtime.py) | Behavioral checks for hostrun runtime. |
-| [test_hostrun_update_kb.py](test_hostrun_update_kb.py) | Behavioral checks for hostrun update kb. |
-| [test_hostrun_update_kb_review.py](test_hostrun_update_kb_review.py) | Behavioral checks for hostrun update kb review. |
-| [test_hostrun_workspace.py](test_hostrun_workspace.py) | Behavioral checks for hostrun workspace. |
-| [test_initial_build.py](test_initial_build.py) | Behavioral checks for initial build. |
-| [test_knowledge_cards.py](test_knowledge_cards.py) | Behavioral checks for knowledge cards. |
-| [test_knowledge_history.py](test_knowledge_history.py) | Behavioral checks for knowledge history. |
-| [test_knowledge_themes.py](test_knowledge_themes.py) | Behavioral checks for knowledge themes. |
-| [test_knowledge_transaction.py](test_knowledge_transaction.py) | Behavioral checks for knowledge transaction. |
-| [test_knowledge_workbench.py](test_knowledge_workbench.py) | Behavioral checks for knowledge workbench. |
-| [test_lark_utf8_decoding.py](test_lark_utf8_decoding.py) | Behavioral checks for lark utf8 decoding. |
-| [test_lark_adapter.py](test_lark_adapter.py) | Pinned Feishu installation, isolation and diagnostic checks. |
-| [test_library.py](test_library.py) | Behavioral checks for library. |
-| [test_model_catalog.py](test_model_catalog.py) | Behavioral checks for model catalog. |
-| [test_pdf_ingest.py](test_pdf_ingest.py) | Behavioral checks for pdf ingest. |
-| [test_pdf_pypdf.py](test_pdf_pypdf.py) | Behavioral checks for pdf pypdf. |
-| [test_pdf_writer.py](test_pdf_writer.py) | Behavioral checks for pdf writer. |
-| [test_pipeline.py](test_pipeline.py) | Behavioral checks for pipeline. |
-| [test_publisher.py](test_publisher.py) | Behavioral checks for publisher. |
-| [test_publisher_feishu.py](test_publisher_feishu.py) | Behavioral checks for publisher feishu. |
-| [test_queue.py](test_queue.py) | Behavioral checks for queue. |
-| [test_retriever.py](test_retriever.py) | Behavioral checks for retriever. |
-| [test_review.py](test_review.py) | Behavioral checks for review. |
-| [test_theme_inventory.py](test_theme_inventory.py) | Behavioral checks for theme inventory. |
-| [test_trigger.py](test_trigger.py) | Behavioral checks for trigger. |
-| [test_under_review.py](test_under_review.py) | Behavioral checks for under review. |
-| [test_update_cards.py](test_update_cards.py) | Behavioral checks for update cards. |
-| [test_writer_proposals.py](test_writer_proposals.py) | Behavioral checks for writer proposals. |
+- [agent](agent/) — Embedded Agent, task delivery, retries, scheduling, and role communication.
+- [archive](archive/) — Archival and source records, editing, writing, reviewing, and publishing.
+- [desktop](desktop/) — Desktop, Windows installation and process ownership.
+- [host](host/) — Host CLI, workspace, initialization, console, and Lark integration.
+- [integration](integration/) — End-to-end pipeline, queue, and trigger checks.
+- [knowledge](knowledge/) — Pedia, frontiers, knowledge operations, and initial construction.
+- [library](library/) — Library, Librarian, material lifecycle, and PDF handling.
+- [retrieval](retrieval/) — Retriever, providers, and source registry.
+- [support](support/) — Shared test helpers.
+- [fixtures](fixtures/AGENTS.md) — Offline examples, historical writing, and migration data.
 
-## Verification
-
-Use the test file for the affected subsystem. For example, `test_retriever_registry.py` exercises the source registry through its public API.
+Run pytest from the checkout root. Run the role communication checks with `node --test tests/agent/role-communication.test.mjs`.

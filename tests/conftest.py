@@ -29,13 +29,13 @@ def cli_locations(home) -> list[str]:
 @pytest.fixture
 def kl_home(tmp_path):
     home = tmp_path / "code" / ".horizon"
-    shutil.copytree(ROOT / "fixtures" / "home", home)
+    shutil.copytree(ROOT / "tests" / "fixtures" / "home", home)
     return home
 
 
 @pytest.fixture
 def fixtures_dir():
-    return ROOT / "fixtures" / "papers"
+    return ROOT / "tests" / "fixtures" / "papers"
 
 
 @pytest.fixture

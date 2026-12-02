@@ -51,7 +51,7 @@ def run(args: list[str], env: dict, quiet: bool = False) -> dict:
 def main() -> int:
     code = Path(tempfile.mkdtemp(prefix="kl-demo-")) / "code"
     home = code / ".horizon"
-    shutil.copytree(ROOT / "fixtures" / "home", home, dirs_exist_ok=True)
+    shutil.copytree(ROOT / "tests" / "fixtures" / "home", home, dirs_exist_ok=True)
     env = {
         **os.environ,
         "HORIZON_CODE": str(code),
@@ -79,7 +79,7 @@ def main() -> int:
         [
             PY, "-m", "retriever.cli", "fetch", "--plan", str(home / "plan.json"),
             "--out", str(home / "candidates.jsonl"), "--source", "fixture",
-            "--fixtures", "fixtures/papers",
+            "--fixtures", "tests/fixtures/papers",
         ],
         env,
     )

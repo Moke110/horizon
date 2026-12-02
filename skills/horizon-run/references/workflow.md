@@ -106,7 +106,7 @@ python -m horizon.cli plan --date <YYYY-MM-DD> --days 7 --out plan.json
 
 ```bash
 python -m retriever.cli fetch --plan plan.json --out candidates.jsonl --source live
-# 离线：--source fixture --fixtures fixtures/papers
+# 离线：--source fixture --fixtures tests/fixtures/papers
 ```
 
 逐条 `python -m archive.cli add-paper --file <json>`；`add-paper` 按 `source:source_id` 去重。
@@ -316,4 +316,4 @@ python -m hostrun.cli --code <code> --archive <archive> feedback sync
 - `contracts/agent-tasks.md`：editor / writer 任务包与校验规则。
 - `contracts/question-queue.md`：队列状态机与闸门。
 - `docs/adr/0001-product-direction.md`：已确认的产品方向。
-- `fixtures/`：离线运行时区与论文。
+- `tests/fixtures/`：离线运行时区与论文。
