@@ -242,3 +242,19 @@ def test_selected_local_material_keeps_its_path_and_judgment_on_reconnect(tmp_pa
     assert restored["local_path"] == str(new_path)
     assert restored["judgment"] == "questionable"
     assert service.open_source(restored["horizon_id"], token=token)["available"]
+
+@pytest.mark.parametrize("kind", ["web", "text"])
+def test_material_content_remains_readable_offline(tmp_path, monkeypatch, kind):
+    token = "desktop"
+    service = Librarian(KnowledgeCardService(tmp_path, token=token), token=token)
+    body = "  First line\nsecond line  "
+    address = "https://example.org/article" if kind == "web" else body
+    monkeypatch.setattr("library.archive.archive_documents.fetch_original", lambda url: (b"<p>Snapshot</p>", "text/html"))
+    card = service.request_content_material(dict(operation_id="intake", title="Source", summary="Summary",
+        source_kind=kind, content=address, judgment="questionable"), token=token)
+    record, = service.decide("intake", "confirm", token=token, origin="gui")["results"]
+    assert record["source_kind"] == kind
+    assert record["content"] == address
+    reopened = Librarian(KnowledgeCardService(tmp_path, token=token), token=token)
+    _, original = reopened.source_original(record["horizon_id"], token=token)
+    assert original == (b"<p>Snapshot</p>" if kind == "web" else body.encode())
