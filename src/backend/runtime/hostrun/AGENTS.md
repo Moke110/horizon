@@ -3,7 +3,6 @@
 | File | Responsibility |
 |---|---|
 | [__init__.py](__init__.py) | Host-owned execution layer for horizon. |
-| [agent_capacity.py](agent/agent_capacity.py) | Process-local execution slots shared by all contained desktop workers. |
 | [agent_delivery.py](agent/agent_delivery.py) | Agent-owned durable delivery ledger; channels never own task state. |
 | [agent_run.py](agent/agent_run.py) | Run the bundled Horizon Pi agent with bounded execution, events and leases. |
 | [agent_service.py](agent/agent_service.py) | Agent-owned persistent commands and queries for authenticated desktop clients. |

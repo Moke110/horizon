@@ -11,6 +11,8 @@ versions for Voyager/Editor. No live source, model or GUI is contacted.
 
 import threading
 
+from tests.support.legacy_terms import seed_archived_term
+
 import pytest
 
 from hostrun.agent_service import CommandError
@@ -266,7 +268,7 @@ def test_stale_expected_version_returns_current_view_and_diff_without_overwrite(
 def test_archive_keeps_card_readable_but_excludes_it_from_known(tmp_path):
     service = KnowledgeCardService(tmp_path, token="s")
     created = service.create(card_command(), token="s")
-    archived = service.archive({
+    archived = seed_archived_term(service, {
         "schema_version": 1, "operation_id": "card-archive-1",
         "card_id": created["card_id"], "expected_version": 1,
     }, token="s")
@@ -286,11 +288,6 @@ def test_archive_keeps_card_readable_but_excludes_it_from_known(tmp_path):
                         "card_id": created["card_id"], "expected_version": 2,
                         "title": "试图改写归档版本"}, token="s")
     assert edit.value.code == "invalid_transition"
-    with pytest.raises(CommandError) as exc:
-        service.archive({"schema_version": 1, "operation_id": "card-archive-again",
-                         "card_id": created["card_id"],
-                         "expected_version": archived["version"]}, token="s")
-    assert exc.value.code == "invalid_transition"
     assert service.view(created["card_id"], token="s") == archived
 
 
@@ -394,7 +391,7 @@ def test_public_query_returns_committed_cards_with_pinnable_versions(tmp_path):
     first = service.create(card_command(operation_id="query-card-1"), token="s")
     second = service.create(card_command(
         operation_id="query-card-2", title="第二张卡片"), token="s")
-    archived = service.archive({
+    archived = seed_archived_term(service, {
         "schema_version": 1, "operation_id": "query-archive",
         "card_id": first["card_id"], "expected_version": first["version"]},
         token="s")
@@ -460,17 +457,15 @@ def test_desktop_bridge_routes_card_commands_and_authenticates(tmp_path):
     assert kind == "card_view" and updated["version"] == 2
     assert updated["questionable"] is True
 
-    kind, archived = bridge(service, {
-        "action": "card_archive", "schema_version": 1,
-        "operation_id": "card-archive-bridge", "card_id": created["card_id"],
-        "expected_version": updated["version"],
-    }, token="s")
-    assert kind == "card_view" and archived["status"] == "archived"
+    with pytest.raises(CommandError, match="Unknown Knowledge Card action"):
+        bridge(service, {"action": "card_archive", "schema_version": 1,
+                         "operation_id": "retired", "card_id": created["card_id"],
+                         "expected_version": updated["version"]}, token="s")
 
     kind, listed = bridge(service, {"action": "card_list"}, token="s")
     assert kind == "card_list"
     assert [(row["card_id"], row["status"]) for row in listed] == [
-        (created["card_id"], "archived")]
+        (created["card_id"], "active")]
 
     with pytest.raises(CommandError):
         bridge(service, {"action": "card_unknown"}, token="s")

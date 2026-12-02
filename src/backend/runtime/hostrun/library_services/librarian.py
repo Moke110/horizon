@@ -398,7 +398,7 @@ class Librarian:
                 or not request_id.strip() or not isinstance(changes, (list, tuple)) \
                 or not 1 <= len(changes) <= 100:
             raise CommandError("invalid_command", "确认请求需要来源、标识和 1 至 100 项变更")
-        actions = {"term": ("create", "update", "archive", "delete"),
+        actions = {"term": ("create", "update", "delete"),
                    "question": ("create", "update", "delete"),
                    "source": ("register", "restore", "update", "delete"),
                    "report": ("create", "import", "assess", "replace"),

@@ -113,7 +113,7 @@ def test_apply_in_transaction_notifies_only_after_commit_and_only_when_changed(t
     assert events == before
 
 
-def test_delete_maps_to_archive_and_archive_is_the_same_receipt(tmp_path):
+def test_term_deletion_and_theme_archive_replay_their_own_receipts(tmp_path):
     cards = KnowledgeCardService(tmp_path, token=TOKEN)
     themes = KnowledgeThemeService(tmp_path, token=TOKEN)
     frontier = FrontierService(tmp_path, token=TOKEN)
@@ -133,7 +133,7 @@ def test_delete_maps_to_archive_and_archive_is_the_same_receipt(tmp_path):
     with database_connection(tmp_path) as db:
         db.execute("BEGIN IMMEDIATE")
         archived_card, card_changed = cards.apply_in_transaction(
-            db, "delete", card_archive, token=TOKEN)
+            db, "delete_entry", card_archive, token=TOKEN)
         archived_theme, theme_changed = themes.apply_in_transaction(
             db, "delete", theme_archive, token=TOKEN)
         deleted_frontier, frontier_changed = frontier.apply_in_transaction(
@@ -141,14 +141,14 @@ def test_delete_maps_to_archive_and_archive_is_the_same_receipt(tmp_path):
         db.commit()
 
     assert card_changed is theme_changed is frontier_changed is True
-    assert archived_card["status"] == "archived"
+    assert archived_card["status"] == "deleted"
     assert archived_theme["status"] == "archived"
     assert deleted_frontier["status"] == "deleted"
 
     with database_connection(tmp_path) as db:
         db.execute("BEGIN IMMEDIATE")
         replayed_card, card_changed = cards.apply_in_transaction(
-            db, "archive", card_archive, token=TOKEN)
+            db, "delete_entry", card_archive, token=TOKEN)
         replayed_theme, theme_changed = themes.apply_in_transaction(
             db, "archive", theme_archive, token=TOKEN)
         db.commit()

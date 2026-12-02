@@ -113,7 +113,7 @@ def librarian_question_command(librarian, command, *, token, origin):
 
 def librarian_card_command(librarian, command, *, token, origin):
     action = command["action"]
-    if action in ("card_create", "card_update", "card_archive", "card_delete"):
+    if action in ("card_create", "card_update", "card_delete"):
         payload = {key: value for key, value in command.items() if key != "action"}
         card = librarian.request(action.removeprefix("card_"), payload,
                                  token=token, origin=origin)
@@ -146,8 +146,7 @@ def card_command(cards, command, *, token):
             card["read_operation_id"] = command["operation_id"]
         return "card_view", card
     methods = {"card_create": cards.create,
-               "card_update": cards.update,
-               "card_archive": cards.archive}
+               "card_update": cards.update}
     if action not in methods:
         raise CommandError("invalid_command", "Unknown Knowledge Card action")
     value = methods[action]({k: v for k, v in command.items() if k != "action"},
@@ -364,7 +363,7 @@ def serve(resolved):
                            'gui_term_confirmations':[card for origin in ('gui', 'gui:hpedia')
                                 for card in librarian.confirmations(token=token,origin=origin)
                                 if card['status']=='pending'],
-                           'deliveries':deliveries.list(chats[current]['task_id'],token=token) if chats else [], 'delivery_enabled':deliveries.channel is not None, 'schedules':service.list_schedules(token=token), 'schedule_limits':agent_scheduling.get_limits(service,token=token), 'configuring': configuring.is_set(), 'model': facts['model'], 'provider': facts['provider'], 'configured': facts['configured'], 'models': facts.get('models', []), 'providers': providers(), 'turns': service.list_turns(chats[current]['task_id'], token=token) if chats else [], 'children': service.list_children(chats[current]['task_id'], token=token) if chats else []})
+                           'deliveries':deliveries.list(chats[current]['task_id'],token=token) if chats else [], 'delivery_enabled':deliveries.channel is not None, 'schedules':service.list_schedules(token=token), 'configuring': configuring.is_set(), 'model': facts['model'], 'provider': facts['provider'], 'configured': facts['configured'], 'models': facts.get('models', []), 'providers': providers(), 'turns': service.list_turns(chats[current]['task_id'], token=token) if chats else [], 'children': service.list_children(chats[current]['task_id'], token=token) if chats else []})
     def start_turn(turn):
         nonlocal current, response
         refresh_chats()
@@ -525,7 +524,7 @@ def serve(resolved):
                                         emit('frontier_tracking', {"frontier_id": frontier_id,
                                              "progress": librarian.list_progress(frontier_id, token=token)})
                             state()
-                    elif action in ('card_create','card_update','card_archive','card_delete',
+                    elif action in ('card_create','card_update','card_delete',
                                     'card_open','card_list','card_query','card_confirm','card_batch'):
                         if exiting.is_set():raise CommandError('exiting','Desktop is exiting')
                         kind,data=librarian_card_command(librarian,cmd,token=token,origin='gui')
@@ -695,7 +694,6 @@ def serve(resolved):
                         schedule_request = cmd['command']
                         service.schedule_command(schedule_request,token=token)
                         emit('schedule_saved', {'operation_id': schedule_request['operation_id']})
-                    elif action == 'schedule_limits': agent_scheduling.set_limits(service,main=cmd['main'],children=cmd['children'],token=token)
                     elif action == 'ready':
                         ui_ready.set()
                     elif action == 'export_diagnostics':
@@ -739,8 +737,6 @@ def serve(resolved):
                         elif action == 'select_model':
                             embedded_agent.select_model(app.home, cmd['model'])
                         elif action == 'send':
-                            if len(scheduler.workers)>=agent_scheduling.get_limits(service,token=token)['main']:
-                                raise CommandError('capacity_busy','执行位已满，请稍后发送')
                             if not isinstance(cmd.get('operation_id'), str) or not cmd['operation_id'].strip() or type(cmd.get('expected_version')) is not int:
                                 raise CommandError('invalid_command', 'operation_id and expected_version are required')
                             text = str(cmd['text']).strip()
@@ -777,9 +773,9 @@ def serve(resolved):
             with dispatch_lock:
                 if not exiting.is_set() and not app.busy and ui_ready.is_set():
                     pending_turns = [t for t in service.recoverable_turns(token=token) if t['task_id'] not in scheduler.task_ids()]
-                    if pending_turns and len(scheduler.workers)<agent_scheduling.get_limits(service,token=token)['main']:
+                    if pending_turns:
                         start_turn(pending_turns[0]); state()
-                if ui_ready.is_set() and scheduler.step(foreground_busy=app.busy):
+                if ui_ready.is_set() and scheduler.step():
                     refresh_chats();state()
             if consume_activation(app.home):
                 emit('activate')

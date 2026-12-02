@@ -39,7 +39,7 @@ A committed Frontier carries `schema_version: 1`, the `operation_id` that produc
 Every mutation requires `schema_version: 1` and a nonempty `operation_id`; after creation it also requires `frontier_id` and integer `expected_version`.
 
 - `frontier_create` accepts a question and optional notes, tracking choice or status. Confirmation commits version 1.
-- The Bulletin Board link projection includes the source definition or answer in `summary` and the linked term IDs in `term_ids`. Frontier list entries expose explicit term references from the full question and notes for the board filter.
+- The Bulletin Board link projection includes the source definition or answer in `summary` and the linked term IDs in `term_ids`. The board displays tracked links in Frontier, Question and Term sections. Each section shows its own empty state.
 - `frontier_open` reads the full committed Frontier. The list projection truncates `description` for display; it is never an edit source.
 - `frontier_list` returns bounded summaries: id, version, question, status, truncated notes and update time.
 - `frontier_update` changes supplied fields, increments `version` exactly once and rejects stale `expected_version` with `version_conflict`. A deleted Frontier rejects edits with `invalid_transition`.
@@ -70,8 +70,8 @@ At least one verified citation from captured public web or academic material yie
 
 ### Commands and queries
 
-- Following confirmation, `card_create` commits version 1, `card_update` changes supplied editable fields and `card_archive` makes a term read-only and increments its version. Mutations require schema version 1 and an operation ID. Update and archive also require the card ID and integer expected version.
-- `card_open` reads the full committed card. It echoes a supplied read operation as `read_operation_id`. `card_list` and desktop state `cards` contain active and archived summaries.
+- Following confirmation, `card_create` commits version 1, `card_update` changes supplied editable fields and `card_delete` removes the selected term after confirmation. Mutations require schema version 1 and an operation ID. Update and deletion also require the card ID and integer expected version.
+- `card_open` reads the full committed card. It echoes a supplied read operation as `read_operation_id`. `card_list` and desktop state `cards` contain active and historical archived summaries. Historical archive records remain read-only. New archive requests are rejected.
 - `card_query` calls the authenticated Librarian term query. It returns active known cards with committed versions by default. Callers may pass a bounded `card_ids` selection or opt in to archived records with `include_archived`.
 
 A card mutation, its receipt, new material bindings and its event commit together. An identical replay returns the original committed result. Reusing its operation ID for a different command fails.
@@ -91,7 +91,7 @@ K3 adds locally maintained Themes (命题): an Explorer's evidence-backed judgem
 ### Theme commands and citations
 
 - `theme_create` commits version 1. `theme_update` changes supplied editable fields. `theme_archive` makes a Theme read-only and increments its version. Mutations require schema version 1 and an operation ID; update and archive also require the Theme ID and integer expected version. `status` is not an edit field.
-- `theme_open` reads the full committed Theme and echoes a supplied read operation as `read_operation_id`. `theme_list` and desktop state `themes` contain active and archived summaries. `theme_query` calls authenticated `KnowledgeThemeService.query` for the active known set by default, with a bounded `theme_ids` selection or explicit `include_archived`.
+- `theme_open` reads the full committed Theme and echoes a supplied read operation as `read_operation_id`. `theme_list` and desktop state `themes` contain active and historical archived summaries. Historical archive records remain read-only. New archive requests are rejected. `theme_query` calls authenticated `KnowledgeThemeService.query` for the active known set by default, with a bounded `theme_ids` selection or explicit `include_archived`.
 - `theme_source` calls `KnowledgeThemeService.open_evidence` for one evidence entry. The desktop sends `theme_id`, `evidence_id`, `expected_version` and a matching `operation_id` for the read. The service checks the displayed Theme version and re-reads the pinned snapshot binding and returns `status` (`available` or `removed`), material and snapshot identity, the pinned title and source, the Explorer's locator and excerpt, and for available snapshots an `anchor` plus the actual `segment`. The anchor identifies the pinned PDF page or saved paragraph. Long segments show a bounded excerpt context. Evidence uses `source` for citations, with `Report` reserved for the explanation.
 - Opening a citation never depends on the material still being live. After permanent removal the view reports `removed` and keeps the historical citation. Theme citation owners appear in material deletion impact as `theme:<theme_id>:<content_hash>`.
 

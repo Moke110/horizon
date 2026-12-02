@@ -1,5 +1,9 @@
 # Desktop acceptance
 
+## 2026-12-02 desktop GUI integration
+
+The Windows Electron smoke run verified encyclopedia filtering, direct card editing, all three bulletin board detail links, writing reference forms, and keyboard dismissal of the shared header menu. Desktop type checking and the renderer build passed. The Python suite passed 1,136 tests with five skips, including schedule admission and legacy term history coverage.
+
 ## Source layout and retired distribution files
 
 The source-checkout workflow and retirement decision are recorded in

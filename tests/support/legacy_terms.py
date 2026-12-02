@@ -1,0 +1,22 @@
+"""Historical persisted term fixtures from before archive writes were retired."""
+import json
+
+from library.pedia.database import pedia_execute
+
+
+def seed_archived_term(service, command, *, token):
+    current = service.view(command["card_id"], token=token)
+    assert current["version"] == command["expected_version"]
+    result = dict(current, status="archived", known=False, version=current["version"] + 1,
+                  operation_id=command["operation_id"], updated_at=int(service.clock()))
+    request = {"action": "archive", "command": command}
+    event = {"schema_version": 1, "type": "knowledge_card.archived", "card_id": current["card_id"],
+             "operation_id": command["operation_id"], "version": result["version"]}
+    with service._connect() as db:
+        pedia_execute(db, "UPDATE {pedia}.knowledge_cards SET result=? WHERE card_id=?",
+                      (json.dumps(result), current["card_id"]))
+        pedia_execute(db, "INSERT INTO {pedia}.knowledge_card_operations VALUES(?,?,?)",
+                      (command["operation_id"], json.dumps(request, sort_keys=True), json.dumps(result)))
+        pedia_execute(db, "INSERT INTO {pedia}.knowledge_card_events(operation_id,event) VALUES(?,?)",
+                      (command["operation_id"], json.dumps(event)))
+    return result

@@ -59,7 +59,7 @@ def test_cutover_preserves_terms_and_sources_and_confirms_the_first_question(tmp
                                     "prompt": f"[[question:{question['question_id']}]]"})
     term_archive = {"schema_version": 1, "operation_id": "retire-term",
                     "card_id": term["card_id"], "expected_version": 1}
-    with pytest.raises(CommandError, match="百科"):
+    with pytest.raises(CommandError, match="无效的术语变更"):
         librarian.request("archive", term_archive, token=TOKEN, origin="gui")
     edit = {"schema_version": 1, "operation_id": "edit", "question_id": question["question_id"],
             "expected_version": 1, "prompt": "改后的题干"}
@@ -72,7 +72,7 @@ def test_cutover_preserves_terms_and_sources_and_confirms_the_first_question(tmp
            {"operation_id": "delete"})
     bridge("question_confirm", operation_id="delete", choice="confirm")
     assert bridge("question_list") == ("question_list", [])
-    assert librarian.request("archive", term_archive, token=TOKEN, origin="gui")["status"] == "pending"
+    assert librarian.request("delete", term_archive, token=TOKEN, origin="gui")["status"] == "pending"
 
 
 def test_agent_hpedia_question_is_confirmed_in_its_own_conversation(tmp_path):

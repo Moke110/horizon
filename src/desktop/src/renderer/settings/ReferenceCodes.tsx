@@ -6,7 +6,7 @@ import {MultilineInput} from '../common/elements/FormElements';
 
 export type ReferenceCode={reference_id:string; text:string; frontier_id:string|null; version:number; scope_disconnected?:boolean};
 
-export function ReferenceCodes({codes,frontiers}:{codes:ReferenceCode[]; frontiers:FrontierSummary[]}) {
+export function ReferenceCodes({codes,frontiers,createRequest=0}:{createRequest?:number;codes:ReferenceCode[]; frontiers:FrontierSummary[]}) {
   const [editing,setEditing]=useState<ReferenceCode|'new'|null>(null);
   const [removing,setRemoving]=useState<ReferenceCode|null>(null);
   const [busy,setBusy]=useState(false);
@@ -29,8 +29,14 @@ export function ReferenceCodes({codes,frontiers}:{codes:ReferenceCode[]; frontie
     else return;
     pending.current=null;setBusy(false);
   }),[]);
-  return <section aria-label="参照要求"><h2>参照要求</h2>
-    <Button disabled={busy} onClick={()=>{close();setScope('');setEditing('new');}}>新增参照要求</Button>
+  const lastCreate=useRef(createRequest);
+  useEffect(()=>{
+    if(createRequest!==lastCreate.current&&!pending.current){
+      close();setScope('');setEditing('new');
+    }
+    lastCreate.current=createRequest;
+  },[createRequest]);
+  return <section className="tracked-section" aria-label="参照要求"><h2>参照要求</h2>
     {editing&&<form key={edit?.reference_id||'new'} aria-label="编辑参照要求" className="library-intake" onSubmit={event=>{
       event.preventDefault();
       if(edit?.scope_disconnected && scope===edit.frontier_id){
