@@ -2,7 +2,7 @@ import {ConversationHome} from './ConversationHome';
 import {RetrieverPanel} from './settings/RetrieverPanel';
 import {MigrationReviewCard,type MigrationReview} from './common/MigrationReviewCard';
 import {ModuleHeading} from './common/ModuleHeading';
-import {HpediaIcon} from './encyclopedia/HpediaIcon';
+import {PanelIcon, type PanelName} from './common/PanelIcon';
 
 import {Button} from './common/elements/Button';
 import {TextInput, MultilineInput} from './common/elements/FormElements';
@@ -198,9 +198,9 @@ const renderFrontiers=(matches:React.ComponentProps<typeof FrontierTracking>['ma
     viewEvent={frontierViewEvent} error={frontierError} detailHost={detail==='frontier'?detailHost:null}
     openDetail={()=>{closeDetail();setDetail('frontier');}} send={send} openSource={openArchiveSource} openReport={openArchiveReport}
     />;
-const navigation:[string,React.ReactNode,string][]=[
-  ['materials','▱','资料库'],['hpedia',<HpediaIcon/>,'百科'],['writing-reference','✎','写作参考'],['bulletin',<span className="bulletin-icon"/>,'白板'],
-  ['retriever','⌕','检索器'],['schedules','◷','自动任务'],
+const navigation:[PanelName,string][]=[
+  ['materials','资料库'],['hpedia','百科'],['writing-reference','写作参考'],
+  ['bulletin','白板'],['retriever','检索器'],['schedules','自动任务'],
 ];
 return <div className={'shell'+(navCollapsed?' navigation-collapsed':'')}>
   <div className="window-bar">
@@ -211,9 +211,9 @@ return <div className={'shell'+(navCollapsed?' navigation-collapsed':'')}>
     <div className="brand"><span className="mark">◈</span><span className="nav-label">horizon</span></div>
     <Button variant="primary" className="new" aria-label="新会话" title="新会话" disabled={state.busy} onClick={()=>{send({action:'new',operation_id:crypto.randomUUID()});navigate('chat');}}>⊕ <span className="nav-label">新会话</span></Button>
     <nav className="nav" aria-label="工作区">
-      {navigation.map(([id,icon,label])=><Button key={id} title={label} aria-label={label}
+      {navigation.map(([id,label])=><Button key={id} title={label} aria-label={label}
         aria-current={tab===id||undefined} onClick={()=>navigate(id)}>
-        <span aria-hidden="true">{icon}</span><span className="nav-label">{label}</span>
+        <span aria-hidden="true"><PanelIcon name={id}/></span><span className="nav-label">{label}</span>
       </Button>)}
     </nav>
     <div className="section">会话
@@ -227,7 +227,7 @@ return <div className={'shell'+(navCollapsed?' navigation-collapsed':'')}>
       aria-current={conversationOpen && i===state.current || undefined} title={c.title}
       className={conversationOpen && i===state.current?'selected':''}
       onClick={()=>{send({action:'select',task_id:c.task_id});navigate('chat');}}>
-      <span className="session-icon" aria-hidden="true">◌</span><span className="nav-label">{c.title}</span>
+      <span className="session-icon" aria-hidden="true"><PanelIcon name="chat"/></span><span className="nav-label">{c.title}</span>
     </Button>)}</div>
     <Button className="settings" aria-label="选项" title="选项" aria-haspopup="menu" popoverTarget="horizon-options">
       <span>⚙ <span className="nav-label">选项</span></span>
@@ -256,7 +256,7 @@ return <div className={'shell'+(navCollapsed?' navigation-collapsed':'')}>
   else document.querySelector<HTMLButtonElement>('button.settings')?.focus();
 }}><label>外观模式 <select aria-label="外观模式" value={appearance} onChange={e=>send({action:'appearance_set',mode:e.target.value})}>
   <option value="system">跟随系统</option><option value="light">浅色</option><option value="dark">深色</option>
-</select></label></div></aside><div className="workzone" data-workspace={tab} ref={workzone}><main>{conversationOpen && <><ModuleHeading icon="◌" title={chat?.title||'新会话'}/><div className="tabs"><Button className={tab==='chat'?'active':''} onClick={()=>navigate('chat')}><span>对话</span></Button><Button className={tab==='trace'?'active':''} onClick={()=>navigate('trace')}><span>轨迹</span></Button></div></>}{notice&&<div className="notice" role="alert">{notice}<Button onClick={()=>setNotice('')}>×</Button></div>}
+</select></label></div></aside><div className="workzone" data-workspace={tab} ref={workzone}><main>{conversationOpen && <><ModuleHeading icon="chat" title={chat?.title||'新会话'}/><div className="tabs"><Button className={tab==='chat'?'active':''} onClick={()=>navigate('chat')}><span>对话</span></Button><Button className={tab==='trace'?'active':''} onClick={()=>navigate('trace')}><span>轨迹</span></Button></div></>}{notice&&<div className="notice" role="alert">{notice}<Button onClick={()=>setNotice('')}>×</Button></div>}
 {state.migration_reviews?.map(review=><MigrationReviewCard key={review.id} review={review} decide={target=>send({action:'hpedia_migration_decide',review_id:review.id,target})}/>)}
 {state.gui_term_confirmations?.map(card=><TermConfirmationCard key={card.operation_id} card={card} terms={state.cards||[]} sources={state.archive_sources||[]}
   decide={choice=>send({action:card.entity==='question'?'question_confirm':card.entity==='source'?'source_confirm':card.entity==='frontier'?'frontier_confirm':card.entity==='progress'?'progress_confirm':card.entity==='test_cleanup'?'test_cleanup_confirm':'card_confirm',operation_id:card.operation_id,choice})}/>)}

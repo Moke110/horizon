@@ -3,7 +3,6 @@ import {SegmentedChoice} from '../common/elements/SegmentedChoice';
 import './encyclopedia.css';
 import {CopyEntryId,matchesEntryId} from './HpediaIdentity';
 import {ResultCard,ResultCards} from '../common/ResultCards';
-import {HpediaIcon} from './HpediaIcon';
 import {useModuleSearch} from '../common/ModuleSearch';
 import {ModuleHeading} from '../common/ModuleHeading';
 import {Button} from '../common/elements/Button';
@@ -262,7 +261,7 @@ export function HpediaPanel({questions,terms,deleted={},detailHost,openDetail,cl
 
   if(boardLink)return detailHost?createPortal(<>{deleted[deletedLookup]?<p role="status">{deletedLookup} · 条目已删除</p>:detail}{error&&<p role="alert">{error}</p>}</>,detailHost):null;
   return <section className="hpedia-panel" aria-label="百科">
-    <ModuleHeading icon={<HpediaIcon/>} title="百科">
+    <ModuleHeading icon="hpedia" title="百科">
       <HeaderMenu label="新增条目">
         <Button value="term" disabled={waiting} onClick={()=>editTerm(null)}>新增术语</Button>
         <Button value="question" disabled={waiting} onClick={()=>start(null)}>新增问题</Button>

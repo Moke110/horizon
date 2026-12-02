@@ -1,3 +1,4 @@
+import {ModuleHeading} from '../common/ModuleHeading';
 import {Button} from '../common/elements/Button';
 import {TextInput} from '../common/elements/FormElements';
 import {Collapsible} from '../common/elements/Collapsible';
@@ -49,7 +50,7 @@ export function FeishuSetup({send, close}: {send:(command:unknown)=>void; close:
   const installed = filesVerified && install?.runtime==='ready';
   const configured = state?.credentials==='configured';
   return <section className="messages" aria-label="飞书适配器">
-    <header><h1>飞书适配器</h1><Button onClick={close}>返回对话</Button></header>
+    <ModuleHeading title="飞书适配器" icon="feishu"><Button onClick={close}>返回对话</Button></ModuleHeading>
     {error && <p role="alert">{error}</p>}
     {busy && <p role="status">处理中…</p>}
     <section>

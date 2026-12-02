@@ -72,7 +72,7 @@ export function RetrieverPanel({send}:{send:typeof window.horizon.send}) {
     return unsubscribe;
   },[send]);
   return <section className="configuration-panel" ref={panel} aria-label="检索器" aria-busy={!!testing}>
-    <ModuleHeading title="检索器" icon="⌕">
+    <ModuleHeading title="检索器" icon="retriever">
     <Button type="button" disabled={!!testing} onClick={()=>{
       setTesting('all');
       send({action:'retriever_refresh'});
