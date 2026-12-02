@@ -1,9 +1,9 @@
 # Embedded Horizon Agent
 
-Horizon owns the Agent lifecycle. The TypeScript implementation in `harness/base/`
-embeds the pinned Pi SDK and loads `skills/horizon-run/SKILL.md` from the Horizon code directory. Python modules retain business rules, validation, storage, rendering and PDF extraction.
+Horizon owns the Agent lifecycle. The TypeScript implementation in `src/agent/pi/`
+embeds the pinned Pi SDK and loads `src/agent/skills/horizon-run/SKILL.md` from the Horizon code directory. Python modules retain business rules, validation, storage, rendering and PDF extraction.
 
-The source checkout runs `harness/base/dist/main.js` using Node. The console passes the runtime
+The source checkout runs `src/agent/pi/dist/main.js` using Node. The console passes the runtime
 directory and task kind, and supplies its own Python interpreter through
 `HORIZON_PYTHON`. Model keys never appear in argv. Pi resources are isolated
 from global Pi settings and development AGENTS.md.
@@ -20,7 +20,7 @@ Tool policies:
 | `intent_judgement` | none; JSON classification only |
 | `kb_read` | `read_file`; extracted source text only, no mutations |
 | Legacy business runs without a persisted desktop turn ID | `read_file`, `write_file`, `horizon_cli`, `delegate` |
-| Persisted desktop Explorer turn or scheduled turn | `char-main` starts the task. Each role receives the tools declared in its `harness/characters/<name>/role.json`. Only the main agent delegates, and only Librarian requests Library writes. |
+| Persisted desktop Explorer turn or scheduled turn | `char-main` starts the task. Each role receives the tools declared in its `src/agent/characters/<name>/role.json`. Only the main agent delegates, and only Librarian requests Library writes. |
 
 `horizon_cli` spawns an allowlisted business module with argv, without a shell.
 The Python validators and user-review gates remain authoritative. File tools

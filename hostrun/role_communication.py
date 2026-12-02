@@ -1,14 +1,16 @@
 """Validate role assignments and returns against the embedded communication contract."""
 import json
 from functools import lru_cache
-from pathlib import Path
+
+from hostrun.layout import repo_root
 
 
 @lru_cache
 def contract():
-    path = Path(__file__).resolve().parents[1] / 'skills/horizon-run/communication.json'
+    agent = repo_root() / 'src/agent'
+    path = agent / 'skills/horizon-run/communication.json'
     declaration = json.loads(path.read_text(encoding='utf-8'))
-    characters = path.parents[2] / 'harness' / 'characters'
+    characters = agent / 'characters'
     declaration['roles'] = {
         'char-' + name: json.loads((characters / name / 'role.json').read_text(encoding='utf-8'))
         for name in declaration.pop('characters')

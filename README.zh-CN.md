@@ -42,8 +42,8 @@ cd horizon
 uv venv --python 3.13 .venv
 uv pip install --python .venv\Scripts\python.exe -r requirements.txt
 .venv\Scripts\python.exe scripts\register_backend.py
-npm ci --prefix harness/base
-npm --prefix harness/base run build
+npm ci --prefix src/agent/pi
+npm --prefix src/agent/pi run build
 npm ci --prefix electron
 npm --prefix electron run build
 .\Horizon.cmd

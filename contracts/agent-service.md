@@ -89,7 +89,7 @@ The role and type manifest is shared between the desktop owner and the embedded 
 
 An assignment carries a prompt, ordered typed instances, and optional required return types. The receiving role validates the instances against its declared types. A child submits typed results through its delivery tool. Successful completion requires the declared return types. The parent can select an original value by inbox index and path when forming another assignment. The receiving tool checks the selected value against its destination type.
 
-See the [role manifest](../skills/horizon-run/communication.json) and [communication tool guide](../skills/horizon-run/references/communication.md).
+See the [role manifest](../src/agent/skills/horizon-run/communication.json) and [communication tool guide](../src/agent/skills/horizon-run/references/communication.md).
 
 ## Role-bound business tools
 

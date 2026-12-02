@@ -241,9 +241,9 @@ def probe_dependencies(
     repo = Path(repo)
     repair_hint = repair or "install toolchain --root <workspace> --clear"
     require = [
-        "skills/horizon-run/SKILL.md",
-        "skills/horizon-run/references/installation.md",
-        "skills/horizon-run/references/workflow.md",
+        "src/agent/skills/horizon-run/SKILL.md",
+        "src/agent/skills/horizon-run/references/installation.md",
+        "src/agent/skills/horizon-run/references/workflow.md",
         "contracts/README.md",
         "common.py",
     ]
