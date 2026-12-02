@@ -6,6 +6,7 @@ import {PdfReader} from './PdfReader';
 
 export type ArchiveSource={
   tags?:string[];
+  horizon_id?:string;
   source_id:string;
   title:string;
   label:string;
@@ -37,7 +38,7 @@ export const ArchiveDocumentView=React.memo(function ArchiveDocumentView({entry,
     <h3>{document.title}</h3>
     <p>{document.summary}</p>
     <Collapsible title="条目信息"><dl style={{overflowWrap:'anywhere'}}>
-      <dt>文档 ID</dt><dd>{document.source_id}</dd>
+      <dt>Horizon ID</dt><dd>{document.horizon_id??document.source_id}</dd>
       <dt>SHA-256</dt><dd>{document.sha256}</dd>
       {document.file_path&&<><dt>文件地址</dt><dd>{document.file_path}</dd></>}
       {document.citation&&<><dt>学术引用</dt><dd>{document.citation}</dd></>}

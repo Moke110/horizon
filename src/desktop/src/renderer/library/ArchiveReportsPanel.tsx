@@ -12,6 +12,7 @@ export const assessmentBases: Record<string, string> = {
 };
 
 export type ArchiveReport = {
+  horizon_id?:string;
   report_id: string;
   title: string;
   summary: string;
@@ -35,7 +36,7 @@ export function ArchiveReportView({entry, assessment, onCorrect, sources, onOpen
     <p>{report.summary}</p>
     {onCorrect && <Button type="button" onClick={onCorrect}>另起任务更正</Button>}
     <Collapsible title="条目信息"><dl style={{overflowWrap: 'anywhere'}}>
-      <dt>报道 ID</dt><dd>{report.report_id}</dd>
+      <dt>Horizon ID</dt><dd>{report.horizon_id??report.report_id}</dd>
       {report.replaces_report_id && <><dt>取代的报道 ID</dt><dd>{report.replaces_report_id}</dd></>}
       <dt>状态</dt><dd>{assessmentDecisions[assessment?.decision ?? report.status]}</dd>
       {assessment && <>

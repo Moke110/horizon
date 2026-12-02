@@ -51,7 +51,13 @@ class ArchiveSources:
             self._ensure_initialized(db)
             rows = archive_execute(db, """SELECT record FROM {archive}.library_archive_sources
                 WHERE json_extract(record, '$.status')='active' ORDER BY rowid DESC""").fetchall()
-        return [json.loads(row[0]) for row in rows]
+        return [self.with_identity(json.loads(row[0])) for row in rows]
+
+    @staticmethod
+    def with_identity(record):
+        if DOCUMENT_ID.fullmatch(record["source_id"]):
+            record["horizon_id"] = "m-" + record["source_id"]
+        return record
 
     def view(self, source_id):
         with self._connect() as db:
@@ -60,7 +66,7 @@ class ArchiveSources:
 
     def _original(self, source_id, *, token, task_id, include_pdf):
         reference = self.view(source_id)
-        if DOCUMENT_ID.fullmatch(source_id):
+        if DOCUMENT_ID.fullmatch(reference["source_id"]):
             original = None
             if reference["file_path"] is not None:
                 try:
@@ -89,7 +95,7 @@ class ArchiveSources:
 
     def pdf(self, source_id, *, token):
         reference = self.view(source_id)
-        if DOCUMENT_ID.fullmatch(source_id):
+        if DOCUMENT_ID.fullmatch(reference["source_id"]):
             if reference["media_type"] != "application/pdf":
                 raise CommandError("invalid_document", "源文档不是 PDF")
             return self.documents.read(reference)
@@ -99,12 +105,14 @@ class ArchiveSources:
     def read_in_transaction(db, source_id):
         if not isinstance(source_id, str):
             raise CommandError("invalid_command", "需要资料库来源标识")
+        if source_id.startswith("m-d-"):
+            source_id = source_id[2:]
         row = archive_execute(db, "SELECT record FROM {archive}.library_archive_sources WHERE source_id=?",
                          (source_id,)).fetchone()
         if row:
             record = json.loads(row[0])
             if record["status"] == "active":
-                return record
+                return ArchiveSources.with_identity(record)
         raise CommandError("not_found", "未找到资料库来源")
 
     @staticmethod
