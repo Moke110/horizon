@@ -3,6 +3,7 @@ import json
 import hmac
 import os
 import queue
+import re
 import subprocess
 import sys
 import threading
@@ -76,6 +77,31 @@ def frontier_command(librarian, command, *, token):
         card = submit(operation, {key: value for key, value in command.items() if key != "action"},
                       token=token, origin="gui")
     return "frontier_confirmation", card
+
+
+def conversation_card_prompt(librarian, text, *, token):
+    matches = re.findall(r"\]\(#horizon-card/(term|question|frontier)/([a-zA-Z0-9_-]+)\)", text)
+    if not matches:
+        return text
+    fields = {"term": ("title", "content"), "question": ("prompt", "answer"),
+              "frontier": ("question", "description")}
+    entries = []
+    for kind, identity in dict.fromkeys(matches):
+        try:
+            _, record = bulletin_board_command(librarian, {"action": "bulletin_open",
+                                              "kind": kind, "id": identity}, token=token)
+        except CommandError as exc:
+            if exc.code != "not_found":
+                raise
+            record = {"status": "deleted"}
+        title, body = fields[kind]
+        entry = {"kind": kind, "id": identity}
+        if record.get("status") == "deleted":
+            entry["unavailable"] = True
+        else:
+            entry.update(title=record[title], content=record.get(body, ""))
+        entries.append(entry)
+    return text + "\n\n引用的白板卡片：\n" + json.dumps(entries, ensure_ascii=False)
 
 
 def bulletin_board_command(librarian, command, *, token):
@@ -371,7 +397,8 @@ def serve(resolved):
         chat = chats[current]
         response = ''; app.busy = True; app.cancelled.clear()
         app.task_id, app.input_version, app.turn = turn['task_id'], turn['input_version'], turn
-        threading.Thread(target=app.run_agent, args=(turn['text'],turn['session_id'],chat['messages'][:-1]),daemon=True).start()
+        prompt = conversation_card_prompt(librarian, turn['text'], token=token)
+        threading.Thread(target=app.run_agent, args=(prompt,turn['session_id'],chat['messages'][:-1]),daemon=True).start()
 
     def discover_models(command):
         try:
