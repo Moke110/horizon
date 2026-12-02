@@ -28,7 +28,7 @@ Do not force-push, reset away commits, or delete historical branches as routine 
 
 ## Desktop GUI updates
 
-Update the Windows GUI from the integrated source checkout. Run `npm --prefix electron run build` and restart through `Horizon.cmd` using the existing workspace and data paths. GUI updates require no release tag, GitHub Release, or installation package.
+Update the Windows GUI from the integrated source checkout. Run `npm --prefix src/desktop run build` and restart through `Horizon.cmd` using the existing workspace and data paths. GUI updates require no release tag, GitHub Release, or installation package.
 
 ## Agent skills
 
@@ -46,7 +46,7 @@ Single-context layout (`GLOSSARY.md` + `docs/adr/` at the repo root). See `docs/
 
 ### Runtime and user documentation
 
-`README.md` (English, primary) and `README.zh-CN.md` (Simplified Chinese) are the user-facing installation and usage guides; keep the two copies in step with each other, and keep development/acceptance status out of both — that belongs in `docs/acceptance/` and GitHub Issues. Horizon’s embedded Agent loads `skills/horizon-run/SKILL.md`; its installation and workflow references are runtime instructions, not development skills. Module contracts live in `contracts/`. Keep root documentation limited to `AGENTS.md`, `GLOSSARY.md`, `README.md` and `README.zh-CN.md`, with `LICENSE` retained at the root.
+`README.md` (English, primary) and `README.zh-CN.md` (Simplified Chinese) are the user-facing installation and usage guides; keep the two copies in step with each other, and keep development/acceptance status out of both — that belongs in `docs/acceptance/` and GitHub Issues. Horizon’s embedded Agent loads `src/agent/skills/horizon-run/SKILL.md`; its installation and workflow references are runtime instructions, not development skills. Module contracts live in `contracts/`. Keep root documentation limited to `AGENTS.md`, `GLOSSARY.md`, `README.md` and `README.zh-CN.md`, with `LICENSE` retained at the root.
 
 Keep `docs/adr/` for Matt-maintained decisions, `docs/agents/` for Matt skill configuration, and `docs/acceptance/README.md` for concise evidence and outstanding acceptance gaps. Put schemas/state machines in `contracts/`, sample/generated documentation beside its fixtures, and historical process logs in Git history rather than duplicate local trackers or reports.
 
@@ -73,7 +73,6 @@ Desktop process changes must follow [desktop process ownership](contracts/deskto
 | File | Responsibility |
 |---|---|
 | [.gitignore](.gitignore) | Paths excluded from version control. |
-| [common.py](common.py) | Shared, domain-free helpers for all prototype modules. |
 | [GLOSSARY.md](GLOSSARY.md) | Horizon（地平线） |
 | [Horizon.cmd](Horizon.cmd) | Windows source-checkout launch command. |
 | [LICENSE](LICENSE) | Project license. |
@@ -83,35 +82,14 @@ Desktop process changes must follow [desktop process ownership](contracts/deskto
 
 ## Subdirectories
 
-- [.github](.github/AGENTS.md) — GitHub Actions configuration.
-- [harness](harness/base/AGENTS.md) — Embedded Pi runtime and character declarations.
-- [automation](automation/AGENTS.md) — Persistent schedules and admission of scheduled desktop tasks.
-- [archive](archive/AGENTS.md) — Read and migrate the local research archive.
-- [cache](cache/AGENTS.md) — Temporary artifacts shared by roles.
+- [src](src/AGENTS.md) — Product source for the desktop, embedded Agent and Python backend.
 - [contracts](contracts/AGENTS.md) — Versioned behavior and data contracts for public boundaries.
-- [electron](electron/AGENTS.md) — Electron application and renderer build configuration.
 - [docs](docs/AGENTS.md) — Project decisions, development conventions and acceptance evidence.
-- [drafts](drafts/AGENTS.md) — Tracked initial knowledge-building examples.
-- [editor](editor/AGENTS.md) — Editorial selection and review of research items.
-- [fixtures](fixtures/AGENTS.md) — Offline research records and reproducible input examples.
-- [horizon](horizon/AGENTS.md) — Research orchestration CLI and shared domain model.
-- [hostrun](hostrun/AGENTS.md) — Desktop bridge, Agent tasks, trusted source retrieval, local knowledge and Librarian confirmations.
-- [information_sources](information_sources/AGENTS.md) — Trusted source registry, adapters and role operations.
-- [initial_build](initial_build/AGENTS.md) — Initial local knowledge construction and review.
-- [knowledge](knowledge/AGENTS.md) — Knowledge CLI and Feishu Bitable adapter.
-- [library](library/AGENTS.md) — Research PDF library management, reconciliation and search.
-- [pdf_ingest](pdf_ingest/AGENTS.md) — PDF ingestion and page-level evidence anchors.
-- [publisher](publisher/AGENTS.md) — Publication, alerts and interactive delivery cards.
-- [question_queue](question_queue/AGENTS.md) — Persistent research question queue and CLI.
-- [retriever](retriever/AGENTS.md) — Discovery adapters and retrieval CLI.
 - [scripts](scripts/AGENTS.md) — Developer builds and source-runtime tooling.
-- [skills](skills/AGENTS.md) — Embedded Agent runtime skills.
-- [tests](tests/AGENTS.md) — Behavioral, compatibility and integration checks.
-- [trigger](trigger/AGENTS.md) — Keyword matching and trigger evaluation.
-- [writer](writer/AGENTS.md) — Research writing, evidence review and rendering.
+- [tests](tests/AGENTS.md) — Behavioral, compatibility and integration checks with reproducible examples.
 
 ## Verification
 
-Follow [hostrun](hostrun/AGENTS.md) to role-bound library and retrieval operations, or [electron](electron/AGENTS.md) to the Electron build and window entry.
+Follow [hostrun](src/backend/runtime/hostrun/AGENTS.md) to role-bound library and retrieval operations, or [desktop](src/desktop/AGENTS.md) to the Electron build and window entry.
 
-Generated output trees are outside this directory guide. The tracked historical push and figures in `outbox/` are examples of writer output. The same exclusion applies to local temporary runs, virtual environments, downloaded dependencies, build output and Git metadata.
+Generated output trees are outside this directory guide. The tracked historical push and figures in `tests/fixtures/historical-writing/` are examples of writer output. The same exclusion applies to local temporary runs, virtual environments, downloaded dependencies, build output and Git metadata.

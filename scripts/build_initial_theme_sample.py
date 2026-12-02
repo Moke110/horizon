@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Build the draft initial-build sample for the evaluation-credibility theme.
 
-Draft only: writes under drafts/initial-build/, never touches archive/.
+Draft only: writes under tests/fixtures/initial-build/, never touches archive/.
 """
 
 from __future__ import annotations
@@ -10,7 +10,7 @@ import json
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-OUT = ROOT / "drafts" / "initial-build" / "evaluation-credibility"
+OUT = ROOT / "tests" / "fixtures" / "initial-build" / "evaluation-credibility"
 AT = "2026-10-21T11:00:00+08:00"
 SOURCE = {"kind": "initial-build-draft", "id": "theme:evaluation-credibility"}
 

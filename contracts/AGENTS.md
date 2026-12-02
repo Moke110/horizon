@@ -8,7 +8,6 @@
 | [agent-tasks.md](agent-tasks.md) | horizon 原型 · Agent 任务契约 |
 | [desktop-processes.md](desktop-processes.md) | Desktop process ownership |
 | [diagnostics.md](diagnostics.md) | Local diagnostic reports |
-| [distribution-manifest.schema.json](distribution-manifest.schema.json) | Stores distribution manifest.schema fields including $schema, title, description, type. |
 | [editor-reports.md](editor-reports.md) | Writer and Reviewer publication and historical Editor reads. |
 | [embedded-agent.md](embedded-agent.md) | Embedded Horizon Agent |
 | [knowledge.md](knowledge.md) | Library and Librarian business boundaries |

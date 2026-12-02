@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Regenerate the update-question card samples under fixtures/update-cards/."""
+"""Regenerate the update-question card samples under tests/fixtures/update-cards/."""
 
 from __future__ import annotations
 
@@ -15,7 +15,7 @@ if str(ROOT) not in sys.path:
 
 from publisher.update_cards import build_update_card  # noqa: E402
 
-SAMPLES = ROOT / "fixtures" / "update-cards"
+SAMPLES = ROOT / "tests" / "fixtures" / "update-cards"
 FONT_RE = re.compile(r"</?font[^>]*>")
 
 

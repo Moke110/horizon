@@ -1,0 +1,50 @@
+"""Single Electron desktop entry point; Python owns the process job."""
+import argparse
+import ctypes
+import os
+import sys
+from pathlib import Path
+from hostrun.managed_desktop import desktop_lock, signal_activation
+from hostrun import console, desktop_processes, layout
+from common import checkout_root
+from hostrun.desktop_bridge import serve
+from hostrun.agent_service import desktop_home
+from hostrun.diagnostics import record_event
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument('--code', required=True)
+    parser.add_argument('--archive', help=argparse.SUPPRESS)
+    args = parser.parse_args()
+    from hostrun.workspace_home import source_home
+    _run(args, source_home(desktop_home()))
+
+
+def _run(args, home):
+    resolved = {'code': str(Path(args.code).resolve()), 'runtime': str(home)}
+    desktop_processes.install()
+    with desktop_lock(home) as acquired:
+        if not acquired:
+            signal_activation(home)
+            return
+        record_event(home,'desktop_started',pid=os.getpid())
+        try:
+            serve(resolved)
+        except Exception as exc:
+            record_event(home,'error',code=type(exc).__name__,pid=os.getpid())
+            raise
+        finally:
+            record_event(home,'desktop_exit',pid=os.getpid())
+
+if __name__ == '__main__':
+    try:
+        main()
+    except Exception as exc:
+        record_event(desktop_home(),'error',code=type(exc).__name__,pid=os.getpid())
+        import traceback
+        path = checkout_root() / '.horizon/desktop-error.log'
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(traceback.format_exc(), encoding='utf-8')
+        if os.name == 'nt':
+            ctypes.windll.user32.MessageBoxW(None, '错误详情：\n' + str(path), 'Horizon 启动失败', 0x10)
+        raise

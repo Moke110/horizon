@@ -1,5 +1,28 @@
 # Desktop acceptance
 
+## Source layout and retired distribution files
+
+The source-checkout workflow and retirement decision are recorded in
+[ADR 0006](../adr/0006-source-layout-and-retirement.md). The package manifest
+schema from [#92](https://github.com/Moke110/horizon/issues/92) and
+[#93](https://github.com/Moke110/horizon/issues/93), along with its inactive
+wrapper generator, had no checkout callers after package build retirement.
+The earlier package and cleanup evidence below records the versions and
+environments tested at the time.
+[\[Ticket 20-6\] 清理已退役发行契约和重复导航](https://github.com/Moke110/horizon/issues/351)
+
+| Entry reviewed | Existing path or reason to retain it |
+| --- | --- |
+| PowerShell shortcut script | An operator can generate a direct, console-free `pythonw.exe -m hostrun.desktop` shortcut. The current source startup guide uses `Horizon.cmd`. The script remains available for explicit shortcut creation. |
+| DeliveryPanel | This panel currently stands alone as a renderer export. It defines the confirmation UI for delivery commands still handled by the bridge and delivery ledger. An earlier recovery test is recorded under [#190](https://github.com/Moke110/horizon/issues/190). |
+| HpediaTransfer | This panel currently stands alone as a renderer export. Its library import and export commands still have bridge handlers, Librarian implementations and regression tests. Historical transfer and database migration paths remain available. |
+
+Clean-checkout Windows launch, real Agent dispatch and the three registered
+libraries remain tracked in
+[\[Ticket 20-7\] 验收五目录布局与 Windows 真实启动链](https://github.com/Moke110/horizon/issues/352).
+
+## Earlier desktop and distribution checks
+
 The source-checkout launcher opens `hostrun.desktop` using pythonw. Native Tk widgets integrate the existing Console reader/output seams and the embedded Pi event stream. No release tag was published; packaged CPython still needs Tkinter before desktop distribution can be supported.
 
 Validation: 49 focused tests passed, including native Tk widget creation, session persistence, streamed event rendering, sidebar toggling, Console initialization and embedded Pi integration. The sandbox full suite had 923 passed, 82 failed, 3 skipped; failures include missing platform architecture in distribution compatibility checks. The unrestricted Windows full suite subsequently passed: 1007 passed, 3 skipped, with two cache-write warnings.
@@ -962,3 +985,21 @@ The final Windows Python suite passed 1,122 tests in 189 seconds with five skips
 A freshly built Windows Electron desktop first opened Archive, Pedia and Writer Reference in three separate project-local SQLite files. Actual settings controls switched all three libraries, initialized an empty destination, reopened existing destinations, and rejected a directory outside the project without creating it. The CLI read each selection immediately and after explicit exit and restart. A pending Librarian confirmation blocked switching and preserved the current selection. The original sibling Archive directory and the shared desktop database kept the same file fingerprints across the final switch and restart sequence. Git ignored the default data paths and continued to track the Library source.
 
 Switching into libraries deliberately seeded with the same Archive document and Pedia Frontier IDs displayed “来源库未连接” while the owning records remained readable. Switching back restored the original references and the saved report snapshot matched throughout. See [Windows acceptance](https://github.com/Moke110/horizon/issues/344). Local evidence is in `tmp/tests/s19-live/f344/run2/spec19-proof.json`.
+
+## Source layout and compatibility — 2026-12-02
+
+[Spec 20](https://github.com/Moke110/horizon/issues/345) and [acceptance ticket](https://github.com/Moke110/horizon/issues/352) were checked on Windows from the clean linked checkout at `d18aa54`. Git tracked exactly `contracts/`, `docs/`, `scripts/`, `src/` and `tests/` at the root. Product code was under `src/agent/`, `src/backend/` and `src/desktop/`. Compared with `1ea40d4`, direct tracked files fell from 97 to 3 in `tests/`, 63 to 8 in the Python host and 47 to 2 in the Electron source directory. The new source indexes link to the relocated ownership guides.
+
+Both installation guides give the same commands. In the clean checkout, uv created the Python 3.13 environment, installed the complete requirements, and registered the source with the project interpreter. Fresh npm installs, Pi build and self-check, Electron typecheck and build, and the five Node role communication tests passed. Windows pytest passed 1,136 tests with five skips and two dependency warnings in 239 seconds. All 1,138 baseline pytest identities (including parameter IDs) were preserved, and three resource-access tests were added. The standalone Electron smoke passed.
+
+From outside the checkout, its registered project interpreter displayed help for all 13 existing Python module entry points. A real Pi process with a local fixture model invoked `horizon.cli` through `horizon_cli` and received exit 0. The Windows suite exercised real Retriever dispatch, tool results and session recovery with the local model fixture.
+
+The prior isolated [three-library fixture](https://github.com/Moke110/horizon/issues/344) was copied into the acceptance checkout. The location CLI reported the original three library identities. The Archive document ID and original SHA-256, the Pedia frontier and progress IDs, and the Writer Reference ID matched. Pedia progress still referenced the Archive original and the Writer Reference still pointed to the owning Pedia identity and frontier. Two separate processes using the project interpreter reopened the original through the Librarian and resolved both links through the Pedia and Writer Reference services. Both returned identical record IDs. The source fixture was read only.
+
+[Ticket 20-3](https://github.com/Moke110/horizon/issues/348#issuecomment-7335247142) recorded a visible `Horizon.cmd` launch from the identical Electron build, navigation to Library, Pedia and Settings, explicit exit code 0, and zero remaining processes from the sampled owner and four descendants. The same isolated desktop then reopened the copied fixture in two visible launches. Both displayed the registered Archive document, the Pedia progress link to the Archive original, the Writer Reference scope linked to the Pedia frontier, and Settings. Both used the existing exit command and left no owner or sampled descendants. On the fresh acceptance checkout, Electron smoke passed using the same system cache. Its `Horizon.cmd` launch still produced a native Electron breakpoint (`0x80000003`) before the Python loopback handshake. Freshly installing Python and both npm dependency trees directly in the previously successful checkout reproduced the breakpoint with and without explicit Python source paths. The two environments used the same system Electron executable, isolated app data and fixtures. With a provisioned Python environment and the fresh npm trees, the desktop reopened the three libraries and exited normally with no sampled processes remaining. With the fresh Python environment and the provisioned npm trees, the breakpoint recurred before the handshake. The same fresh Python environment also failed when staged separately and reached through a junction, while the Python launcher files matched byte-for-byte. These tests isolated the difference to the Python launch environment.
+
+A controlled retry kept the Windows session (1, `WinSta0\Default`), non-elevated launch context, command, working directory, cached Electron executable and isolated data constant. Before Horizon's process setup, the successful Python owner had medium integrity (`0x2000`) and the failing owner had low integrity (`0x1000`). A read-only file-label query found explicit medium integrity on the provisioned `pythonw.exe` and inherited low integrity on the byte-identical launcher created under the test worktree. Windows creates a process at the lower of the caller's and executable file's integrity levels. [Microsoft Mandatory Integrity Control](https://learn.microsoft.com/en-us/windows/win32/secauthz/mandatory-integrity-control)
+
+Final Windows acceptance passed from a fresh checkout in a location with standard medium integrity, at source revision `1a607ac`. Both Python and npm dependencies were installed from the guides. Both true `Horizon.cmd` launches ran with a medium-integrity Python owner (`0x2000`) and the standard Chromium sandbox. Library, Pedia and Settings opened in both runs. The Archive document, Pedia progress link to Archive and Writer Reference link to its Pedia frontier remained visible after restart. The three library identities, record IDs, cross-links and original SHA-256 matched before and after. Each explicit exit returned code 0 and all four observed descendants stopped.
+
+From outside the checkout, the new project interpreter resolved the 13 original business CLI modules with `PYTHONPATH` unset. Real Pi used a loopback model fixture to run `horizon.cli` through `horizon_cli` and received exit 0. The library CLI independently read all three fixture identities. Pi and Electron builds, Electron type checking, Pi self-check and all five Node role tests passed. Final integrated Windows pytest also passed 1,136 tests with five skips, with the default collection matching all 1,141 explicit test identities. Sanitized launch, restart and library comparisons are recorded under `tmp/tests/spec20final/evidence/`.
