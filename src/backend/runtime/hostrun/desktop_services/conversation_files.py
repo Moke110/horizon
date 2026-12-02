@@ -25,8 +25,11 @@ def stage(home, files):
             entry["data"] = file["data"]
         elif entry["mime"] == "application/pdf":
             import fitz
-            with fitz.open(stream=data,filetype="pdf") as doc:
-                entry["text"] = "\n".join(page.get_text() for page in doc)
+            try:
+                with fitz.open(stream=data,filetype="pdf") as doc:
+                    entry["text"] = "\n".join(page.get_text() for page in doc)
+            except (RuntimeError, ValueError) as error:
+                raise CommandError("invalid_attachment", "无法读取 PDF，请移除或重新选择文件") from error
         else:
             entry["text"] = data.decode("utf-8-sig",errors="replace")
         result.append(entry)

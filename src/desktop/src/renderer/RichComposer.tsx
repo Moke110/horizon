@@ -178,7 +178,14 @@ export function RichComposer({value,change,submit,message,insertCard,openCard,pe
   };
   useLayoutEffect(()=>{
     if (value!==current.current) {
-      current.current=value; links.current=[]; redraw(value,document.activeElement===editor.current?value.length:-1);
+      const old=current.current;
+      let start=0,tail=0;
+      while(start<Math.min(old.length,value.length)&&old[start]===value[start])start++;
+      while(tail<Math.min(old.length,value.length)-start&&old[old.length-1-tail]===value[value.length-1-tail])tail++;
+      const delta=value.length-old.length;
+      links.current=links.current.flatMap(link=>link.end<=start?[link]:link.start>=old.length-tail?
+        [{...link,start:link.start+delta,end:link.end+delta}]:[]);
+      current.current=value; redraw(value,document.activeElement===editor.current?value.length:-1);
     }
   },[value]);
   useLayoutEffect(()=>{
