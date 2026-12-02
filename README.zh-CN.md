@@ -44,8 +44,8 @@ uv pip install --python .venv\Scripts\python.exe -r requirements.txt
 .venv\Scripts\python.exe scripts\register_backend.py
 npm ci --prefix src/agent/pi
 npm --prefix src/agent/pi run build
-npm ci --prefix electron
-npm --prefix electron run build
+npm ci --prefix src/desktop
+npm --prefix src/desktop run build
 .\Horizon.cmd
 ```
 
@@ -80,7 +80,7 @@ Writer 开写时会固定本版的参照文档和适用要求，Reviewer 按同�
 
 更新源码前，先选择**退出Horizon**。按上文的步骤更新依赖并重新构建，然后用原有数据目录启动 `Horizon.cmd`。
 
-在 `electron/` 运行 `npm ci`、`npm run typecheck` 和 `npm run build`，然后运行 `Horizon.cmd`，或运行 `python -m hostrun.desktop --code <code> --archive <archive>`。Python 管理带随机令牌认证的本机回环通信和 Windows 进程作业。启动错误记录于 `.horizon/desktop-error.log`，Electron 日志位于 `<数据目录>/desktop-electron.log`。
+在 `src/desktop/` 运行 `npm ci`、`npm run typecheck` 和 `npm run build`，然后运行 `Horizon.cmd`，或运行 `python -m hostrun.desktop --code <code> --archive <archive>`。Python 管理带随机令牌认证的本机回环通信和 Windows 进程作业。启动错误记录于 `.horizon/desktop-error.log`，Electron 日志位于 `<数据目录>/desktop-electron.log`。
 
 桌面对话在任务完成后继续提问或重新打开 Horizon 时保留模型上下文。新建会话使用独立上下文。请在 Horizon 设置中配置模型，凭据保存在后端数据目录。
 

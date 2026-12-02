@@ -9,9 +9,9 @@ from common import file_lock
 
 
 def executable(code, *, local_app_data=None):
-    source = Path(code) / 'electron/node_modules/electron/dist'
+    source = Path(code) / 'src/desktop/node_modules/electron/dist'
     if not (source / 'electron.exe').is_file():
-        raise RuntimeError('Desktop runtime missing: run npm ci and npm run build in electron/')
+        raise RuntimeError('Desktop runtime missing: run npm ci and npm run build in src/desktop/')
     # Chromium initializes its Windows sandbox before application JS executes.
     # Running from some workspace volumes fails even with intact binaries.
     # Copy only immutable runtime files; app code and user data stay in place.
