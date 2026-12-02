@@ -126,7 +126,7 @@ checkpoints:
 
 ### 2.1 PDF 入库（`pdf_ingest`）
 
-`python -m pdf_ingest.cli run --manifest fixtures/pdf-manifest.jsonl [--limit N] [--dry-run]`
+`python -m pdf_ingest.cli run --manifest tests/fixtures/pdf-manifest.jsonl [--limit N] [--dry-run]`
 
 - `source = "pdf"`；`paper_id` 由 PDF 文件主名生成并与初始主题清单一致：
   `2025_Anders_Bench-LinBaseline.pdf` → `pdf_2025_anders_bench_linbaseline`。
@@ -163,7 +163,7 @@ checkpoints:
 
 ### 2.2 初始构建导入（`initial_build`）
 
-`python -m initial_build.cli apply --draft drafts/initial-build/<theme> [--dry-run]`
+`python -m initial_build.cli apply --draft tests/fixtures/initial-build/<theme> [--dry-run]`
 
 - draft 目录含 `cards.jsonl`、`propositions.jsonl`、`sources.jsonl`（与 #12 样张一致）。
 - 写库前先做完整校验：卡片四字段 / `ontology` ≥3 / `annotation` 含 ⛔ 与 ⚠️；

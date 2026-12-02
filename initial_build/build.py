@@ -1,7 +1,7 @@
 """Write an approved initial-build draft into the knowledge archive.
 
 A draft is the reviewed output of the initial-build sample flow
-(``drafts/initial-build/<theme>/``): ``cards.jsonl``, ``propositions.jsonl``
+(``tests/fixtures/initial-build/<theme>/``): ``cards.jsonl``, ``propositions.jsonl``
 and ``sources.jsonl``. Applying it is idempotent: identical cards and
 propositions are skipped, so a rerun never duplicates the first batch.
 

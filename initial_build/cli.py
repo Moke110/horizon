@@ -1,4 +1,4 @@
-"""CLI: ``python -m initial_build.cli apply --draft drafts/initial-build/<theme>``."""
+"""CLI: ``python -m initial_build.cli apply --draft tests/fixtures/initial-build/<theme>``."""
 
 from __future__ import annotations
 

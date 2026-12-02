@@ -1,6 +1,6 @@
 """Ingest the PDF corpus into ``archive/raw`` with page-level anchors.
 
-The manifest (``fixtures/pdf-manifest.jsonl``) is authoritative for identity
+The manifest (``tests/fixtures/pdf-manifest.jsonl``) is authoritative for identity
 and bibliography: PDF ``/Title``, printed DOIs and ``/CreationDate`` are known
 to be unreliable for this corpus.
 
@@ -27,7 +27,7 @@ from archive.store import Archive, ArchiveError
 from common import emit, now, paper_id as make_source_paper_id, slug, write_json
 
 PAGE_SEP = "\n\n"
-DEFAULT_MANIFEST = "fixtures/pdf-manifest.jsonl"
+DEFAULT_MANIFEST = "tests/fixtures/pdf-manifest.jsonl"
 
 
 # ------------------------------------------------------------------ identity
