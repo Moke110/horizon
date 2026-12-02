@@ -9,10 +9,11 @@
 | [install-desktop.ps1](install-desktop.ps1) | install desktop (Developer builds, compatibility probes and release tooling). |
 | [migrate_drop_test_push_refs.py](migrate_drop_test_push_refs.py) | One-time migration: drop references to test-phase pushes (ADR 0003, Q13). |
 | [prepare_browser.py](prepare_browser.py) | Install official pinned Chromium into an explicit package directory, inventory all bytes. |
+| [register_backend.py](register_backend.py) | Register backend source paths in the Horizon virtual environment. |
 
 ## Subdirectories
 
-- [licenses](licenses/AGENTS.md) — Third-party license texts for packaged tools.
+- [licenses](licenses/AGENTS.md) — Third-party license notices for Node.js and Pi.
 
 ## Verification
 

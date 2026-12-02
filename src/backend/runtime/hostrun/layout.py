@@ -24,7 +24,7 @@ import os
 import sys
 from pathlib import Path
 
-from common import RUNTIME_DIRNAME, RUNTIME_ENV, now, read_json, write_json
+from common import checkout_root, RUNTIME_DIRNAME, RUNTIME_ENV, now, read_json, write_json
 from hostrun.base import HostRunError
 
 ARCHIVE_DIRNAME = "horizon-archive"
@@ -84,7 +84,7 @@ AREAS = ("runtime", "archive")
 
 def repo_root() -> Path:
     """The checkout this module lives in; the default code directory."""
-    return Path(__file__).resolve().parents[1]
+    return checkout_root()
 
 
 def default_archive(code: str | Path) -> Path:

@@ -10,6 +10,8 @@ import tempfile
 import time
 from urllib.parse import urldefrag, urlsplit
 
+from common import checkout_root
+
 
 def file_sha256(path):
     with path.open('rb') as stream:
@@ -58,7 +60,7 @@ def render_public(url, html_bytes, cancel=None):
     public_address(url)
     if len(html_bytes)>2*1024*1024:
         raise ValueError('response_too_large')
-    root=Path(__file__).resolve().parents[1] / 'runtime' / 'browser'
+    root=checkout_root() / 'runtime' / 'browser'
     executable=browser_executable(root)
     if cancel is not None and cancel():
         raise ValueError('cancelled')

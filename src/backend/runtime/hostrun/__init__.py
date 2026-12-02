@@ -31,6 +31,14 @@ Modules:
   ``audit``       existing-data reconciliation against the migration baseline
 """
 
+from pathlib import Path as _Path
+
+# Keep existing module names and Python -m entry points across host responsibilities.
+_package_root = _Path(__file__).resolve().parent
+__path__.extend(str(_package_root / name) for name in (
+    "agent", "console_services", "desktop_services", "library_services", "setup", "feishu",
+))
+
 # Propagate the desktop no-console policy to Python command workers.
 import os as _os
 if _os.environ.get('HORIZON_DESKTOP') == '1':

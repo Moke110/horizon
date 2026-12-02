@@ -6,6 +6,7 @@ import sys
 from pathlib import Path
 from hostrun.managed_desktop import desktop_lock, signal_activation
 from hostrun import console, desktop_processes, layout
+from common import checkout_root
 from hostrun.desktop_bridge import serve
 from hostrun.agent_service import desktop_home
 from hostrun.diagnostics import record_event
@@ -41,7 +42,7 @@ if __name__ == '__main__':
     except Exception as exc:
         record_event(desktop_home(),'error',code=type(exc).__name__,pid=os.getpid())
         import traceback
-        path = Path(__file__).resolve().parents[1] / '.horizon/desktop-error.log'
+        path = checkout_root() / '.horizon/desktop-error.log'
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(traceback.format_exc(), encoding='utf-8')
         if os.name == 'nt':

@@ -43,6 +43,11 @@ def _replace_with_retry(tmp: Path, target: Path, *, attempts: int = 20) -> None:
 
 
 
+def checkout_root() -> Path:
+    """Source checkout containing backend, desktop, and project contracts."""
+    return Path(__file__).resolve().parents[2]
+
+
 def runtime_root() -> Path:
     """The runtime area for helpers called without an explicit root.
 
@@ -54,7 +59,7 @@ def runtime_root() -> Path:
     override = os.environ.get(RUNTIME_ENV)
     if override:
         return Path(override).expanduser().resolve()
-    return Path(__file__).resolve().parent / RUNTIME_DIRNAME
+    return checkout_root() / RUNTIME_DIRNAME
 
 
 def recorded_lark_cli() -> str:
