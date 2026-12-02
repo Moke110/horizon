@@ -253,7 +253,7 @@ def serve(resolved):
     from hostrun.workspace_home import source_home
     code = Path(resolved['code'])
     home = source_home(resolved['runtime'])
-    locations = LibraryLocations(code)
+    locations = LibraryLocations(resolved.get("sample_project", code))
     selected_locations = {kind: locations.current(kind) for kind in ("archive", "pedia", "writer-reference")}
     executable = desktop_runtime.executable(code)
     env = dict(os.environ)
@@ -269,7 +269,10 @@ def serve(resolved):
     env['ELECTRON_LOG_FILE'] = str(log_path)
     env['ELECTRON_ENABLE_LOGGING'] = '1'
     with log_path.open('w', encoding='utf-8') as error_log:
-        child = desktop_processes.GuiProcess([str(executable), str(code / 'src/desktop')], stdin=subprocess.DEVNULL,
+        argv = [str(executable), str(code / 'src/desktop')]
+        if "sample_project" in resolved:
+            argv.append("--user-data-dir=" + str(home / "electron-profile"))
+        child = desktop_processes.GuiProcess(argv, stdin=subprocess.DEVNULL,
             stdout=subprocess.DEVNULL, stderr=error_log, env=env)
     try:
         connection, _ = listener.accept()
