@@ -15,9 +15,9 @@ def _seed_checkout(repo: Path) -> Path:
         "src/backend/common.py",
         "requirements.txt",
         "contracts/README.md",
-        "skills/horizon-run/SKILL.md",
-        "skills/horizon-run/references/installation.md",
-        "skills/horizon-run/references/workflow.md",
+        "src/agent/skills/horizon-run/SKILL.md",
+        "src/agent/skills/horizon-run/references/installation.md",
+        "src/agent/skills/horizon-run/references/workflow.md",
     ):
         target = repo / rel
         target.parent.mkdir(parents=True, exist_ok=True)

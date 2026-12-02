@@ -55,10 +55,10 @@ DEFAULT_REPO_URL = "https://github.com/Moke110/horizon.git"
 DEFAULT_PYTHON = "3.13"
 ENV_DIRNAME = ".venv"
 SKILL_NAME = "horizon-run"
-SKILL_ENTRY = Path("skills") / SKILL_NAME / "SKILL.md"
+SKILL_ENTRY = Path("src/agent/skills") / SKILL_NAME / "SKILL.md"
 SKILL_REFERENCES = (
-    Path("skills") / SKILL_NAME / "references" / "installation.md",
-    Path("skills") / SKILL_NAME / "references" / "workflow.md",
+    SKILL_ENTRY.parent / "references" / "installation.md",
+    SKILL_ENTRY.parent / "references" / "workflow.md",
 )
 REPO_FILES = (
     Path("src/backend/common.py"),

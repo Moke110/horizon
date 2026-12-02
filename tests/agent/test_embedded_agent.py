@@ -62,8 +62,8 @@ def test_explicit_model_configuration_recovers_an_unreadable_legacy_file(tmp_pat
     assert embedded_agent.load_model_config(tmp_path)["model"] == "deepseek-chat"
 
 
-@pytest.mark.skipif(not shutil.which("node") or not (ROOT / "harness/base/dist/main.js").exists(), reason="build the Pi agent first")
-@pytest.mark.parametrize("kind", ["intent_judgement", "kb_read", "push", "push_tool", "push_private", "push_database", "push_snapshot", "push_hardlink"])
+@pytest.mark.skipif(not shutil.which("node") or not (ROOT / "src/agent/pi/dist/main.js").exists(), reason="build the Pi agent first")
+@pytest.mark.parametrize("kind", ["intent_judgement", "kb_read", "push", "push_tool", "push_private", "push_database", "push_snapshot", "push_hardlink", "read_skill", "read_contract", "read_source"])
 def test_real_pi_stream_and_tool_policy(tmp_path, kind):
     requests = []
     database = tmp_path / "horizon.sqlite3"
@@ -88,6 +88,15 @@ def test_real_pi_stream_and_tool_policy(tmp_path, kind):
                 if kind == "push_hardlink": target = tmp_path / "alias.json"
                 chunks = [({"role": "assistant", "tool_calls": [{"index": 0, "id": "call_test", "type": "function",
                     "function": {"name": "write_file", "arguments": json.dumps({"path": str(target), "content": '{"ok":true}'})}}]}, None), ({}, "tool_calls")]
+            if kind.startswith("read_") and len(requests) == 1:
+                target = {
+                    "read_skill": "src/agent/skills/horizon-run/SKILL.md",
+                    "read_contract": "contracts/embedded-agent.md",
+                    "read_source": "src/agent/pi/src/main.ts",
+                }[kind]
+                chunks = [({"role": "assistant", "tool_calls": [{"index": 0, "id": "call_read",
+                    "type": "function", "function": {"name": "read_file",
+                    "arguments": json.dumps({"path": target})}}]}, None), ({}, "tool_calls")]
             for delta, finish in chunks:
                 event = {"id": "test", "object": "chat.completion.chunk", "created": 1, "model": "test-model",
                          "choices": [{"index": 0, "delta": delta, "finish_reason": finish}]}
@@ -112,6 +121,9 @@ def test_real_pi_stream_and_tool_policy(tmp_path, kind):
         expected = set() if kind == "intent_judgement" else {"read_file"} if kind == "kb_read" else {"horizon_cli", "read_file", "write_file", "delegate"}
         assert names == expected
         assert "Development responsibilities" not in json.dumps(requests)
+        if kind.startswith("read_"):
+            result = next(e for e in events if e["type"] == "tool_result")
+            assert result["isError"] == (kind == "read_source")
         if kind == "push_tool":
             assert json.loads((tmp_path / "outbox/result.json").read_text()) == {"ok": True}
             assert len(requests) == 2
@@ -128,7 +140,7 @@ def test_real_pi_stream_and_tool_policy(tmp_path, kind):
         server.server_close()
         worker.join()
 
-@pytest.mark.skipif(not shutil.which("node") or not (ROOT / "harness/base/dist/main.js").exists(), reason="build Pi first")
+@pytest.mark.skipif(not shutil.which("node") or not (ROOT / "src/agent/pi/dist/main.js").exists(), reason="build Pi first")
 def test_pi_session_survives_process_restart_and_isolates_tasks(tmp_path):
     import os, sys, uuid
     requests = []
@@ -171,7 +183,7 @@ def test_pi_session_survives_process_restart_and_isolates_tasks(tmp_path):
     finally:
         server.shutdown(); server.server_close(); thread.join()
 
-@pytest.mark.skipif(not shutil.which('node') or not (ROOT / 'harness/base/dist/main.js').exists(), reason='build Pi first')
+@pytest.mark.skipif(not shutil.which('node') or not (ROOT / 'src/agent/pi/dist/main.js').exists(), reason='build Pi first')
 def test_pi_provider_error_does_not_persist_credentials(tmp_path):
     import os, sys, uuid
     key = 'provider-error-private-key'
@@ -204,7 +216,7 @@ def test_pi_provider_error_does_not_persist_credentials(tmp_path):
     finally:
         server.shutdown(); server.server_close(); worker.join()
 
-@pytest.mark.skipif(not shutil.which("node") or not (ROOT / "harness/base/dist/main.js").exists(), reason="build Pi first")
+@pytest.mark.skipif(not shutil.which("node") or not (ROOT / "src/agent/pi/dist/main.js").exists(), reason="build Pi first")
 def test_child_role_exposes_only_bounded_tools(tmp_path):
     import os, sys, uuid
     requests = []
@@ -242,7 +254,7 @@ def test_child_role_exposes_only_bounded_tools(tmp_path):
         server.shutdown();server.server_close();worker.join()
 
 
-@pytest.mark.skipif(not shutil.which('node') or not (ROOT/'harness/base/dist/main.js').exists(), reason='build Pi first')
+@pytest.mark.skipif(not shutil.which('node') or not (ROOT/'src/agent/pi/dist/main.js').exists(), reason='build Pi first')
 @pytest.mark.parametrize('history_pipe', [False, True])
 def test_recovered_turn_replays_stable_distinct_delegations_without_duplicate_context(tmp_path, history_pipe):
     import os,sys,uuid
@@ -304,7 +316,7 @@ def test_recovered_turn_replays_stable_distinct_delegations_without_duplicate_co
     finally:
         server.shutdown();server.server_close();thread.join()
 
-@pytest.mark.skipif(not shutil.which('node') or not (ROOT/'harness/base/dist/main.js').exists(), reason='build Pi first')
+@pytest.mark.skipif(not shutil.which('node') or not (ROOT/'src/agent/pi/dist/main.js').exists(), reason='build Pi first')
 @pytest.mark.parametrize("same_turn_retry", [False, True])
 def test_failed_delegate_resumes_original_call_after_process_restart(tmp_path, same_turn_retry):
     import os, sys, uuid
@@ -411,7 +423,7 @@ def test_real_pi_failed_model_turn_can_continue_after_restart(tmp_path):
     finally:
         server.shutdown();server.server_close();thread.join()
 
-@pytest.mark.skipif(not shutil.which('node') or not (ROOT / 'harness/base/dist/main.js').exists(), reason='build Pi first')
+@pytest.mark.skipif(not shutil.which('node') or not (ROOT / 'src/agent/pi/dist/main.js').exists(), reason='build Pi first')
 def test_role_tool_delivers_original_instances_and_nested_values(tmp_path):
     import os, sys, uuid
     instances = [{'type':'material-list','value':{'ids':['B','A']}},

@@ -27,8 +27,8 @@ def make_home(tmp_path: Path, *, service: str = "paused") -> Path:
     code = tmp_path / "code"
     home = code / ".horizon"
     (home / "install").mkdir(parents=True)
-    (code / "harness/base/dist").mkdir(parents=True)
-    (code / "harness/base/dist/main.js").write_text("")
+    (code / "src/agent/pi/dist").mkdir(parents=True)
+    (code / "src/agent/pi/dist/main.js").write_text("")
     (code / "runtime").mkdir()
     (code / "runtime/node.exe").write_text("")
     from hostrun.embedded_agent import configure

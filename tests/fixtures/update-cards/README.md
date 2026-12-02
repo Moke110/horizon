@@ -9,4 +9,4 @@
 - 卡片和证据题每次处理一个实体，按钮为“同意全部 / 拒绝全部”；综述题为“采纳此版 / 保持上一版”。
 - 综述全文和证据附录在 HTML 中展示，卡片仅列摘要、差异统计与 Base 链接。
 
-卡片回调样张属于兼容能力；现行宿主流程使用持久反馈和显式提交，不因样张存在而启动事件监听。参见[运行时技能](../../skills/horizon-run/SKILL.md)与[问题队列契约](../../contracts/question-queue.md)。历史版式讨论见[旧样张说明](https://github.com/Moke110/horizon/blob/978cbfc/docs/prototypes/update-cards.md)。
+卡片回调样张属于兼容能力；现行宿主流程使用持久反馈和显式提交，不因样张存在而启动事件监听。参见[运行时技能](../../../src/agent/skills/horizon-run/SKILL.md)与[问题队列契约](../../../contracts/question-queue.md)。历史版式讨论见[旧样张说明](https://github.com/Moke110/horizon/blob/978cbfc/docs/prototypes/update-cards.md)。
