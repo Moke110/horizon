@@ -66,10 +66,10 @@ async function main() {
   const models = await ModelRuntime.create({ authPath: join(agentDir, "auth.json"),
     modelsPath: null, refreshOnCreate: false, allowModelNetwork: false });
   if (config.baseUrl) {
-    const catalogModel = models.getModel(config.provider, config.model) ?? models.getModel("openai", config.model);
+    const catalogModel = models.getModel(config.provider, config.model);
     models.registerProvider(config.provider, { baseUrl: config.baseUrl,
       api: "openai-completions", models: [{ id: config.model, name: config.model,
-        reasoning: false, input: catalogModel?.input ?? ["text"], cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+        reasoning: false, input: config.imageInputs?.[config.model]===true ? ["text","image"] : config.imageInputs?.[config.model]===false ? ["text"] : catalogModel?.input ?? ["text"], cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
         contextWindow: 64000, maxTokens: 8192 }] });
   }
   await models.setRuntimeApiKey(config.provider, config.apiKey);

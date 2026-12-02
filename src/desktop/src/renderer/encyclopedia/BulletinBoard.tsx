@@ -6,7 +6,7 @@ import type {CardSummary} from './KnowledgeCardPanel';
 
 export type BoardKind = 'term'|'question'|'frontier';
 export type BulletinLink = {
-  kind:BoardKind; id:string; title:string; summary:string; term_ids:string[];
+  owner?:string; kind:BoardKind; id:string; title:string; summary:string; term_ids:string[];
   validity?:'valid'|'questionable'; tags?:string[];
 };
 

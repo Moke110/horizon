@@ -1,10 +1,19 @@
-const {app, nativeTheme} = require('electron');
+const {app, dialog, nativeTheme} = require('electron');
 const fs = require('node:fs');
 const net = require('node:net');
 const path = require('node:path');
 
 if (process.env.HORIZON_SMOKE_PROFILE) app.setPath('userData', process.env.HORIZON_SMOKE_PROFILE);
 
+const nativeOpenDialog=dialog.showOpenDialog.bind(dialog);
+dialog.showOpenDialog=async(win,options)=>{
+  if(options.properties?.includes('multiSelections')){
+    const source=path.join(app.getPath('userData'),'smoke-note.txt');
+    fs.writeFileSync(source,'Document to remove before sending.');
+    return {canceled:false,filePaths:[source]};
+  }
+  return nativeOpenDialog(win,options);
+};
 let finished = false;
 const timeout = setTimeout(() => finish('Timed out', 1), 30000);
 function finish(result, code) {
@@ -236,6 +245,11 @@ app.on('browser-window-created', (_, win) => win.webContents.once('did-finish-lo
       const composer = document.querySelector('.composer');
       const message = composer.querySelector('[role=textbox]');
       if (!message) throw Error('Rich composer missing');
+      document.querySelector('button[aria-label="添加附件"]').click();
+      await wait(()=>message.querySelector('a[data-file-id]'));
+      message.focus();document.execCommand('selectAll');document.execCommand('delete');
+      await wait(()=>!document.querySelector('.chat-files') && document.querySelector('button[aria-label="发送"]').disabled);
+
       message.focus();
       const addCard=document.querySelector('.home-board-grid button[aria-label="加入会话：Related term"]');
       if(!addCard) throw Error('Missing add-to-conversation control');
@@ -255,9 +269,9 @@ app.on('browser-window-created', (_, win) => win.webContents.once('did-finish-lo
       document.execCommand('selectAll');
       document.execCommand('delete');
       const clipboard = new DataTransfer();
-      clipboard.setData('text/plain','看 https://example.org/docs。 **加粗** ');
+      clipboard.setData('text/plain','看 https://example.org/wiki/Example_(topic)。 **加粗** ');
       message.dispatchEvent(new ClipboardEvent('paste',{bubbles:true, cancelable:true, clipboardData:clipboard}));
-      await wait(()=>message.querySelector('a')?.getAttribute('href')==='https://example.org/docs' && message.querySelector('strong')?.textContent==='加粗');
+      await wait(()=>message.querySelector('a')?.getAttribute('href')==='https://example.org/wiki/Example_(topic)' && message.querySelector('strong')?.textContent==='加粗');
       const mathPaste=new DataTransfer();
       mathPaste.setData('text/plain',' $x^2$ ');
       message.dispatchEvent(new ClipboardEvent('paste',{bubbles:true,cancelable:true,clipboardData:mathPaste}));
@@ -758,7 +772,7 @@ app.on('browser-window-created', (_, win) => win.webContents.once('did-finish-lo
     if (process.env.HORIZON_SMOKE_SCREENSHOT) {
       fs.writeFileSync(process.env.HORIZON_SMOKE_SCREENSHOT, (await win.webContents.capturePage()).toPNG());
     }
-    finish(result + '; Library type and keyword filters, same-title originals, empty results, all board detail links, Frontier tracking without a retrieval action and writing reference header menu actions', 0);
+    finish(result + '; Library keyword search, same-title originals, empty results, all board detail links, Frontier tracking without a retrieval action and writing reference header menu actions', 0);
   } catch (error) {
     finish(error.stack || String(error), 1);
   }

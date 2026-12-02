@@ -126,3 +126,9 @@ A Frontier instruction overrides conflicting global instructions. All compatible
 The Writer stages HTML in TaskCache with indices identifying the source materials actually used. The resulting `article-draft` contains its topic, cache reference and covered material references in the recorded order. Examples and earlier reports used for style do not enter coverage. The alternate `evidence-gap` return sends a question to the main agent. A writer assignment has no delegation tool. Drafting and material readiness are scoped to the individual article.
 
 A successful Reviewer assignment for an article draft records its immutable HTML digest and ordered material identities in the same transaction as the child result. New report registration and corrections require matching review evidence. Archive IDs match by identity and cache materials by the digest of their registered original. Importing an existing report retains the original identity and digest without this prerequisite.
+
+## Conversation file attachments
+
+The authenticated desktop main process binds native file selections to draft IDs. A send resolves only these selections. Removing a draft file revokes its selection. Image capability is checked before the service creates the turn. A rejected send leaves the draft available for editing or model selection.
+
+An accepted turn may contain an `attachments` SHA-256 digest. The service stores the immutable manifest in its workspace under `agent/attachments/<digest>.json`. Pi reads the manifest for the same turn on execution and recovery. It sends the original image bytes and includes the selected document contents. A historical document link resolves its selection ID against manifests belonging to the displayed task. Library registration remains an explicit operation.
