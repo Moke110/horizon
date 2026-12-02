@@ -210,18 +210,18 @@ app.on('browser-window-created', (_, win) => win.webContents.once('did-finish-lo
         const actual = await measureHeader(opener, workspace);
         if (actual !== expectedHeading) throw Error(workspace+' heading '+actual+' differs from 百科 '+expectedHeading);
       }
-      const cards = await wait(() => {
+      const homeCards = await wait(() => {
         const buttons = Array.from(document.querySelectorAll('.home-board-grid button'));
         return buttons.length === 3 && buttons;
       });
-      const titles = cards.map(card => card.textContent);
-      if (new Set(titles).size !== 3) throw Error('Duplicate board preview');
-      cards.find(card => card.textContent === 'Related term').click();
+      const homeTitles = homeCards.map(card => card.textContent);
+      if (new Set(homeTitles).size !== 3) throw Error('Duplicate board preview');
+      homeCards.find(card => card.textContent === 'Related term').click();
       const preview = await wait(() => document.querySelector('.home-preview[open]'));
       if (!preview.textContent.includes('Definition only')) throw Error('Missing card content');
       preview.querySelector('button').click();
       await wait(() => !preview.open);
-      if (Array.from(document.querySelectorAll('.home-board-grid button'), b => b.textContent).join() !== titles.join())
+      if (Array.from(document.querySelectorAll('.home-board-grid button'), b => b.textContent).join() !== homeTitles.join())
         throw Error('Closing preview resampled this home');
       const composer = document.querySelector('.composer');
       const message = composer.querySelector('textarea');
