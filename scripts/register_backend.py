@@ -20,7 +20,11 @@ def main() -> None:
     # Python 3.11 and 3.12 decode .pth files using the locale. ASCII escapes
     # keep checkout paths with non-ASCII characters usable in those versions.
     registered = ascii([str(path) for path in source_paths])
-    content = f"import sys; sys.path.extend({registered})\n".encode("ascii")
+    # Some interpreter startups process the environment's .pth files twice.
+    content = (
+        "import sys; "
+        f"sys.path.extend(path for path in {registered} if path not in sys.path)\n"
+    ).encode("ascii")
     target = site_packages / "horizon_checkout.pth"
     try:
         if target.read_bytes() == content:
