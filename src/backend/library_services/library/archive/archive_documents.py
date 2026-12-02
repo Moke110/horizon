@@ -116,7 +116,7 @@ class ArchiveDocuments:
         return (archive or self.home / "archive") / "originals" / kind
 
     def prepare(self, db, command, *, publish):
-        if set(command) - {"operation_id", "title", "summary", "source_files", "citation", "test_data"}:
+        if set(command) - {"operation_id", "title", "summary", "source_files", "citation", "test_data", "judgment", "local_path"}:
             raise CommandError("invalid_document", "文档登记包含未知字段")
         files = command.get("source_files")
         if not isinstance(files, list) or len(files) != 1:
@@ -126,12 +126,17 @@ class ArchiveDocuments:
         source_id = "d-" + uuid.uuid5(uuid.NAMESPACE_URL, identity).hex
         path = self._path(source_id, media_type)
         record = self._record(command, source_id, digest, media_type, str(path))
+        if "local_path" in command:
+            judgment = command.get("judgment", "trusted")
+            if judgment not in ("trusted", "questionable", "retired"):
+                raise CommandError("invalid_document", "请选择有效的资料状态")
+            record.update(local_path=command["local_path"], judgment=judgment)
         if publish:
             self.publish(path, original, digest)
         return {**record, **new_test_tags(command)}
 
     def restore(self, db, command, record, *, publish):
-        if set(command) - {"operation_id", "source_id", "expected_version", "file_id"}:
+        if set(command) - {"operation_id", "source_id", "expected_version", "file_id", "local_path"}:
             raise CommandError("invalid_document", "文档恢复包含未知字段")
         digest, media_type, original = self._cached_original(db, command.get("file_id"))
         if digest != record["sha256"]:
@@ -140,6 +145,13 @@ class ArchiveDocuments:
         path = self._path(record["source_id"], media_type)
         if publish:
             self.publish(path, original, digest)
+        if command.get("local_path"):
+            candidate = Path(command["local_path"])
+            if not candidate.is_absolute() or str(candidate).startswith(("//", chr(92) * 2)):
+                raise CommandError("invalid_document", "需要本地文件的绝对路径")
+            self.read_file(candidate, digest)
+            return {**record, "local_path": str(candidate), "file_path": str(path),
+                    "media_type": media_type, "version": record["version"] + 1}
         if str(path) == record["file_path"] and media_type == record["media_type"]:
             return record
         return {**record, "media_type": media_type, "file_path": str(path), "version": record["version"] + 1}
@@ -172,7 +184,7 @@ class ArchiveDocuments:
     def read(self, record):
         if record["file_path"] is None:
             raise CommandError("source_unavailable", "原文不可用")
-        path = self._path(record["source_id"], record["media_type"])
+        path = Path(record["local_path"]) if record.get("local_path") else self._path(record["source_id"], record["media_type"])
         return self.read_file(path, record["sha256"])
 
     def read_file(self, path, digest):

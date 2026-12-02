@@ -7,6 +7,9 @@ import {PdfReader} from './PdfReader';
 export type ArchiveSource={
   tags?:string[];
   horizon_id?:string;
+  local_path?:string;
+  file_missing?:boolean;
+  judgment?:"trusted"|"questionable"|"retired";
   source_id:string;
   title:string;
   label:string;
@@ -39,12 +42,14 @@ export const ArchiveDocumentView=React.memo(function ArchiveDocumentView({entry,
     <p>{document.summary}</p>
     <Collapsible title="条目信息"><dl style={{overflowWrap:'anywhere'}}>
       <dt>Horizon ID</dt><dd>{document.horizon_id??document.source_id}</dd>
+      <dt>类型</dt><dd>本地文件</dd>
+      <dt>状态</dt><dd>{available?({trusted:'可信',questionable:'存疑',retired:'弃用'}[document.judgment??'trusted']):'文件丢失'}</dd>
       <dt>SHA-256</dt><dd>{document.sha256}</dd>
-      {document.file_path&&<><dt>文件地址</dt><dd>{document.file_path}</dd></>}
+      <dt>文件地址</dt><dd>{available?(document.local_path??document.file_path):'NA'}</dd>
       {document.citation&&<><dt>学术引用</dt><dd>{document.citation}</dd></>}
     </dl></Collapsible>
     {available?<article className="local-html" aria-label="文档原文">{preview}</article>:<>
-      <p role="status">原文不可用</p>
+      <p role="status">文件丢失 · NA</p>
       <Button type="button" onClick={()=>send({action:'choose_archive_restore',source_id:document.source_id,
         expected_version:document.version})}>选择原文恢复访问</Button>
     </>}

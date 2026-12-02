@@ -156,7 +156,7 @@ class Librarian:
     def request_document_file(self, file_path, metadata, *, token, origin, expected_hash=None, shared_cache=None):
         """Review an original selected by the GUI or supplied by a permitted role."""
         self.library.authorize(token)
-        if not isinstance(metadata, dict) or set(metadata) - {"operation_id", "title", "summary", "citation", "test_data"}:
+        if not isinstance(metadata, dict) or set(metadata) - {"operation_id", "title", "summary", "citation", "test_data", "judgment"}:
             raise CommandError("invalid_document", "需要有效的文档信息")
         handoff = None
         request_id = metadata.get("operation_id")
@@ -177,6 +177,8 @@ class Librarian:
             file_path, expected_hash = shared_cache.original_for_handoff(file_path)
         cached = self.library.archive.documents.cache_local_file(file_path, expected_hash=expected_hash)
         command = {**metadata, "source_files": [cached["file_id"]]}
+        if origin == "gui" and shared_cache is None and "judgment" in metadata:
+            command["local_path"] = str(file_path)
         return self._request_batch(request_id, [("register", command)], token=token, origin=origin,
                                    entity="source", handoff=handoff)
 

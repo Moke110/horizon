@@ -1,6 +1,7 @@
 """Archive source records and references to the existing material store."""
 
 import json
+from pathlib import Path
 from urllib.parse import urlsplit
 
 from hostrun.agent_service import CommandError
@@ -51,7 +52,11 @@ class ArchiveSources:
             self._ensure_initialized(db)
             rows = archive_execute(db, """SELECT record FROM {archive}.library_archive_sources
                 WHERE json_extract(record, '$.status')='active' ORDER BY rowid DESC""").fetchall()
-        return [self.with_identity(json.loads(row[0])) for row in rows]
+        records = [self.with_identity(json.loads(row[0])) for row in rows]
+        for record in records:
+            if record.get("local_path"):
+                record["file_missing"] = not Path(record["local_path"]).is_file()
+        return records
 
     @staticmethod
     def with_identity(record):
