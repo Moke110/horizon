@@ -149,15 +149,17 @@ class ArchiveDocuments:
             raise CommandError("hash_mismatch", "所选文件的 SHA-256 与原文不一致")
         media_type = record["media_type"] or media_type
         path = self._path(record["source_id"], media_type)
-        if publish:
-            self.publish(path, original, digest)
         if command.get("local_path"):
             candidate = Path(command["local_path"])
             if not candidate.is_absolute() or str(candidate).startswith(("//", chr(92) * 2)):
                 raise CommandError("invalid_document", "需要本地文件的绝对路径")
             self.read_file(candidate, digest)
+            if publish:
+                self.publish(path, original, digest)
             return {**record, "local_path": str(candidate), "file_path": str(path),
                     "media_type": media_type, "version": record["version"] + 1}
+        if publish:
+            self.publish(path, original, digest)
         if str(path) == record["file_path"] and media_type == record["media_type"]:
             return record
         return {**record, "media_type": media_type, "file_path": str(path), "version": record["version"] + 1}
