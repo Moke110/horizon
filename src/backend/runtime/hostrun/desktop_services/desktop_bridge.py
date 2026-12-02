@@ -577,6 +577,7 @@ def serve(resolved):
                             librarian.request_document_file(cmd.get('path'), {
                                 'operation_id':cmd.get('operation_id'), 'title':cmd.get('title'),
                                 'summary':cmd.get('summary'), 'citation':cmd.get('citation'),
+                                'judgment':cmd.get('judgment', 'trusted'),
                             }, token=token, origin='gui', expected_hash=cmd.get('sha256'))
                         else:
                             payload = {k:v for k,v in cmd.items() if k!='action'}

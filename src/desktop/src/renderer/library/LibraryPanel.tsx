@@ -22,7 +22,7 @@ export function LibraryPanel({sources,reports,openDocument,openReport,openVersio
     window.horizon.send({action:'report_versions'});
     return unsubscribe;
   },[]);
-  const [selection,setSelection]=useState<{selectionId:string;fileName:string}|null>(null);
+  const [selection,setSelection]=useState<{selectionId:string;fileName:string;filePath:string}|null>(null);
   const [intakeError,setIntakeError]=useState('');
   useEffect(()=>window.horizon.subscribe(event=>{
     if(event.kind==='document_intake_error')setIntakeError(event.data);
@@ -48,11 +48,14 @@ export function LibraryPanel({sources,reports,openDocument,openReport,openVersio
       event.preventDefault();
       const data=new FormData(event.currentTarget);
       window.horizon.send({action:'review_selected_document',selectionId:selection.selectionId,
-        title:data.get('title'),summary:data.get('summary'),citation:data.get('citation')||null});
+        judgment:data.get('judgment'),title:data.get('title'),summary:data.get('summary'),citation:data.get('citation')||null});
       setSelection(null);
     }}>
       <label>标题<TextInput name="title" defaultValue={selection.fileName} required maxLength={500}/></label>
-      <label>简介<MultilineInput name="summary" required maxLength={2000}/></label>
+      <label>摘要<MultilineInput name="summary" defaultValue={selection.fileName} required maxLength={2000}/></label>
+      <p>类型：本地文件</p><p>文件地址：{selection.filePath}</p>
+      <label>状态<select name="judgment" defaultValue="trusted"><option value="trusted">可信</option>
+        <option value="questionable">存疑</option><option value="retired">弃用</option></select></label>
       <label>学术引用（选填）<TextInput name="citation" maxLength={2000}/></label>
       <div><Button type="submit">提交审核</Button><Button type="button" onClick={()=>setSelection(null)}>取消</Button></div>
     </form>}
@@ -63,7 +66,7 @@ export function LibraryPanel({sources,reports,openDocument,openReport,openVersio
       <ResultCards label="资料库结果">
         {documents.map(source=><ResultCard key={'document:'+source.source_id}
           title={<>{source.title} <TestTag tags={source.tags}/></>} summary={source.summary??''}
-          status={source.horizon_id??source.source_id} selected={selectedDocument===source.source_id} onOpen={()=>openDocument(source)}/>)}
+          status={source.file_missing?"文件丢失 · NA":({trusted:"可信",questionable:"存疑",retired:"弃用"}[source.judgment??"trusted"])} selected={selectedDocument===source.source_id} onOpen={()=>openDocument(source)}/>)}
         {articles.map(report=><ResultCard key={'report:'+report.report_id}
           title={report.title} summary={report.summary} status={assessmentDecisions[report.assessment?.decision??report.status]}
           selected={selectedReport===report.report_id} onOpen={()=>openReport(report.report_id)}/>)}
