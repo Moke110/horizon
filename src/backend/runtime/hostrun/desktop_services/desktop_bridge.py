@@ -767,13 +767,38 @@ def serve(resolved):
                             threading.Thread(target=discover_models, args=(dict(cmd),), daemon=True).start()
                         elif action == 'select_model':
                             embedded_agent.select_model(app.home, cmd['model'])
+                        elif action == 'open_chat_file':
+                            identity = cmd.get('id')
+                            for turn in service.list_turns(chats[current]['task_id'],token=token) if chats else []:
+                                digest = turn.get('attachments')
+                                if not digest: continue
+                                manifest = service.home / 'agent' / 'attachments' / (digest+'.json')
+                                files = json.loads(manifest.read_text(encoding='utf8'))
+                                selected = next((item for item in files if item['id']==identity), None)
+                                if selected:
+                                    emit('open_selected_chat_path', selected['path'])
+                                    break
                         elif action == 'send':
                             if not isinstance(cmd.get('operation_id'), str) or not cmd['operation_id'].strip() or type(cmd.get('expected_version')) is not int:
                                 raise CommandError('invalid_command', 'operation_id and expected_version are required')
                             text = str(cmd['text']).strip()
+                            files = cmd.get('files') or []
+                            extras = {}
+                            if files:
+                                from hostrun.desktop_services.conversation_files import stage
+                                if any(item['mime'].startswith('image/') for item in files):
+                                    from hostrun.desktop_worker import _agent_environment
+                                    check = subprocess.run(embedded_agent.argv(app.home,'check',kind='agent',code=code)+['--check-image'],
+                                        cwd=code,env=_agent_environment(),capture_output=True,text=True,timeout=25,
+                                        creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
+                                    if check.returncode or not json.loads(check.stdout).get('images'):
+                                        raise CommandError('unsupported_images','请切换支持图片的模型或移除图片。')
+                                extras['attachments'] = stage(service.home,files)
+                                if not text: text = ' '.join(item['name'] for item in files)
                             if not text: continue
                             if not chats: create()
-                            turn = service.begin_turn({'schema_version':1,'operation_id':cmd['operation_id'],'task_id':chats[current]['task_id'],'expected_version':cmd['expected_version'],'text':text},token=token)
+                            turn = service.begin_turn({'schema_version':1,'operation_id':cmd['operation_id'],'task_id':chats[current]['task_id'],'expected_version':cmd['expected_version'],'text':text,**extras},token=token)
+                            if files: emit('attachments_accepted',cmd['operation_id'])
                             latest = next(t for t in service.list_turns(turn['task_id'],token=token) if t['turn_id'] == turn['turn_id'])
                             if latest['status'] == 'running': start_turn(latest)
                     state()
@@ -791,7 +816,7 @@ def serve(resolved):
                         emit('command_error', error)
                         emit('notice', str(exc))
                 except Exception as exc:
-                    if cmd.get('action') == 'schedule_command':
+                    if cmd.get('action') in ('schedule_command', 'send'):
                         emit('command_error', {'operation_id': cmd.get('operation_id'), 'message': str(exc)})
                     emit('document_intake_error' if cmd.get('action') in ('source_register_file', 'source_register_content') else 'notice', str(exc))
     state()

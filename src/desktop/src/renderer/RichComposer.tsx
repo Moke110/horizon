@@ -4,7 +4,7 @@ import {useLayoutEffect, useRef} from 'react';
 import temml from 'temml';
 
 type Link = {start:number; end:number; url:string};
-type Props = {insertCard:React.RefObject<((card:BulletinLink)=>void)|null>;openCard:(target:string)=>void;value:string; change:(value:string)=>void; submit:()=>void; message:React.RefObject<(()=>string)|null>};
+type Props = {pending:boolean;insertCard:React.RefObject<((card:BulletinLink)=>void)|null>;openCard:(target:string)=>void;value:string; change:(value:string)=>void; submit:()=>void; message:React.RefObject<(()=>string)|null>};
 
 function source(node: Node): string {
   if (node.nodeType === Node.TEXT_NODE) return node.textContent || '';
@@ -57,6 +57,12 @@ function markup(value:string,caret:number,links:Link[]) {
     const start=match.index!+match[1].length;
     runs.push({start,end:start+1,node});
   }
+  for (const match of value.matchAll(/\[((?:\\.|[^\]\n])*)\]\(#horizon-file\/([a-f0-9-]+)\)/g)) {
+    const node=document.createElement('a');
+    node.href='#horizon-file/'+match[2]; node.dataset.cardSource=match[0]; node.dataset.fileId=match[2];
+    node.textContent=match[1].replace(/\\(.)/g,'$1'); node.contentEditable='false';
+    runs.push({start:match.index!,end:match.index!+match[0].length,node});
+  }
   for (const match of value.matchAll(cardLinks)) {
     const node=document.createElement('a');
     node.href=cardTarget(match[2] as BulletinLink['kind'],match[3]);
@@ -103,7 +109,7 @@ function markup(value:string,caret:number,links:Link[]) {
   return result;
 }
 
-export function RichComposer({value,change,submit,message,insertCard,openCard}:Props) {
+export function RichComposer({value,change,submit,message,insertCard,openCard,pending}:Props) {
   const editor=useRef<HTMLDivElement>(null);
   const links=useRef<Link[]>([]);
   const current=useRef('');
@@ -185,14 +191,15 @@ export function RichComposer({value,change,submit,message,insertCard,openCard}:P
     return ()=>document.removeEventListener('selectionchange',update);
   },[]);
   return <div ref={editor} role="textbox" aria-label="发送消息" aria-multiline="true" data-empty={!value}
-    data-placeholder="发送消息，开始你的研究…" className="rich-composer" contentEditable suppressContentEditableWarning
+    data-placeholder="发送消息，开始你的研究…" className="rich-composer" contentEditable={!pending} suppressContentEditableWarning
     onInput={input} onCompositionStart={()=>{composing.current=true;}} onCompositionEnd={()=>{composing.current=false;input();}}
     onBlur={()=>redraw(current.current,-1)}
     onClick={event=>{
       const anchor=(event.target as HTMLElement).closest('a');
       if(anchor){
         event.preventDefault();
-        if(anchor.dataset.cardSource) openCard(anchor.getAttribute('href')!);
+        if(anchor.dataset.fileId) window.horizon.send({action:'open_draft_file',id:anchor.dataset.fileId});
+        else if(anchor.dataset.cardSource) openCard(anchor.getAttribute('href')!);
         else window.horizon.send({action:'open_source_url',url:anchor.href});
       }
     }}

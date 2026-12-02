@@ -744,3 +744,9 @@ dialog.modal {position:fixed;inset:0;margin:auto;color:var(--text-1)}
 .rich-composer a:hover {text-decoration:underline}
 .rich-composer::before {color:var(--text-1)} .composer-bullet {font-size:0} .composer-bullet::before {content:"•";font-size:14px}
 .home-board-grid .home-card {width:100%} .home-board-grid .home-card-add {display:block;height:2rem;min-width:2rem;margin:0 auto;border:none;background:var(--border-none);padding:0;color:inherit;font-size:1.25rem}
+
+.chat-files{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:6px}
+.chat-files>div{position:relative;display:flex;align-items:center;gap:4px}
+.chat-files img{width:64px;height:64px;object-fit:cover;border-radius:8px}
+.chat-files button{cursor:pointer}
+.chat-files img+button{position:absolute;right:1px;top:1px;border-radius:50%}

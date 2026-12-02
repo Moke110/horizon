@@ -187,8 +187,36 @@ function chooseOption(action: () => void) {
 const chat=state.chats[state.current];
 const conversationOpen=Boolean(chat) && ['chat','trace'].includes(tab);
 const insertCard=useRef<((card:BulletinLink)=>void)|null>(null);
+type DraftFile={id:string;name:string;preview:string|null};
+const [draftFiles,setDraftFiles]=useState<DraftFile[]>([]);
+const [fileSubmission,setFileSubmission]=useState('');
+const fileRequest=useRef<{operation:string;files:DraftFile[]}|null>(null);
+const fileMarkup=(file:DraftFile)=>'['+file.name.replace(/([\\\[\]])/g,'\\$1')+'](#horizon-file/'+file.id+')';
+useEffect(()=>window.horizon.subscribe(event=>{
+  if(event.kind==='chat_files_selected'){
+    const added=event.data as DraftFile[];
+    setDraftFiles(files=>[...files,...added]);
+    const links=added.filter(file=>!file.preview).map(fileMarkup);
+    if(links.length)setText(value=>[value,...links].filter(Boolean).join(' '));
+  }
+  const request=fileRequest.current;
+  if(!request)return;
+  if(event.kind==='attachments_accepted' && request.operation===event.data){
+    for(const file of request.files)window.horizon.send({action:'discard_chat_file',id:file.id});
+    setDraftFiles(files=>files.filter(item=>!request.files.some(sent=>sent.id===item.id)));
+    setText('');setFileSubmission('');fileRequest.current=null;
+  }
+  if(event.kind==='command_error' && request.operation===event.data.operation_id){
+    setFileSubmission('');fileRequest.current=null;
+  }
+}),[]);
+const removeFile=(file:DraftFile)=>{
+  setText(value=>value.replace(fileMarkup(file),''));
+  setDraftFiles(files=>files.filter(item=>item.id!==file.id));
+  window.horizon.send({action:'discard_chat_file',id:file.id});
+};
 const composerMessage=useRef<(()=>string)|null>(null);
-const submit=()=>{if(!text.trim()||state.busy||state.configuring)return;setTools([]);const operation_id=crypto.randomUUID();pending.current[operation_id]=text;send({action:'send',text:composerMessage.current?.()??text,operation_id,expected_version:state.chats[state.current]?.version||1});setText('');};
+const submit=()=>{if((!text.trim()&&!draftFiles.length)||state.busy||state.configuring||fileSubmission)return;setTools([]);const operation_id=crypto.randomUUID();pending.current[operation_id]=text;if(draftFiles.length){fileRequest.current={operation:operation_id,files:draftFiles};setFileSubmission(operation_id);}send({action:'send',attachmentIds:draftFiles.map(file=>file.id),text:composerMessage.current?.()??text,operation_id,expected_version:state.chats[state.current]?.version||1});if(!draftFiles.length)setText('');};
 const navigate=(next:string)=>{closeDetail();setTab(next);};
 const openCard=(target:string)=>{
   const [,kind,id]=target.split('/');
@@ -289,8 +317,11 @@ return <div className={'shell'+(navCollapsed?' navigation-collapsed':'')}>
       {turn.error && <p role="alert">{turn.error}</p>}
     </li>)}</ul>}
   </section>:<><div className="messages">
-{!chat?.messages.length&&!state.busy?<ConversationHome key={chat?.task_id} links={state.bulletin_links || []} add={card=>insertCard.current?.(card)}/>:chat?.messages.map((m,i)=><article key={i} className={m.role==='You'?'user':'assistant'}>{m.role!=='You'&&<div className="author">◈ Horizon</div>}<Markdown components={{a:({href,children})=><a href={href} title={href} onClick={event=>{event.preventDefault();if(href?.startsWith('#horizon-card/'))openCard(href);else if(href)send({action:'open_source_url',url:href});}}>{children}</a>}}>{m.text}</Markdown></article>)}{chat&&state.term_confirmations?.map(card=><TermConfirmationCard key={card.operation_id} card={card} terms={state.cards||[]} sources={state.archive_sources||[]}
-  decide={choice=>send({action:'agent_term_confirm',task_id:chat.task_id,operation_id:card.operation_id,choice})}/>)}{state.busy&&<article className="assistant"><div className="author">◈ Horizon <span className="pulse">●</span></div><Markdown>{stream||'正在思考…'}</Markdown></article>}<div ref={bottom}/></div><div className="compose-wrap">{tools.length>0&&<div className="activity">⌁ {tools[tools.length-1]}</div>}<div className="composer"><RichComposer insertCard={insertCard} openCard={openCard} message={composerMessage} value={text} change={setText} submit={submit}/><div className="compose-footer">{state.configured?<FixedSelect aria-label="选择模型" value={state.model} disabled={state.busy||state.configuring||configuring} onChange={e=>send({action:'select_model',model:e.target.value})}>{Array.from(new Set([state.model,...(state.models||[])])).filter(Boolean).map(m=><option key={m} value={m}>{m}</option>)}</FixedSelect>:<Button onClick={()=>openSettings()}>配置模型 <span aria-hidden="true" className="disclosure-indicator"/></Button>}{state.busy?<Button className="send" aria-label="停止" onClick={()=>send({action:'stop'})}>■</Button>:<Button className="send" aria-label="发送" disabled={!text.trim()||state.configuring} onClick={submit}><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 20V4m-7 7 7-7 7 7"/></svg></Button>}</div></div><footer>{state.busy?'Agent 正在运行':'就绪'} · Enter 发送 · Shift + Enter 换行</footer></div></>}
+{!chat?.messages.length&&!state.busy?<ConversationHome key={chat?.task_id} links={state.bulletin_links || []} add={card=>insertCard.current?.(card)}/>:chat?.messages.map((m,i)=><article key={i} className={m.role==='You'?'user':'assistant'}>{m.role!=='You'&&<div className="author">◈ Horizon</div>}<Markdown components={{a:({href,children})=><a href={href} title={href} onClick={event=>{event.preventDefault();if(href?.startsWith('#horizon-file/'))send({action:'open_chat_file',id:href.slice(14)});else if(href?.startsWith('#horizon-card/'))openCard(href);else if(href)send({action:'open_source_url',url:href});}}>{children}</a>}}>{m.text}</Markdown></article>)}{chat&&state.term_confirmations?.map(card=><TermConfirmationCard key={card.operation_id} card={card} terms={state.cards||[]} sources={state.archive_sources||[]}
+  decide={choice=>send({action:'agent_term_confirm',task_id:chat.task_id,operation_id:card.operation_id,choice})}/>)}{state.busy&&<article className="assistant"><div className="author">◈ Horizon <span className="pulse">●</span></div><Markdown>{stream||'正在思考…'}</Markdown></article>}<div ref={bottom}/></div><div className="compose-wrap">{tools.length>0&&<div className="activity">⌁ {tools[tools.length-1]}</div>}{draftFiles.length>0&&<div className="chat-files">{draftFiles.map(file=><div key={file.id}>
+  {file.preview?<img src={file.preview} alt={file.name}/>:<span>{file.name}</span>}
+  <button aria-label={'移除 '+file.name} disabled={!!fileSubmission} onClick={()=>removeFile(file)}>×</button></div>)}</div>}
+  <div className="composer"><RichComposer pending={!!fileSubmission} insertCard={insertCard} openCard={openCard} message={composerMessage} value={text} change={setText} submit={submit}/><div className="compose-footer"><Button aria-label="添加附件" disabled={!!fileSubmission} onClick={()=>send({action:"choose_chat_files"})}>+</Button>{state.configured?<FixedSelect aria-label="选择模型" value={state.model} disabled={state.busy||state.configuring||configuring} onChange={e=>send({action:'select_model',model:e.target.value})}>{Array.from(new Set([state.model,...(state.models||[])])).filter(Boolean).map(m=><option key={m} value={m}>{m}</option>)}</FixedSelect>:<Button onClick={()=>openSettings()}>配置模型 <span aria-hidden="true" className="disclosure-indicator"/></Button>}{state.busy?<Button className="send" aria-label="停止" onClick={()=>send({action:'stop'})}>■</Button>:<Button className="send" aria-label="发送" disabled={(!text.trim()&&!draftFiles.length)||state.configuring||!!fileSubmission} onClick={submit}><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 20V4m-7 7 7-7 7 7"/></svg></Button>}</div></div><footer>{state.busy?'Agent 正在运行':'就绪'} · Enter 发送 · Shift + Enter 换行</footer></div></>}
 {tab==='materials'&&<LibraryPanel sources={state.archive_sources||[]} reports={state.archive_reports||[]}
   selectedVersion={selectedVersion} openVersion={row=>{closeDetail();setSelectedVersion(row);setDetail('report');}}
   selectedDocument={detail==='archive-document'?archiveDocument?.document.source_id:undefined}

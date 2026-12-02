@@ -23,6 +23,7 @@ const emit = (event: object) => {
   process.stdout.write(line + "\n");
 };
 const { values } = parseArgs({ options: {
+  "attachments-file": { type: "string" }, "check-image": {type:"boolean"}, "prompt-file": {type:"string"},
   home: { type: "string" }, kind: { type: "string", default: "agent" },
   "child-role": { type: "string" },
   task: { type: "string" }, "session-id": { type: "string" }, "history-file": { type: "string" }, "history-stdin": { type: "boolean" }, "turn-id": { type: "string" }, check: { type: "boolean" },
@@ -59,20 +60,23 @@ async function main() {
   const config = configuration.config;
   secret = String(config.apiKey || "");
   if (!secret) throw new Error("Configure a model API key in Horizon first");
-  const settings = SettingsManager.inMemory({ retry: { enabled: false }, packages: [] });
+  const settings = SettingsManager.inMemory({ retry: { enabled: false }, images:{autoResize:false}, packages: [] });
   const agentDir = join(home, "agent", "pi");
   await mkdir(agentDir, { recursive: true });
   const models = await ModelRuntime.create({ authPath: join(agentDir, "auth.json"),
     modelsPath: null, refreshOnCreate: false, allowModelNetwork: false });
   if (config.baseUrl) {
+    const catalogModel = models.getModel(config.provider, config.model) ?? models.getModel("openai", config.model);
     models.registerProvider(config.provider, { baseUrl: config.baseUrl,
       api: "openai-completions", models: [{ id: config.model, name: config.model,
-        reasoning: false, input: ["text"], cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+        reasoning: false, input: catalogModel?.input ?? ["text"], cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
         contextWindow: 64000, maxTokens: 8192 }] });
   }
   await models.setRuntimeApiKey(config.provider, config.apiKey);
   const model = models.getModel(config.provider, config.model);
   if (!model) throw new Error("Unknown model; configure a supported provider/model or an OpenAI-compatible base URL");
+  if (values["check-image"]) { emit({images:model.input.includes("image")}); return; }
+  if(values["prompt-file"]) values.task = await readFile(values["prompt-file"], "utf8");
   const childRole = values["child-role"];
   const skillsRoot = join(code, "src", "agent", "skills");
   const horizonSkill = join(skillsRoot, "horizon-run");
@@ -578,6 +582,14 @@ Use read_file and write_file for task JSON and artifacts. Do not claim delivery 
         session.agent.state.messages = sessionManager.buildSessionContext().messages;
         await session.agent.continue();
       }
+    } else if (values["attachments-file"]) {
+      const files: {name:string; mime?:string; data?:string; text?:string}[] = JSON.parse(await readFile(values["attachments-file"], "utf8"));
+      const images = files.filter(file=>file.mime?.startsWith("image/")).map(file=>({
+        type:"image" as const, mimeType:file.mime!, data:file.data!,
+      }));
+      if(images.length && !model.input.includes("image")) throw Error("请切换支持图片的模型或移除图片");
+      const docs = files.filter(file=>file.text!==undefined).map(file=>file.name+"\n"+file.text);
+      await session.prompt([values.task,...docs].join("\n\n"), {images});
     } else await session.prompt(values.task);
     const unresolved = failedDelegations.entries().next().value;
     if (unresolved) {
