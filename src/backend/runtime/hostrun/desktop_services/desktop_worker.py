@@ -376,8 +376,18 @@ class DesktopWorker:
         pool = ThreadPoolExecutor(max_workers=32)
         committed = False
         try:
-            argv = embedded_agent.argv(self.home, task, kind='agent', code=Path(self.resolved['code']), session_id=session_id)
+            prompt_file = None
+            if turn and len(task)>4000:
+                import hashlib
+                prompt_file = self.home / 'agent' / 'prompts' / (hashlib.sha256(task.encode()).hexdigest()+'.txt')
+                prompt_file.parent.mkdir(parents=True,exist_ok=True)
+                prompt_file.write_text(task,encoding='utf8')
+            argv = embedded_agent.argv(self.home, '会话' if prompt_file else task, kind='agent', code=Path(self.resolved['code']), session_id=session_id)
             turn = getattr(self, 'turn', None)
+            if prompt_file:
+                argv.extend(['--prompt-file',str(prompt_file)])
+            if turn and turn.get('attachments'):
+                argv.extend(['--attachments-file',str(self.home/'agent'/'attachments'/(turn['attachments']+'.json'))])
             if turn:
                 argv.extend(['--turn-id', turn['turn_id']])
                 self._attempt(turn)

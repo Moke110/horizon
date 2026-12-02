@@ -1,10 +1,19 @@
-const {app, nativeTheme} = require('electron');
+const {app, dialog, nativeTheme} = require('electron');
 const fs = require('node:fs');
 const net = require('node:net');
 const path = require('node:path');
 
 if (process.env.HORIZON_SMOKE_PROFILE) app.setPath('userData', process.env.HORIZON_SMOKE_PROFILE);
 
+const nativeOpenDialog=dialog.showOpenDialog.bind(dialog);
+dialog.showOpenDialog=async(win,options)=>{
+  if(options.properties?.includes('multiSelections')){
+    const source=path.join(app.getPath('userData'),'smoke-note.txt');
+    fs.writeFileSync(source,'Document to remove before sending.');
+    return {canceled:false,filePaths:[source]};
+  }
+  return nativeOpenDialog(win,options);
+};
 let finished = false;
 const timeout = setTimeout(() => finish('Timed out', 1), 30000);
 function finish(result, code) {
@@ -71,6 +80,9 @@ const webOriginal = '<style>' + webCss + 'article > p + p {color: #197142}</styl
 
 const server = net.createServer(socket => socket.on('data', chunk => {
   for (const line of chunk.toString().trim().split('\n')) {
+    if(line.includes('"action":"send"') && JSON.parse(line).text.includes('](#horizon-card/term/related-term)')){
+      socket.write(JSON.stringify({kind:'notice',data:'Card-only command received'})+'\n');
+    }
     if(line.includes('"action":"report_versions"')){
       socket.write(JSON.stringify({kind:'report_versions',data:[{report_id:'old-report',version:2,title:'Earlier bulletin',task_id:'earlier-task'}]})+'\n');
     }
@@ -190,6 +202,13 @@ app.on('browser-window-created', (_, win) => win.webContents.once('did-finish-lo
         const header = panel.querySelector('main header');
         const title = header?.querySelector('h1');
         if (!title) throw Error('Missing primary heading in '+workspace);
+        const navIcon = opener.querySelector('.panel-icon');
+        if (opener.closest('aside')) {
+          const headingIcon = title.querySelector('.panel-icon');
+          if (!navIcon || !headingIcon || getComputedStyle(navIcon).maskImage !== getComputedStyle(headingIcon).maskImage ||
+              headingIcon.getBoundingClientRect().width <= navIcon.getBoundingClientRect().width)
+            throw Error('Missing shared panel icon or incorrect size in '+workspace);
+        }
         const style = getComputedStyle(title);
         const bounds = header.getBoundingClientRect();
         const titleBounds = title.getBoundingClientRect();
@@ -210,9 +229,75 @@ app.on('browser-window-created', (_, win) => win.webContents.once('did-finish-lo
         const actual = await measureHeader(opener, workspace);
         if (actual !== expectedHeading) throw Error(workspace+' heading '+actual+' differs from 百科 '+expectedHeading);
       }
+      const homeCards = await wait(() => {
+        const buttons = Array.from(document.querySelectorAll('.home-board-grid .home-card'));
+        return buttons.length === 3 && buttons;
+      });
+      const homeTitles = homeCards.map(card => card.textContent);
+      if (new Set(homeTitles).size !== 3) throw Error('Duplicate board preview');
+      homeCards.find(card => card.textContent === 'Related term').click();
+      const preview = await wait(() => document.querySelector('.home-preview[open]'));
+      if (!preview.textContent.includes('Definition only')) throw Error('Missing card content');
+      preview.querySelector('button').click();
+      await wait(() => !preview.open);
+      if (Array.from(document.querySelectorAll('.home-board-grid .home-card'), b => b.textContent).join() !== homeTitles.join())
+        throw Error('Closing preview resampled this home');
       const composer = document.querySelector('.composer');
-      const message = composer.querySelector('textarea');
+      const message = composer.querySelector('[role=textbox]');
+      if (!message) throw Error('Rich composer missing');
+      document.querySelector('button[aria-label="添加附件"]').click();
+      await wait(()=>message.querySelector('a[data-file-id]'));
+      message.focus();document.execCommand('selectAll');document.execCommand('delete');
+      await wait(()=>!document.querySelector('.chat-files') && document.querySelector('button[aria-label="发送"]').disabled);
+
       message.focus();
+      const addCard=document.querySelector('.home-board-grid button[aria-label="加入会话：Related term"]');
+      if(!addCard) throw Error('Missing add-to-conversation control');
+      addCard.click();
+      await wait(()=>message.querySelector('a')?.textContent==='[术语]Related term');
+      addCard.click();
+      if(message.querySelectorAll('a').length!==1 || !window.getSelection().toString().includes('Related term'))
+        throw Error('Duplicate card did not select the original reference');
+      document.execCommand('delete');
+      await wait(()=>!message.querySelector('a'));
+      addCard.click();
+      await wait(()=>message.querySelector('a'));
+      composer.querySelector('button[aria-label="发送"]').click();
+      await wait(()=>document.querySelector('[role=alert]')?.textContent.includes('Card-only command received'));
+      document.querySelector('[role=alert] button').click();
+      message.focus();
+      document.execCommand('selectAll');
+      document.execCommand('delete');
+      const clipboard = new DataTransfer();
+      clipboard.setData('text/plain','看 https://example.org/wiki/Example_(topic)。 **加粗** ');
+      message.dispatchEvent(new ClipboardEvent('paste',{bubbles:true, cancelable:true, clipboardData:clipboard}));
+      await wait(()=>message.querySelector('a')?.getAttribute('href')==='https://example.org/wiki/Example_(topic)' && message.querySelector('strong')?.textContent==='加粗');
+      const mathPaste=new DataTransfer();
+      mathPaste.setData('text/plain',' $x^2$ ');
+      message.dispatchEvent(new ClipboardEvent('paste',{bubbles:true,cancelable:true,clipboardData:mathPaste}));
+      await wait(()=>message.querySelector('math msup'));
+      const strongNode=message.querySelector('strong').firstChild;
+      window.getSelection().setBaseAndExtent(strongNode,1,strongNode,1);
+      await wait(()=>!message.querySelector('strong') && message.innerText.includes('**加粗**'));
+      message.blur();
+      await wait(()=>message.querySelector('strong'));
+      message.focus();
+      document.execCommand('selectAll');
+      document.execCommand('delete');
+      document.execCommand('insertText',false,'https://typed.example');
+      if(message.querySelector('a')) throw Error('Typed URL was linked');
+      document.execCommand('selectAll');
+      document.execCommand('insertText',false,'1. item');
+      const key=(name,shiftKey=false)=>message.dispatchEvent(new KeyboardEvent('keydown',{key:name,bubbles:true,cancelable:true,shiftKey}));
+      key('Enter');
+      await wait(()=>message.textContent.endsWith('2. '));
+      key('Tab');
+      await wait(()=>message.textContent.endsWith('  2. '));
+      key('Tab',true);
+      key('Enter');
+      await wait(()=>!message.textContent.includes('2. '));
+      document.execCommand('selectAll');
+      document.execCommand('delete');
       if (getComputedStyle(message).outlineStyle !== 'none' || getComputedStyle(composer).outlineStyle !== 'solid')
         throw Error('Message input should indicate focus only on the composer');
       const independentAction = composer.querySelector('button:enabled, select:enabled');
@@ -243,8 +328,9 @@ app.on('browser-window-created', (_, win) => win.webContents.once('did-finish-lo
             throw Error('New chat must have a solid theme fill and contrasting label or icon');
           const background = selector => getComputedStyle(document.querySelector(selector)).backgroundColor;
           if (background('.composer') !== field) throw Error('Composer retained an incorrect control fill');
-          if (getComputedStyle(document.querySelector('.composer textarea'),'::placeholder').color !== text ||
-              getComputedStyle(document.querySelector('.suggestions button')).color !== text) throw Error('Suggestions or placeholder retained an incorrect text color');
+          if (document.querySelector('.welcome h1')?.textContent !== '检索，阅读，总结，成长') throw Error('Missing new conversation welcome');
+          if (getComputedStyle(document.querySelector('.composer [role=textbox]'),'::before').color !== text) throw Error('Incorrect placeholder color');
+
           if (getComputedStyle(document.body).backgroundColor !== expected) throw Error('Window and workspace appearance disagree');
         }
       }
@@ -489,10 +575,10 @@ app.on('browser-window-created', (_, win) => win.webContents.once('did-finish-lo
       const type=library.querySelector('select[aria-label="资料类型"]');
       const libraryQuery=library.querySelector('input[type="search"]');
       const libraryCards=()=>Array.from(library.querySelectorAll('button[data-result]'));
-      if(type.value!=='all'||libraryCards().length!==3||library.textContent.includes('Legacy URL'))throw Error('Mixed Library results incorrect');
+      if(type!==null||libraryCards().length!==3||library.textContent.includes('Legacy URL'))throw Error('Mixed Library results incorrect');
       setField(libraryQuery,'shared title');
       await wait(()=>libraryCards().length===2);
-      setField(type,'report');
+      setField(libraryQuery,'Review');
       await wait(()=>libraryCards().length===1);
       libraryCards()[0].click();
       await wait(()=>document.querySelector('[aria-label="报道原文"] h1')?.textContent==='Published report original');
@@ -505,7 +591,7 @@ app.on('browser-window-created', (_, win) => win.webContents.once('did-finish-lo
       setField(libraryQuery,'unmatched');
       await wait(()=>library.querySelector('[role="status"]')?.textContent.includes('没有匹配'));
       setField(libraryQuery,'shared title');
-      setField(type,'document');
+      setField(libraryQuery,'HTML document');
       const material=await wait(()=>libraryCards().length===1&&libraryCards()[0]);
       const main = document.querySelector('main');
       const full = main.getBoundingClientRect().width;
@@ -686,7 +772,7 @@ app.on('browser-window-created', (_, win) => win.webContents.once('did-finish-lo
     if (process.env.HORIZON_SMOKE_SCREENSHOT) {
       fs.writeFileSync(process.env.HORIZON_SMOKE_SCREENSHOT, (await win.webContents.capturePage()).toPNG());
     }
-    finish(result + '; Library type and keyword filters, same-title originals, empty results, all board detail links, Frontier tracking without a retrieval action and writing reference header menu actions', 0);
+    finish(result + '; Library keyword search, same-title originals, empty results, all board detail links, Frontier tracking without a retrieval action and writing reference header menu actions', 0);
   } catch (error) {
     finish(error.stack || String(error), 1);
   }

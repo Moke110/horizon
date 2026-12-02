@@ -13,7 +13,7 @@ def main():
         if data is not None and not isinstance(data, dict):
             raise ValueError('Model configuration must be an object')
         model = {key: value for key, value in (data or {}).items()
-                 if key in {'provider', 'model', 'apiKey', 'baseUrl', 'models'}}
+                 if key in {'provider', 'model', 'apiKey', 'baseUrl', 'models', 'imageInputs'}}
     except (OSError, ValueError, RuntimeError):
         print('Model configuration unavailable', file=sys.stderr)
         return 2

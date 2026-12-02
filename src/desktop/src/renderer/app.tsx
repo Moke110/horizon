@@ -1,10 +1,12 @@
+import {ConversationHome} from './ConversationHome';
 import {RetrieverPanel} from './settings/RetrieverPanel';
 import {MigrationReviewCard,type MigrationReview} from './common/MigrationReviewCard';
 import {ModuleHeading} from './common/ModuleHeading';
-import {HpediaIcon} from './encyclopedia/HpediaIcon';
+import {PanelIcon, type PanelName} from './common/PanelIcon';
 
 import {Button} from './common/elements/Button';
-import {TextInput, MultilineInput} from './common/elements/FormElements';
+import {RichComposer} from './RichComposer';
+import {TextInput} from './common/elements/FormElements';
 import {FixedSelect} from './common/elements/ChoiceElements';
 import React,{useEffect,useState,useRef} from 'react';
 import {createRoot} from 'react-dom/client';
@@ -85,7 +87,7 @@ type Chat={task_id:string;version:number;title:string;messages:{role:string;text
 declare global {interface Window {horizon:{send:(c:unknown)=>void;subscribe:(f:(e:any)=>void)=>()=>void}}}
 const childRoleLabel=(role:string)=>role;
 function App(){
-const [state,setState]=useState<{hpedia_deleted?:Record<string,string>;migration_reviews?:MigrationReview[];archive_sources?:ArchiveSource[];archive_reports?:ArchiveReport[];reference_docs?:ReferenceSummary[];reference_codes?:ReferenceCode[];materials?:(MaterialSummary&{version?:number})[];frontiers?:FrontierSummary[];cards?:CardSummary[];questions?:Question[];bulletin_links?:BulletinLink[];term_confirmations?:TermConfirmation[];gui_term_confirmations?:TermConfirmation[];themes?:ThemeSummary[];deliveries?:{delivery_id:string;version:number;status:string;attempts:unknown[];receipts:unknown[];checked?:boolean}[];delivery_enabled?:boolean;schedules?:Schedule[];chats:Chat[];current:number;busy:boolean;model:string;provider:string;turns:{turn_id:string;status:string;version:number;error?:string;failure?:{category:string;retryable:boolean;attempts:number;message:string}}[];children:Child[];configured:boolean;configuring:boolean;providers:{id:string;label:string}[];models:string[]}>({chats:[],current:0,busy:false,model:'',provider:'',turns:[],children:[],configured:false,configuring:false,providers:[],models:[]});
+const [state,setState]=useState<{pedia_identity?:string;hpedia_deleted?:Record<string,string>;migration_reviews?:MigrationReview[];archive_sources?:ArchiveSource[];archive_reports?:ArchiveReport[];reference_docs?:ReferenceSummary[];reference_codes?:ReferenceCode[];materials?:(MaterialSummary&{version?:number})[];frontiers?:FrontierSummary[];cards?:CardSummary[];questions?:Question[];bulletin_links?:BulletinLink[];term_confirmations?:TermConfirmation[];gui_term_confirmations?:TermConfirmation[];themes?:ThemeSummary[];deliveries?:{delivery_id:string;version:number;status:string;attempts:unknown[];receipts:unknown[];checked?:boolean}[];delivery_enabled?:boolean;schedules?:Schedule[];chats:Chat[];current:number;busy:boolean;model:string;provider:string;turns:{turn_id:string;status:string;version:number;error?:string;failure?:{category:string;retryable:boolean;attempts:number;message:string}}[];children:Child[];configured:boolean;configuring:boolean;providers:{id:string;label:string}[];models:string[]}>({chats:[],current:0,busy:false,model:'',provider:'',turns:[],children:[],configured:false,configuring:false,providers:[],models:[]});
 const [text,setText]=useState(''),[stream,setStream]=useState(''),[tab,setTab]=useState('chat'),[tools,setTools]=useState<string[]>([]),[settings,setSettings]=useState(false),[notice,setNotice]=useState('');
 const [boardLink,setBoardLink]=useState<BulletinLink|null>(null);
 const [navCollapsed,setNavCollapsed]=useState(false);
@@ -184,8 +186,61 @@ function chooseOption(action: () => void) {
 }
 const chat=state.chats[state.current];
 const conversationOpen=Boolean(chat) && ['chat','trace'].includes(tab);
-const submit=()=>{if(!text.trim()||state.busy||state.configuring)return;setTools([]);const operation_id=crypto.randomUUID();pending.current[operation_id]=text;send({action:'send',text,operation_id,expected_version:state.chats[state.current]?.version||1});setText('');};
+const insertCard=useRef<((card:BulletinLink)=>void)|null>(null);
+type DraftFile={id:string;name:string;preview:string|null};
+const [draftFiles,setDraftFiles]=useState<DraftFile[]>([]);
+const [fileSubmission,setFileSubmission]=useState('');
+const fileRequest=useRef<{operation:string;files:DraftFile[]}|null>(null);
+const fileMarkup=(file:DraftFile)=>'['+file.name.replace(/([\\\[\]])/g,'\\$1')+'](#horizon-file/'+file.id+')';
+useEffect(()=>window.horizon.subscribe(event=>{
+  if(event.kind==='chat_files_selected'){
+    const added=event.data as DraftFile[];
+    setDraftFiles(files=>[...files,...added]);
+    const links=added.filter(file=>!file.preview).map(fileMarkup);
+    if(links.length)setText(value=>[value,...links].filter(Boolean).join(' '));
+  }
+  const request=fileRequest.current;
+  if(!request)return;
+  if(event.kind==='attachments_accepted' && request.operation===event.data){
+    for(const file of request.files)window.horizon.send({action:'discard_chat_file',id:file.id});
+    setDraftFiles(files=>files.filter(item=>!request.files.some(sent=>sent.id===item.id)));
+    setText('');setFileSubmission('');fileRequest.current=null;
+  }
+  if(event.kind==='command_error' && request.operation===event.data.operation_id){
+    setFileSubmission('');fileRequest.current=null;
+  }
+}),[]);
+const removeFile=(file:DraftFile)=>{
+  setText(value=>value.replace(fileMarkup(file),''));
+  setDraftFiles(files=>files.filter(item=>item.id!==file.id));
+  window.horizon.send({action:'discard_chat_file',id:file.id});
+};
+const updateComposerText=(value:string)=>{
+  const removed=draftFiles.filter(file=>!file.preview && !value.includes(fileMarkup(file)));
+  if(removed.length){
+    for(const file of removed)window.horizon.send({action:'discard_chat_file',id:file.id});
+    setDraftFiles(files=>files.filter(file=>!removed.some(item=>item.id===file.id)));
+  }
+  setText(value);
+};
+const composerMessage=useRef<(()=>string)|null>(null);
+const submit=()=>{if((!text.trim()&&!draftFiles.length)||state.busy||state.configuring||fileSubmission)return;setTools([]);const operation_id=crypto.randomUUID();pending.current[operation_id]=text;if(draftFiles.length){fileRequest.current={operation:operation_id,files:draftFiles};setFileSubmission(operation_id);}send({action:'send',attachmentIds:draftFiles.map(file=>file.id),text:composerMessage.current?.()??text,operation_id,expected_version:state.chats[state.current]?.version||1});if(!draftFiles.length)setText('');};
 const navigate=(next:string)=>{closeDetail();setTab(next);};
+const openCard=(target:string)=>{
+  const [,kind,id,owner]=target.split('/');
+  if(owner && owner!==state.pedia_identity){setNotice('请切换到卡片所属的百科库。');return;}
+  let link=state.bulletin_links?.find(card=>card.kind===kind && card.id===id);
+  if (!link) {
+    const term=kind==='term' && state.cards?.find(row=>row.card_id===id);
+    const question=kind==='question' && state.questions?.find(row=>row.question_id===id);
+    const frontier=kind==='frontier' && state.frontiers?.find(row=>row.frontier_id===id);
+    if(term) link={kind:'term',id,title:term.title,summary:term.content||'',term_ids:[]};
+    if(question) link={kind:'question',id,title:question.prompt,summary:question.answer,term_ids:question.term_ids};
+    if(frontier) link={kind:'frontier',id,title:frontier.question,summary:frontier.description,term_ids:frontier.term_ids||[]};
+  }
+  if(!link){setNotice('所引用的卡片已不可用。');return;}
+  navigate('bulletin');setBoardLink(link);setDetail(link.kind==='frontier'?'frontier':'hpedia');
+};
 const openArchiveSource=(source:ArchiveSource)=>{
   closeDetail();
   requestedSource.current=source.source_id;
@@ -197,9 +252,9 @@ const renderFrontiers=(matches:React.ComponentProps<typeof FrontierTracking>['ma
     viewEvent={frontierViewEvent} error={frontierError} detailHost={detail==='frontier'?detailHost:null}
     openDetail={()=>{closeDetail();setDetail('frontier');}} send={send} openSource={openArchiveSource} openReport={openArchiveReport}
     />;
-const navigation:[string,React.ReactNode,string][]=[
-  ['materials','▱','资料库'],['hpedia',<HpediaIcon/>,'百科'],['writing-reference','✎','写作参考'],['bulletin',<span className="bulletin-icon"/>,'白板'],
-  ['retriever','⌕','检索器'],['schedules','◷','自动任务'],
+const navigation:[PanelName,string][]=[
+  ['materials','资料库'],['hpedia','百科'],['writing-reference','写作参考'],
+  ['bulletin','白板'],['retriever','检索器'],['schedules','自动任务'],
 ];
 return <div className={'shell'+(navCollapsed?' navigation-collapsed':'')}>
   <div className="window-bar">
@@ -210,9 +265,9 @@ return <div className={'shell'+(navCollapsed?' navigation-collapsed':'')}>
     <div className="brand"><span className="mark">◈</span><span className="nav-label">horizon</span></div>
     <Button variant="primary" className="new" aria-label="新会话" title="新会话" disabled={state.busy} onClick={()=>{send({action:'new',operation_id:crypto.randomUUID()});navigate('chat');}}>⊕ <span className="nav-label">新会话</span></Button>
     <nav className="nav" aria-label="工作区">
-      {navigation.map(([id,icon,label])=><Button key={id} title={label} aria-label={label}
+      {navigation.map(([id,label])=><Button key={id} title={label} aria-label={label}
         aria-current={tab===id||undefined} onClick={()=>navigate(id)}>
-        <span aria-hidden="true">{icon}</span><span className="nav-label">{label}</span>
+        <span aria-hidden="true"><PanelIcon name={id}/></span><span className="nav-label">{label}</span>
       </Button>)}
     </nav>
     <div className="section">会话
@@ -226,7 +281,7 @@ return <div className={'shell'+(navCollapsed?' navigation-collapsed':'')}>
       aria-current={conversationOpen && i===state.current || undefined} title={c.title}
       className={conversationOpen && i===state.current?'selected':''}
       onClick={()=>{send({action:'select',task_id:c.task_id});navigate('chat');}}>
-      <span className="session-icon" aria-hidden="true">◌</span><span className="nav-label">{c.title}</span>
+      <span className="session-icon" aria-hidden="true"><PanelIcon name="chat"/></span><span className="nav-label">{c.title}</span>
     </Button>)}</div>
     <Button className="settings" aria-label="选项" title="选项" aria-haspopup="menu" popoverTarget="horizon-options">
       <span>⚙ <span className="nav-label">选项</span></span>
@@ -255,7 +310,7 @@ return <div className={'shell'+(navCollapsed?' navigation-collapsed':'')}>
   else document.querySelector<HTMLButtonElement>('button.settings')?.focus();
 }}><label>外观模式 <select aria-label="外观模式" value={appearance} onChange={e=>send({action:'appearance_set',mode:e.target.value})}>
   <option value="system">跟随系统</option><option value="light">浅色</option><option value="dark">深色</option>
-</select></label></div></aside><div className="workzone" data-workspace={tab} ref={workzone}><main>{conversationOpen && <><ModuleHeading icon="◌" title={chat?.title||'新会话'}/><div className="tabs"><Button className={tab==='chat'?'active':''} onClick={()=>navigate('chat')}><span>对话</span></Button><Button className={tab==='trace'?'active':''} onClick={()=>navigate('trace')}><span>轨迹</span></Button></div></>}{notice&&<div className="notice" role="alert">{notice}<Button onClick={()=>setNotice('')}>×</Button></div>}
+</select></label></div></aside><div className="workzone" data-workspace={tab} ref={workzone}><main>{conversationOpen && <><ModuleHeading icon="chat" title={chat?.title||'新会话'}/><div className="tabs"><Button className={tab==='chat'?'active':''} onClick={()=>navigate('chat')}><span>对话</span></Button><Button className={tab==='trace'?'active':''} onClick={()=>navigate('trace')}><span>轨迹</span></Button></div></>}{notice&&<div className="notice" role="alert">{notice}<Button onClick={()=>setNotice('')}>×</Button></div>}
 {state.migration_reviews?.map(review=><MigrationReviewCard key={review.id} review={review} decide={target=>send({action:'hpedia_migration_decide',review_id:review.id,target})}/>)}
 {state.gui_term_confirmations?.map(card=><TermConfirmationCard key={card.operation_id} card={card} terms={state.cards||[]} sources={state.archive_sources||[]}
   decide={choice=>send({action:card.entity==='question'?'question_confirm':card.entity==='source'?'source_confirm':card.entity==='frontier'?'frontier_confirm':card.entity==='progress'?'progress_confirm':card.entity==='test_cleanup'?'test_cleanup_confirm':'card_confirm',operation_id:card.operation_id,choice})}/>)}
@@ -271,8 +326,11 @@ return <div className={'shell'+(navCollapsed?' navigation-collapsed':'')}>
       {turn.error && <p role="alert">{turn.error}</p>}
     </li>)}</ul>}
   </section>:<><div className="messages">
-{!chat?.messages.length&&!state.busy?<div className="welcome"><div className="hero">◈</div><h1>从一个问题，开始研究</h1><p>与 Horizon 一起阅读文献、整理知识、探索新的发现。</p><div className="suggestions">{['总结当前知识库的研究进展','帮我梳理一个研究问题','查看可用的研究工作流'].map(t=><Button key={t} onClick={()=>setText(t)}>{t} ↗</Button>)}</div></div>:chat?.messages.map((m,i)=><article key={i} className={m.role==='You'?'user':'assistant'}>{m.role!=='You'&&<div className="author">◈ Horizon</div>}<Markdown>{m.text}</Markdown></article>)}{chat&&state.term_confirmations?.map(card=><TermConfirmationCard key={card.operation_id} card={card} terms={state.cards||[]} sources={state.archive_sources||[]}
-  decide={choice=>send({action:'agent_term_confirm',task_id:chat.task_id,operation_id:card.operation_id,choice})}/>)}{state.busy&&<article className="assistant"><div className="author">◈ Horizon <span className="pulse">●</span></div><Markdown>{stream||'正在思考…'}</Markdown></article>}<div ref={bottom}/></div><div className="compose-wrap">{tools.length>0&&<div className="activity">⌁ {tools[tools.length-1]}</div>}<div className="composer"><MultilineInput aria-label="发送消息" placeholder="发送消息，开始你的研究…" value={text} onChange={e=>setText(e.target.value)} onKeyDown={e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.nativeEvent.isComposing){e.preventDefault();submit();}}}/><div className="compose-footer">{state.configured?<FixedSelect aria-label="选择模型" value={state.model} disabled={state.busy||state.configuring||configuring} onChange={e=>send({action:'select_model',model:e.target.value})}>{Array.from(new Set([state.model,...(state.models||[])])).filter(Boolean).map(m=><option key={m} value={m}>{m}</option>)}</FixedSelect>:<Button onClick={()=>openSettings()}>配置模型 <span aria-hidden="true" className="disclosure-indicator"/></Button>}{state.busy?<Button className="send" aria-label="停止" onClick={()=>send({action:'stop'})}>■</Button>:<Button className="send" aria-label="发送" disabled={!text.trim()||state.configuring} onClick={submit}><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 20V4m-7 7 7-7 7 7"/></svg></Button>}</div></div><footer>{state.busy?'Agent 正在运行':'就绪'} · Enter 发送 · Shift + Enter 换行</footer></div></>}
+{!chat?.messages.length&&!state.busy?<ConversationHome key={(chat?.task_id??'empty')+(state.pedia_identity??(state.bulletin_links?'loaded':'loading'))} links={state.bulletin_links || []} add={card=>insertCard.current?.(card)}/>:chat?.messages.map((m,i)=><article key={i} className={m.role==='You'?'user':'assistant'}>{m.role!=='You'&&<div className="author">◈ Horizon</div>}<Markdown components={{a:({href,children})=><a href={href} title={href} onClick={event=>{event.preventDefault();if(href?.startsWith('#horizon-file/'))send({action:'open_chat_file',id:href.slice(14)});else if(href?.startsWith('#horizon-card/'))openCard(href);else if(href)send({action:'open_source_url',url:href});}}>{children}</a>}}>{m.text}</Markdown></article>)}{chat&&state.term_confirmations?.map(card=><TermConfirmationCard key={card.operation_id} card={card} terms={state.cards||[]} sources={state.archive_sources||[]}
+  decide={choice=>send({action:'agent_term_confirm',task_id:chat.task_id,operation_id:card.operation_id,choice})}/>)}{state.busy&&<article className="assistant"><div className="author">◈ Horizon <span className="pulse">●</span></div><Markdown>{stream||'正在思考…'}</Markdown></article>}<div ref={bottom}/></div><div className="compose-wrap">{tools.length>0&&<div className="activity">⌁ {tools[tools.length-1]}</div>}{draftFiles.length>0&&<div className="chat-files">{draftFiles.map(file=><div key={file.id}>
+  {file.preview?<img src={file.preview} alt={file.name}/>:<span>{file.name}</span>}
+  <button aria-label={'移除 '+file.name} disabled={!!fileSubmission} onClick={()=>removeFile(file)}>×</button></div>)}</div>}
+  <div className="composer"><RichComposer pending={!!fileSubmission} insertCard={insertCard} openCard={openCard} message={composerMessage} value={text} change={updateComposerText} submit={submit}/><div className="compose-footer"><Button aria-label="添加附件" disabled={!!fileSubmission} onClick={()=>send({action:"choose_chat_files"})}>+</Button>{state.configured?<FixedSelect aria-label="选择模型" value={state.model} disabled={state.busy||state.configuring||configuring} onChange={e=>send({action:'select_model',model:e.target.value})}>{Array.from(new Set([state.model,...(state.models||[])])).filter(Boolean).map(m=><option key={m} value={m}>{m}</option>)}</FixedSelect>:<Button onClick={()=>openSettings()}>配置模型 <span aria-hidden="true" className="disclosure-indicator"/></Button>}{state.busy?<Button className="send" aria-label="停止" onClick={()=>send({action:'stop'})}>■</Button>:<Button className="send" aria-label="发送" disabled={(!text.trim()&&!draftFiles.length)||state.configuring||!!fileSubmission} onClick={submit}><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 20V4m-7 7 7-7 7 7"/></svg></Button>}</div></div><footer>{state.busy?'Agent 正在运行':'就绪'} · Enter 发送 · Shift + Enter 换行</footer></div></>}
 {tab==='materials'&&<LibraryPanel sources={state.archive_sources||[]} reports={state.archive_reports||[]}
   selectedVersion={selectedVersion} openVersion={row=>{closeDetail();setSelectedVersion(row);setDetail('report');}}
   selectedDocument={detail==='archive-document'?archiveDocument?.document.source_id:undefined}

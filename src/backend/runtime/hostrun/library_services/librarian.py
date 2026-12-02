@@ -156,7 +156,7 @@ class Librarian:
     def request_document_file(self, file_path, metadata, *, token, origin, expected_hash=None, shared_cache=None):
         """Review an original selected by the GUI or supplied by a permitted role."""
         self.library.authorize(token)
-        if not isinstance(metadata, dict) or set(metadata) - {"operation_id", "title", "summary", "citation", "test_data"}:
+        if not isinstance(metadata, dict) or set(metadata) - {"operation_id", "title", "summary", "citation", "test_data", "judgment"}:
             raise CommandError("invalid_document", "需要有效的文档信息")
         handoff = None
         request_id = metadata.get("operation_id")
@@ -177,8 +177,30 @@ class Librarian:
             file_path, expected_hash = shared_cache.original_for_handoff(file_path)
         cached = self.library.archive.documents.cache_local_file(file_path, expected_hash=expected_hash)
         command = {**metadata, "source_files": [cached["file_id"]]}
+        if origin == "gui" and shared_cache is None and "judgment" in metadata:
+            command["local_path"] = str(file_path)
         return self._request_batch(request_id, [("register", command)], token=token, origin=origin,
                                    entity="source", handoff=handoff)
+
+    def request_content_material(self, metadata, *, token):
+        self.library.authorize(token)
+        if set(metadata) - {"operation_id", "title", "summary", "source_kind", "content", "judgment"}:
+            raise CommandError("invalid_document", "资料登记包含未知字段")
+        kind, content = metadata.get("source_kind"), metadata.get("content")
+        if not isinstance(content, str) or not content.strip():
+            raise CommandError("invalid_document", "需要网址或纯文本正文")
+        documents = self.library.archive.documents
+        if kind == "text":
+            cached = documents.cache_original(content.encode("utf-8"), "text/plain")
+        elif kind == "web":
+            cached = self.download_source(content, token=token)
+            if cached["media_type"] not in ("text/html", "application/xhtml+xml", "text/plain"):
+                raise CommandError("invalid_document", "需要含正文的网页")
+        else:
+            raise CommandError("invalid_document", "未知资料类型")
+        command = {**metadata, "source_files": [cached["file_id"]]}
+        return self._request_batch(metadata.get("operation_id"), [("register", command)],
+                                   token=token, origin="gui", entity="source")
 
     def download_source(self, url, *, token):
         self.library.authorize(token)

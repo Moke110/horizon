@@ -222,3 +222,39 @@ def test_invalid_document_selection_has_no_review_or_published_original(tmp_path
     assert service.confirmations(token=token, origin="gui") == []
     assert service.list_sources(token=token) == []
     assert not list((tmp_path / "home" / "archive" / "originals").rglob("*.*"))
+
+def test_selected_local_material_keeps_its_path_and_judgment_on_reconnect(tmp_path):
+    token = "desktop"
+    service = Librarian(KnowledgeCardService(tmp_path / "home", token=token), token=token)
+    original = tmp_path / "selected.html"
+    original.write_text("Original")
+    metadata = dict(operation_id="register", title="Selected", summary="Summary", judgment="questionable")
+    service.request_document_file(original, metadata, token=token, origin="gui")
+    record, = service.decide("register", "confirm", token=token, origin="gui")["results"]
+    assert record["local_path"] == str(original)
+    new_path = original.rename(tmp_path / "renamed.html")
+    assert not service.open_source(record["source_id"], token=token)["available"]
+    cached = service.cache_source(new_path.read_bytes(), "text/html", token=token)
+    service.request_source("restore", dict(operation_id="restore", source_id=record["source_id"],
+        expected_version=1, file_id=cached["file_id"], local_path=str(new_path)), token=token, origin="gui")
+    restored, = service.decide("restore", "confirm", token=token, origin="gui")["results"]
+    assert restored["horizon_id"] == record["horizon_id"]
+    assert restored["local_path"] == str(new_path)
+    assert restored["judgment"] == "questionable"
+    assert service.open_source(restored["horizon_id"], token=token)["available"]
+
+@pytest.mark.parametrize("kind", ["web", "text"])
+def test_material_content_remains_readable_offline(tmp_path, monkeypatch, kind):
+    token = "desktop"
+    service = Librarian(KnowledgeCardService(tmp_path, token=token), token=token)
+    body = "  First line\nsecond line  "
+    address = "https://example.org/article" if kind == "web" else body
+    monkeypatch.setattr("library.archive.archive_documents.fetch_original", lambda url: (b"<p>Snapshot</p>", "text/html"))
+    card = service.request_content_material(dict(operation_id="intake", title="Source", summary="Summary",
+        source_kind=kind, content=address, judgment="questionable"), token=token)
+    record, = service.decide("intake", "confirm", token=token, origin="gui")["results"]
+    assert record["source_kind"] == kind
+    assert record["content"] == address
+    reopened = Librarian(KnowledgeCardService(tmp_path, token=token), token=token)
+    _, original = reopened.source_original(record["horizon_id"], token=token)
+    assert original == (b"<p>Snapshot</p>" if kind == "web" else body.encode())

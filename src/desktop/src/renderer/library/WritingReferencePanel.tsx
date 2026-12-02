@@ -78,7 +78,7 @@ export function WritingReferencePanel({docs,codes,frontiers}:{docs:ReferenceSumm
     pending.current=null;setBusy(false);
   }),[]);
   return <section aria-label="写作参考" className="library-panel">
-    <ModuleHeading title="写作参考" icon="✎"><HeaderMenu label="添加参照">
+    <ModuleHeading title="写作参考" icon="writing-reference"><HeaderMenu label="添加参照">
       <Button disabled={busy} onClick={()=>{reset();setDraft({title:'',summary:'',html:''});}}>新增参照文档</Button>
       <Button onClick={()=>setCreateRequest(value=>value+1)}>新增参照要求</Button>
     </HeaderMenu></ModuleHeading>

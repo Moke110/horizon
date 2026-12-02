@@ -17,13 +17,14 @@ def test_discovery_and_selection_round_trip(tmp_path):
             assert self.path == '/v1/models'
             assert self.headers['Authorization'] == 'Bearer secret'
             self.send_response(200); self.end_headers()
-            self.wfile.write(json.dumps({'data':[{'id':'chat-b'}, {'id':'chat-a'}, {'id':'embedding-x'}, {'id':'echo-secret'}]}).encode())
+            self.wfile.write(json.dumps({'data':[{'id':'chat-b','architecture':{'input_modalities':['text','image']}}, {'id':'chat-a','input_modalities':['text']}, {'id':'embedding-x'}, {'id':'echo-secret'}]}).encode())
         def log_message(self, *args): pass
     server = ThreadingHTTPServer(('127.0.0.1', 0), Handler)
     thread = threading.Thread(target=server.serve_forever, daemon=True); thread.start()
     try:
         models = embedded_agent.discover_and_configure(tmp_path, provider='custom', api_key='  secret  ', base_url=f'http://127.0.0.1:{server.server_port}/v1')
         assert models == ['chat-a','chat-b']
+        assert embedded_agent.load_model_config(tmp_path)['imageInputs'] == {'chat-a':False,'chat-b':True}
         embedded_agent.select_model(tmp_path, 'chat-b')
         assert embedded_agent.runtime(tmp_path)['model'] == 'chat-b'
         embedded_agent.refresh_models(tmp_path)

@@ -56,7 +56,9 @@ On first launch, the bundled Electron runtime is copied to `%LOCALAPPDATA%/Horiz
 
 Open Automatic tasks to create, edit, pause or resume a plan. Supply an explicit task scope and interval; these development scopes are separate from Knowledge Base Frontiers. Each enabled plan starts when due, including while other plans are running. Each timer occurrence opens its own session. Coverage-based work from one plan runs serially, and paused work blocks that plan until continued or abandoned. Missed triggers merge into one run; declared execution coverage is retained across restarts. It is not proof of source retrieval. Missing or invalid coverage declarations hold the run for review; abandon that run to pause the plan without advancing its covered range.
 
-To add a local document, open **资料库 → 添加资料** and choose a PDF, image or HTML file up to 10 MiB. Edit the suggested filename title, enter a summary and optionally add a citation. Submit the form, then confirm the Library request. Open the resulting document card to read the original.
+In **资料库 → 添加资料**, select a local file, webpage or plain text. Edit the suggested title, summary and trust status, then submit and confirm. Webpages retain a readable snapshot. If a local file moves, open the material and select its matching original to reconnect it with the same Horizon ID.
+
+Use **+** beside the conversation input to select documents or images. Remove individual files before sending. A board card’s **+** inserts a reference to the card. Chat attachments enter the Library only when you explicitly request registration.
 
 Ask the Agent in a conversation to research and write a report. Confirm the selected originals through the Librarian. For each article, Editor selects materials, Writer drafts the HTML and Reviewer checks the draft. The main agent requests publication through Librarian with the document IDs the report covers. Confirm publication in the originating conversation. Open published reports from **资料库 → 报道** to read the original HTML, covered documents and current assessment.
 
@@ -64,7 +66,7 @@ Open **写作参考** to maintain the examples and instructions used for writing
 
 Writer and Reviewer use the reference documents and applicable instructions saved when writing begins. Edits made during review apply to the next version. Frontier instructions take precedence over conflicting global instructions. If instructions in the same scope conflict, reply to the numbered question in the conversation to resume that version. If several articles are waiting, use the full option shown for the article.
 
-In **资料库**, choose the report filter to find saved Editor versions from older workspaces. Select a version to read its original claims and open their pinned citations.
+In **资料库**, search by title to find historical Editor versions. Select a version to read its original claims and pinned citations.
 
 For an older workspace, `python -m library.archive.retire_pasted --home "<data directory>"` previews legacy text-only records eligible for cleanup. Add `--apply` to remove the listed database records. Each run checks their original registration and reference history.
 
@@ -76,6 +78,8 @@ For a scheduled research run, name the question and any required sources in the 
 The Trace tab is currently empty. A completed response or rewrite does not authorize sending. When a delivery channel is configured, explicitly prepare and send a completed result. Uncertain delivery requires a lookup first; sending again requires acknowledging the risk of duplicate delivery. An unconfigured channel shows its status and does not send.
 
 ### Desktop development
+
+Run `Horizon.cmd --sample` to open the development workspace with fictional coastal observations. It keeps its libraries, conversations, timers and desktop profile under `tmp/development-sample/`. Reopening it preserves your sample edits. The missing chart can be reconnected to `originals/recovered-chart.html` in that workspace.
 
 Choose **Exit Horizon** before updating your source checkout. Follow the setup commands above to refresh dependencies and rebuild, then open `Horizon.cmd` with your existing data home.
 

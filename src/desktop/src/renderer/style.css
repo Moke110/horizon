@@ -715,11 +715,11 @@ dialog.modal {position:fixed;inset:0;margin:auto;color:var(--text-1)}
   height: var(--button-height);
   padding-block: 0;
 }
-.shell .composer:has(textarea:focus), .shell .term-field:has(input:focus) {
+.shell .composer:has(.rich-composer:focus), .shell .term-field:has(input:focus) {
   outline: 2px solid var(--theme);
   outline-offset: 1px;
 }
-.shell .composer textarea:focus, .shell .term-field input.gui-text:focus {
+.shell .composer .rich-composer:focus, .shell .term-field input.gui-text:focus {
   outline: none;
   box-shadow: none;
 }
@@ -727,3 +727,26 @@ dialog.modal {position:fixed;inset:0;margin:auto;color:var(--text-1)}
 .shell .term-field input.gui-text { height: calc(var(--button-height) - 2px); }
 .shell .workzone .dictionary-search .term-field input.gui-text { border: 0; background: none; }
 .reference-editor { min-height: 8rem; max-height: 45vh; overflow: auto; white-space: pre-wrap; }
+.panel-icon {display:inline-block;width:18px;height:18px;vertical-align:middle;background-color:currentColor;mask-size:contain;mask-position:center;mask-repeat:no-repeat}.dictionary-heading .panel-icon {width:26px;height:26px}
+
+.home-board {margin-top:2.5rem}
+.home-board h2 {font-size:1rem}
+.home-board-grid {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.6rem}
+.home-board-grid button {height:4rem;overflow:hidden;overflow-wrap:anywhere}
+.home-preview {padding:0;max-width:min(36rem,90vw);max-height:80vh;border:1px solid var(--border-visible);border-radius:12px;color:var(--text-1);background:var(--surface-0)}
+.home-preview > div {padding:1.5rem}
+.home-preview p {white-space:pre-wrap;overflow-wrap:anywhere}
+.home-preview::backdrop {background:var(--surface-0);opacity:.65}
+
+.rich-composer {width:100%;min-height:3.5rem;max-height:28vh;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;color:var(--text-2);padding:8px;outline:none}
+.rich-composer[data-empty=true]::before {content:attr(data-placeholder);color:var(--text-1);pointer-events:none}
+.rich-composer a {font-weight:bold;color:var(--theme);text-decoration:none;cursor:pointer}
+.rich-composer a:hover {text-decoration:underline}
+.rich-composer::before {color:var(--text-1)} .composer-bullet {font-size:0} .composer-bullet::before {content:"•";font-size:14px}
+.home-board-grid .home-card {width:100%} .home-board-grid .home-card-add {display:block;height:2rem;min-width:2rem;margin:0 auto;border:none;background:var(--border-none);padding:0;color:inherit;font-size:1.25rem}
+
+.chat-files{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:6px}
+.chat-files>div{position:relative;display:flex;align-items:center;gap:4px}
+.chat-files img{width:64px;height:64px;object-fit:cover;border-radius:8px}
+.chat-files button{cursor:pointer}
+.chat-files img+button{position:absolute;right:1px;top:1px;border-radius:50%}

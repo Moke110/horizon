@@ -117,3 +117,24 @@ def test_tracked_frontier_links_follow_confirmed_edits(tmp_path):
         kind, original = bulletin_board_command(librarian, {"action": "bulletin_open", "kind": "frontier",
                                                              "id": identity}, token="s")
         assert kind == "bulletin_frontier" and original == item
+
+def test_conversation_card_uses_current_title_and_content_after_rename(tmp_path):
+    from hostrun.desktop_bridge import conversation_card_prompt
+
+    token = "desktop"
+    cards = KnowledgeCardService(tmp_path, token=token)
+    term = cards.create({"schema_version": 1, "operation_id": "create", "title": "原题",
+                         "content": "最初定义"}, token=token)
+    librarian = Librarian(cards, token=token)
+    reference = f"[术语原题](#horizon-card/term/{term['card_id']})"
+    foreign = reference[:-1] + "/other-library)"
+    disconnected = conversation_card_prompt(librarian, foreign, token=token, pedia_identity="current")
+    assert '"unavailable": true' in disconnected
+    librarian.request("update", {"schema_version": 1, "operation_id": "rename",
+                      "card_id": term["card_id"], "expected_version": 1,
+                      "title": "现题", "content": "当前定义"}, token=token, origin="gui")
+    librarian.decide("rename", "confirm", token=token, origin="gui")
+    prompt = conversation_card_prompt(librarian, reference, token=token)
+    assert prompt.startswith(reference)
+    assert "现题" in prompt and "当前定义" in prompt
+    assert "最初定义" not in prompt

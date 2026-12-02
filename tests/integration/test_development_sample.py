@@ -1,0 +1,35 @@
+from pathlib import Path
+
+from hostrun.development_sample import prepare_sample
+from hostrun.agent_service import AgentService
+from hostrun.librarian import Librarian
+from library.locations import LibraryLocations
+from library.pedia.knowledge_cards import KnowledgeCardService
+from library.writer_reference.writer_reference import list_codes
+from automation.agent_scheduling import list_schedules
+
+
+def test_preparing_sample_twice_preserves_ids_and_daily_library(tmp_path):
+    project = tmp_path / "project"
+    sample = project / "tmp" / "development-sample"
+    home = sample / "runtime"
+    prepare_sample(sample)
+    locations = LibraryLocations(sample)
+    owner = Librarian(KnowledgeCardService(home, token="test", locations=locations),
+                      token="test", locations=locations)
+    records = owner.list_sources(token="test")
+    ids = {row["horizon_id"] for row in records}
+    assert len(ids) == 4
+    assert {r.get("source_kind", "local") for r in records} == {"local", "web", "text"}
+    assert {"missing" if r.get("file_missing") else r["judgment"] for r in records} == {
+        "missing", "trusted", "questionable", "retired"}
+    assert len(owner.bulletin_links(token="test")) >= 5
+    frontier, = owner.list_frontiers(token="test")
+    assert owner.list_progress(frontier["frontier_id"], token="test")
+    assert list_codes(home, locations=locations)
+    service = AgentService(home, token="test")
+    assert list_schedules(service, token="test")[0]["status"] == "paused"
+    assert any(task["messages"] for task in service.list_tasks(token="test"))
+    prepare_sample(sample)
+    assert {r["horizon_id"] for r in owner.list_sources(token="test")} == ids
+    assert not (project / "horizon-library").exists()

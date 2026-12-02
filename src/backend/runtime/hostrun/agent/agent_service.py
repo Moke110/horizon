@@ -418,6 +418,12 @@ class AgentService:
         if not task['messages']: task['title'] = text[:24]
         task['messages'].append({'role':'You','text':text}); task['version'] += 1
         turn = {'schema_version':1,'turn_id':operation,'operation_id':operation,'entity_id':operation,'task_id':task['task_id'],'session_id':task['session_id'],'input_version':task['version'],'version':1,'status':'running','text':text,'result':'','error':'','attempts':[]}
+        if command.get('attachments'):
+            import re
+            digest = command['attachments']
+            if not isinstance(digest,str) or not re.fullmatch('[a-f0-9]{64}',digest):
+                raise CommandError('invalid_attachment','Invalid file manifest')
+            turn['attachments'] = digest
         db.execute('UPDATE agent_tasks SET result=? WHERE task_id=?',(json.dumps(task),task['task_id']))
         return turn
 

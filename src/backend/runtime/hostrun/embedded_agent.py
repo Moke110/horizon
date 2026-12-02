@@ -103,6 +103,7 @@ def configure(home: Path, *, provider: str, model: str, api_key: str, base_url: 
     snapshot = _model_snapshot(home, repair_legacy=True)
     data = dict(snapshot[0])
     data.pop('models', None)
+    data.pop('imageInputs', None)
     data.update(provider=provider, model=model, apiKey=api_key, baseUrl=base_url.strip())
     _save_model_config(home, data, expected=snapshot, repair_legacy=True)
     return {"provider": provider, "model": model, "configured": True}
@@ -148,9 +149,9 @@ def discover_and_configure(home, *, provider, api_key, base_url='', expected=Non
     from hostrun.model_catalog import discover
     snapshot = expected if expected is not None else _model_snapshot(home)
     previous = snapshot[0]
-    base, models = discover(provider, api_key, base_url)
+    base, models, image_inputs = discover(provider, api_key, base_url)
     selected = previous.get('model') if previous.get('provider') == provider and previous.get('model') in models else models[0]
-    data = dict(previous, provider=provider, model=selected, apiKey=api_key.strip(), baseUrl=base, models=models)
+    data = dict(previous, provider=provider, model=selected, apiKey=api_key.strip(), baseUrl=base, models=models, imageInputs=image_inputs)
     _save_model_config(home, data, expected=snapshot)
     return models
 

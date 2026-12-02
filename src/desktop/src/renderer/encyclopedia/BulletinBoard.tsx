@@ -6,7 +6,7 @@ import type {CardSummary} from './KnowledgeCardPanel';
 
 export type BoardKind = 'term'|'question'|'frontier';
 export type BulletinLink = {
-  kind:BoardKind; id:string; title:string; summary:string; term_ids:string[];
+  owner?:string; kind:BoardKind; id:string; title:string; summary:string; term_ids:string[];
   validity?:'valid'|'questionable'; tags?:string[];
 };
 
@@ -15,7 +15,7 @@ export function BulletinBoard({links,terms,deleted={},selected,onOpen}:{
   selected:BulletinLink|null; onOpen:(link:BulletinLink)=>void;
 }) {
   return <section className="bulletin-panel" aria-label="白板">
-    <ModuleHeading icon={<span className="bulletin-icon"/>} title="白板"/>
+    <ModuleHeading icon="bulletin" title="白板"/>
     {([['frontier','前沿'],['question','问题'],['term','术语']] as const).map(([kind,title])=>{
       const visible=links.filter(link=>link.kind===kind);
       return <section className="tracked-section" key={kind}><h2>{title}</h2>

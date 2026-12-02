@@ -3,6 +3,7 @@ import json
 import hmac
 import os
 import queue
+import re
 import subprocess
 import sys
 import threading
@@ -76,6 +77,34 @@ def frontier_command(librarian, command, *, token):
         card = submit(operation, {key: value for key, value in command.items() if key != "action"},
                       token=token, origin="gui")
     return "frontier_confirmation", card
+
+
+def conversation_card_prompt(librarian, text, *, token, pedia_identity=None):
+    matches = re.findall(r"\]\(#horizon-card/(term|question|frontier)/([a-zA-Z0-9_-]+)(?:/([a-zA-Z0-9_-]+))?\)", text)
+    if not matches:
+        return text
+    fields = {"term": ("title", "content"), "question": ("prompt", "answer"),
+              "frontier": ("question", "description")}
+    entries = []
+    for kind, identity, owner in dict.fromkeys(matches):
+        if owner and owner != pedia_identity:
+            entries.append({"kind":kind, "id":identity, "unavailable":True})
+            continue
+        try:
+            _, record = bulletin_board_command(librarian, {"action": "bulletin_open",
+                                              "kind": kind, "id": identity}, token=token)
+        except CommandError as exc:
+            if exc.code != "not_found":
+                raise
+            record = {"status": "deleted"}
+        title, body = fields[kind]
+        entry = {"kind": kind, "id": identity}
+        if record.get("status") == "deleted":
+            entry["unavailable"] = True
+        else:
+            entry.update(title=record[title], content=record.get(body, ""))
+        entries.append(entry)
+    return text + "\n\n引用的白板卡片：\n" + json.dumps(entries, ensure_ascii=False)
 
 
 def bulletin_board_command(librarian, command, *, token):
@@ -227,7 +256,7 @@ def serve(resolved):
     from hostrun.workspace_home import source_home
     code = Path(resolved['code'])
     home = source_home(resolved['runtime'])
-    locations = LibraryLocations(code)
+    locations = LibraryLocations(resolved.get("sample_project", code))
     selected_locations = {kind: locations.current(kind) for kind in ("archive", "pedia", "writer-reference")}
     executable = desktop_runtime.executable(code)
     env = dict(os.environ)
@@ -243,7 +272,10 @@ def serve(resolved):
     env['ELECTRON_LOG_FILE'] = str(log_path)
     env['ELECTRON_ENABLE_LOGGING'] = '1'
     with log_path.open('w', encoding='utf-8') as error_log:
-        child = desktop_processes.GuiProcess([str(executable), str(code / 'src/desktop')], stdin=subprocess.DEVNULL,
+        argv = [str(executable), str(code / 'src/desktop')]
+        if "sample_project" in resolved:
+            argv.append("--user-data-dir=" + str(home / "electron-profile"))
+        child = desktop_processes.GuiProcess(argv, stdin=subprocess.DEVNULL,
             stdout=subprocess.DEVNULL, stderr=error_log, env=env)
     try:
         connection, _ = listener.accept()
@@ -353,7 +385,8 @@ def serve(resolved):
     def state():
         with dispatch_lock:
             facts = embedded_agent.runtime(app.home, code=code)
-            emit('state', {'chats': chats, 'current': current, 'busy': app.busy,'materials':materials.list_summaries(token=token,include_version=True),'frontiers':librarian.list_frontiers(token=token),'cards':librarian.list(token=token),'questions':librarian.list_questions(token=token),'bulletin_links':librarian.bulletin_links(token=token),'themes':knowledge_themes.list(token=token),
+            emit('state', {'chats': chats, 'current': current, 'busy': app.busy,'materials':materials.list_summaries(token=token,include_version=True),'frontiers':librarian.list_frontiers(token=token),'cards':librarian.list(token=token),'questions':librarian.list_questions(token=token),'pedia_identity':selected_locations['pedia']['identity'],
+                           'bulletin_links':[{**card,'owner':selected_locations['pedia']['identity']} for card in librarian.bulletin_links(token=token)],'themes':knowledge_themes.list(token=token),
                             'term_confirmations':librarian.confirmations(token=token,origin='agent:'+chats[current]['task_id']) if chats else [],
                             'migration_reviews':librarian.migration_reviews(token=token),
                             'hpedia_deleted':librarian.deleted_entries(token=token),
@@ -371,7 +404,8 @@ def serve(resolved):
         chat = chats[current]
         response = ''; app.busy = True; app.cancelled.clear()
         app.task_id, app.input_version, app.turn = turn['task_id'], turn['input_version'], turn
-        threading.Thread(target=app.run_agent, args=(turn['text'],turn['session_id'],chat['messages'][:-1]),daemon=True).start()
+        prompt = conversation_card_prompt(librarian, turn['text'], token=token, pedia_identity=selected_locations['pedia']['identity'])
+        threading.Thread(target=app.run_agent, args=(prompt,turn['session_id'],chat['messages'][:-1]),daemon=True).start()
 
     def discover_models(command):
         try:
@@ -566,17 +600,21 @@ def serve(resolved):
                         if kind == 'question_confirmation':
                             show_librarian_return(data)
                             state()
-                    elif action in ('source_register_file', 'source_restore_file',
+                    elif action in ('source_register_content', 'source_register_file', 'source_restore_file',
                                     'source_update', 'source_delete', 'source_confirm'):
                         if exiting.is_set():raise CommandError('exiting','Desktop is exiting')
                         if action == 'source_confirm':
                             receipt = librarian.decide(cmd.get('operation_id'), cmd.get('choice'),
                                                        token=token, origin='gui', expected_entity='source')
                             show_librarian_return(receipt)
+                        elif action == 'source_register_content':
+                            librarian.request_content_material({k:v for k,v in cmd.items() if k!='action'}, token=token)
+                            emit('content_material_requested', {})
                         elif action == 'source_register_file':
                             librarian.request_document_file(cmd.get('path'), {
                                 'operation_id':cmd.get('operation_id'), 'title':cmd.get('title'),
                                 'summary':cmd.get('summary'), 'citation':cmd.get('citation'),
+                                'judgment':cmd.get('judgment', 'trusted'),
                             }, token=token, origin='gui', expected_hash=cmd.get('sha256'))
                         else:
                             payload = {k:v for k,v in cmd.items() if k!='action'}
@@ -736,13 +774,38 @@ def serve(resolved):
                             threading.Thread(target=discover_models, args=(dict(cmd),), daemon=True).start()
                         elif action == 'select_model':
                             embedded_agent.select_model(app.home, cmd['model'])
+                        elif action == 'open_chat_file':
+                            identity = cmd.get('id')
+                            for turn in service.list_turns(chats[current]['task_id'],token=token) if chats else []:
+                                digest = turn.get('attachments')
+                                if not digest: continue
+                                manifest = service.home / 'agent' / 'attachments' / (digest+'.json')
+                                files = json.loads(manifest.read_text(encoding='utf8'))
+                                selected = next((item for item in files if item['id']==identity), None)
+                                if selected:
+                                    emit('open_selected_chat_path', selected['path'])
+                                    break
                         elif action == 'send':
                             if not isinstance(cmd.get('operation_id'), str) or not cmd['operation_id'].strip() or type(cmd.get('expected_version')) is not int:
                                 raise CommandError('invalid_command', 'operation_id and expected_version are required')
                             text = str(cmd['text']).strip()
+                            files = cmd.get('files') or []
+                            extras = {}
+                            if files:
+                                from hostrun.desktop_services.conversation_files import stage
+                                if any(item['mime'].startswith('image/') for item in files):
+                                    from hostrun.desktop_worker import _agent_environment
+                                    check = subprocess.run(embedded_agent.argv(app.home,'check',kind='agent',code=code)+['--check-image'],
+                                        cwd=code,env=_agent_environment(),capture_output=True,text=True,timeout=25,
+                                        creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
+                                    if check.returncode or not json.loads(check.stdout).get('images'):
+                                        raise CommandError('unsupported_images','请切换支持图片的模型或移除图片。')
+                                extras['attachments'] = stage(service.home,files)
+                                if not text: text = ' '.join(item['name'] for item in files)
                             if not text: continue
                             if not chats: create()
-                            turn = service.begin_turn({'schema_version':1,'operation_id':cmd['operation_id'],'task_id':chats[current]['task_id'],'expected_version':cmd['expected_version'],'text':text},token=token)
+                            turn = service.begin_turn({'schema_version':1,'operation_id':cmd['operation_id'],'task_id':chats[current]['task_id'],'expected_version':cmd['expected_version'],'text':text,**extras},token=token)
+                            if files: emit('attachments_accepted',cmd['operation_id'])
                             latest = next(t for t in service.list_turns(turn['task_id'],token=token) if t['turn_id'] == turn['turn_id'])
                             if latest['status'] == 'running': start_turn(latest)
                     state()
@@ -754,15 +817,15 @@ def serve(resolved):
                     details = getattr(exc, 'details', None)
                     if details is not None:
                         error['details'] = details
-                    if cmd.get('action') == 'source_register_file':
+                    if cmd.get('action') in ('source_register_file', 'source_register_content'):
                         emit('document_intake_error', str(exc))
                     else:
                         emit('command_error', error)
                         emit('notice', str(exc))
                 except Exception as exc:
-                    if cmd.get('action') == 'schedule_command':
+                    if cmd.get('action') in ('schedule_command', 'send'):
                         emit('command_error', {'operation_id': cmd.get('operation_id'), 'message': str(exc)})
-                    emit('document_intake_error' if cmd.get('action') == 'source_register_file' else 'notice', str(exc))
+                    emit('document_intake_error' if cmd.get('action') in ('source_register_file', 'source_register_content') else 'notice', str(exc))
     state()
     threading.Thread(target=commands, daemon=True).start()
     emit('console_done', None)

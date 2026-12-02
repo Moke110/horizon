@@ -1,3 +1,4 @@
+import {chooseChatFiles,chatFiles,discardChatFile,openDraftFile} from "./chatFiles";
 import {loadAppearance,saveAppearance,windowColors,updateWindow,modes} from './appearance';
 import {app,BrowserWindow,dialog,ipcMain,Tray,Menu,nativeTheme,nativeImage,shell} from 'electron';
 import {join,basename,extname} from 'node:path';
@@ -31,7 +32,7 @@ async function saveHpediaExport(data: unknown) {
     send({kind:'notice',data:'百科文件保存失败'});
   }
 }
-createInterface({input:bridge}).on('line',line=>{try {const e=JSON.parse(line); if(e.kind==='hpedia_export'){void saveHpediaExport(e.data);return;} if(e.kind==='private_pdf'){selectOriginal(e.data);return;} if(e.kind==='exit_ready'){quitNow();}else if(e.kind==='activate'){win?.restore();win?.show();win?.focus();}else send(e);}catch{}}).on('close',quitNow);
+createInterface({input:bridge}).on('line',line=>{try {const e=JSON.parse(line); if(e.kind==='open_selected_chat_path'){void shell.openPath(e.data);return;} if(e.kind==='hpedia_export'){void saveHpediaExport(e.data);return;} if(e.kind==='private_pdf'){selectOriginal(e.data);return;} if(e.kind==='exit_ready'){quitNow();}else if(e.kind==='activate'){win?.restore();win?.show();win?.focus();}else send(e);}catch{}}).on('close',quitNow);
 function showWindow() {
   if (win.isMinimized()) win.restore();
   win.show();
@@ -47,6 +48,16 @@ function optionsItems(): Electron.MenuItemConstructorOptions[] {
 let selectedDocument:{id:string;path:string;sha256:string}|null=null;
 ipcMain.on('command',async(event,value)=>{
  if(event.sender!==win.webContents||event.senderFrame!==win.webContents.mainFrame||value?.action==='source_register_file'||value?.action==='source_restore_file'||value?.action==='materials_pending_resolve'&&value?.decision==='supplement')return;
+ if(value?.action==='choose_chat_files'){
+   try{send({kind:'chat_files_selected',data:await chooseChatFiles(win)});}
+   catch(error){send({kind:'notice',data:String(error)});} return;
+ }
+ if(value?.action==='discard_chat_file'){discardChatFile(value.id);return;}
+ if(value?.action==='open_draft_file'){void openDraftFile(value.id);return;}
+ if(value?.action==='send'){
+   try{value={...value,files:chatFiles(value.attachmentIds??[])}; delete value.attachmentIds;}
+   catch(error){send({kind:'command_error',data:{operation_id:value.operation_id,message:String(error)}});return;}
+ }
  if(value?.action==='appearance_get') {send({kind:'appearance',data:nativeTheme.themeSource});return;}
  if(value?.action==='appearance_set'){
    if(modes.includes(value.mode)){
@@ -74,7 +85,7 @@ ipcMain.on('command',async(event,value)=>{
   if(!selection || selection.id!==value.selectionId){send({kind:'document_intake_error',data:'请重新选择本地原件。'});return;}
   selectedDocument=null;
   bridge.write(JSON.stringify({action:'source_register_file',operation_id:randomUUID(),
-    path:selection.path,sha256:selection.sha256,title:value.title,summary:value.summary,citation:value.citation})+'\n');
+    judgment:value.judgment,path:selection.path,sha256:selection.sha256,title:value.title,summary:value.summary,citation:value.citation})+'\n');
   return;
  }
  if(value?.action==='choose_archive_source'||value?.action==='choose_archive_restore'){
@@ -99,10 +110,10 @@ ipcMain.on('command',async(event,value)=>{
     if(value.action==='choose_archive_restore'){
      bridge.write(JSON.stringify({action:'source_restore_file',source_id:value.source_id,
        expected_version:value.expected_version,operation_id:randomUUID(),media_type:mediaType,
-       original_base64:data.toString('base64')})+'\n');
+       local_path:filePath,original_base64:data.toString('base64')})+'\n');
     }else{
      selectedDocument={id:randomUUID(),path:filePath,sha256:createHash('sha256').update(data).digest('hex')};
-     send({kind:'document_selected',data:{selectionId:selectedDocument.id,fileName:basename(filePath)}});
+     send({kind:'document_selected',data:{selectionId:selectedDocument.id,fileName:basename(filePath),filePath}});
     }
    }finally{await source.close();}
   }catch{send({kind:value.action==='choose_archive_source'?'document_intake_error':'notice',data:'请选择可读取且不超过 10 MiB 的源文档。'});}

@@ -1,3 +1,4 @@
+import {ModuleHeading} from '../common/ModuleHeading';
 import {Button} from '../common/elements/Button';
 import React,{useEffect,useState} from 'react';
 
@@ -44,7 +45,7 @@ export function TestCleanupPanel({send,pending}:{send:(command:unknown)=>void;pe
     return unsubscribe;
   },[]);
   return <section className="trace" aria-label="测试内容清理">
-    <h2>清理测试内容</h2>
+    <ModuleHeading title="清理测试内容" icon="test-cleanup"/>
     <Button type="button" onClick={()=>send({action:'test_cleanup_preview'})}>刷新清理预览</Button>
     {plan&&<>
       <CleanupEntries plan={plan}/>
