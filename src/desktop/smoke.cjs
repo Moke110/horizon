@@ -60,12 +60,12 @@ for(const [prompt,validity] of [['q2','valid'],['q3','questionable']]) {
 }
 let unexpectedDraftPlans = 0;
 
-const reportCss = fs.readFileSync(path.join(__dirname, '../../writer/templates/push.css'), 'utf8');
-const reportHtml = fs.readFileSync(path.join(__dirname, '../../writer/templates/push.html'), 'utf8')
+const reportCss = fs.readFileSync(path.join(__dirname, '../backend/publishing/writer/templates/push.css'), 'utf8');
+const reportHtml = fs.readFileSync(path.join(__dirname, '../backend/publishing/writer/templates/push.html'), 'utf8')
   .replace('{{CSS}}', reportCss).replaceAll('{{TITLE}}', 'Published report original')
   .replace('{{BODY}}', '<p><span class="source-pill generated">Generated figure</span><span class="source-pill">Original</span></p>');
 
-const webCss = fs.readFileSync(path.join(__dirname, '../../writer/templates/push-web.css'), 'utf8');
+const webCss = fs.readFileSync(path.join(__dirname, '../backend/publishing/writer/templates/push-web.css'), 'utf8');
 const webOriginal = '<style>' + webCss + 'article > p + p {color: #197142}</style><article><p>First</p><p>Second</p></article><header class="masthead"><div class="kicker">Writer</div></header>' +
   '<h1 style="color: #724ab3; background-color: #f5ebff">Original HTML snapshot</h1><script>bad()</script>';
 
