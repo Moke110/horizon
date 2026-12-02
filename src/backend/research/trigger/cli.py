@@ -8,7 +8,7 @@ import os
 import sys
 from pathlib import Path
 
-from common import emit
+from common import checkout_root, emit
 from hostrun import layout
 from hostrun.base import HostRunError
 from trigger.keywords import parse, resolve_checkpoint
@@ -25,7 +25,7 @@ from trigger.service import (
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="trigger", description=__doc__)
-    parser.add_argument("--repo", default=str(Path(__file__).resolve().parents[1]))
+    parser.add_argument("--repo", default=str(checkout_root()))
     parser.add_argument("--code", help="code directory (default: this checkout)")
     parser.add_argument("--archive", help="archive directory (default: <code>/../horizon-archive)")
     parser.add_argument("--owner", help="owner open_id (default: $HORIZON_OWNER_ID)")

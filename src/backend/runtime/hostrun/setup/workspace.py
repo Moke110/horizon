@@ -61,7 +61,7 @@ SKILL_REFERENCES = (
     Path("skills") / SKILL_NAME / "references" / "workflow.md",
 )
 REPO_FILES = (
-    Path("common.py"),
+    Path("src/backend/common.py"),
     Path("requirements.txt"),
     Path("contracts") / "README.md",
     SKILL_ENTRY,
@@ -661,8 +661,29 @@ def ensure_environment(
     verify = verify or (lambda path: check_runtime(path, runner=runner))
     requirements = repo / "requirements.txt"
 
+    def register_sources() -> dict:
+        result = _run(
+            [str(python), "-X", "utf8", str(repo / "scripts" / "register_backend.py")],
+            runner=runner,
+            timeout=120,
+            cwd=str(repo),
+        )
+        if result["ok"]:
+            return result
+        return {
+            "ok": False,
+            "status": "blocked",
+            "note": "无法登记 Python 源码路径：" + _tail(result["err"] or result["out"]),
+            "python": str(python),
+            "venv": str(venv),
+            "uv": str(uv),
+        }
+
     existing_ok = python.is_file() and verify(python).get("ok")
     if existing_ok:
+        registered = register_sources()
+        if not registered["ok"]:
+            return registered
         return {
             "ok": True,
             "status": "ok",
@@ -753,6 +774,9 @@ def ensure_environment(
             "uv": str(uv),
             "repaired": repaired,
         }
+    registered = register_sources()
+    if not registered["ok"]:
+        return registered
     checked = verify(python)
     ok = bool(checked.get("ok"))
     note = "" if ok else "依赖装好后仍无法导入 yaml/pypdf：" + checked.get("error", "")

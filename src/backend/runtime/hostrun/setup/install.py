@@ -245,7 +245,7 @@ def probe_dependencies(
         "skills/horizon-run/references/installation.md",
         "skills/horizon-run/references/workflow.md",
         "contracts/README.md",
-        "common.py",
+        "src/backend/common.py",
     ]
     missing = [name for name in require if not (repo / name).exists()]
     recorded = bool(str(python or "").strip())

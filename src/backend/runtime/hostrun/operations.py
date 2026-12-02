@@ -32,9 +32,9 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
-from common import read_json
+from common import checkout_root, read_json
 
-DEFAULT_REGISTRY_PATH = Path(__file__).resolve().parents[1] / "contracts" / "operations.json"
+DEFAULT_REGISTRY_PATH = checkout_root() / "contracts" / "operations.json"
 
 CONSOLE_ONLY_TEXT = "该操作不在飞书操作白名单内，请在控制台执行。"
 NO_PERMISSION_TEXT = (

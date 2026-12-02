@@ -11,7 +11,10 @@ def main() -> None:
 
     checkout = Path(__file__).resolve().parents[1]
     site_packages = Path(sysconfig.get_path("purelib"))
-    source_paths = (checkout / "src" / "backend", checkout)
+    backend = checkout / "src" / "backend"
+    source_paths = [backend, *(backend / name for name in (
+        "runtime", "research", "library_services", "publishing",
+    ))]
     (site_packages / "horizon_checkout.pth").write_text(
         "".join(f"{path}\n" for path in source_paths), encoding="utf-8"
     )

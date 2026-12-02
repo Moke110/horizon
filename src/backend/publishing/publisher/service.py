@@ -10,7 +10,7 @@ import time
 from pathlib import Path
 
 from archive.store import Archive
-from common import append_jsonl, emit, now, read_json, read_jsonl, stable_id
+from common import checkout_root, append_jsonl, emit, now, read_json, read_jsonl, stable_id
 from hostrun import layout
 from publisher import feishu
 from publisher.cards import (
@@ -136,7 +136,7 @@ def _spawn_alert(owner: str, text: str) -> None:
 
 def _spawn_pending(home: Path, owner: str) -> dict:
     """Start the pending retrieval request in a detached process."""
-    repo = Path(__file__).resolve().parents[1]
+    repo = checkout_root()
     home = Path(home)
     cmd = [sys.executable, "-m", "trigger.cli"]
     if owner:
@@ -182,7 +182,7 @@ def _spawn_pending(home: Path, owner: str) -> dict:
 
 def _spawn_review(home: Path, owner: str, item_id: str) -> dict:
     """Start the review-writing agent for one queued review item."""
-    repo = Path(__file__).resolve().parents[1]
+    repo = checkout_root()
     home = Path(home)
     cmd = [sys.executable, "-m", "trigger.cli"]
     if owner:
@@ -223,7 +223,7 @@ def _spawn_sync(home: Path, owner: str) -> dict:
     """Mirror the freshly written local knowledge layer into Bitable."""
     if not (Path(home) / "knowledge" / "base.json").exists():
         return {"ok": True, "skipped": "no_config"}
-    repo = Path(__file__).resolve().parents[1]
+    repo = checkout_root()
     cmd = [sys.executable, "-m", "knowledge.cli", "sync"]
     env = {**os.environ, **layout.handoff(home)}
     log_path = Path(home) / "publisher" / "trigger-spawn.log"
@@ -244,7 +244,7 @@ def _spawn_sync(home: Path, owner: str) -> dict:
 
 def _run_cli(home: Path, module: str, *args: str, timeout: int = 600) -> dict:
     """Run another module's CLI synchronously and return its JSON result."""
-    repo = Path(__file__).resolve().parents[1]
+    repo = checkout_root()
     home = Path(home)
     cmd = [sys.executable, "-m", module, *args]
     env = {**os.environ, **layout.handoff(home)}

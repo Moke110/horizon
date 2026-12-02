@@ -82,7 +82,7 @@ def test_report_never_contains_credentials(tmp_path):
 
 def _seed_repo_files(repo: Path) -> None:
     for rel in (
-        "common.py",
+        "src/backend/common.py",
         "contracts/README.md",
         "skills/horizon-run/SKILL.md",
         "skills/horizon-run/references/installation.md",

@@ -18,7 +18,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from common import read_json, write_json
+from common import checkout_root, read_json, write_json
 
 CONFIG_REL = Path("install") / "config.json"
 STATE_REL = Path("install") / "state.json"
@@ -44,7 +44,7 @@ def default_config(home: Path, *, repo: Path | None = None) -> dict:
         "schema_version": 1,
         "host": {"product": DEFAULT_HOST, "version": "", "mode": ""},
         "paths": {
-            "repo": str(Path(repo) if repo else Path(__file__).resolve().parents[1]),
+            "repo": str(Path(repo) if repo else checkout_root()),
             "home": str(home),
             "python": sys.executable,
             "lark_cli": "",

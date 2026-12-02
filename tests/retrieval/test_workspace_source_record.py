@@ -12,7 +12,7 @@ def _seed_checkout(repo: Path) -> Path:
     """A source checkout with the files installation must read."""
     (repo / ".git").mkdir(parents=True)
     for rel in (
-        "common.py",
+        "src/backend/common.py",
         "requirements.txt",
         "contracts/README.md",
         "skills/horizon-run/SKILL.md",

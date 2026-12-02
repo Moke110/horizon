@@ -24,7 +24,7 @@ def _seed_repo(repo: Path) -> Path:
     """A checkout with the files installation must read, plus a .git marker."""
     (repo / ".git").mkdir(parents=True)
     for rel in (
-        "common.py",
+        "src/backend/common.py",
         "requirements.txt",
         "contracts/README.md",
         "skills/horizon-run/SKILL.md",
@@ -291,7 +291,7 @@ def test_interrupted_clone_is_moved_aside_and_retried(tmp_path):
 
     def runner(argv, **kwargs):
         if argv[:2] == ["git", "-C"] and "status" in argv:
-            if not (repo / "common.py").exists():
+            if not (repo / "src/backend/common.py").exists():
                 return type("P", (), {"returncode": 128, "stdout": "", "stderr": "not a git repository"})()
             return type("P", (), {"returncode": 0, "stdout": "", "stderr": ""})()
         if argv[:2] == ["git", "-C"] and "get-url" in argv:
@@ -308,7 +308,7 @@ def test_interrupted_clone_is_moved_aside_and_retried(tmp_path):
     assert result["ok"] is True
     assert result["recovered_partial_clone"]["archived"]
     assert Path(result["recovered_partial_clone"]["archived"]).exists()
-    assert (repo / "common.py").exists()
+    assert (repo / "src/backend/common.py").exists()
     assert not (root / ".horizon" / "clone-in-progress.json").exists()
 
 
@@ -569,6 +569,7 @@ def test_fresh_environment_is_created_by_uv(tmp_path):
     assert any(call[1:2] == ["venv"] for call in calls)
     assert not any("--clear" in call for call in calls)
     assert any(call[1:2] == ["pip"] for call in calls)
+    assert calls[-1] == [result["python"], "-X", "utf8", str(repo / "scripts/register_backend.py")]
 
 
 def test_broken_environment_is_repaired_with_clear(tmp_path):
