@@ -1,0 +1,191 @@
+import {useLayoutEffect, useRef} from 'react';
+import temml from 'temml';
+
+type Link = {start:number; end:number; url:string};
+type Props = {value:string; change:(value:string)=>void; submit:()=>void; message:React.RefObject<(()=>string)|null>};
+
+function source(node: Node): string {
+  if (node.nodeType === Node.TEXT_NODE) return node.textContent || '';
+  if (node instanceof HTMLElement && node.hasAttribute('data-math')) return node.dataset.math!;
+  if (node instanceof HTMLBRElement) return '\n';
+  return Array.from(node.childNodes, source).join('');
+}
+
+function offset(root: HTMLElement, node: Node, index: number) {
+  const range = document.createRange();
+  range.setStart(root, 0);
+  range.setEnd(node, index);
+  return source(range.cloneContents()).length;
+}
+
+function position(root: HTMLElement, index: number): [Node, number] {
+  for (const child of Array.from(root.childNodes)) {
+    const length = source(child).length;
+    if (index <= length) {
+      if (child.nodeType === Node.TEXT_NODE) return [child,index];
+      if (child instanceof HTMLElement && !child.hasAttribute('data-math')) return position(child,index);
+      return [root,Array.from(root.childNodes).indexOf(child)+(index ? 1 : 0)];
+    }
+    index -= length;
+  }
+  return [root,root.childNodes.length];
+}
+
+function pastedLinks(text:string, start:number): Link[] {
+  const links:Link[]=[];
+  for (const match of text.matchAll(/https?:\/\/[^\s<>"'，。！？；、]+/gi)) {
+    const url=match[0].replace(/[.,;:!?)\]）]+$/u,'');
+    try {
+      const address=new URL(url);
+      if (!address.username && !address.password) links.push({url,start:start+match.index!,end:start+match.index!+url.length});
+    } catch { /* Incomplete URLs remain text. */ }
+  }
+  return links;
+}
+
+function markup(value:string,caret:number,links:Link[]) {
+  const result=document.createDocumentFragment();
+  type Run={start:number;end:number;node:HTMLElement};
+  const runs:Run[]=[];
+  for (const match of value.matchAll(/^( *)- /gm)) {
+    const node=document.createElement('span');
+    node.className='composer-bullet';
+    node.textContent='-';
+    const start=match.index!+match[1].length;
+    runs.push({start,end:start+1,node});
+  }
+  for (const link of links) {
+    const node=document.createElement('a');
+    node.href=link.url; node.title=link.url; node.textContent=link.url;
+    runs.push({...link,node});
+  }
+  const pattern=/(?<![^ \n])(?:(\*\*|\*|`|\$)([^\n]+?)\1|\\\[([^\n]+?)\\\])(?= )/g;
+  for (const match of value.matchAll(pattern)) {
+    const start=match.index!, end=start+match[0].length;
+    if (caret>=start && caret<end) continue;
+    const delimiter=match[1] || '\\[';
+    const content=match[2] ?? match[3];
+    const node=document.createElement('span');
+    const hidden=(text:string) => {
+      const marker=document.createElement('span'); marker.hidden=true; marker.textContent=text; node.append(marker);
+    };
+    hidden(delimiter);
+    if (delimiter==='$' || delimiter==='\\[') {
+      const formula=document.createElement('span');
+      formula.dataset.math=content;
+      temml.render(content,formula,{trust:false,throwOnError:false,maxExpand:300});
+      node.append(formula);
+    } else {
+      const body=document.createElement(delimiter==='**'?'strong':delimiter==='*'?'em':'code');
+      body.textContent=content; node.append(body);
+    }
+    hidden(delimiter==='\\['?'\\]':delimiter);
+    runs.push({start,end,node});
+  }
+  let end=0;
+  for (const run of runs.sort((a,b)=>a.start-b.start)) {
+    if (run.start<end) continue;
+    result.append(value.slice(end,run.start),run.node);
+    end=run.end;
+  }
+  result.append(value.slice(end));
+  return result;
+}
+
+export function RichComposer({value,change,submit,message}:Props) {
+  const editor=useRef<HTMLDivElement>(null);
+  const links=useRef<Link[]>([]);
+  const current=useRef('');
+  const caret=useRef(-1);
+  const composing=useRef(false);
+  useLayoutEffect(()=>{
+    message.current=()=>{
+      let result=current.current;
+      for(const link of [...links.current].sort((a,b)=>b.start-a.start)){
+        result=result.slice(0,link.start)+'<'+link.url+'>'+result.slice(link.end);
+      }
+      return result;
+    };
+    return ()=>{message.current=null;};
+  },[message]);
+  const redraw=(text:string,anchor:number,focus=anchor)=>{
+    const root=editor.current!;
+    root.replaceChildren(markup(text,focus,links.current));
+    caret.current=focus;
+    if (focus>=0 && document.activeElement===root) {
+      const [a,ai]=position(root,anchor),[f,fi]=position(root,focus);
+      window.getSelection()?.setBaseAndExtent(a,ai,f,fi);
+    }
+  };
+  const selection=()=>{
+    const root=editor.current!,selection=window.getSelection();
+    if (!selection?.anchorNode || !selection.focusNode || !root.contains(selection.anchorNode) || !root.contains(selection.focusNode)) return [current.current.length,current.current.length];
+    return [offset(root,selection.anchorNode,selection.anchorOffset),offset(root,selection.focusNode,selection.focusOffset)];
+  };
+  const replace=(start:number,end:number,insert:string,paste=false)=>{
+    const old=current.current;
+    const next=old.slice(0,start)+insert+old.slice(end);
+    const delta=insert.length-(end-start);
+    links.current=links.current.flatMap(link=>link.end<=start?[link]:link.start>=end?[{...link,start:link.start+delta,end:link.end+delta}]:[]);
+    if (paste) links.current.push(...pastedLinks(insert,start));
+    current.current=next; redraw(next,start+insert.length); change(next);
+  };
+  const input=()=>{
+    if (composing.current) return;
+    const next=source(editor.current!),old=current.current;
+    const [anchor,focus]=selection();
+    let start=0,tail=0;
+    while(start<Math.min(old.length,next.length) && old[start]===next[start]) start++;
+    while(tail<Math.min(old.length,next.length)-start && old[old.length-1-tail]===next[next.length-1-tail]) tail++;
+    replace(start,old.length-tail,next.slice(start,next.length-tail));
+    redraw(next,anchor,focus);
+  };
+  useLayoutEffect(()=>{
+    if (value!==current.current) {
+      current.current=value; links.current=[]; redraw(value,document.activeElement===editor.current?value.length:-1);
+    }
+  },[value]);
+  useLayoutEffect(()=>{
+    const update=()=>{
+      if (composing.current || document.activeElement!==editor.current) return;
+      const [anchor,focus]=selection();
+      if (anchor===focus && focus!==caret.current) redraw(current.current,anchor,focus);
+    };
+    document.addEventListener('selectionchange',update);
+    return ()=>document.removeEventListener('selectionchange',update);
+  },[]);
+  return <div ref={editor} role="textbox" aria-label="发送消息" aria-multiline="true" data-empty={!value}
+    data-placeholder="发送消息，开始你的研究…" className="rich-composer" contentEditable suppressContentEditableWarning
+    onInput={input} onCompositionStart={()=>{composing.current=true;}} onCompositionEnd={()=>{composing.current=false;input();}}
+    onBlur={()=>redraw(current.current,-1)}
+    onClick={event=>{
+      const anchor=(event.target as HTMLElement).closest('a');
+      if(anchor){event.preventDefault();window.horizon.send({action:'open_source_url',url:anchor.href});}
+    }}
+    onPaste={event=>{
+      event.preventDefault(); const [a,b]=selection();
+      replace(Math.min(a,b),Math.max(a,b),event.clipboardData.getData('text/plain').replace(/\r\n?/g,'\n'),true);
+    }}
+    onDrop={event=>event.preventDefault()}
+    onKeyDown={event=>{
+      if (event.nativeEvent.isComposing) return;
+      const [a,b]=selection(),start=Math.min(a,b),end=Math.max(a,b);
+      const lineStart=current.current.lastIndexOf('\n',start-1)+1;
+      const before=current.current.slice(lineStart,start);
+      const list=/^( *)(\d+\.|-) (.*)$/.exec(before);
+      if(event.key==='Tab' && list) {
+        event.preventDefault();
+        if(event.shiftKey) {if(list[1].length) replace(lineStart,lineStart+Math.min(2,list[1].length),'');}
+        else replace(lineStart,lineStart,'  ');
+        redraw(current.current,Math.max(lineStart,start+(event.shiftKey?-Math.min(2,list[1].length):2)));
+      }
+      if(event.key==='Enter') {
+        event.preventDefault();
+        if(list) {
+          if(!list[3].trim()) replace(lineStart,end,'');
+          else replace(start,end,'\n'+list[1]+(list[2]==='-'?'-':(parseInt(list[2],10)+1)+'.')+' ');
+        } else if(event.shiftKey) replace(start,end,'\n');
+        else submit();
+      }
+    }}/>;
+}

@@ -715,11 +715,11 @@ dialog.modal {position:fixed;inset:0;margin:auto;color:var(--text-1)}
   height: var(--button-height);
   padding-block: 0;
 }
-.shell .composer:has(textarea:focus), .shell .term-field:has(input:focus) {
+.shell .composer:has(.rich-composer:focus), .shell .term-field:has(input:focus) {
   outline: 2px solid var(--theme);
   outline-offset: 1px;
 }
-.shell .composer textarea:focus, .shell .term-field input.gui-text:focus {
+.shell .composer .rich-composer:focus, .shell .term-field input.gui-text:focus {
   outline: none;
   box-shadow: none;
 }
@@ -737,3 +737,9 @@ dialog.modal {position:fixed;inset:0;margin:auto;color:var(--text-1)}
 .home-preview > div {padding:1.5rem}
 .home-preview p {white-space:pre-wrap;overflow-wrap:anywhere}
 .home-preview::backdrop {background:var(--surface-0);opacity:.65}
+
+.rich-composer {width:100%;min-height:3.5rem;max-height:28vh;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;color:var(--text-2);padding:8px;outline:none}
+.rich-composer[data-empty=true]::before {content:attr(data-placeholder);color:var(--text-1);pointer-events:none}
+.rich-composer a {font-weight:bold;color:var(--theme);text-decoration:none;cursor:pointer}
+.rich-composer a:hover {text-decoration:underline}
+.rich-composer::before {color:var(--text-1)} .composer-bullet {font-size:0} .composer-bullet::before {content:"•";font-size:14px}
