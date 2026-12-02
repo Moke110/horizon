@@ -11,7 +11,7 @@ function sample(links: BulletinLink[]) {
   return pool.slice(0, 4);
 }
 
-export function ConversationHome({links}: {links: BulletinLink[]}) {
+export function ConversationHome({links,add}: {links: BulletinLink[];add:(card:BulletinLink)=>void}) {
   const [cards] = useState(() => sample(links));
   const [selected, setSelected] = useState<BulletinLink | null>(null);
   const dialog = useRef<HTMLDialogElement>(null);
@@ -24,7 +24,11 @@ export function ConversationHome({links}: {links: BulletinLink[]}) {
     {cards.length > 0 && <section className="home-board">
       <h2>你正在关注的问题：</h2>
       <div className="home-board-grid">{cards.map(card =>
-        <Button key={card.kind + ':' + card.id} onClick={() => setSelected(card)}>{card.title}</Button>
+        <div key={card.kind + ':' + card.id}>
+          <Button className="home-card" onClick={() => setSelected(card)}>{card.title}</Button>
+          <button className="home-card-add" aria-label={'加入会话：'+card.title}
+            onMouseDown={event=>event.preventDefault()} onClick={()=>add(card)}>+</button>
+        </div>
       )}</div>
     </section>}
     <dialog className="home-preview" ref={dialog} aria-labelledby="home-preview-title"

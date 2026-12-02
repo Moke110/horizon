@@ -71,6 +71,9 @@ const webOriginal = '<style>' + webCss + 'article > p + p {color: #197142}</styl
 
 const server = net.createServer(socket => socket.on('data', chunk => {
   for (const line of chunk.toString().trim().split('\n')) {
+    if(line.includes('"action":"send"') && JSON.parse(line).text.includes('](#horizon-card/term/related-term)')){
+      socket.write(JSON.stringify({kind:'notice',data:'Card-only command received'})+'\n');
+    }
     if(line.includes('"action":"report_versions"')){
       socket.write(JSON.stringify({kind:'report_versions',data:[{report_id:'old-report',version:2,title:'Earlier bulletin',task_id:'earlier-task'}]})+'\n');
     }
@@ -218,7 +221,7 @@ app.on('browser-window-created', (_, win) => win.webContents.once('did-finish-lo
         if (actual !== expectedHeading) throw Error(workspace+' heading '+actual+' differs from 百科 '+expectedHeading);
       }
       const homeCards = await wait(() => {
-        const buttons = Array.from(document.querySelectorAll('.home-board-grid button'));
+        const buttons = Array.from(document.querySelectorAll('.home-board-grid .home-card'));
         return buttons.length === 3 && buttons;
       });
       const homeTitles = homeCards.map(card => card.textContent);
@@ -228,12 +231,29 @@ app.on('browser-window-created', (_, win) => win.webContents.once('did-finish-lo
       if (!preview.textContent.includes('Definition only')) throw Error('Missing card content');
       preview.querySelector('button').click();
       await wait(() => !preview.open);
-      if (Array.from(document.querySelectorAll('.home-board-grid button'), b => b.textContent).join() !== homeTitles.join())
+      if (Array.from(document.querySelectorAll('.home-board-grid .home-card'), b => b.textContent).join() !== homeTitles.join())
         throw Error('Closing preview resampled this home');
       const composer = document.querySelector('.composer');
       const message = composer.querySelector('[role=textbox]');
       if (!message) throw Error('Rich composer missing');
       message.focus();
+      const addCard=document.querySelector('.home-board-grid button[aria-label="加入会话：Related term"]');
+      if(!addCard) throw Error('Missing add-to-conversation control');
+      addCard.click();
+      await wait(()=>message.querySelector('a')?.textContent==='[术语]Related term');
+      addCard.click();
+      if(message.querySelectorAll('a').length!==1 || !window.getSelection().toString().includes('Related term'))
+        throw Error('Duplicate card did not select the original reference');
+      document.execCommand('delete');
+      await wait(()=>!message.querySelector('a'));
+      addCard.click();
+      await wait(()=>message.querySelector('a'));
+      composer.querySelector('button[aria-label="发送"]').click();
+      await wait(()=>document.querySelector('[role=alert]')?.textContent.includes('Card-only command received'));
+      document.querySelector('[role=alert] button').click();
+      message.focus();
+      document.execCommand('selectAll');
+      document.execCommand('delete');
       const clipboard = new DataTransfer();
       clipboard.setData('text/plain','看 https://example.org/docs。 **加粗** ');
       message.dispatchEvent(new ClipboardEvent('paste',{bubbles:true, cancelable:true, clipboardData:clipboard}));

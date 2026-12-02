@@ -1,11 +1,14 @@
+import {cardLinks,cardMarkup,cardTarget} from './cardReference';
+import type {BulletinLink} from './encyclopedia/BulletinBoard';
 import {useLayoutEffect, useRef} from 'react';
 import temml from 'temml';
 
 type Link = {start:number; end:number; url:string};
-type Props = {value:string; change:(value:string)=>void; submit:()=>void; message:React.RefObject<(()=>string)|null>};
+type Props = {insertCard:React.RefObject<((card:BulletinLink)=>void)|null>;openCard:(target:string)=>void;value:string; change:(value:string)=>void; submit:()=>void; message:React.RefObject<(()=>string)|null>};
 
 function source(node: Node): string {
   if (node.nodeType === Node.TEXT_NODE) return node.textContent || '';
+  if (node instanceof HTMLElement && node.dataset.cardSource) return node.dataset.cardSource;
   if (node instanceof HTMLElement && node.hasAttribute('data-math')) return node.dataset.math!;
   if (node instanceof HTMLBRElement) return '\n';
   return Array.from(node.childNodes, source).join('');
@@ -23,7 +26,7 @@ function position(root: HTMLElement, index: number): [Node, number] {
     const length = source(child).length;
     if (index <= length) {
       if (child.nodeType === Node.TEXT_NODE) return [child,index];
-      if (child instanceof HTMLElement && !child.hasAttribute('data-math')) return position(child,index);
+      if (child instanceof HTMLElement && !child.hasAttribute('data-math') && !child.dataset.cardSource) return position(child,index);
       return [root,Array.from(root.childNodes).indexOf(child)+(index ? 1 : 0)];
     }
     index -= length;
@@ -53,6 +56,14 @@ function markup(value:string,caret:number,links:Link[]) {
     node.textContent='-';
     const start=match.index!+match[1].length;
     runs.push({start,end:start+1,node});
+  }
+  for (const match of value.matchAll(cardLinks)) {
+    const node=document.createElement('a');
+    node.href=cardTarget(match[2] as BulletinLink['kind'],match[3]);
+    node.dataset.cardSource=match[0];
+    node.textContent=match[1].replace(/\\(.)/g,'$1');
+    node.contentEditable='false';
+    runs.push({start:match.index!,end:match.index!+match[0].length,node});
   }
   for (const link of links) {
     const node=document.createElement('a');
@@ -92,11 +103,12 @@ function markup(value:string,caret:number,links:Link[]) {
   return result;
 }
 
-export function RichComposer({value,change,submit,message}:Props) {
+export function RichComposer({value,change,submit,message,insertCard,openCard}:Props) {
   const editor=useRef<HTMLDivElement>(null);
   const links=useRef<Link[]>([]);
   const current=useRef('');
   const caret=useRef(-1);
+  const lastSelection=useRef([0,0]);
   const composing=useRef(false);
   useLayoutEffect(()=>{
     message.current=()=>{
@@ -112,6 +124,7 @@ export function RichComposer({value,change,submit,message}:Props) {
     const root=editor.current!;
     root.replaceChildren(markup(text,focus,links.current));
     caret.current=focus;
+    if(focus>=0) lastSelection.current=[anchor,focus];
     if (focus>=0 && document.activeElement===root) {
       const [a,ai]=position(root,anchor),[f,fi]=position(root,focus);
       window.getSelection()?.setBaseAndExtent(a,ai,f,fi);
@@ -130,6 +143,23 @@ export function RichComposer({value,change,submit,message}:Props) {
     if (paste) links.current.push(...pastedLinks(insert,start));
     current.current=next; redraw(next,start+insert.length); change(next);
   };
+  useLayoutEffect(()=>{
+    insertCard.current=card=>{
+      const root=editor.current!;
+      const saved=document.activeElement===root?selection():lastSelection.current;
+      root.focus();
+      const target=cardTarget(card.kind,card.id);
+      const existing=Array.from(root.querySelectorAll('a')).find(link=>link.getAttribute('href')===target);
+      if(existing){
+        const range=document.createRange(); range.selectNode(existing);
+        const cursor=window.getSelection();cursor?.removeAllRanges();cursor?.addRange(range);
+        return;
+      }
+      const limit=current.current.length;
+      replace(Math.min(limit,...saved),Math.min(limit,Math.max(...saved)),cardMarkup(card));
+    };
+    return ()=>{insertCard.current=null;};
+  });
   const input=()=>{
     if (composing.current) return;
     const next=source(editor.current!),old=current.current;
@@ -160,7 +190,11 @@ export function RichComposer({value,change,submit,message}:Props) {
     onBlur={()=>redraw(current.current,-1)}
     onClick={event=>{
       const anchor=(event.target as HTMLElement).closest('a');
-      if(anchor){event.preventDefault();window.horizon.send({action:'open_source_url',url:anchor.href});}
+      if(anchor){
+        event.preventDefault();
+        if(anchor.dataset.cardSource) openCard(anchor.getAttribute('href')!);
+        else window.horizon.send({action:'open_source_url',url:anchor.href});
+      }
     }}
     onPaste={event=>{
       event.preventDefault(); const [a,b]=selection();
