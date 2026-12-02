@@ -1,6 +1,5 @@
 import {useMasonry} from '../common/ResultCards';
 import {ModuleHeading} from '../common/ModuleHeading';
-import {DictionaryIcon} from './DictionaryIcon';
 import {Button} from '../common/elements/Button';
 import {TextInput} from '../common/elements/FormElements';
 import {DictionarySearch} from './DictionarySearch';
@@ -311,7 +310,7 @@ export function KnowledgeWorkbench({
 
   const listContent=
     <section className="workbench-list" aria-label={dictionary?'词典搜索':'知识库搜索'}>
-      {dictionary && <ModuleHeading icon={<DictionaryIcon/>} title="词典">
+      {dictionary && <ModuleHeading icon="hpedia" title="词典">
         <Button variant="primary" type="button" onClick={()=>startCreate('card')}>创建术语</Button>
       </ModuleHeading>}
       {dictionary ? <DictionarySearch scopeOptions={{active:'当前有效',inactive:'归档与停用'}} query={query} setQuery={setQuery} scope={scope} changeScope={changeScope}

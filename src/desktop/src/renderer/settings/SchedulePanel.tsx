@@ -53,7 +53,7 @@ export function SchedulePanel({schedules, onCommand}: {
     setNextAt(localDateTime(schedule?.next_at ?? Math.floor(Date.now()/1000) + 3600));
   }
 
-  return <div className="trace configuration-panel"><ModuleHeading title="自动任务" icon="◷">
+  return <div className="trace configuration-panel"><ModuleHeading title="自动任务" icon="schedules">
     <Button onClick={e=>edit(null,e.currentTarget)}>新建计划</Button></ModuleHeading>
     {schedules.length===0 && <p>尚无计划。</p>}
     {schedules.map(s=><section className="child-result" key={s.schedule_id}>

@@ -40,7 +40,7 @@ export function LibraryPanel({sources,reports,openDocument,openReport,openVersio
   const articles=reports.filter(report=>matches(report.title,report.summary,report.report_id,report.horizon_id));
   const historical=versions.filter(row=>matches(row.title,row.report_id));
   return <section className="library-panel" aria-label="资料库">
-    <ModuleHeading title="资料库" icon="▱">
+    <ModuleHeading title="资料库" icon="materials">
       <Button onClick={()=>window.horizon.send({action:'choose_archive_source'})}>添加资料</Button>
     </ModuleHeading>
     {intakeError&&<p role="alert" className="notice">{intakeError}</p>}

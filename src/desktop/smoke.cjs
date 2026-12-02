@@ -190,6 +190,13 @@ app.on('browser-window-created', (_, win) => win.webContents.once('did-finish-lo
         const header = panel.querySelector('main header');
         const title = header?.querySelector('h1');
         if (!title) throw Error('Missing primary heading in '+workspace);
+        const navIcon = opener.querySelector('.panel-icon');
+        if (opener.closest('aside')) {
+          const headingIcon = title.querySelector('.panel-icon');
+          if (!navIcon || !headingIcon || getComputedStyle(navIcon).maskImage !== getComputedStyle(headingIcon).maskImage ||
+              headingIcon.getBoundingClientRect().width <= navIcon.getBoundingClientRect().width)
+            throw Error('Missing shared panel icon or incorrect size in '+workspace);
+        }
         const style = getComputedStyle(title);
         const bounds = header.getBoundingClientRect();
         const titleBounds = title.getBoundingClientRect();

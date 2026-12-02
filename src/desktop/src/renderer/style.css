@@ -727,3 +727,4 @@ dialog.modal {position:fixed;inset:0;margin:auto;color:var(--text-1)}
 .shell .term-field input.gui-text { height: calc(var(--button-height) - 2px); }
 .shell .workzone .dictionary-search .term-field input.gui-text { border: 0; background: none; }
 .reference-editor { min-height: 8rem; max-height: 45vh; overflow: auto; white-space: pre-wrap; }
+.panel-icon {display:inline-block;width:18px;height:18px;vertical-align:middle;background-color:currentColor;mask-size:contain;mask-position:center;mask-repeat:no-repeat}.dictionary-heading .panel-icon {width:26px;height:26px}

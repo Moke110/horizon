@@ -15,3 +15,4 @@ await copyFile('node_modules/pdfjs-dist/build/pdf.min.mjs','dist/pdf.mjs');
 await copyFile('node_modules/pdfjs-dist/build/pdf.worker.min.mjs','dist/pdf.worker.mjs');
 await copyFile('node_modules/pdfjs-dist/LICENSE','dist/PDFjs-LICENSE');
 for(const assets of ['standard_fonts','cmaps'])await cp('node_modules/pdfjs-dist/'+assets,'dist/'+assets,{recursive:true});
+await cp('src/renderer/icons','dist/icons',{recursive:true});
