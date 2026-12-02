@@ -146,12 +146,6 @@ app.whenReady().then(()=>{loadAppearance();const colors=windowColors();serveRead
 nativeTheme.on('updated',()=>updateWindow(win));
 const themePixel=Buffer.from(colors.theme.slice(1),'hex');
 tray=new Tray(nativeImage.createFromBitmap(Buffer.alloc(16*16*4,Buffer.from([themePixel[2],themePixel[1],themePixel[0],255])),{width:16,height:16}));tray.setToolTip('Horizon');tray.setContextMenu(Menu.buildFromTemplate([{label:'打开 Horizon',click:showWindow},{type:'separator'},...optionsItems()]));tray.on('double-click',()=>{win.show();win.focus();});
-let minimizedAt:number|null=null;
-win.on('minimize',()=>{minimizedAt??=Date.now();});
-win.on('restore',()=>{
-  if(minimizedAt!==null && Date.now()-minimizedAt>=60*60*1000)send({kind:'board_reset_type'});
-  minimizedAt=null;
-});
 win.on('close',e=>{if(!quitting){e.preventDefault();win.hide();}});
 win.webContents.setWindowOpenHandler(()=>({action:'deny'}));win.webContents.on('will-navigate',e=>e.preventDefault());
 win.webContents.once('did-finish-load',()=>{ready=true;pending.splice(0).forEach(send);});

@@ -94,6 +94,10 @@ def review(db, librarian, package):
             item.update(status="conflict", reason="声明类型与前缀不符或主体已被另一类型占用")
         elif set(entry["content"]) - set(KINDS[kind][2]):
             item.update(status="conflict", reason="记录包含未知字段")
+        elif kind == "term" and item["status"] != "skip" and (
+                entry["content"].get("status") == "archived" or
+                local and local["content"].get("status") == "archived"):
+            item.update(status="blocked", reason="历史归档术语仅供读取")
         elif kind == "term" and item["status"] != "skip":
             try:
                 librarian.library.validate_import_sources(db, entry["content"])
@@ -155,7 +159,8 @@ def write(db, librarian, item, token):
     library = librarian.library
     kind, identity = item["kind"], item["id"]
     content = item["content"].copy()
-    archived = kind == "term" and content.pop("status", None) == "archived"
+    if kind == "term":
+        content.pop("status", None)
     command = {**content, "operation_id": str(uuid.uuid4()), "schema_version": 1}
     action = "update" if item["status"] == "different" else "create"
     kwargs = {"now": librarian.clock(), "import_id": identity if action == "create" else None}
@@ -168,10 +173,7 @@ def write(db, librarian, item, token):
             current = hpedia.read(db, identity)
         command.update({KINDS[kind][1]: identity, "expected_version": current["version"]})
     if kind == "term":
-        term, _ = library.apply(db, action, command, token=token, now=kwargs["now"], import_id=identity)
-        if archived:
-            library.apply(db, "archive", {"schema_version": 1, "operation_id": str(uuid.uuid4()),
-                          "card_id": identity, "expected_version": term["version"]}, token=token, now=kwargs["now"])
+        library.apply(db, action, command, token=token, now=kwargs["now"], import_id=identity)
     elif kind == "frontier":
         library.apply_frontier(db, action, command, token=token, **kwargs)
     else:
@@ -228,7 +230,7 @@ def decide(db, librarian, request_id, choices, origin, token):
             if item["status"] in ("create", "restore") and item["kind"] == "term":
                 content = item["content"]
                 write(db, librarian, {**item, "content": {**content, "relations": [], "status": "active"}}, token)
-                if content.get("relations") or content.get("status") == "archived":
+                if content.get("relations"):
                     deferred.append({**item, "status": "different"})
             else:
                 deferred.append(item)

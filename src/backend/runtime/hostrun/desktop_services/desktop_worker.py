@@ -215,7 +215,7 @@ class DesktopWorker:
                 commands.append((action, {**self._development_fields(event, action, fields), "operation_id": f"{request_id}:{index}",
                                           "schema_version": 1}))
             card = librarian.request_batch(request_id, commands, token=token, origin=origin)
-        elif operation in ("create", "update", "archive"):
+        elif operation in ("create", "update"):
             command = {**self._development_fields(event, operation, payload),
                        "operation_id": request_id, "schema_version": 1}
             card = librarian.request(operation, command, token=token, origin=origin)
@@ -472,9 +472,9 @@ class DesktopWorker:
         }, token=self.service_token)
 
     def delegate(self, event):
-        from hostrun.agent_capacity import child_slot
-        with child_slot(self.service, self.service_token, self._children_cancelled):
-            return self._delegate(event)
+        if self._children_cancelled.is_set():
+            raise RuntimeError("Child cancelled before execution")
+        return self._delegate(event)
 
     def _delegate(self, event):
         request_id = str(event.get('requestId', ''))

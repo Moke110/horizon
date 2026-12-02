@@ -10,6 +10,8 @@ input are validated. No live source, model or GUI is contacted.
 
 import json
 
+from tests.support.legacy_terms import seed_archived_term
+
 import pytest
 
 from hostrun.agent_service import CommandError
@@ -159,7 +161,7 @@ def test_scopes_kinds_and_known_flags(tmp_path):
     doubting = add_card(cards, "doubting", "存疑但仍有效", "需要复核。",
                         questionable=True)
     archived = add_card(cards, "archived", "归档知识卡片", "归档内容。")
-    cards.archive({"schema_version": 1, "operation_id": "archive-card",
+    seed_archived_term(cards, {"schema_version": 1, "operation_id": "archive-card",
                    "card_id": archived["card_id"],
                    "expected_version": archived["version"]}, token="s")
     theme = add_theme(themes, "theme", "当前有效命题")

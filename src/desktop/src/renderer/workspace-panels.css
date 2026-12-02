@@ -1,0 +1,267 @@
+.hpedia-panel .workbench-result-title {
+  font-size:20px;
+  line-height:1.35;
+}
+.dictionary-heading h1 .module-title,.dictionary-heading h1 {
+  font-size:28px;
+  line-height:1.2;
+}
+.dictionary-search .dictionary-query-row {
+  align-items:end;
+  margin-top:0;
+}
+.dictionary-query-row .query-field {
+  flex:1 1 9em;
+  min-width:0;
+}
+.dictionary-query-row .query-field label,.segmented-label {
+  display:block;
+  font-size:12px;
+  color:var(--text-1);
+  font-weight:normal;
+}
+.dictionary-search .query-field input.gui-text {
+  display:block;
+  width:100%;
+  margin:6px 0 0;
+}
+.segmented-options {
+  display:flex;
+  box-sizing:border-box;
+  height:var(--button-height);
+  border:1px solid var(--border-visible);
+  border-radius:8px;
+  overflow:hidden;
+  margin-top:6px;
+}
+.segmented-options label {
+  flex:1;
+  position:relative;
+  display:grid!important;
+  place-items:stretch;
+}
+.segmented-options label+label {
+  border-left:1px solid var(--border-visible);
+}
+.segmented-options input {
+  position:absolute;
+  opacity:0;
+  width:1px;
+  height:1px;
+}
+.segmented-options span {
+  display:grid;
+  place-items:center;
+  padding-inline:10px;
+  cursor:pointer;
+  background:var(--action-rest);
+}
+.segmented-options input:checked+span {
+  background:var(--text-2);
+  color:var(--surface-0);
+}
+.segmented-options input:focus-visible+span {
+  outline:2px solid var(--theme);
+  outline-offset:-3px;
+}
+.hpedia-panel .module-card-list:is([aria-label="百科问题结果"],[aria-label="前沿结果"]) {
+  --term-columns:2;
+}
+@container(min-width:660px) {
+  .hpedia-panel .module-card-list:is([aria-label="百科问题结果"],[aria-label="前沿结果"]) {
+    --term-columns:3;
+  }
+}
+@container(min-width:960px) {
+  .hpedia-panel .module-card-list:is([aria-label="百科问题结果"],[aria-label="前沿结果"]) {
+    --term-columns:4;
+  }
+}
+.hpedia-panel .module-card-list:is([aria-label="百科问题结果"],[aria-label="前沿结果"]) .workbench-result-title {
+  display:block;
+  -webkit-line-clamp:unset;
+  overflow:visible;
+  white-space:normal;
+  overflow-wrap:anywhere;
+  font-weight:700;
+}
+.hpedia-panel .module-card-list :is(.module-card-summary,.entry-states,.workbench-result-meta) {
+  font-family:inherit;
+  font-size:12px;
+  line-height:1.5;
+  font-weight:400;
+  color:var(--text-1);
+}
+.hpedia-panel .module-card-summary {
+  white-space:pre-line;
+}
+.hpedia-panel .module-card-list .entry-states {
+  order:4;
+  gap:0;
+}
+.hpedia-panel .entry-validity+.entry-tracking::before {
+  content:" · ";
+  white-space:pre;
+}
+.hpedia-panel .module-card-list .entry-states:empty {
+  display:none;
+}
+.shell .dictionary-heading h1,.shell .dictionary-heading h1 .module-title {
+  color:var(--text-2);
+}
+.hpedia-panel .module-card-list[aria-label="百科术语结果"] .workbench-result-title {
+  font-size:20px;
+  font-weight:700;
+}
+:is(.bulletin-panel,.library-panel) > .tracked-section {
+  margin:18px;
+}
+:is(.bulletin-panel,.library-panel) > .tracked-section+.tracked-section {
+  margin-top:32px;
+}
+.tracked-section h2 {
+  font-size:18px;
+  margin:0 0 12px;
+  padding-bottom:8px;
+  border-bottom:1px solid var(--border-visible);
+}
+.tracked-section .module-card-container {
+  margin-inline:0;
+}
+.shell .tabs:has(button.active) {
+  align-items:stretch;
+  gap:16px;
+}
+.shell .tabs button.gui-button,.shell .tabs button.gui-button:is(:hover,:active,.active) {
+  position:relative;
+  background:var(--border-none)!important;
+  border:0!important;
+  border-radius:0;
+  box-shadow:none;
+  height:100%!important;
+  max-height:none!important;
+  min-height:0!important;
+}
+.shell .tabs button.gui-button.active {
+  font-weight:700;
+  color:var(--theme);
+}
+.shell .tabs button.gui-button span {
+  position:relative;
+  display:inline-flex;
+  align-items:center;
+  height:100%;
+}
+.shell .tabs button.gui-button.active span::after {
+  content:"";
+  position:absolute;
+  left:0;
+  right:0;
+  bottom:-1px;
+  height:2px;
+  background:var(--theme);
+}
+.shell .tabs button.gui-button {
+  padding-block:0!important;
+}
+.messages article.user {
+  box-sizing:border-box;
+  width:fit-content;
+  max-width:88%;
+  min-width:0;
+  margin-left:auto!important;
+  margin-right:0;
+  overflow-wrap:anywhere;
+}
+.messages article.user :is(pre,table) {
+  max-width:100%;
+  overflow-x:auto;
+}
+.messages article.user pre {
+  white-space:pre-wrap;
+}
+.header-menu-trigger {
+  margin-left:auto;
+}
+.header-action-popup {
+  position:fixed;
+  inset:auto;
+  margin:0;
+  min-width:9em;
+  background:var(--surface-0);
+  color:var(--text-2);
+  border:1px solid var(--border-visible);
+  border-radius:8px;
+  padding:4px;
+  max-height:70vh;
+  overflow:auto;
+}
+.header-action-popup:popover-open {
+  display:grid;
+}
+.header-action-popup button {
+  text-align:start;
+  background:var(--action-rest);
+  color:var(--text-2);
+  padding:6px 10px;
+  border:0;
+  border-radius:4px;
+}
+.header-action-popup button:hover {
+  background:var(--action-active);
+}
+.header-action-popup button.gui-button {
+  border:0;
+  background:var(--surface-0);
+  box-shadow:none;
+}
+.header-action-popup button.gui-button:enabled:is(:hover,:focus-visible) {
+  background:var(--action-active);
+}
+.term-editor .validity-field select.gui-select {
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  font:400 14px/20px "Segoe UI","Microsoft YaHei",sans-serif;
+}
+.term-editor.workbench-panel form .tracking-field {
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  min-height:32px;
+  font-size:inherit;
+}
+.term-editor .tracking-field input[type=checkbox] {
+  order:1;
+  appearance:none;
+  box-sizing:border-box;
+  width:38px;
+  height:22px;
+  min-width:38px;
+  margin:0;
+  padding:2px;
+  border:1px solid var(--border-visible);
+  border-radius:99px;
+  background:var(--field-rest);
+  cursor:pointer;
+  display:flex;
+  align-items:center;
+}
+.term-editor .tracking-field input::before {
+  content:"";
+  display:block;
+  width:16px;
+  height:16px;
+  border-radius:50%;
+  background:var(--text-1);
+}
+.term-editor .tracking-field input:checked {
+  background:var(--theme);
+  justify-content:flex-end;
+}
+.term-editor .tracking-field input:checked::before {
+  background:var(--surface-0);
+}
+.shell .term-editor fieldset>button[type=submit]+button {
+  margin-inline-start:8px!important;
+}

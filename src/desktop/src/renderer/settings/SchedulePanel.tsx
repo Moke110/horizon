@@ -1,6 +1,5 @@
 import {Button} from '../common/elements/Button';
 import {ModuleHeading} from '../common/ModuleHeading';
-import {Collapsible} from '../common/elements/Collapsible';
 import {TextInput} from '../common/elements/FormElements';
 import React, {useEffect,useRef,useState} from 'react';
 
@@ -15,8 +14,8 @@ function localDateTime(seconds: number) {
   return new Date(date.getTime() - date.getTimezoneOffset() * 60000).toISOString().slice(0,19);
 }
 
-export function SchedulePanel({schedules, limits, onCommand}: {
-  schedules: Schedule[]; limits: {main:number; children:number}; onCommand: (command:unknown) => void;
+export function SchedulePanel({schedules, onCommand}: {
+  schedules: Schedule[]; onCommand: (command:unknown) => void;
 }) {
   const [formOpen,setFormOpen] = useState(false);
   const [editing, setEditing] = useState<Schedule | null>(null);
@@ -24,8 +23,6 @@ export function SchedulePanel({schedules, limits, onCommand}: {
   const [scope, setScope] = useState('');
   const [minutes, setMinutes] = useState(60);
   const [nextAt, setNextAt] = useState(() => localDateTime(Math.floor(Date.now()/1000) + 3600));
-  const [main, setMain] = useState(limits.main);
-  const [children, setChildren] = useState(limits.children);
 
   const pending = useRef<string|null>(null);
   const [saving,setSaving] = useState(false);
@@ -86,11 +83,5 @@ export function SchedulePanel({schedules, limits, onCommand}: {
       <Button type="submit">{editing?'保存修改':'创建计划'}</Button>
       <Button type="button" onClick={closeForm}>取消修改</Button></fieldset>
     </form>}
-    <Collapsible title="执行上限">
-    <form onSubmit={e=>{e.preventDefault();onCommand({action:'schedule_limits',main,children});}}>
-      <label>主任务<TextInput type="number" required min={1} max={32} step={1} value={main} onChange={e=>setMain(Number(e.target.value))}/></label>
-      <label>子代理<TextInput type="number" required min={1} max={32} step={1} value={children} onChange={e=>setChildren(Number(e.target.value))}/></label>
-      <Button>保存上限</Button>
-    </form></Collapsible>
   </div>;
 }

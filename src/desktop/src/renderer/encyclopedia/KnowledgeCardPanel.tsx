@@ -58,7 +58,6 @@ export function KnowledgeCardPanel({cards,materials,selected,viewEvent,commandEr
   const [loading,setLoading]=useState(false),[saving,setSaving]=useState(false),[message,setMessage]=useState('');
   const [reason,setReason]=useState('');
   const pending=useRef<Pending|null>(null);
-  const archivePending=useRef<{operation_id:string;card_id:string}|null>(null);
   const committed=useRef(onCommitted);
   committed.current=onCommitted;
   const send=(operation_id:string,action:string,extra:object={})=>onCommand({action,schema_version:1,operation_id,...extra});
@@ -74,10 +73,9 @@ export function KnowledgeCardPanel({cards,materials,selected,viewEvent,commandEr
   useEffect(()=>window.horizon.subscribe(event=>{
     if(event.kind!=='term_confirmation')return;
     const card=event.data as {operation_id:string;status:string};
-    if(card.operation_id!==pending.current?.operation_id&&card.operation_id!==archivePending.current?.operation_id)return;
+    if(card.operation_id!==pending.current?.operation_id)return;
     if(card.status!=='rejected'&&card.status!=='expired')return;
     pending.current=null;
-    archivePending.current=null;
     setSaving(false);
     setMessage(card.status==='expired'?'确认已过期。':'已取消修改。');
   }),[]);
@@ -95,13 +93,6 @@ export function KnowledgeCardPanel({cards,materials,selected,viewEvent,commandEr
     setMessage(editing?`正在审核修改（基于版本 ${editing.version}）…`:'正在审核新增术语…');
     if(editing){send(operation_id,'card_update',{card_id:editing.card_id,expected_version:editing.version,...payload});}
     else{send(operation_id,'card_create',payload);}
-  };
-  const archive=(card:CardSummary)=>{
-    if(archivePending.current)return;
-    const operation_id=crypto.randomUUID();
-    archivePending.current={operation_id,card_id:card.card_id};
-    setMessage('正在审核归档…');
-    send(operation_id,'card_archive',{card_id:card.card_id,expected_version:card.version});
   };
   useEffect(()=>{
     if(!viewEvent||viewEvent.source!=='view'||!isFullCard(selected))return;
@@ -129,15 +120,7 @@ export function KnowledgeCardPanel({cards,materials,selected,viewEvent,commandEr
     setMessage(work.card_id?`已保存为版本 ${selected.version}。`:`已创建为版本 ${selected.version}。`);
     committed.current?.(selected.card_id,selected.version);
   },[viewEvent,selected]);
-  useEffect(()=>{
-    if(!viewEvent||viewEvent.source!=='view'||!isFullCard(selected))return;
-    const work=archivePending.current;
-    if(!work||viewEvent.operation_id!==work.operation_id||selected.operation_id!==work.operation_id||selected.card_id!==work.card_id||selected.status!=='archived')return;
-    archivePending.current=null;
-    if(editing?.card_id===work.card_id)clearDraft();
-    setMessage(`已归档为版本 ${selected.version}；记录、来源与关系保留，归档的卡片在面板中只读。`);
-    committed.current?.(selected.card_id,selected.version);
-  },[viewEvent,selected,editing]);
+
   useEffect(()=>{
     if(!commandError?.operation_id)return;
     const work=pending.current;
@@ -162,16 +145,11 @@ export function KnowledgeCardPanel({cards,materials,selected,viewEvent,commandEr
       setMessage(`${work.kind==='load'?'读取':work.kind==='conflict'?'读取最新版本':'保存'}未完成：${commandError.message||commandError.code||'请检查后重试'}${work.kind==='save'?'；草稿已保留。':'。'}`);
       return;
     }
-    const archived=archivePending.current;
-    if(archived&&commandError.operation_id===archived.operation_id){
-      archivePending.current=null;
-      setMessage(`归档未完成：${commandError.message||commandError.code||'请检查后重试'}。`);
-    }
   },[commandError]);
   useEffect(()=>{
     if(!openRequest)return;
     if(openRequest.kind==='create'){
-      pending.current=null;archivePending.current=null;setLoading(false);setSaving(false);setLatest(null);clearDraft();
+      pending.current=null;setLoading(false);setSaving(false);setLatest(null);clearDraft();
       setMessage('填写标题和内容后创建知识卡片；提交后需要确认。');
       return;
     }
@@ -182,7 +160,7 @@ export function KnowledgeCardPanel({cards,materials,selected,viewEvent,commandEr
   const conflict=latest?cardDiff(draft(),latest,materialName,cardName):[];
   const changeSource=(index:number,fields:Partial<SourceInput>)=>setSources(current=>current.map((source,i)=>i===index?{...source,...fields}:source));
   const locked=!creating&&isFullCard(selected)&&selected.status==='archived'&&!editing;
-  return <div className={`trace${embedded?' workbench-panel':''}`}>{!embedded&&<h2>知识卡片</h2>}
+  return <div className={`trace${termMode?" term-editor":""}${embedded?' workbench-panel':''}`}>{!embedded&&<h2>知识卡片</h2>}
 
 
   {!locked&&!staleDraft&&<form onSubmit={e=>{e.preventDefault();save();}}><fieldset disabled={loading||saving}>
@@ -214,9 +192,8 @@ export function KnowledgeCardPanel({cards,materials,selected,viewEvent,commandEr
   </FixedSelect></label>
   </>}
   <ConvergenceSelect value={convergence} onChange={setConvergence}/>
-  {!sources.length&&<p>未填写来源时，卡片记为「用户陈述 · 来源待补充」。</p>}
   <label>本次保存理由（可选）<TextInput maxLength={500} value={reason} onChange={e=>setReason(e.target.value)} placeholder="例如：补充来源与别名"/></label>
-  <p>理由会写入版本历史；保存成功后清空，失败时与草稿一起保留。</p>
+  <p>理由会写入版本历史。</p>
   <Button variant={termMode?'primary':'standard'} type="submit" disabled={loading||saving||!!latest}>{editing?'保存修改':termMode?'创建术语':'创建知识卡片'}</Button>{editing&&<Button type="button" disabled={saving} onClick={()=>load(editing)}>取消修改并重新读取</Button>}
   </fieldset></form>}
   {locked&&<p>已归档的知识卡片以只读方式显示；不会创建或覆盖任何记录。</p>}
@@ -234,12 +211,10 @@ export function KnowledgeCardPanel({cards,materials,selected,viewEvent,commandEr
   <p>{provenanceLabel(selected)}{' · '+convergenceLabel(entryState(selected),'term')} · {selected.known?'已知':'未计入已知'}</p>
   {selected.sources.map(source=><p key={JSON.stringify(source)}>{source.title} · 资料版本 {source.material_version} · {source.locator}{source.status==='removed'?' · 原资料已永久移除':''}<br/>{source.excerpt}</p>)}
   {termMode&&selected.status!=='deleted'&&<Button disabled={loading||saving} onClick={()=>send(crypto.randomUUID(),'card_delete',{card_id:selected.card_id,expected_version:selected.version})}>删除术语</Button>}
-  {selected.status!=='deleted'&&selected.status!=='archived'&&<div className="workbench-actions"><Button variant={termMode?'archive':'standard'} type="button" disabled={loading||saving} onClick={()=>archive(selected)}>{termMode?'归档术语':'归档知识卡片'}</Button></div>}
   </section>}
-  {showList&&<><h3>知识卡片列表</h3><p>列表摘要不用于编辑；编辑会读取完整已提交版本。归档的卡片仍会列出并标明状态。</p>{cards.length===0&&<p>尚无知识卡片。填写上方表单创建第一张卡片。</p>}
+  {showList&&<><h3>知识卡片列表</h3><p>列表摘要不用于编辑；编辑会读取完整已提交版本。</p>{cards.length===0&&<p>尚无知识卡片。填写上方表单创建第一张卡片。</p>}
   {cards.map(card=><section className="child-result" key={card.card_id}><h3>{card.title}</h3><p>{provenanceLabel(card)}{card.source_removed?' · 引用的资料已移除':''}{' · '+convergenceLabel(entryState(card),'term')} · {statusLabel[card.status]||card.status} · 版本 {card.version}</p>
   <Button disabled={loading||saving} onClick={()=>load(card)}>{card.status==='archived'?'查看完整版本（只读）':'编辑（读取完整版本）'}</Button>
-  {card.status!=='archived'&&<Button disabled={loading||saving} onClick={()=>archive(card)}>归档</Button>}
   </section>)}</>}
   </div>;
 }

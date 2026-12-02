@@ -327,9 +327,7 @@ class KnowledgeCardService:
         validate_reason(command.get("reason"), code="invalid_card")
         if origin != "manual":
             raise ValueError("Unknown Knowledge Card origin")
-        if action == "delete":
-            action = "archive"
-        if action not in ("create", "update", "archive", "delete_entry"):
+        if action not in ("create", "update", "delete_entry"):
             raise CommandError("invalid_command", "Unknown Knowledge Card action")
         encoded, previous = self._replay(db, command, action, origin)
         if previous is not None:
@@ -411,23 +409,12 @@ class KnowledgeCardService:
             updated["known"] = True
             event_type = "knowledge_card.updated"
         else:
-            from library.pedia.hpedia import check_term_removal
-            if action == "archive":
-                check_term_removal(db, card["card_id"])
             if type(command.get("expected_version")) is not int \
                     or command["expected_version"] != card["version"]:
                 self._conflict(command, card, {})
-            if action == "archive" and card["status"] == "archived":
-                raise CommandError("invalid_transition", "该知识卡片已归档")
-            updated = dict(card)
-            updated["operation_id"] = command["operation_id"]
-            updated["status"] = "archived"
-            updated["known"] = False
-            event_type = "knowledge_card.archived"
-            if action == "delete_entry":
-                updated["status"] = "deleted"
-                mark_deleted(db, card["card_id"], card["version"] + 1)
-                event_type = "knowledge_card.deleted"
+            updated = dict(card, operation_id=command["operation_id"], status="deleted", known=False)
+            mark_deleted(db, card["card_id"], card["version"] + 1)
+            event_type = "knowledge_card.deleted"
         updated["version"] = card["version"] + 1
         updated["updated_at"] = int(self.clock())
         if action == "delete_entry":
@@ -556,17 +543,6 @@ class KnowledgeCardService:
             db.execute("BEGIN IMMEDIATE")
             card, changed = self.apply_in_transaction(
                 db, "update", command, token=token)
-        if changed:
-            self.notify_committed(card)
-        return card
-
-    def archive(self, command, *, token):
-        """Archive a card explicitly; the row and its history remain readable."""
-        self._authorize(token)
-        with self._connect() as db:
-            db.execute("BEGIN IMMEDIATE")
-            card, changed = self.apply_in_transaction(
-                db, "archive", command, token=token)
         if changed:
             self.notify_committed(card)
         return card

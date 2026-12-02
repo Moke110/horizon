@@ -8,6 +8,8 @@ and version chain; undo commits a new owner version and never rewrites an old
 snapshot, request or event. No live source, model or GUI is contacted.
 """
 
+from tests.support.legacy_terms import seed_archived_term
+
 import pytest
 
 from hostrun.agent_service import CommandError
@@ -181,7 +183,7 @@ def test_history_pages_and_archived_history_stays_readable(tmp_path):
     created = create_card(cards)
     second = update_card(cards, created, "card-update-2", title="第二版标题")
     third = update_card(cards, second, "card-update-3", title="第三版标题")
-    archived = cards.archive({
+    archived = seed_archived_term(cards, {
         "schema_version": 1, "operation_id": "card-archive",
         "card_id": created["card_id"], "expected_version": third["version"],
     }, token="s")
@@ -367,7 +369,7 @@ def test_replay_returns_original_receipt_before_state_checks(tmp_path):
 
     # Archive commits version 4, making the original expected version stale and
     # the record nonterminal. An identical operation still replays its receipt.
-    archived = cards.archive({
+    archived = seed_archived_term(cards, {
         "schema_version": 1, "operation_id": "card-archive-replay",
         "card_id": created["card_id"], "expected_version": 3,
     }, token="s")
@@ -612,7 +614,7 @@ def test_undo_rechecks_related_card_on_confirm(tmp_path):
     _, preview = bridge(services, "knowledge_undo_preview", "theme",
                         theme["theme_id"], "preview", target_version=2)
     assert preview["can_undo"]
-    cards.archive({"schema_version": 1, "operation_id": "archive-card",
+    seed_archived_term(cards, {"schema_version": 1, "operation_id": "archive-card",
                    "card_id": card["card_id"], "expected_version": 1}, token="s")
     with pytest.raises(CommandError) as rejected:
         bridge(services, "knowledge_undo", "theme", theme["theme_id"], "undo",

@@ -6,7 +6,6 @@ from hostrun.agent_service import CommandError
 
 
 def initialize(db):
-    db.execute('CREATE TABLE IF NOT EXISTS agent_scheduler_settings (id INTEGER PRIMARY KEY, result TEXT NOT NULL)')
     db.execute('CREATE TABLE IF NOT EXISTS agent_schedules (schedule_id TEXT PRIMARY KEY, result TEXT NOT NULL)')
 
 
@@ -63,19 +62,13 @@ def command(service, value, *, token):
         db.execute('INSERT INTO agent_events(operation_id,event) VALUES(?,?)',(operation,json.dumps({'schema_version':1,'type':'agent.schedule_changed','schedule_id':result['schedule_id'],'operation_id':operation})))
         return result
 
-def tick(service, *, now, token, occupied=0):
+def tick(service, *, now, token):
     service._authorize(token)
     if type(now) is not int or now < 0: raise CommandError('invalid_command','Nonnegative UTC epoch seconds required')
     claimed=[]
     with service._connect() as db:
         initialize(db);db.execute('BEGIN IMMEDIATE')
         rows=db.execute('SELECT schedule_id,result FROM agent_schedules ORDER BY rowid').fetchall()
-        settings=db.execute('SELECT result FROM agent_scheduler_settings WHERE id=1').fetchone()
-        limit=json.loads(settings[0])['main'] if settings else 2
-        turns={json.loads(r[0])['turn_id']:json.loads(r[0]) for r in db.execute('SELECT result FROM agent_turns')}
-        active=occupied+sum(bool((run:=json.loads(encoded)['active_run'])) and turns.get(run.get('turn_id'),{'status':'running'})['status']=='running' for _,encoded in rows)
-        active += sum(turn.get('trigger', {}).get('kind') == 'schedule' and turn['status'] == 'running'
-                      for turn in turns.values())
         for identity,encoded in rows:
             plan=json.loads(encoded)
             if plan['status']!='active' or now<plan['next_at']:continue
@@ -84,10 +77,8 @@ def tick(service, *, now, token, occupied=0):
                 continue
             until = plan['next_at'] if timer else plan['next_at']+((now-plan['next_at'])//plan['interval_seconds'])*plan['interval_seconds']
             plan['pending_until'] = until if timer else max(plan.get('pending_until',plan['covered_until']),until)
-            if plan['active_run'] is None and active>=limit: continue
             plan['next_at']=until+plan['interval_seconds']
             if plan['active_run'] is None and (timer or plan['pending_until']>plan['covered_until']):
-                active+=1
                 run={'run_id':str(uuid.uuid4()),'schedule_id':identity,'from_at':min(plan['covered_until'], until) if timer else plan['covered_until'],'until_at':plan['pending_until'],'scope':plan['scope'],'status':'claimed'}
                 plan['active_run']=run;claimed.append(run)
             plan['version']+=1
@@ -119,23 +110,6 @@ def finish_run(service, run_id, *, covered_until, token, defer_remainder=False):
         raise CommandError('not_found','Unknown active run')
 
 
-
-def get_limits(service, *, token):
-    service._authorize(token)
-    with service._connect() as db:
-        initialize(db)
-        row=db.execute('SELECT result FROM agent_scheduler_settings WHERE id=1').fetchone()
-        return json.loads(row[0]) if row else {'main':2,'children':4}
-
-
-def set_limits(service, *, main, children, token):
-    service._authorize(token)
-    if any(type(v) is not int or not 1<=v<=32 for v in (main,children)):raise CommandError('invalid_command','Limits must be integers from 1 to 32')
-    result={'main':main,'children':children}
-    with service._connect() as db:
-        initialize(db)
-        db.execute('INSERT INTO agent_scheduler_settings VALUES(1,?) ON CONFLICT(id) DO UPDATE SET result=excluded.result',(json.dumps(result),))
-    return result
 
 def bind_run(service, run, *, token):
     """Atomically bind a still-active schedule claim to one task/turn."""

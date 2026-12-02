@@ -120,7 +120,11 @@ def test_import_reconciles_status_and_content_of_archived_terms(tmp_path):
     for op, status in enumerate(("archived", "archived", "active")):
         title = f"new-{op}"
         package["entries"][0]["content"].update(status=status,title=title)
-        lib.request_import(str(op), package, **GUI)
+        preview = lib.request_import(str(op), package, **GUI)
+        if status == "archived":
+            assert preview["items"][0]["status"] == "blocked"
+            assert lib.view(identity, **AUTH)["title"] == "old"
+            continue
         lib.decide_import(str(op), {identity:"incoming"}, **GUI)
         term = lib.view(identity, **AUTH)
         assert (term["status"],term["title"],term["known"]) == (status,title,status=="active")

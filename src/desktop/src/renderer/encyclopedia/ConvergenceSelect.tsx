@@ -17,10 +17,10 @@ export function stateFields(value:Convergence) {
 
 export function ConvergenceSelect({value,onChange}:{value:Convergence;onChange:(value:Convergence)=>void}) {
   return <>
-    <label>状态<FixedSelect value={value==='conflicted'?'questionable':'valid'} onChange={event=>onChange(event.target.value==='questionable'?'conflicted':'unresolved')}>
+    <label className="validity-field">状态<FixedSelect value={value==='conflicted'?'questionable':'valid'} onChange={event=>onChange(event.target.value==='questionable'?'conflicted':'unresolved')}>
       <option value="valid">有效</option><option value="questionable">存疑</option>
     </FixedSelect></label>
-    <label><input type="checkbox" checked={value!=='resolved'} disabled={value==='conflicted'}
+    <label className="tracking-field"><input type="checkbox" role="switch" checked={value!=='resolved'} disabled={value==='conflicted'}
       onChange={event=>onChange(event.target.checked?'unresolved':'resolved')}/>追踪中</label>
   </>;
 }

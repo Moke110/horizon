@@ -28,16 +28,14 @@ def test_offline_triggers_merge_and_resume_uncovered_range(tmp_path):
     next_run=tick(AgentService(tmp_path,token='s'),now=470,token='s')[0]
     assert (next_run['from_at'],next_run['until_at'])==(280,460)
 
-def test_global_main_capacity_keeps_other_plans_due(tmp_path):
+def test_all_due_plans_are_claimed_together(tmp_path):
     from hostrun.agent_service import AgentService
-    from automation.agent_scheduling import tick, set_limits
+    from automation.agent_scheduling import tick
     service=AgentService(tmp_path,token='s')
     for index in range(3):
         command(service,{'schema_version':1,'operation_id':str(index),'title':str(index),'scope':'topic','interval_seconds':60,'start_at':100,'next_at':160},token='s')
-    assert len(tick(service,now=160,token='s'))==2
+    assert len(tick(service,now=160,token='s'))==3
     assert tick(service,now=160,token='s')==[]
-    set_limits(service,main=3,children=4,token='s')
-    assert len(tick(service,now=160,token='s'))==1
 
 def test_claim_binding_survives_retry_without_duplicate_input(tmp_path):
     from hostrun.agent_service import AgentService
@@ -91,7 +89,7 @@ def test_real_concurrent_schedule_workers_keep_separate_results(tmp_path,coverag
     finally:
         runtime.stop();server.shutdown();server.server_close();thread.join()
 
-def test_paused_run_blocks_only_its_plan_and_releases_main_capacity(tmp_path):
+def test_paused_run_keeps_its_claim_without_duplicating_other_plans(tmp_path):
     from automation.agent_scheduling import tick,bind_run
     service=AgentService(tmp_path,token='s')
     for name in ('first','second','third'):
@@ -100,7 +98,7 @@ def test_paused_run_blocks_only_its_plan_and_releases_main_capacity(tmp_path):
     turn=bind_run(service,runs[0],token='s')
     service.transition_turn({'schema_version':1,'operation_id':'pause','turn_id':turn['turn_id'],'expected_version':1,'action':'pause'},token='s')
     new=tick(service,now=220,token='s')
-    assert len(new)==1 and new[0]['schedule_id'] not in {r['schedule_id'] for r in runs}
+    assert len(runs)==3 and new==[]
     plans=list_schedules(service,token='s')
     assert next(p for p in plans if p['schedule_id']==runs[0]['schedule_id'])['active_run']['run_id']==runs[0]['run_id']
 
@@ -123,23 +121,15 @@ def test_tick_and_finish_publish_events_with_coverage(tmp_path):
     with service._connect() as db:events=[json.loads(r[0])['type'] for r in db.execute('SELECT event FROM agent_events')]
     assert events==['agent.schedule_changed','agent.schedule_triggered','agent.schedule_covered']
 
-def test_child_execution_wait_releases_slot_and_cancelled_waiter_never_runs(tmp_path):
-    import threading,time
-    from hostrun.agent_capacity import child_slot
-    from automation.agent_scheduling import set_limits
-    service=AgentService(tmp_path,token='s');set_limits(service,main=2,children=1,token='s')
-    cancelled=threading.Event();waiting=threading.Event();finished=threading.Event();outcome=[]
-    def wait_for_slot():
-        waiting.set()
-        try:
-            with child_slot(service,'s',cancelled):outcome.append('executed')
-        except RuntimeError:outcome.append('cancelled')
-        finally:finished.set()
-    with child_slot(service,'s',threading.Event()):
-        thread=threading.Thread(target=wait_for_slot);thread.start();assert waiting.wait(1)
-        cancelled.set();assert finished.wait(2)
-    thread.join();assert outcome==['cancelled']
-    with child_slot(service,'s',threading.Event()):pass
+def test_cancelled_child_does_not_enter_delegation():
+    import threading
+    from types import SimpleNamespace
+    from hostrun.desktop_worker import DesktopWorker
+    cancelled = threading.Event()
+    cancelled.set()
+    with pytest.raises(RuntimeError, match="cancelled"):
+        DesktopWorker.delegate(SimpleNamespace(_children_cancelled=cancelled), {})
+
 
 def test_execution_coverage_declaration_is_strict_and_bounded():
     from automation.agent_scheduling import execution_coverage
@@ -200,7 +190,8 @@ def test_next_timer_session_can_start_while_previous_is_running(tmp_path):
     first = bind_run(service, tick(service, now=60, token='s')[0], token='s')
     second = bind_run(service, tick(service, now=120, token='s')[0], token='s')
     assert first['session_id'] != second['session_id']
-    assert not tick(service, now=180, token='s')
+    third = bind_run(service, tick(service, now=180, token='s')[0], token='s')
+    assert len({first['session_id'],second['session_id'],third['session_id']})==3
 
 def test_resuming_timer_skips_occurrences_while_paused(tmp_path):
     import time

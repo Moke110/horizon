@@ -29,10 +29,10 @@ export function DictionarySearch<S extends string>({query, setQuery, onPasteQuer
   };
   return <form className="workbench-filters dictionary-search" role="search" aria-label="搜索导航栏"
     onSubmit={event => {event.preventDefault(); setOpen(false); submit();}}>
-    <div><label htmlFor="dictionary-query">搜索</label>
+    <div>
       <div className="dictionary-query-row">
         {beforeQuery}
-        <TextInput id="dictionary-query" type="search" value={query} onPaste={event=>onPasteQuery?.(event.clipboardData.getData("text"))} onChange={e => setQuery(e.target.value)} placeholder={placeholder}/>
+        <div className="query-field"><label htmlFor="dictionary-query">搜索</label><TextInput id="dictionary-query" type="search" value={query} onPaste={event=>onPasteQuery?.(event.clipboardData.getData("text"))} onChange={e => setQuery(e.target.value)} placeholder={placeholder}/></div>
         <Button className="search-icon" type="submit" aria-label="搜索" title="搜索">
           <svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 5 5"/></svg>
         </Button>

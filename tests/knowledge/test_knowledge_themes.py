@@ -14,6 +14,8 @@ No live source, model or GUI is contacted.
 
 import threading
 
+from tests.support.legacy_terms import seed_archived_term
+
 import pytest
 
 from hostrun.agent_service import CommandError
@@ -283,7 +285,7 @@ def test_related_cards_are_validated_and_versioned_through_the_card_service(tmp_
             }, token="s")
         assert exc.value.code == code
 
-    archived = cards.archive({
+    archived = seed_archived_term(cards, {
         "schema_version": 1, "operation_id": "related-card-archive",
         "card_id": card["card_id"], "expected_version": updated["version"],
     }, token="s")

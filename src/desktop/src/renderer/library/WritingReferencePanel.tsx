@@ -1,8 +1,8 @@
+import {HeaderMenu} from '../common/elements/HeaderMenu';
 import {useEffect, useLayoutEffect, useRef, useState} from 'react';
 import {ReferenceCodes, type ReferenceCode} from '../settings/ReferenceCodes';
 import type {FrontierSummary} from '../encyclopedia/KnowledgePanel';
 import {ModuleHeading} from '../common/ModuleHeading';
-import type {ArchiveReport} from './ArchiveReportsPanel';
 import {editableBody, renderLocalHtml, editedDocument} from './LocalHtml';
 import {Button} from '../common/elements/Button';
 import {FixedSelect} from '../common/elements/ChoiceElements';
@@ -48,7 +48,8 @@ function DocumentEditor({initial, save, cancel, busy}:{initial:DocumentDraft; sa
   </form>;
 }
 
-export function WritingReferencePanel({docs,reports,codes,frontiers}:{docs:ReferenceSummary[];reports:ArchiveReport[];codes:ReferenceCode[];frontiers:FrontierSummary[]}) {
+export function WritingReferencePanel({docs,codes,frontiers}:{docs:ReferenceSummary[];codes:ReferenceCode[];frontiers:FrontierSummary[]}) {
+  const [createRequest,setCreateRequest]=useState(0);
   const [draft,setDraft]=useState<DocumentDraft|null>(null);
   const [view,setView]=useState<DocumentDraft|null>(null);
   const [removing,setRemoving]=useState<ReferenceSummary|null>(null);
@@ -77,13 +78,11 @@ export function WritingReferencePanel({docs,reports,codes,frontiers}:{docs:Refer
     pending.current=null;setBusy(false);
   }),[]);
   return <section aria-label="写作参考" className="library-panel">
-    <ModuleHeading title="写作参考" icon="✎"/>
-    <h2>参照文档</h2>
-    <Button disabled={busy} onClick={()=>{reset();setDraft({title:'',summary:'',html:''});}}>新增参照文档</Button>
-    <label>从资料库复制报道 <FixedSelect disabled={busy || !reports.length} value="" onChange={event=>
-      request('reference_report_copy',{report_id:event.target.value},true)}>
-      <option value="">选择报道</option>{reports.map(row=><option key={row.report_id} value={row.report_id}>{row.title}</option>)}
-    </FixedSelect></label>
+    <ModuleHeading title="写作参考" icon="✎"><HeaderMenu label="添加参照">
+      <Button disabled={busy} onClick={()=>{reset();setDraft({title:'',summary:'',html:''});}}>新增参照文档</Button>
+      <Button onClick={()=>setCreateRequest(value=>value+1)}>新增参照要求</Button>
+    </HeaderMenu></ModuleHeading>
+    <section className="tracked-section" aria-label="参照文档"><h2>参照文档</h2>
     {error&&<p role="alert">{error}</p>}
     {draft&&<DocumentEditor initial={draft} key={draft.reference_id||draft.title} busy={busy} save={doc=>
       request('reference_doc_save',{fields:{title:doc.title,summary:doc.summary,html:doc.html,
@@ -100,6 +99,7 @@ export function WritingReferencePanel({docs,reports,codes,frontiers}:{docs:Refer
       <Button disabled={busy} aria-label={'删除 '+row.title} onClick={()=>{reset();setRemoving(row);}}>删除</Button>
     </li>)}</ul>
     {view&&<article aria-label="参照文档正文" className="local-html"><h3>{view.title}</h3>{renderLocalHtml(view.html)}</article>}
-    <ReferenceCodes codes={codes} frontiers={frontiers}/>
+    </section>
+    <ReferenceCodes createRequest={createRequest} codes={codes} frontiers={frontiers}/>
   </section>;
 }
