@@ -78,6 +78,8 @@ Writer 开写时会固定本版的参照文档和适用要求，Reviewer 按同�
 
 ### 桌面界面开发
 
+运行 `Horizon.cmd --sample` 可打开以虚构海岬站观测为主题的开发样例。它将资料库、会话、定时任务和桌面配置保存在 `tmp/development-sample/`，再次打开会保留对样例的修改。要练习找回旧航图，请重新关联这个工作区内的 `originals/recovered-chart.html`。
+
 更新源码前，先选择**退出Horizon**。按上文的步骤更新依赖并重新构建，然后用原有数据目录启动 `Horizon.cmd`。
 
 在 `src/desktop/` 运行 `npm ci`、`npm run typecheck` 和 `npm run build`，然后运行 `Horizon.cmd`，或运行 `python -m hostrun.desktop --code <code> --archive <archive>`。Python 管理带随机令牌认证的本机回环通信和 Windows 进程作业。启动错误记录于 `.horizon/desktop-error.log`，Electron 日志位于 `<数据目录>/desktop-electron.log`。
