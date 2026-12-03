@@ -184,6 +184,8 @@ def test_authenticated_bridge_replayed_send_runs_model_once(tmp_path, monkeypatc
                     assert len(query_calls) == 1
                     query_release.set()
                     wait_state(lambda state: not state['configuring'])
+                    send({'action': 'select_workspace', 'path': str(tmp_path)})
+                    wait_state(lambda state: state.get('workspace') == str(tmp_path))
                     for invalid in ({'action': 'send', 'text': 'Rejected'}, {'action': 'send', 'operation_id': 'stale', 'expected_version': 0, 'text': 'Rejected'}):
                         send(invalid)
                         refreshed = wait_state(lambda state: True)
