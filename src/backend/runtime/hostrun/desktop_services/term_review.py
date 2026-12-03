@@ -124,7 +124,7 @@ def review_identity(child, envelope, todos, children):
     return child['child_id']
 
 
-def audit_submission(worker, child, envelope, output, instances):
+def audit_submission(worker, child, envelope, output, instances, *, draft_turn=None):
     from cache.task_cache import TaskCache
     from library.pedia.knowledge_cards import KnowledgeCardService
     drafts = [row['value']['cache_ref'] for row in instances or [] if row['type'] == 'article-draft']
@@ -136,6 +136,7 @@ def audit_submission(worker, child, envelope, output, instances):
                  for card in library.query(token=worker.service_token, include_archived=True)]
         from hostrun.writing_basis import WritingBasis
         cache = TaskCache(worker.home, task=worker.turn)
+        draft_cache = TaskCache(worker.home, task=draft_turn or worker.turn)
         def review(source, html):
             return supplement_article(source, html, terms, lambda request: _check(worker, request),
                                       lambda n,total: None,
@@ -147,7 +148,7 @@ def audit_submission(worker, child, envelope, output, instances):
                     continue
                 draft = instance['value']
                 ref = draft['cache_ref']
-                data, media = cache.read(ref)
+                data, media = draft_cache.read(ref)
                 if media != 'text/html':
                     raise ReviewRequired('Writer 稿件不是 HTML 正文')
                 original = data.decode('utf8')
@@ -321,11 +322,15 @@ def writer_receipt(child, *, strict):
 def review_writer_receipt(worker, child_id):
     from hostrun.role_communication import assignment
     for child in worker.service.list_children(worker.task_id, token=worker.service_token):
-        if child['child_id'] != child_id or child['input_version'] != worker.input_version:
+        if child['child_id'] != child_id:
             continue
         if not writer_receipt(child, strict=True).get('term_review_required'):
             break
         instances = child.get('instances') or []
-        output = audit_submission(worker, child, assignment(child['input_text']), child['result'], instances)
+        turn = next((turn for turn in worker.service.list_turns(worker.task_id, token=worker.service_token)
+                     if turn['input_version'] == child['input_version']), None)
+        if turn is None:
+            break
+        output = audit_submission(worker, child, assignment(child['input_text']), child['result'], instances, draft_turn=turn)
         return {'status':'succeeded','child_id':child_id,'result':output,'instances':instances}
-    raise ReviewRequired('需要本轮已完成的 Writer 稿件')
+    raise ReviewRequired('需要当前会话已完成的 Writer 稿件')

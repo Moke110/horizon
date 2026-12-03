@@ -111,10 +111,12 @@ def test_review_dispatch_returns_only_checked_version_of_current_writer(monkeypa
     from hostrun.desktop_services import term_review
     child = {'child_id':'w1','role':'char-writer','status':'succeeded','input_version':3,
              'input_text':'{"prompt":"write","finalWork":true}','result':'unreviewed'}
-    service = SimpleNamespace(list_children=lambda task_id, token: [child] if task_id == 'session' else [])
+    service = SimpleNamespace(list_turns=lambda task_id, token: [{'input_version':3}], list_children=lambda task_id, token: [child] if task_id == 'session' else [])
     worker = SimpleNamespace(service=service, task_id='session', service_token='test', input_version=3)
-    monkeypatch.setattr(term_review, 'audit_submission', lambda worker, child, envelope, output, instances: 'reviewed revision')
+    monkeypatch.setattr(term_review, 'audit_submission', lambda worker, child, envelope, output, instances, draft_turn: 'reviewed revision')
     assert term_review.review_writer_receipt(worker, 'w1')['result'] == 'reviewed revision'
     worker.input_version = 4
+    assert term_review.review_writer_receipt(worker, 'w1')['result'] == 'reviewed revision'
+    worker.task_id = 'other'
     with pytest.raises(ReviewRequired):
         term_review.review_writer_receipt(worker, 'w1')

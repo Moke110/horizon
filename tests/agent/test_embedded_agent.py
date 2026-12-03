@@ -270,6 +270,18 @@ def test_child_role_exposes_only_bounded_tools(tmp_path):
         server.shutdown();server.server_close();worker.join()
 
 
+def seed_pending_plan(home, session_id, ids):
+    """Begin the replay scenario after the coordinator has planned its assignments."""
+    import sqlite3
+    directory = home / 'agent' / 'pi'
+    directory.mkdir(parents=True, exist_ok=True)
+    with sqlite3.connect(directory / 'todos.sqlite') as db:
+        db.execute('CREATE TABLE plan(session TEXT PRIMARY KEY, items TEXT NOT NULL)')
+        db.execute('INSERT INTO plan VALUES (?,?)', (session_id, json.dumps([
+            dict(id=id, text='Read source', status='pending', acceptance='Return evidence') for id in ids
+        ])))
+
+
 @pytest.mark.skipif(not shutil.which('node') or not (ROOT/'src/agent/pi/dist/main.js').exists(), reason='build Pi first')
 @pytest.mark.parametrize('history_pipe', [False, True])
 def test_recovered_turn_replays_stable_distinct_delegations_without_duplicate_context(tmp_path, history_pipe):
@@ -281,10 +293,10 @@ def test_recovered_turn_replays_stable_distinct_delegations_without_duplicate_co
             requests.append(json.loads(self.rfile.read(int(self.headers['Content-Length']))))
             self.send_response(200); self.send_header('Content-Type','text/event-stream'); self.end_headers()
             if len(requests)%3 == 1:
-                calls=[{'index':i,'id':f'call_{i}','type':'function','function':{'name':'delegate','arguments':json.dumps({'role':'char-retriever','input':'same bounded input'})}} for i in range(2)]
+                calls=[{'index':i,'id':f'call_{i}','type':'function','function':{'name':'delegate','arguments':json.dumps({'role':'char-retriever','itemId':f'read{i}','input':'same bounded input'})}} for i in range(2)]
                 chunks=[({'role':'assistant','tool_calls':calls},None),({},'tool_calls')]
             elif len(requests)%3 == 2:
-                chunks=[({'role':'assistant','tool_calls':[{'index':0,'id':'call_0','type':'function','function':{'name':'delegate','arguments':json.dumps({'role':'char-retriever','input':'different next response input'})}}]},None),({},'tool_calls')]
+                chunks=[({'role':'assistant','tool_calls':[{'index':0,'id':'call_0','type':'function','function':{'name':'delegate','arguments':json.dumps({'role':'char-retriever','itemId':'next','input':'different next response input'})}}]},None),({},'tool_calls')]
             else: chunks=[({'role':'assistant','content':'Both child artifacts received'},None),({},'stop')]
             for delta,finish in chunks:
                 event={'id':'test','object':'chat.completion.chunk','created':1,'model':'test-model','choices':[{'index':0,'delta':delta,'finish_reason':finish}]}
@@ -295,6 +307,7 @@ def test_recovered_turn_replays_stable_distinct_delegations_without_duplicate_co
     try:
         embedded_agent.configure(tmp_path,provider='horizon-test',model='test-model',api_key='recovery-key',base_url=f'http://127.0.0.1:{server.server_port}/v1')
         session_id=str(uuid.uuid4()); identities=[]
+        seed_pending_plan(tmp_path,session_id,['read0','read1','next'])
         args=embedded_agent.argv(tmp_path,'Recovery unique question',kind='agent',code=ROOT,session_id=session_id)+['--turn-id','stable-turn']
         if history_pipe: args.append('--history-stdin')
         for attempt in range(3):
@@ -343,7 +356,7 @@ def test_failed_delegate_resumes_original_call_after_process_restart(tmp_path, s
             requests.append(json.loads(self.rfile.read(int(self.headers['Content-Length']))))
             self.send_response(200); self.send_header('Content-Type', 'text/event-stream'); self.end_headers()
             if len(requests) == 1 or (same_turn_retry and len(requests) == 2):
-                delta = {'role':'assistant','tool_calls':[{'index':0,'id':'call-'+str(len(requests)),'type':'function','function':{'name':'delegate','arguments':json.dumps({'role':'char-retriever','input':'bounded read'})}}]}
+                delta = {'role':'assistant','tool_calls':[{'index':0,'id':'call-'+str(len(requests)),'type':'function','function':{'name':'delegate','arguments':json.dumps({'role':'char-retriever','itemId':f'read{len(requests)}','input':'bounded read'})}}]}
                 finish = 'tool_calls'
             else:
                 delta = {'role':'assistant','content':'Result received'}; finish = 'stop'
@@ -355,7 +368,9 @@ def test_failed_delegate_resumes_original_call_after_process_restart(tmp_path, s
     thread = threading.Thread(target=server.serve_forever,daemon=True); thread.start()
     try:
         embedded_agent.configure(tmp_path,provider='horizon-test',model='test-model',api_key='retry-key',base_url=f'http://127.0.0.1:{server.server_port}/v1')
-        args = embedded_agent.argv(tmp_path,'one question',kind='agent',code=ROOT,session_id=str(uuid.uuid4())) + ['--turn-id','retry-turn']
+        session_id = str(uuid.uuid4())
+        seed_pending_plan(tmp_path,session_id,['read1','read2'])
+        args = embedded_agent.argv(tmp_path,'one question',kind='agent',code=ROOT,session_id=session_id) + ['--turn-id','retry-turn']
         identities=[]
         for attempt in range(1 if same_turn_retry else 2):
             proc=subprocess.Popen(args,cwd=ROOT,env={**os.environ,'HORIZON_PYTHON':sys.executable},stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True,encoding='utf-8')
