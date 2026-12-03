@@ -479,7 +479,10 @@ class AgentService:
                 workspace = Path(command['workspace']).resolve(strict=True)
                 if not workspace.is_dir():
                     raise CommandError('invalid_workspace', '请选择工作区目录。')
+                import re
+                title = re.sub(r'[^\w-]+', '-', text[:32]).strip('-_') or 'session'
                 task['workspace'] = str(workspace)
+                task['cache_directory'] = title + '-' + task['session_id'][:8]
         else:
             row = db.execute('SELECT result FROM agent_tasks WHERE task_id=?',(command.get('task_id'),)).fetchone()
             if not row: raise CommandError('not_found','Unknown task')
@@ -491,6 +494,8 @@ class AgentService:
         if not task['messages']: task['title'] = text[:24]
         task['messages'].append({'role':'You','text':text,'turn_id':operation}); task['version'] += 1
         turn = {'schema_version':1,'turn_id':operation,'operation_id':operation,'entity_id':operation,'task_id':task['task_id'],'session_id':task['session_id'],'input_version':task['version'],'version':1,'status':'running','text':text,'started_at':time.time_ns() // 1_000_000,'result':'','error':'','attempts':[]}
+        if task.get('workspace'):
+            turn.update(workspace=task['workspace'], cache_directory=task['cache_directory'])
         if command.get('attachments'):
             import re
             digest = command['attachments']

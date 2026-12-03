@@ -466,6 +466,10 @@ def serve(resolved):
                         directory = Path(cmd.get('path', '')).resolve()
                         if not cmd.get('path') or not directory.is_dir():
                             raise CommandError('invalid_workspace', '请选择工作区目录。')
+                        cache_root = directory / '.horizon-agent'
+                        if cache_root.resolve() != cache_root:
+                            raise CommandError('invalid_cache_path', '工作区缓存路径不可用。')
+                        cache_root.mkdir(exist_ok=True)
                         registry['active'] = next((old for old in registry['views'] if Path(old) == directory), str(directory))
                         chats, current = restore_view()
                         draft_serious = False

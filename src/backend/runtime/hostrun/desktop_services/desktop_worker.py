@@ -105,7 +105,7 @@ class DesktopWorker:
             return self._cache_request(event)
         if kind == "retriever_operation_request":
             from information_sources.operations import role_request
-            return role_request(self.home, role, event)
+            return role_request(self.home, role, event, task=getattr(self, "turn", None))
         if kind not in LIBRARY_READS:
             raise CommandError("unknown_tool", "未知业务工具")
         if action not in LIBRARY_READS[kind] and role != "char-librarian":
@@ -149,7 +149,7 @@ class DesktopWorker:
     def _cache_request(self, event):
         from hostrun.agent_service import CommandError
         from cache.task_cache import TaskCache, artifact_page
-        cache = TaskCache(self.home)
+        cache = TaskCache(self.home, task=getattr(self, "turn", None))
         action = event.get("action")
         if action == "clear":
             return cache.clear(operation_id=event.get("requestId"))
@@ -261,7 +261,7 @@ class DesktopWorker:
             except CommandError as error:
                 if error.code != "report_unavailable":
                     raise
-                data, _ = TaskCache(self.home).read(reviewed["draft_ref"])
+                data, _ = TaskCache(self.home, task=getattr(self, "turn", None)).read(reviewed["draft_ref"])
                 librarian.stage_report(data.decode("utf-8"), token=token, origin=origin)
                 card = librarian.request_report("create", command, token=token, origin=origin)
             self.events.put(("term_confirmation_changed", self.task_id))
@@ -301,7 +301,7 @@ class DesktopWorker:
             from cache.task_cache import TaskCache
             path = command.pop("file_path", None)
             card = librarian.request_document_file(path, command, token=token,
-                                                   origin="agent:" + self.task_id, shared_cache=TaskCache(self.home))
+                                                   origin="agent:" + self.task_id, shared_cache=TaskCache(self.home, task=getattr(self, "turn", None)))
         elif operation in ("restore", "update", "delete"):
             if source_id:
                 command["source_id"] = source_id
@@ -535,7 +535,7 @@ class DesktopWorker:
             if self.cancelled.is_set() or self._children_cancelled.is_set():
                 raise RuntimeError('Task cancelled')
             envelope = assignment(child['input_text'])
-            bound_context = bind_context(self.home, self.service_token, child['role'], envelope, child=child,
+            bound_context = bind_context(self.home, self.service_token, child['role'], envelope, child=child, task=getattr(self, "turn", None),
                                          library_locations=self.library_locations)
             task = json.dumps(envelope, ensure_ascii=False)
             argv = embedded_agent.argv(self.home, task, kind='agent',
