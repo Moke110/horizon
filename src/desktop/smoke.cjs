@@ -245,6 +245,9 @@ app.on('browser-window-created', (_, win) => win.webContents.once('did-finish-lo
       const composer = document.querySelector('.composer');
       const message = composer.querySelector('[role=textbox]');
       if (!message) throw Error('Rich composer missing');
+      const attachment = composer.querySelector('[aria-label=添加附件]');
+      if (Math.abs(attachment.getBoundingClientRect().left - attachment.parentElement.getBoundingClientRect().left) > 1)
+        throw Error('Attachment must align with the left edge of the composer footer');
       document.querySelector('button[aria-label="添加附件"]').click();
       await wait(()=>message.querySelector('a[data-file-id]'));
       message.focus();document.execCommand('selectAll');document.execCommand('delete');
