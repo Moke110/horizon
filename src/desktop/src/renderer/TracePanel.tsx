@@ -65,7 +65,13 @@ export function TracePanel({turns,events,focusTurnId}:{turns:Turn[];events:Trace
   function reveal(step:Step){setSelected(step.id);setCollapsed(previous=>{const next=new Set(previous);next.delete(step.turn);if(step.parent)next.delete(step.parent);return next;});
     requestAnimationFrame(()=>list.current?.querySelector('[data-step="'+CSS.escape(step.id)+'"]')?.scrollIntoView({block:'nearest'}));}
   useLayoutEffect(()=>{if(follow.current&&!filtering&&last&&list.current)list.current.scrollTop=list.current.scrollHeight;},[last?.id,last?.end,filtering]);
-  useEffect(()=>{if(focusTurnId){follow.current=false;list.current?.querySelector('[data-turn-id="'+CSS.escape(focusTurnId)+'"]')?.scrollIntoView({block:'start'});}},[focusTurnId]);
+  useEffect(()=>{
+    if (!focusTurnId) return;
+    follow.current=false;
+    const target=list.current?.querySelector('[data-turn-id="'+CSS.escape(focusTurnId)+'"]');
+    target?.scrollIntoView({block:'start'});
+    target?.querySelector('button')?.focus({preventScroll:true});
+  },[focusTurnId]);
   function timeAt(event:React.PointerEvent<HTMLDivElement>){const box=event.currentTarget.getBoundingClientRect();
     return firstTime+Math.max(0,Math.min(1,(event.clientX-box.left)/box.width))*(finalTime-firstTime);}
   function row(step:Step,children:Step[]){
