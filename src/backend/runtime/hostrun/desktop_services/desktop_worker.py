@@ -538,6 +538,7 @@ class DesktopWorker:
         child_failure = None
         child_process = None
         instances = None
+        replies = None
         from hostrun.desktop_services.term_review import ReviewRequired
         try:
             if self.cancelled.is_set() or self._children_cancelled.is_set():
@@ -560,20 +561,32 @@ class DesktopWorker:
             threading.Thread(target=lambda p=child_process: p.stderr.read(), daemon=True).start()
             if self.cancelled.is_set() or self._children_cancelled.is_set():
                 child_process.terminate()
+            # Read stdout while the child consumes large or parallel tool replies.
+            # Otherwise a full pipe in each direction can leave both owners blocked.
+            replies = ThreadPoolExecutor(max_workers=1)
+            def write_reply(payload):
+                child_process.stdin.write(payload)
+                child_process.stdin.flush()
             for line in child_process.stdout:
                 try: item = json.loads(line)
                 except ValueError: continue
                 self._record_trace(item, event.get('toolCallId') or child['child_id'])
                 if item.get('type') in MODULE_TOOL_EVENTS:
-                    reply = self._role_result(child['role'], item, context=bound_context)
+                    research_read = ((item['type'] == 'retriever_operation_request' and item.get('action') in ('list', 'search')) or
+                                     (item['type'] == 'task_cache_request' and item.get('action') == 'read' and
+                                      item.get('cacheRef') in (research_sources or {})))
+                    if research_sources is not None and not research_read:
+                        reply = {'status':'returned', 'error_code':'role_forbidden',
+                                 'message':'临时释义仅可检索公开来源并读取本次获取的原件'}
+                    else:
+                        reply = self._role_result(child['role'], item, context=bound_context)
                     if research_sources is not None and item['type'] == 'retriever_operation_request':
                         for outcome in reply.get('outcomes', []):
                             if outcome.get('url') and outcome.get('excerpt'):
                                 research_sources[outcome['url']] = outcome['excerpt']
                             if outcome.get('status') == 'downloaded':
                                 research_sources[outcome['cache_ref']] = outcome['url']
-                    child_process.stdin.write(json.dumps({'requestId':item['requestId'], 'result':reply}) + '\n')
-                    child_process.stdin.flush()
+                    replies.submit(write_reply, json.dumps({'requestId':item['requestId'], 'result':reply}) + '\n')
                     continue
                 if item.get('type') in ('retry', 'error'):
                     self.record_diagnostic(item['type'], child_id=child['child_id'],
@@ -615,6 +628,8 @@ class DesktopWorker:
                     child_process.wait(timeout=10)
             with self._child_lock:
                 self._children.discard(child_process)
+            if replies is not None:
+                replies.shutdown(wait=True, cancel_futures=True)
         completed = self.service.finish_child({'schema_version': 1,
             'operation_id': str(uuid.uuid5(uuid.UUID(operation), 'finish:'+str(child['version']))),
             'child_id': child['child_id'], 'expected_version': child['version'], 'status': status, 'result': output, **({'instances': instances} if instances is not None else {}), 'error': error, 'failure': child_failure}, token=self.service_token)

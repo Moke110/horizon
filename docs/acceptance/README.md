@@ -1,5 +1,9 @@
 # Desktop acceptance
 
+## 2026-12-03 strict Writer terminology review
+
+The Windows desktop worker ran the configured DeepSeek Flash model with a synthetic glossary. A Writer submitted “该观测目标是一颗热木星。” A fresh Retriever searched arXiv. The independent reviewer checked the revised article and compared the term across its definition and the body. The delivered article began with a definition of 热木星 as a gas giant with a short orbital period, citing the [public arXiv source](https://arxiv.org/abs/2611.28207v1). The stored Writer and Retriever children both succeeded. In a separate Europe PMC run, insufficient evidence sent the quoted sentence back to Writer, and the revised sentence passed full review. [Ticket 25-9](https://github.com/Moke110/horizon/issues/386)
+
 ## 2026-12-02 desktop GUI integration
 
 The Windows Electron smoke run verified encyclopedia filtering, direct card editing, all three bulletin board detail links, writing reference forms, and keyboard dismissal of the shared header menu. Desktop type checking and the renderer build passed. The Python suite passed 1,136 tests with five skips, including schedule admission and legacy term history coverage.
