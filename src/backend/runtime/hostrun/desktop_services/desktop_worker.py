@@ -19,7 +19,7 @@ LIBRARY_READS = {
     "test_cleanup_request": {"preview"},
     "writer_reference_request": {"list", "open_example"},
 }
-MODULE_TOOL_EVENTS = {"assignment_context_request", "assignment_validate_request", "schedule_request", *LIBRARY_READS, "task_cache_request", "workspace_view_request", "retriever_operation_request"}
+MODULE_TOOL_EVENTS = {"plan_request", "assignment_context_request", "assignment_validate_request", "schedule_request", *LIBRARY_READS, "task_cache_request", "workspace_view_request", "retriever_operation_request"}
 
 
 def _agent_environment():
@@ -77,6 +77,12 @@ class DesktopWorker:
                 raise CommandError("role_forbidden", "只有主代理可以取得当前会话中的探索者选择")
             from hostrun.writing_basis import resolve_choice
             return resolve_choice(self.home, self.task_id, self.input_version)
+        if kind == "plan_request":
+            if role != "char-main":
+                raise CommandError("role_forbidden", "只有主代理可维护会话待办")
+            plan = self.service.replace_plan(self.task_id, event.get("items"), token=self.service_token)
+            self.events.put(("plan_changed", self.task_id))
+            return plan
         if kind == "schedule_request":
             if role != "char-main":
                 raise CommandError("role_forbidden", "只有主代理可以维护定时任务")
@@ -92,6 +98,9 @@ class DesktopWorker:
             command = {**fields, "schema_version":1, "operation_id":event.get("requestId"), "action":action}
             if action == "create":
                 command["scope_kind"] = "main_task"
+                workspace = (getattr(self, "turn", None) or {}).get("workspace")
+                if workspace:
+                    command["workspace"] = workspace
             return self.service.schedule_command(command, token=self.service_token)
         if kind == "workspace_view_request":
             return self._workspace_view(event.get("module"))
@@ -99,7 +108,7 @@ class DesktopWorker:
             return self._cache_request(event)
         if kind == "retriever_operation_request":
             from information_sources.operations import role_request
-            return role_request(self.home, role, event)
+            return role_request(self.home, role, event, task=getattr(self, "turn", None))
         if kind not in LIBRARY_READS:
             raise CommandError("unknown_tool", "未知业务工具")
         if action not in LIBRARY_READS[kind] and role != "char-librarian":
@@ -143,7 +152,7 @@ class DesktopWorker:
     def _cache_request(self, event):
         from hostrun.agent_service import CommandError
         from cache.task_cache import TaskCache, artifact_page
-        cache = TaskCache(self.home)
+        cache = TaskCache(self.home, task=getattr(self, "turn", None))
         action = event.get("action")
         if action == "clear":
             return cache.clear(operation_id=event.get("requestId"))
@@ -255,7 +264,7 @@ class DesktopWorker:
             except CommandError as error:
                 if error.code != "report_unavailable":
                     raise
-                data, _ = TaskCache(self.home).read(reviewed["draft_ref"])
+                data, _ = TaskCache(self.home, task=getattr(self, "turn", None)).read(reviewed["draft_ref"])
                 librarian.stage_report(data.decode("utf-8"), token=token, origin=origin)
                 card = librarian.request_report("create", command, token=token, origin=origin)
             self.events.put(("term_confirmation_changed", self.task_id))
@@ -295,7 +304,7 @@ class DesktopWorker:
             from cache.task_cache import TaskCache
             path = command.pop("file_path", None)
             card = librarian.request_document_file(path, command, token=token,
-                                                   origin="agent:" + self.task_id, shared_cache=TaskCache(self.home))
+                                                   origin="agent:" + self.task_id, shared_cache=TaskCache(self.home, task=getattr(self, "turn", None)))
         elif operation in ("restore", "update", "delete"):
             if source_id:
                 command["source_id"] = source_id
@@ -368,13 +377,14 @@ class DesktopWorker:
         self.events.put(("term_confirmation_changed", self.task_id))
         return card
 
-    def run_agent(self, task, session_id=None, history=None):
+    def run_agent(self, task, session_id=None, history=None, *, compact=False):
         completed_text = None
         failure = None
         turn = getattr(self, 'turn', None)
         self._children_cancelled.clear()
         pool = ThreadPoolExecutor(max_workers=32)
         committed = False
+        compacted = False
         try:
             prompt_file = None
             if turn and len(task)>4000:
@@ -384,6 +394,8 @@ class DesktopWorker:
                 prompt_file.write_text(task,encoding='utf8')
             argv = embedded_agent.argv(self.home, '会话' if prompt_file else task, kind='agent', code=Path(self.resolved['code']), session_id=session_id)
             turn = getattr(self, 'turn', None)
+            if compact:
+                argv.append('--compact')
             if prompt_file:
                 argv.extend(['--prompt-file',str(prompt_file)])
             if turn and turn.get('attachments'):
@@ -423,6 +435,10 @@ class DesktopWorker:
                     continue
                 if event.get('type') in ('retry','error'):
                     self.record_diagnostic(event['type'], **{k:v for k,v in event.items() if k != 'type'})
+                if compact and event.get('type') == 'compacted':
+                    compacted = True
+                if compact and event.get('type') in ('error', 'compacted'):
+                    self.events.put(('notice', event.get('message') or '会话上下文已压缩'))
                 if event.get('type') == 'error':
                     failure = {key:event.get(key) for key in ('category','retryable','attempts','message')}
                     if failure.get('category') not in ('authentication','configuration','quota','transient','permanent','cancelled'):
@@ -431,6 +447,8 @@ class DesktopWorker:
                     completed_text = event.get('text', '')
                 self.events.put(('agent', event))
             code = self.process.wait()
+            if not code and compacted:
+                committed = True
             if not code and completed_text is not None and turn:
                 self._commit_result(turn, completed_text)
                 committed = True
@@ -466,7 +484,7 @@ class DesktopWorker:
                             process.wait(timeout=10)
                 finally:
                     self.process = None
-                    self.events.put(('done', {'durable': True} if turn else None))
+                    self.events.put(('done', {'durable': True} if turn or compact else None))
 
     def _record_trace(self, event, parent=None):
         turn = getattr(self, 'turn', None)
@@ -493,7 +511,7 @@ class DesktopWorker:
             raise RuntimeError("Child cancelled before execution")
         return self._delegate(event)
 
-    def _delegate(self, event):
+    def _delegate(self, event, *, research_sources=None):
         request_id = str(event.get('requestId', ''))
         if not request_id or len(request_id) > 256:
             raise ValueError('Invalid delegation request')
@@ -501,7 +519,17 @@ class DesktopWorker:
         if event.get('role') not in contract()['roles'] or event['role'] == 'char-main':
             raise ValueError('Unsupported child role')
         operation = str(uuid.uuid5(uuid.UUID(self.task_id), json.dumps([self.input_version, request_id])))
-        existing = next((item for item in self.service.list_children(self.task_id, token=self.service_token) if item.get('start_operation_id') == operation), None)
+        children = {item.get('start_operation_id'):item
+                    for item in self.service.list_children(self.task_id, token=self.service_token)}
+        existing = children.get(operation)
+        # A resumed Pi call repeats its request ID. Keep failed receipts and start a
+        # new Writer attempt for a pending runtime review, reusing any successful retry.
+        while (existing and existing['role'] == 'char-writer' and existing['status'] == 'failed'
+               and (existing.get('failure') or {}).get('review_required')):
+            if existing['input_text'] != event.get('input') or event.get('role') != 'char-writer':
+                raise ValueError('Delegation identity conflicts with committed input')
+            operation = str(uuid.uuid5(uuid.UUID(operation), 'review-retry'))
+            existing = children.get(operation)
         if existing:
             if existing['role'] != event.get('role') or existing['input_text'] != event.get('input'):
                 raise ValueError('Delegation identity conflicts with committed input')
@@ -525,11 +553,13 @@ class DesktopWorker:
         child_failure = None
         child_process = None
         instances = None
+        replies = None
+        from hostrun.desktop_services.term_review import ReviewRequired
         try:
             if self.cancelled.is_set() or self._children_cancelled.is_set():
                 raise RuntimeError('Task cancelled')
             envelope = assignment(child['input_text'])
-            bound_context = bind_context(self.home, self.service_token, child['role'], envelope, child=child,
+            bound_context = bind_context(self.home, self.service_token, child['role'], envelope, child=child, task=getattr(self, "turn", None),
                                          library_locations=self.library_locations)
             task = json.dumps(envelope, ensure_ascii=False)
             argv = embedded_agent.argv(self.home, task, kind='agent',
@@ -546,14 +576,32 @@ class DesktopWorker:
             threading.Thread(target=lambda p=child_process: p.stderr.read(), daemon=True).start()
             if self.cancelled.is_set() or self._children_cancelled.is_set():
                 child_process.terminate()
+            # Read stdout while the child consumes large or parallel tool replies.
+            # Otherwise a full pipe in each direction can leave both owners blocked.
+            replies = ThreadPoolExecutor(max_workers=1)
+            def write_reply(payload):
+                child_process.stdin.write(payload)
+                child_process.stdin.flush()
             for line in child_process.stdout:
                 try: item = json.loads(line)
                 except ValueError: continue
                 self._record_trace(item, event.get('toolCallId') or child['child_id'])
                 if item.get('type') in MODULE_TOOL_EVENTS:
-                    reply = self._role_result(child['role'], item, context=bound_context)
-                    child_process.stdin.write(json.dumps({'requestId':item['requestId'], 'result':reply}) + '\n')
-                    child_process.stdin.flush()
+                    research_read = ((item['type'] == 'retriever_operation_request' and item.get('action') in ('list', 'search')) or
+                                     (item['type'] == 'task_cache_request' and item.get('action') == 'read' and
+                                      item.get('cacheRef') in (research_sources or {})))
+                    if research_sources is not None and not research_read:
+                        reply = {'status':'returned', 'error_code':'role_forbidden',
+                                 'message':'临时释义仅可检索公开来源并读取本次获取的原件'}
+                    else:
+                        reply = self._role_result(child['role'], item, context=bound_context)
+                    if research_sources is not None and item['type'] == 'retriever_operation_request':
+                        for outcome in reply.get('outcomes', []):
+                            if outcome.get('url') and outcome.get('excerpt'):
+                                research_sources[outcome['url']] = outcome['excerpt']
+                            if outcome.get('status') == 'downloaded':
+                                research_sources[outcome['cache_ref']] = outcome['url']
+                    replies.submit(write_reply, json.dumps({'requestId':item['requestId'], 'result':reply}) + '\n')
                     continue
                 if item.get('type') in ('retry', 'error'):
                     self.record_diagnostic(item['type'], child_id=child['child_id'],
@@ -561,7 +609,10 @@ class DesktopWorker:
                 if item.get('type') == 'error':
                     child_failure = {key:item.get(key) for key in ('category','retryable','attempts','message')}
                 if item.get('type') == 'final':
-                    output = str(item.get('text', ''))[:100000]
+                    output = str(item.get('text', ''))
+                    if len(output) > 100000 and child['role'] == 'char-writer' and envelope.get('finalWork'):
+                        raise ReviewRequired('最终作品超过回执长度，请通过完整稿件缓存引用重新提交')
+                    output = output[:100000]
                     instances = item.get('instances')
                 if item.get('type') == 'tool_result':
                     self.events.put(('agent', {'type': 'tool_result', 'name': child['role'] + ': ' + str(item.get('name')), 'isError': item.get('isError', False)}))
@@ -572,7 +623,14 @@ class DesktopWorker:
                 from hostrun.role_communication import validate_delivery
                 validate_delivery("char-main", instances)
                 bound_context.validate(instances)
+            if child['role'] == 'char-writer' and self.service.read_task(self.task_id, token=self.service_token).get('serious_mode'):
+                from hostrun.desktop_services.term_review import audit_submission
+                output = audit_submission(self, child, envelope, output, instances)
             status = 'succeeded'
+        except ReviewRequired as exc:
+            error = str(exc)
+            output, instances = '', None
+            child_failure = {'category':'transient','retryable':True,'attempts':1,'message':error,'review_required':True}
         except Exception:
             error = 'Child execution failed or was cancelled; completed sibling results are retained.'
         finally:
@@ -585,6 +643,8 @@ class DesktopWorker:
                     child_process.wait(timeout=10)
             with self._child_lock:
                 self._children.discard(child_process)
+            if replies is not None:
+                replies.shutdown(wait=True, cancel_futures=True)
         completed = self.service.finish_child({'schema_version': 1,
             'operation_id': str(uuid.uuid5(uuid.UUID(operation), 'finish:'+str(child['version']))),
             'child_id': child['child_id'], 'expected_version': child['version'], 'status': status, 'result': output, **({'instances': instances} if instances is not None else {}), 'error': error, 'failure': child_failure}, token=self.service_token)

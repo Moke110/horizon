@@ -4,7 +4,7 @@ import {TextInput} from '../common/elements/FormElements';
 import React, {useEffect,useRef,useState} from 'react';
 
 export type Schedule = {
-  schedule_id: string; version: number; title: string; scope: string; scope_kind?: string;
+  workspace?: string; schedule_id: string; version: number; title: string; scope: string; scope_kind?: string;
   interval_seconds: number; next_at: number; covered_until: number; last_trigger_at?: number;
   status: string; active_run?: {status: string} | null;
 };
@@ -14,12 +14,13 @@ function localDateTime(seconds: number) {
   return new Date(date.getTime() - date.getTimezoneOffset() * 60000).toISOString().slice(0,19);
 }
 
-export function SchedulePanel({schedules, onCommand}: {
-  schedules: Schedule[]; onCommand: (command:unknown) => void;
+export function SchedulePanel({schedules, workspace, workspaces, onCommand}: {
+  workspace?:string; workspaces?:string[]; schedules: Schedule[]; onCommand: (command:unknown) => void;
 }) {
   const [formOpen,setFormOpen] = useState(false);
   const [editing, setEditing] = useState<Schedule | null>(null);
   const [title, setTitle] = useState('');
+  const [runWorkspace,setRunWorkspace]=useState('');
   const [scope, setScope] = useState('');
   const [minutes, setMinutes] = useState(60);
   const [nextAt, setNextAt] = useState(() => localDateTime(Math.floor(Date.now()/1000) + 3600));
@@ -49,6 +50,7 @@ export function SchedulePanel({schedules, onCommand}: {
     setEditing(schedule);
     setTitle(schedule?.title ?? '');
     setScope(schedule?.scope ?? '');
+    setRunWorkspace(schedule?.workspace || workspace || '');
     setMinutes((schedule?.interval_seconds ?? 3600) / 60);
     setNextAt(localDateTime(schedule?.next_at ?? Math.floor(Date.now()/1000) + 3600));
   }
@@ -57,7 +59,7 @@ export function SchedulePanel({schedules, onCommand}: {
     <Button onClick={e=>edit(null,e.currentTarget)}>新建计划</Button></ModuleHeading>
     {schedules.length===0 && <p>尚无计划。</p>}
     {schedules.map(s=><section className="child-result" key={s.schedule_id}>
-      <h3>{s.title}</h3><p>{s.scope}</p>
+      <h3>{s.title}</h3><p>{s.scope}</p>{s.workspace&&<p>运行工作区 · {s.workspace}</p>}
       <p>{s.status === 'paused' ? '已暂停' : '已启用'} · 间隔 {s.interval_seconds/60} 分钟</p>
       <p>下次执行 {new Date(s.next_at*1000).toLocaleString()}</p>
       {s.scope_kind !== 'main_task' && <p>已覆盖至 {new Date(s.covered_until*1000).toLocaleString()}</p>}
@@ -74,9 +76,10 @@ export function SchedulePanel({schedules, onCommand}: {
       pending.current=operationId;
       setSaving(true);
       command({...editing ? {schedule_id:editing.schedule_id, expected_version:editing.version} : {scope_kind:'main_task'},
-        title, scope, interval_seconds:Math.round(minutes * 60), next_at:Math.floor(new Date(nextAt).getTime()/1000)},operationId);
+        title, scope, workspace:runWorkspace, interval_seconds:Math.round(minutes * 60), next_at:Math.floor(new Date(nextAt).getTime()/1000)},operationId);
     }}>
       <fieldset disabled={saving}><label>计划名称<TextInput autoFocus required maxLength={200} value={title} onChange={e=>setTitle(e.target.value)}/></label>
+      <label>运行工作区<select required value={runWorkspace} onChange={e=>setRunWorkspace(e.target.value)}><option value="">请选择工作区</option>{(workspaces||[]).map(path=><option key={path} value={path}>{path}</option>)}</select></label>
       <label>主代理任务<TextInput required maxLength={16000} value={scope} onChange={e=>setScope(e.target.value)}/></label>
       <label>下次执行（本地时间）<TextInput type="datetime-local" required step={1} value={nextAt} onChange={e=>setNextAt(e.target.value)}/></label>
       <label>执行间隔（分钟）<TextInput type="number" required min={1/60} step="any" value={minutes} onChange={e=>setMinutes(Number(e.target.value))}/></label>

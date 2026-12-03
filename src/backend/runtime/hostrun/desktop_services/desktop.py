@@ -36,6 +36,8 @@ def _run(args, home):
             if getattr(args, "sample", False):
                 from hostrun.development_sample import prepare_sample
                 prepare_sample(home.parent)
+                from hostrun.desktop_services.workspace_upgrade import prepare_workspaces
+                prepare_workspaces(home.parent, home)
                 resolved["sample_project"] = str(home.parent)
             serve(resolved)
         except Exception as exc:

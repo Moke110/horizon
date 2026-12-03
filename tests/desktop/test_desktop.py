@@ -184,7 +184,10 @@ def test_authenticated_bridge_replayed_send_runs_model_once(tmp_path, monkeypatc
                     assert len(query_calls) == 1
                     query_release.set()
                     wait_state(lambda state: not state['configuring'])
-                    for invalid in ({'action': 'send', 'text': 'Rejected'}, {'action': 'send', 'operation_id': 'stale', 'expected_version': 0, 'text': 'Rejected'}):
+                    send({'action': 'select_workspace', 'path': str(tmp_path)})
+                    wait_state(lambda state: state.get('workspace') == str(tmp_path))
+                    for invalid in ({'action': 'send', 'text': 'Rejected'}, {'action': 'send', 'operation_id': 'stale', 'expected_version': 0, 'text': 'Rejected'},
+                                    {'action': 'send', 'operation_id': 'moved', 'expected_version': 1, 'workspace': str(tmp_path / 'other'), 'text': 'Rejected'}):
                         send(invalid)
                         refreshed = wait_state(lambda state: True)
                         assert refreshed['chats'] == []
@@ -192,8 +195,8 @@ def test_authenticated_bridge_replayed_send_runs_model_once(tmp_path, monkeypatc
                         while error['kind'] != 'command_error':
                             error = json.loads(incoming.readline())
                         assert error['kind'] == 'command_error'
-                        assert error['data']['code'] in ('invalid_command', 'version_conflict')
-                    command = {'action': 'send', 'operation_id': 'send', 'draft': True, 'expected_version': 1, 'text': 'Hello'}
+                        assert error['data']['code'] in ('invalid_command', 'version_conflict', 'session_changed')
+                    command = {'action': 'send', 'operation_id': 'send', 'draft': True, 'workspace': str(tmp_path), 'task_id': None, 'expected_version': 1, 'text': 'Hello'}
                     send(command)
                     saved = wait_state(lambda state: not state['busy'] and state['chats'] and len(state['chats'][0]['messages']) == 2)
                     send(command)
@@ -692,3 +695,20 @@ def test_agent_file_handoff_replays_its_original_receipt_after_cache_clear(tmp_p
         with pytest.raises(CommandError) as error:
             app._role_request("char-librarian", {**cmd, "fields":{**fields, **changed}})
         assert error.value.code == "operation_conflict"
+
+def test_workspace_reference_excludes_cache_and_rejects_same_named_file_in_other_workspace(tmp_path):
+    from hostrun.desktop_services.composer_references import file_candidates, referenced_files
+    first, second = tmp_path / 'first', tmp_path / 'second'
+    for directory in (first, second):
+        directory.mkdir()
+        (directory / 'data.txt').write_text(directory.name)
+        (directory / '.horizon-agent').mkdir()
+        (directory / '.horizon-agent' / 'data.txt').write_text('cache')
+    candidates = list(file_candidates(str(first), 'dt'))
+    assert [item['title'] for item in candidates] == ['data.txt']
+    text = '阅读 [data.txt](' + candidates[0]['target'] + ')'
+    import base64
+    assert base64.b64decode(referenced_files(str(first), text)[0]['data']) == b'first'
+    from hostrun.agent_service import CommandError
+    with pytest.raises(CommandError):
+        referenced_files(str(second), text)

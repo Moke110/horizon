@@ -2,7 +2,8 @@
 import json
 import time
 import uuid
-from hostrun.agent_service import CommandError
+from pathlib import Path
+from hostrun.agent_service import CommandError, workspace_fields, prepare_session_cache
 
 
 def initialize(db):
@@ -40,6 +41,11 @@ def command(service, value, *, token):
             result={'schema_version':1,'schedule_id':str(uuid.uuid4()),'version':0,'status':'active','scope_kind':kind,'covered_until':value.get('start_at',value.get('next_at')),'active_run':None}
         for field in ('title','scope','interval_seconds','next_at'):
             if field in value: result[field]=value[field]
+        if 'workspace' in value:
+            directory = value['workspace']
+            if not isinstance(directory, str) or not Path(directory).is_absolute() or not Path(directory).is_dir():
+                raise CommandError('invalid_workspace', '请选择自动任务的工作区目录。')
+            result['workspace'] = str(Path(directory).resolve())
         if value.get('action')=='abandon_run':
             if not result['active_run'] or result['active_run']['status']!='coverage_pending':raise CommandError('version_conflict','Only a coverage review run can be abandoned')
             result['active_run']=None;result['status']='paused'
@@ -80,6 +86,7 @@ def tick(service, *, now, token):
             plan['next_at']=until+plan['interval_seconds']
             if plan['active_run'] is None and (timer or plan['pending_until']>plan['covered_until']):
                 run={'run_id':str(uuid.uuid4()),'schedule_id':identity,'from_at':min(plan['covered_until'], until) if timer else plan['covered_until'],'until_at':plan['pending_until'],'scope':plan['scope'],'status':'claimed'}
+                if plan.get('workspace'): run['workspace'] = plan['workspace']
                 plan['active_run']=run;claimed.append(run)
             plan['version']+=1
             db.execute('UPDATE agent_schedules SET result=? WHERE schedule_id=?',(json.dumps(plan),identity))
@@ -139,6 +146,11 @@ def bind_run(service, run, *, token):
             text = run['scope']
         task={'schema_version':1,'operation_id':task_id,'task_id':task_id,'entity_id':task_id,'session_id':session_id,'version':2,'title':f"{plan['title']} · UTC {run['from_at']}–{run['until_at']}",'messages':[{'role':'You','text':text}]}
         turn={'schema_version':1,'turn_id':turn_id,'operation_id':turn_id,'entity_id':turn_id,'task_id':task_id,'session_id':session_id,'input_version':2,'version':1,'status':'running','text':text,'result':'','error':'','attempts':[]}
+        if run.get('workspace'):
+            fields = workspace_fields(run['workspace'], text, session_id)
+            task.update(fields, last_activity=int(time.time() * 1000))
+            turn.update(fields)
+            prepare_session_cache(task)
         if timer:
             task['title'] = plan['title']
             turn['trigger'] = {'kind':'schedule','schedule_id':plan['schedule_id'],'at':run['until_at']}

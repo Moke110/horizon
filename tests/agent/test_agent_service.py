@@ -451,3 +451,54 @@ def test_first_draft_message_creates_session_atomically(tmp_path):
     task, = service.list_tasks(token='s')
     assert task['task_id'] == turn['task_id']
     assert task['messages'][0]['text'] == 'hello'
+
+
+def test_workspace_owns_conversation_after_first_message(tmp_path):
+    workspace = tmp_path / 'project'
+    workspace.mkdir()
+    service = AgentService(tmp_path / 'profile', token='s')
+    turn = service.begin_turn(dict(schema_version=1, operation_id='first', draft=True,
+        workspace=str(workspace), expected_version=1, text='hello'), token='s')
+    task = service.read_task(turn['task_id'], token='s')
+    assert task['workspace'] == str(workspace)
+    assert (workspace / '.horizon-agent' / task['cache_directory']).is_dir()
+
+def test_workspace_snapshot_excludes_other_conversations(tmp_path):
+    from hostrun.desktop_services.desktop_bridge import task_snapshot
+    service = AgentService(tmp_path / 'profile', token='s')
+    for name in ('first', 'second'):
+        workspace = tmp_path / name
+        workspace.mkdir()
+        service.begin_turn(dict(schema_version=1, operation_id=name, draft=True,
+            workspace=str(workspace), expected_version=1, text=name), token='s')
+    tasks, selection = task_snapshot(service, None, workspace=str(tmp_path / 'first'), token='s')
+    assert [row['title'] for row in tasks] == ['first']
+    assert selection == 0
+
+def test_conversation_plan_preserves_runtime_checks_and_survives_restart(tmp_path):
+    service = AgentService(tmp_path, token='s')
+    tid = service.create_task({'schema_version':1,'operation_id':'p','title':'plan'}, token='s')['task_id']
+    service.set_review_todo(tid, 'review-1', '审核稿件', 'active', token='s')
+    service.replace_plan(tid, [{'text':'检索','status':'done'}], token='s')
+    service.replace_plan(tid, [], token='s')
+    assert AgentService(tmp_path, token='s').list_tasks(token='s')[0]['todos'] == [
+        {'review_id':'review-1','text':'审核稿件','status':'active'}]
+
+
+def test_workspace_archive_survives_restart_and_preserves_history(tmp_path):
+    from hostrun.desktop_bridge import task_snapshot
+    from hostrun.agent_service import CommandError
+    service = AgentService(tmp_path, token='s')
+    turn = service.begin_turn(dict(schema_version=1, draft=True, workspace=str(tmp_path),
+        operation_id='start', expected_version=1, text='潮位'), token='s')
+    identity = turn['task_id']
+    with pytest.raises(CommandError, match='停止'):
+        service.set_archived(identity, str(tmp_path), True, token='s')
+    assert service.read_turn(turn['turn_id'],token='s')['status'] == 'running'
+    service.set_archived(identity, str(tmp_path), True, stop=True, token='s')
+    reopened = AgentService(tmp_path, token='s')
+    assert reopened.read_turn(turn['turn_id'],token='s')['status'] == 'cancelled'
+    assert not task_snapshot(reopened,None,workspace=str(tmp_path),token='s')[0]
+    reopened.set_archived(identity, str(tmp_path), False, token='s')
+    tasks,_ = task_snapshot(reopened,None,workspace=str(tmp_path),token='s')
+    assert tasks[0]['messages'][0]['text'] == '潮位'

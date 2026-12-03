@@ -5,7 +5,7 @@ from hostrun.role_communication import contract
 from information_sources.registry import echoes_source_key, list_sources, search_source, toggle_source
 
 
-def role_request(home, role, request):
+def role_request(home, role, request, *, task=None):
     action = request.get("action")
     if role not in contract()["roles"]:
         raise CommandError("forbidden", "此角色不能操作信息源。")
@@ -28,7 +28,7 @@ def role_request(home, role, request):
         ):
             raise CommandError("invalid_query", "请输入一至五个有效检索式。")
         from cache.task_cache import TaskCache
-        cache = TaskCache(home)
+        cache = TaskCache(home, task=task)
         outcomes = []
         for query in queries:
             outcomes.extend(_retrieve(home, source, query, cache))
@@ -49,6 +49,9 @@ def _retrieve(home, source, query, cache):
     outcomes = []
     for row in rows:
         item = {"query": query, "title": row.get("title", ""), "url": row.get("url")}
+        snippet = row.get("snippet")
+        if isinstance(snippet, str) and snippet.strip() and not echoes_source_key(home, source, snippet.encode()):
+            item["excerpt"] = snippet[:750]
         try:
             data, media_type = fetch_original(item["url"])
             if echoes_source_key(home, source, data):

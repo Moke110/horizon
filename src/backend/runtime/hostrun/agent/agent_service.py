@@ -16,6 +16,27 @@ class CommandError(ValueError):
         self.code = code
 
 
+def workspace_fields(directory, first_message, session_id):
+    import re
+    workspace = Path(directory).resolve()
+    if not workspace.is_dir():
+        raise CommandError('invalid_workspace', '请选择工作区目录。')
+    title = re.sub(r'[^\w-]+', '-', first_message[:32]).strip('-_') or 'session'
+    return {'workspace': str(workspace), 'cache_directory': title + '-' + session_id[:8]}
+
+
+def prepare_session_cache(task):
+    if not task.get('workspace'):
+        return
+    directory = Path(task['workspace']) / '.horizon-agent' / task['cache_directory']
+    if directory.resolve() != directory:
+        raise CommandError('invalid_cache_path', '工作区缓存路径不可用。')
+    try:
+        directory.mkdir(parents=True, exist_ok=True)
+    except OSError as error:
+        raise CommandError('invalid_cache_path', '无法创建工作区会话缓存。') from error
+
+
 def desktop_home():
     """New-product data only; never discovers or imports a legacy workspace."""
     override = os.environ.get('HORIZON_DATA_HOME')
@@ -133,6 +154,55 @@ class AgentService:
                 task.setdefault('serious_mode', False)
             return tasks
 
+    def replace_plan(self, task_id, items, *, token):
+        self._authorize(token)
+        if not isinstance(items, list) or any(
+            not isinstance(item, dict) or set(item) != {'text', 'status'}
+            or not isinstance(item['text'], str) or not item['text'].strip()
+            or item['status'] not in ('pending', 'active', 'done') for item in items
+        ):
+            raise CommandError('invalid_plan', '待办事项无效')
+        return self._update_todos(task_id, items, None)
+
+    def set_review_todo(self, task_id, review_id, text, status, *, token):
+        self._authorize(token)
+        if not review_id or not text or status not in ('pending', 'active', 'done'):
+            raise CommandError('invalid_plan', '审核事项无效')
+        return self._update_todos(task_id, [{'review_id': review_id, 'text': text, 'status': status}], review_id)
+
+    def _update_todos(self, task_id, items, review_id):
+        with self._connect() as db:
+            db.execute('BEGIN IMMEDIATE')
+            task = self.read_task_in_transaction(db, task_id)
+            task['todos'] = [item for item in task.get('todos', []) if item.get('review_id') != review_id] + items
+            db.execute('UPDATE agent_tasks SET result=? WHERE task_id=?', (json.dumps(task), task_id))
+            return {'todos': task['todos']}
+
+    def set_archived(self, task_id, workspace, archived, *, stop=False, token):
+        self._authorize(token)
+        with self._connect() as db:
+            db.execute('BEGIN IMMEDIATE')
+            task = self.read_task_in_transaction(db, task_id)
+            if not workspace or task.get('workspace') != workspace:
+                raise CommandError('wrong_workspace', '会话属于其他工作区')
+            turns = [json.loads(row[0]) for row in db.execute(
+                'SELECT result FROM agent_turns WHERE task_id=?', (task_id,))]
+            active = [turn for turn in turns if turn['status'] == 'running']
+            reviewing = any(item.get('review_id') and item['status'] != 'done' for item in task.get('todos', []))
+            if archived and (active or reviewing) and not stop:
+                raise CommandError('archive_confirmation', '请确认停止并归档，或继续运行。')
+            if archived:
+                for turn in active:
+                    turn.update(status='cancelled', version=turn['version'] + 1)
+                    db.execute('UPDATE agent_turns SET result=? WHERE turn_id=?', (json.dumps(turn), turn['turn_id']))
+                for child_id, encoded in db.execute('SELECT child_id,result FROM agent_children WHERE task_id=?', (task_id,)).fetchall():
+                    child = json.loads(encoded)
+                    if child['status'] == 'running':
+                        child.update(status='cancelled', version=child['version'] + 1)
+                        db.execute('UPDATE agent_children SET result=? WHERE child_id=?', (json.dumps(child), child_id))
+            task['archived'] = archived
+            db.execute('UPDATE agent_tasks SET result=? WHERE task_id=?', (json.dumps(task), task_id))
+
     def set_serious_mode(self, task_id, enabled, *, token):
         self._authorize(token)
         if type(enabled) is not bool:
@@ -214,6 +284,7 @@ class AgentService:
                 raise CommandError('version_conflict', 'expected_version conflicts with current task version')
             if not result['messages'] and command['role'] == 'You':
                 result['title'] = command['text'][:24]
+            result['last_activity'] = time.time_ns() // 1_000_000
             result['messages'].append({'role': command['role'], 'text': command['text']})
             result['version'] += 1
             result['operation_id'] = operation
@@ -438,6 +509,7 @@ class AgentService:
                     turn.update(status=status,result=result,error=error,failure=failure,version=turn['version']+1)
                     if status == 'completed':
                         task = json.loads(db.execute('SELECT result FROM agent_tasks WHERE task_id=?',(turn['task_id'],)).fetchone()[0])
+                        task['last_activity'] = time.time_ns() // 1_000_000
                         task['messages'].append({'role':'Horizon','text':result,'turn_id':turn['turn_id']}); task['version'] += 1
                         db.execute('UPDATE agent_tasks SET result=? WHERE task_id=?',(json.dumps(task),task['task_id']))
             self._persist_turn(db, turn, operation, request, action=action)
@@ -451,22 +523,29 @@ class AgentService:
         if not isinstance(text,str) or not text.strip(): raise CommandError('invalid_command','text is required')
         if command.get('draft') is True and command.get('task_id') is None:
             task = AgentService._insert_task(db, str(uuid.uuid4()), text[:24], command.get('serious_mode') is True)
+            if 'workspace' in command:
+                task.update(workspace_fields(command['workspace'], text, task['session_id']))
         else:
             row = db.execute('SELECT result FROM agent_tasks WHERE task_id=?',(command.get('task_id'),)).fetchone()
             if not row: raise CommandError('not_found','Unknown task')
             task = json.loads(row[0])
+        if task.get('archived'): raise CommandError('archived', '请先恢复此会话。')
         if type(command.get('expected_version')) is not int or command['expected_version'] != task['version']: raise CommandError('version_conflict','Task version changed')
         active = [json.loads(r[0]) for r in db.execute('SELECT result FROM agent_turns WHERE task_id=?',(task['task_id'],))]
         if any(t['status'] not in ('completed','cancelled') for t in active): raise CommandError('unfinished_turn','Continue or abandon the unfinished turn before sending another message')
+        task['last_activity'] = time.time_ns() // 1_000_000
         if not task['messages']: task['title'] = text[:24]
         task['messages'].append({'role':'You','text':text,'turn_id':operation}); task['version'] += 1
         turn = {'schema_version':1,'turn_id':operation,'operation_id':operation,'entity_id':operation,'task_id':task['task_id'],'session_id':task['session_id'],'input_version':task['version'],'version':1,'status':'running','text':text,'started_at':time.time_ns() // 1_000_000,'result':'','error':'','attempts':[]}
+        if task.get('workspace'):
+            turn.update(workspace=task['workspace'], cache_directory=task['cache_directory'])
         if command.get('attachments'):
             import re
             digest = command['attachments']
             if not isinstance(digest,str) or not re.fullmatch('[a-f0-9]{64}',digest):
                 raise CommandError('invalid_attachment','Invalid file manifest')
             turn['attachments'] = digest
+        prepare_session_cache(task)
         db.execute('UPDATE agent_tasks SET result=? WHERE task_id=?',(json.dumps(task),task['task_id']))
         return turn
 

@@ -33,13 +33,21 @@ def artifact_page(data, media, offset):
 
 
 class TaskCache:
-    def __init__(self, home):
+    def __init__(self, home, *, task=None):
         self.home = home
+        self.directory = ""
+        if task and task.get("workspace"):
+            root = Path(task["workspace"]) / ".horizon-agent"
+            directory = root / task["cache_directory"]
+            if directory.parent != root or directory.resolve() != directory:
+                raise CommandError("invalid_cache_path", "会话缓存路径不可用")
+            self.directory = str(directory)
 
     @staticmethod
     def initialize(db):
         db.execute("""CREATE TABLE IF NOT EXISTS role_task_cache(
             ref TEXT PRIMARY KEY, operation_id TEXT UNIQUE, media_type TEXT NOT NULL, data BLOB NOT NULL)""")
+        db.execute("CREATE TABLE IF NOT EXISTS role_cache_owners(ref TEXT PRIMARY KEY, directory TEXT NOT NULL)")
         db.execute("""CREATE TABLE IF NOT EXISTS role_cache_originals(
             ref TEXT PRIMARY KEY, sha256 TEXT NOT NULL)""")
 
@@ -50,6 +58,8 @@ class TaskCache:
         with database_connection(self.home) as db, db:
             db.execute("BEGIN IMMEDIATE")
             self.initialize(db)
+            if self.directory and operation_id:
+                operation_id = self.directory + ":" + operation_id
             prior = db.execute("SELECT ref, media_type, data FROM role_task_cache WHERE operation_id=?",
                                (operation_id,)).fetchone()
             if prior:
@@ -59,8 +69,9 @@ class TaskCache:
             else:
                 ref = "cache:" + uuid.uuid4().hex
                 db.execute("INSERT INTO role_task_cache VALUES(?,?,?,?)", (ref, operation_id, media_type, data))
+                db.execute("INSERT INTO role_cache_owners VALUES (?,?)", (ref,self.directory))
             receipt = {"cache_ref":ref, "media_type":media_type, "byte_length":len(data)}
-            if file_backed and media_type in EXTENSIONS:
+            if (file_backed or self.directory) and (media_type in EXTENSIONS or self.directory):
                 path = self._original_path(ref, media_type)
                 path.parent.mkdir(parents=True, exist_ok=True)
                 if not path.exists():
@@ -77,7 +88,8 @@ class TaskCache:
         return receipt
 
     def _original_path(self, ref, media_type):
-        path = Path(self.home).absolute() / "task-originals" / (ref[6:] + "." + EXTENSIONS[media_type])
+        root = Path(self.directory) if self.directory else Path(self.home).absolute() / "task-originals"
+        path = root / (ref[6:] + "." + EXTENSIONS.get(media_type, "bin"))
         if path.resolve() != path:
             raise CommandError("invalid_cache_path", "缓存原件路径不可用")
         return path
@@ -92,7 +104,8 @@ class TaskCache:
         with database_connection(self.home) as db:
             self.initialize(db)
             row = db.execute("""SELECT media_type, sha256 FROM role_task_cache
-                JOIN role_cache_originals USING(ref) WHERE ref=?""", (ref,)).fetchone()
+                JOIN role_cache_originals USING(ref) LEFT JOIN role_cache_owners USING(ref)
+                WHERE ref=? AND coalesce(directory,'')=?""", (ref,self.directory)).fetchone()
         if not row or path != self._original_path(ref, row[0]):
             raise CommandError("invalid_cache_path", "只能提交已交接的缓存原件")
         return path, row[1]
@@ -102,7 +115,7 @@ class TaskCache:
             raise CommandError("invalid_cache_ref", "需要有效的缓存引用")
         with database_connection(self.home) as db, db:
             self.initialize(db)
-            row = db.execute("SELECT data, media_type FROM role_task_cache WHERE ref=?", (ref,)).fetchone()
+            row = db.execute("SELECT data, media_type FROM role_task_cache LEFT JOIN role_cache_owners USING(ref) WHERE ref=? AND coalesce(directory,'')=?", (ref,self.directory)).fetchone()
         if not row:
             raise CommandError("cache_unavailable", "缓存引用已不可用")
         return row
@@ -113,17 +126,20 @@ class TaskCache:
             self.initialize(db)
             db.execute("CREATE TABLE IF NOT EXISTS role_cache_clears(operation_id TEXT PRIMARY KEY, removed INTEGER NOT NULL)")
             db.execute("CREATE TABLE IF NOT EXISTS role_cache_pending_unlinks(ref TEXT PRIMARY KEY, media_type TEXT NOT NULL)")
+            if self.directory and operation_id:
+                operation_id = self.directory + ":" + operation_id
             previous = db.execute("SELECT removed FROM role_cache_clears WHERE operation_id=?", (operation_id,)).fetchone()
             if previous:
                 removed = previous[0]
             else:
+                db.execute("CREATE TEMP TABLE clearing_refs AS SELECT ref FROM role_task_cache LEFT JOIN role_cache_owners USING(ref) WHERE coalesce(directory,'')=?", (self.directory,))
                 db.execute("""INSERT INTO role_cache_pending_unlinks
-                    SELECT ref, media_type FROM role_task_cache JOIN role_cache_originals USING(ref)""")
-                db.execute("DELETE FROM role_cache_originals")
-                removed = db.execute("DELETE FROM role_task_cache").rowcount
+                    SELECT ref, media_type FROM role_task_cache JOIN role_cache_originals USING(ref) JOIN clearing_refs USING(ref)""")
+                db.execute("DELETE FROM role_cache_originals WHERE ref IN (SELECT ref FROM clearing_refs)")
+                removed = db.execute("DELETE FROM role_task_cache WHERE ref IN (SELECT ref FROM clearing_refs)").rowcount
                 # Published documents and reports have their own durable originals.
                 for table in ("library_source_cache", "library_report_drafts"):
-                    if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (table,)).fetchone():
+                    if not self.directory and db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (table,)).fetchone():
                         removed += db.execute(f"DELETE FROM {table}").rowcount
                 if operation_id is not None:
                     db.execute("INSERT INTO role_cache_clears VALUES(?,?)", (operation_id, removed))
@@ -132,11 +148,12 @@ class TaskCache:
         # even if the clear receipt already committed or a file was held open on Windows.
         with database_connection(self.home) as db, db:
             db.execute("BEGIN IMMEDIATE")
-            pending = db.execute("SELECT ref, media_type FROM role_cache_pending_unlinks").fetchall()
+            pending = db.execute("SELECT ref, media_type FROM role_cache_pending_unlinks LEFT JOIN role_cache_owners USING(ref) WHERE coalesce(directory,'')=?", (self.directory,)).fetchall()
             for ref, media_type in pending:
                 try:
                     self._original_path(ref, media_type).unlink(missing_ok=True)
                 except (OSError, CommandError):
                     continue
+                db.execute("DELETE FROM role_cache_owners WHERE ref=?", (ref,))
                 db.execute("DELETE FROM role_cache_pending_unlinks WHERE ref=?", (ref,))
         return {"cleared": removed}

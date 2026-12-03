@@ -26,6 +26,7 @@ from hostrun.agent_service import AgentService, CommandError, desktop_home
 from hostrun.editor_reports import ReportService
 from hostrun.lark_adapter import LarkAdapter
 from pathlib import Path
+from hostrun.desktop_services.composer_references import file_candidates, referenced_files, library_prompt, library_images
 from hostrun import embedded_agent, console, desktop_runtime, desktop_processes
 
 _AUTHORITY_FIELDS = ('role', 'principal', 'actor', 'output', 'provenance', 'report_kind')
@@ -37,9 +38,12 @@ def authenticate(incoming, token):
         raise PermissionError('Desktop bridge authentication failed')
 
 
-def task_snapshot(service, selected_task_id, *, token):
+def task_snapshot(service, selected_task_id, *, token, workspace=None, archived=False):
     """Keep selection attached to entity identity when background tasks arrive."""
     tasks=service.list_tasks(token=token)
+    if workspace is not None:
+        tasks = [row for row in tasks if row.get('workspace') == workspace and bool(row.get('archived')) == archived]
+        tasks.sort(key=lambda row: row.get('last_activity', 0), reverse=True)
     current=next((i for i,t in enumerate(tasks) if t['task_id']==selected_task_id),0)
     return tasks,current
 
@@ -313,8 +317,22 @@ def serve(resolved):
     from automation.schedule_runtime import ScheduleRuntime
     from automation import agent_scheduling
     scheduler = ScheduleRuntime(service, token, resolved, app.version_provider, library_locations=locations)
-    chats = service.list_tasks(token=token)
-    current, response = (0 if chats else -1), ''
+    registry_path = service.home / 'workspaces.json'
+    registry = json.loads(registry_path.read_text(encoding='utf8')) if registry_path.exists() else {'active': '', 'views': {}}
+    def remember_view():
+        active = registry['active']
+        registry['views'][active] = chats[current]['task_id'] if current >= 0 else None
+        staged = registry_path.with_suffix('.tmp')
+        staged.write_text(json.dumps(registry), encoding='utf8')
+        staged.replace(registry_path)
+
+    def restore_view():
+        selected = registry['views'].get(registry['active'])
+        rows, index = task_snapshot(service, selected, token=token, workspace=registry['active'])
+        return rows, index if selected and rows else -1
+
+    chats, current = restore_view()
+    response = ''
     draft_serious = False
     lock = threading.Lock()
     dispatch_lock = threading.RLock()
@@ -357,7 +375,7 @@ def serve(resolved):
         nonlocal current
         with dispatch_lock:
             selected=chats[current]['task_id'] if chats and 0<=current<len(chats) else None
-            snapshot,index=task_snapshot(service,selected,token=token)
+            snapshot,index=task_snapshot(service,selected,token=token,workspace=registry['active'])
             current = index if current >= 0 else -1
             chats[:]=snapshot
 
@@ -382,7 +400,7 @@ def serve(resolved):
         with dispatch_lock:
             task_id = chats[current]['task_id'] if chats and current >= 0 else None
             facts = embedded_agent.runtime(app.home, code=code)
-            emit('state', {'chats': chats, 'current': current, 'draft_serious': draft_serious, 'busy': app.busy,'materials':materials.list_summaries(token=token,include_version=True),'frontiers':librarian.list_frontiers(token=token),'cards':librarian.list(token=token),'questions':librarian.list_questions(token=token),'pedia_identity':selected_locations['pedia']['identity'],
+            emit('state', {'workspace': registry['active'], 'workspaces': list(registry['views']), 'archived_chats': [{'task_id': row['task_id'], 'title': row['title']} for row in task_snapshot(service,None,token=token,workspace=registry['active'],archived=True)[0]], 'chats': chats, 'current': current, 'draft_serious': draft_serious, 'busy': app.busy, 'busy_task_id': getattr(app, 'task_id', None) if app.busy else None,'materials':materials.list_summaries(token=token,include_version=True),'frontiers':librarian.list_frontiers(token=token),'cards':librarian.list(token=token),'questions':librarian.list_questions(token=token),'pedia_identity':selected_locations['pedia']['identity'], 'archive_identity':selected_locations['archive']['identity'],
                            'bulletin_links':[{**card,'owner':selected_locations['pedia']['identity']} for card in librarian.bulletin_links(token=token)],'themes':knowledge_themes.list(token=token),
                             'term_confirmations':librarian.confirmations(token=token,origin='agent:'+task_id) if task_id else [],
                             'migration_reviews':librarian.migration_reviews(token=token),
@@ -397,11 +415,14 @@ def serve(resolved):
     def start_turn(turn):
         nonlocal current, response
         refresh_chats()
-        current = next(i for i,t in enumerate(chats) if t['task_id'] == turn['task_id'])
-        chat = chats[current]
+        chat = service.read_task(turn['task_id'], token=token)
+        if chat.get('workspace') == registry['active']:
+            current = next(i for i,t in enumerate(chats) if t['task_id'] == turn['task_id'])
+            remember_view()
         response = ''; app.busy = True; app.cancelled.clear()
         app.task_id, app.input_version, app.turn = turn['task_id'], turn['input_version'], turn
         prompt = conversation_card_prompt(librarian, turn['text'], token=token, pedia_identity=selected_locations['pedia']['identity'])
+        prompt = library_prompt(librarian, knowledge_themes, prompt, selected_locations, token=token)
         history = [{'role': item['role'], 'text': item['text']} for item in chat['messages'][:-1]]
         threading.Thread(target=app.run_agent, args=(prompt,turn['session_id'],history),daemon=True).start()
 
@@ -435,7 +456,8 @@ def serve(resolved):
     }
 
     def commands():
-        nonlocal current, response, draft_serious
+        nonlocal current, response, draft_serious, chats
+        reference_search = threading.Event()
         for line in incoming:
             with dispatch_lock:
                 try:
@@ -443,7 +465,49 @@ def serve(resolved):
                     action = cmd.get('action')
                     if configuring.is_set() and action in ('configure', 'refresh_models', 'select_model', 'send'):
                         raise CommandError('configuration_busy', '正在查询模型，请稍后重试')
-                    if action == 'library_locations':
+                    if action == 'reference_files':
+                        from itertools import islice
+                        reference_search.set()
+                        reference_search = threading.Event()
+                        def search(directory, query, request_id, cancellation):
+                            rows = list(islice(file_candidates(directory, query, cancellation.is_set), 40))
+                            if cancellation.is_set(): return
+                            emit('reference_files', {'id': request_id, 'files': rows})
+                        threading.Thread(target=search, args=(registry['active'], str(cmd.get('query', '')), cmd.get('id'), reference_search), daemon=True).start()
+                        continue
+                    if action == 'select_workspace':
+                        directory = Path(cmd.get('path', '')).resolve()
+                        if not cmd.get('path') or not directory.is_dir():
+                            raise CommandError('invalid_workspace', '请选择工作区目录。')
+                        cache_root = directory / '.horizon-agent'
+                        if cache_root.resolve() != cache_root:
+                            raise CommandError('invalid_cache_path', '工作区缓存路径不可用。')
+                        cache_root.mkdir(exist_ok=True)
+                        registry['active'] = next((old for old in registry['views'] if Path(old) == directory), str(directory))
+                        chats, current = restore_view()
+                        draft_serious = False
+                        remember_view()
+                    elif action in ('archive_session', 'restore_session'):
+                        identity = cmd.get('task_id')
+                        archived = action == 'archive_session'
+                        try:
+                            service.set_archived(identity, registry['active'], archived, stop=cmd.get('stop') is True, token=token)
+                        except CommandError as error:
+                            if error.code != 'archive_confirmation': raise
+                            emit('archive_confirmation', identity)
+                            continue
+                        if archived and cmd.get('stop') is True:
+                            if app.busy and app.task_id == identity:
+                                app.stop()
+                            for worker, thread in list(scheduler.workers.values()):
+                                if worker.task_id == identity and thread.is_alive():
+                                    worker.stop()
+                        selected = identity if not archived else (chats[current]['task_id'] if current >= 0 else None)
+                        if archived and selected == identity: selected = None
+                        chats, index = task_snapshot(service, selected, token=token, workspace=registry['active'])
+                        current = index if chats and selected else -1
+                        remember_view()
+                    elif action == 'library_locations':
                         emit('library_locations', selected_locations)
                     elif action == 'switch_library':
                         try:
@@ -726,6 +790,8 @@ def serve(resolved):
                         emit('material_package', package)
                     elif action == 'schedule_command':
                         schedule_request = cmd['command']
+                        if not schedule_request.get('schedule_id'):
+                            schedule_request = {**schedule_request, 'workspace': schedule_request.get('workspace') or registry['active']}
                         service.schedule_command(schedule_request,token=token)
                         emit('schedule_saved', {'operation_id': schedule_request['operation_id']})
                     elif action == 'set_serious_mode':
@@ -758,7 +824,12 @@ def serve(resolved):
                         emit('exit_ready')
                         break
                     elif action in ('stop','resume_turn','cancel_turn'):
-                        turn_id = cmd.get('turn_id') or getattr(app,'turn',{}).get('turn_id')
+                        if action == 'stop' and cmd.get('task_id') and (current < 0 or cmd['task_id'] != chats[current]['task_id'] or cmd['task_id'] != getattr(app, 'task_id', None)):
+                            raise CommandError('session_changed', '运行会话已切换。')
+                        if action == 'stop' and app.busy and not getattr(app, 'turn', None):
+                            app.stop()
+                            continue
+                        turn_id = cmd.get('turn_id') or (getattr(app,'turn',None) or {}).get('turn_id')
                         target = next(t for t in service.list_turns(token=token) if t['turn_id'] == turn_id)
                         service.transition_turn({'schema_version':1,'operation_id':cmd.get('operation_id') or str(uuid.uuid4()),'turn_id':turn_id,'expected_version':target['version'],'action':'resume' if action == 'resume_turn' else 'cancel'},token=token)
                         record_event(service.home, 'task_transition', turn_id=turn_id, status='running' if action == 'resume_turn' else 'cancelled')
@@ -767,17 +838,30 @@ def serve(resolved):
                                 if scheduled_worker.turn['turn_id']==turn_id:scheduled_worker.stop()
                             if (getattr(app,'turn',None) or {}).get('turn_id') == turn_id: app.stop()
                     elif action == 'console': app.answers.put(str(cmd['text']))
+                    elif action == 'send' and app.busy:
+                        raise CommandError('busy', '请等待当前任务结束再发送。')
                     elif not app.busy:
                         if action == 'new':
                             current = -1
+                            if registry['active']: remember_view()
                             draft_serious = False
                         elif action == 'select':
                             index = next((i for i,t in enumerate(chats) if t['task_id']==cmd['task_id']),-1) if 'task_id' in cmd else int(cmd['index'])
                             if not 0 <= index < len(chats): raise ValueError('Invalid session')
                             current = index
+                            remember_view()
                         elif action in ('configure', 'refresh_models'):
                             configuring.set()
                             threading.Thread(target=discover_models, args=(dict(cmd),), daemon=True).start()
+                        elif action == 'compact':
+                            if current < 0 or chats[current]['task_id'] != cmd.get('task_id'):
+                                raise CommandError('invalid_session', '请选择要压缩的会话')
+                            chat = chats[current]
+                            app.busy = True
+                            app.cancelled.clear()
+                            app.task_id, app.turn = chat['task_id'], None
+                            threading.Thread(target=app.run_agent, args=('/compact', chat['session_id']),
+                                             kwargs={'compact': True}, daemon=True).start()
                         elif action == 'select_model':
                             embedded_agent.select_model(app.home, cmd['model'])
                         elif action == 'open_chat_file':
@@ -792,10 +876,21 @@ def serve(resolved):
                                     emit('open_selected_chat_path', selected['path'])
                                     break
                         elif action == 'send':
+                            viewed = chats[current]['task_id'] if current >= 0 else None
+                            stale_task = 'task_id' in cmd and cmd['task_id'] != viewed
+                            if stale_task and cmd.get('draft') and cmd['task_id'] is None and viewed:
+                                # Retry of the first send after its draft became the selected task.
+                                stale_task = not any(turn['turn_id'] == cmd.get('operation_id')
+                                                     for turn in service.list_turns(viewed, token=token))
+                            if stale_task or ('workspace' in cmd and cmd['workspace'] != registry['active']):
+                                raise CommandError('session_changed', '会话已切换，请核对后重新发送。')
+                            if not registry['active']:
+                                raise CommandError('workspace_required', '请先选择工作区。')
                             if not isinstance(cmd.get('operation_id'), str) or not cmd['operation_id'].strip() or type(cmd.get('expected_version')) is not int:
                                 raise CommandError('invalid_command', 'operation_id and expected_version are required')
                             text = str(cmd['text']).strip()
-                            files = cmd.get('files') or []
+                            files = (cmd.get('files') or []) + referenced_files(registry['active'], text)
+                            files.extend(library_images(librarian, text, selected_locations['archive']['identity'], token=token))
                             extras = {}
                             if files:
                                 from hostrun.desktop_services.conversation_files import stage
@@ -809,7 +904,7 @@ def serve(resolved):
                                 extras['attachments'] = stage(service.home,files)
                                 if not text: text = ' '.join(item['name'] for item in files)
                             if not text: continue
-                            target = {'draft': True, 'serious_mode': draft_serious} if current < 0 or cmd.get('draft') is True else {'task_id': chats[current]['task_id']}
+                            target = {'draft': True, 'serious_mode': draft_serious, 'workspace': registry['active']} if current < 0 or cmd.get('draft') is True else {'task_id': chats[current]['task_id']}
                             turn = service.begin_turn({'schema_version':1,'operation_id':cmd['operation_id'],**target,'expected_version':cmd['expected_version'],'text':text,**extras},token=token)
                             if files: emit('attachments_accepted',cmd['operation_id'])
                             latest = next(t for t in service.list_turns(turn['task_id'],token=token) if t['turn_id'] == turn['turn_id'])
@@ -850,6 +945,11 @@ def serve(resolved):
                 emit('activate')
             try: kind, data = app.events.get(timeout=.1)
             except queue.Empty: continue
+            if kind == 'plan_changed':
+                with dispatch_lock:
+                    refresh_chats()
+                    state()
+                continue
             if kind == 'frontier_changed':
                 with dispatch_lock:
                     state()
@@ -875,7 +975,8 @@ def serve(resolved):
                 if not data or not data.get('durable'):
                     if getattr(app, 'turn', None):
                         turn = app.turn
-                        service.commit_turn({'schema_version':1,'operation_id':str(uuid.uuid5(uuid.UUID(turn['task_id']),turn['turn_id']+':complete')),'turn_id':turn['turn_id'],'expected_version':turn['version'],'status':'completed','result':response,'error':''},token=token)
+                        if service.read_turn(turn['turn_id'], token=token)['status'] == 'running':
+                            service.commit_turn({'schema_version':1,'operation_id':str(uuid.uuid5(uuid.UUID(turn['task_id']),turn['turn_id']+':complete')),'turn_id':turn['turn_id'],'expected_version':turn['version'],'status':'completed','result':response,'error':''},token=token)
                     else: message('Horizon', response)
                 refresh_chats()
                 app.busy = False; state()

@@ -764,3 +764,16 @@ dialog.modal {position:fixed;inset:0;margin:auto;color:var(--text-1)}
 
 .turn-trace {line-height:1.6;max-height:16em;overflow:auto;}
 .turn-trace > div {white-space:pre;}
+
+.composer { position: relative; }
+.composer-candidate {
+  position: absolute;
+  bottom: calc(100% + 4px);
+  left: 0;
+  z-index: 2;
+  background: var(--surface-1);
+  border: 1px solid var(--border-visible);
+}
+.reference-choices { max-height: 18rem; overflow: auto; max-width: 100%; padding: .45rem; }
+.reference-choices section, .reference-choices button { display: block; }
+.reference-choices button { text-align: left; overflow-wrap: anywhere; }

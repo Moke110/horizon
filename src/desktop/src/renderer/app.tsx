@@ -87,14 +87,15 @@ function TermConfirmationCard({card,decide,terms=[],sources=[]}:{card:TermConfir
     </div>:<p>{({confirmed:'已确认',rejected:'已取消',expired:'已过期',returned:'已退回',revising:'正在复审',cancelled:'已取消'} as Record<string,string>)[status]}</p>}
   </article>;
 }
-type Chat={task_id:string;serious_mode?:boolean;version:number;title:string;messages:ChatMessage[]};
+type Chat={todos?:{text:string;status:"pending"|"active"|"done";review_id?:string}[];task_id:string;serious_mode?:boolean;version:number;title:string;messages:ChatMessage[]};
 declare global {interface Window {horizon:{send:(c:unknown)=>void;subscribe:(f:(e:any)=>void)=>()=>void}}}
 const childRoleLabel=(role:string)=>role;
 function App(){
-const [state,setState]=useState<{pedia_identity?:string;hpedia_deleted?:Record<string,string>;migration_reviews?:MigrationReview[];archive_sources?:ArchiveSource[];archive_reports?:ArchiveReport[];reference_docs?:ReferenceSummary[];reference_codes?:ReferenceCode[];materials?:(MaterialSummary&{version?:number})[];frontiers?:FrontierSummary[];cards?:CardSummary[];questions?:Question[];bulletin_links?:BulletinLink[];term_confirmations?:TermConfirmation[];gui_term_confirmations?:TermConfirmation[];themes?:ThemeSummary[];deliveries?:{delivery_id:string;version:number;status:string;attempts:unknown[];receipts:unknown[];checked?:boolean}[];delivery_enabled?:boolean;schedules?:Schedule[];trace?:TraceEvent[];draft_serious?:boolean;chats:Chat[];current:number;busy:boolean;model:string;provider:string;turns:{turn_id:string;status:string;version:number;error?:string;failure?:{category:string;retryable:boolean;attempts:number;message:string}}[];children:Child[];configured:boolean;configuring:boolean;providers:{id:string;label:string}[];models:string[]}>({chats:[],current:0,busy:false,model:'',provider:'',turns:[],children:[],configured:false,configuring:false,providers:[],models:[]});
+const [state,setState]=useState<{busy_task_id?:string;archive_identity?:string;archived_chats?:Pick<Chat,"task_id"|"title">[];workspace?:string;workspaces?:string[];pedia_identity?:string;hpedia_deleted?:Record<string,string>;migration_reviews?:MigrationReview[];archive_sources?:ArchiveSource[];archive_reports?:ArchiveReport[];reference_docs?:ReferenceSummary[];reference_codes?:ReferenceCode[];materials?:(MaterialSummary&{version?:number})[];frontiers?:FrontierSummary[];cards?:CardSummary[];questions?:Question[];bulletin_links?:BulletinLink[];term_confirmations?:TermConfirmation[];gui_term_confirmations?:TermConfirmation[];themes?:ThemeSummary[];deliveries?:{delivery_id:string;version:number;status:string;attempts:unknown[];receipts:unknown[];checked?:boolean}[];delivery_enabled?:boolean;schedules?:Schedule[];trace?:TraceEvent[];draft_serious?:boolean;chats:Chat[];current:number;busy:boolean;model:string;provider:string;turns:{turn_id:string;status:string;version:number;error?:string;failure?:{category:string;retryable:boolean;attempts:number;message:string}}[];children:Child[];configured:boolean;configuring:boolean;providers:{id:string;label:string}[];models:string[]}>({chats:[],current:0,busy:false,model:'',provider:'',turns:[],children:[],configured:false,configuring:false,providers:[],models:[]});
 const [text,setText]=useState(''),[live,setLive]=useState<LiveActivity|null>(null),[tab,setTab]=useState('chat'),[settings,setSettings]=useState(false),[notice,setNotice]=useState('');
 const [boardLink,setBoardLink]=useState<BulletinLink|null>(null);
 const [navCollapsed,setNavCollapsed]=useState(false);
+const [archiveConfirmation,setArchiveConfirmation]=useState<string|null>(null);
 const [sessionSearchOpen,setSessionSearchOpen]=useState(false);
 const [sessionQuery,setSessionQuery]=useState('');
 const sessionSearchButton=useRef<HTMLButtonElement>(null);
@@ -129,7 +130,7 @@ const [themeView,setThemeView]=useState<Theme|null>(null),[themeViewEvent,setThe
 const pending=useRef<Record<string,string>>({});
 const bottom=useRef<HTMLDivElement>(null);
 const send=window.horizon.send;
-useEffect(()=>{const unsubscribe=window.horizon.subscribe(e=>{if(e.kind==='archive_report'&&e.data.report.report_id===requestedReport.current){setArchiveReport(e.data);setDetail('archive-report');}if(e.kind==='archive_document'&&e.data.document.source_id===requestedSource.current){setArchiveDocument(e.data);setDetail('archive-document');}if(e.kind==='archive_source_url'&&e.data.source_id===requestedSource.current){setSourceUrl(e.data.url);setDetail('source-url');}if(e.kind==='material_package' && requestedMaterial.current && (!e.data || e.data.material_id===requestedMaterial.current)){setSelectedMaterial(e.data);setDetail(e.data?'material':null);}if(e.kind==='frontier_view'){setFrontierView(e.data);setFrontierViewEvent({source:'view',operation_id:e.data?.operation_id,nonce:crypto.randomUUID()});setFrontierError(null);}if(e.kind==='card_view'){setCardView(e.data);setCardViewEvent({source:'view',operation_id:e.data?.operation_id,nonce:crypto.randomUUID()});setCardError(null);}if(e.kind==='theme_view'){setThemeView(e.data);setThemeViewEvent({source:'view',operation_id:e.data?.operation_id,nonce:crypto.randomUUID()});setThemeError(null);}if(e.kind==='configuration_saved'){setConfiguring(false);setSettings(false);setConfigError('');}if(e.kind==='configuration_error'){setConfiguring(false);setConfigError(e.data);}if(e.kind==='trace'){setState(prev=>prev.chats[prev.current]?.task_id===e.data.task_id&&!prev.trace?.some(row=>row.sequence===e.data.sequence)?{...prev,trace:[...(prev.trace||[]),e.data]}:prev);}if(e.kind==='state'){setState(e.data);if(e.data.busy)pending.current={};if(!e.data.busy)setLive(null);} if(e.kind==='agent'){if(e.data.type==='retry')setNotice(`请求暂时失败，正在重试 ${e.data.attempt}/3，等待 ${Math.ceil(e.data.delayMs/1000)} 秒`);if(e.data.turn_id && ['text','tool_call','tool_result'].includes(e.data.type))setLive(previous=>applyActivity(previous,e.data));}if(e.kind==='command_error'){setNotice(e.data.code==='unfinished_turn'?'请先继续或放弃未完成的轮次，再发送新消息。':e.data.message);setFrontierError({operation_id:e.data.operation_id,code:e.data.code,message:e.data.message});setCardError({operation_id:e.data.operation_id,code:e.data.code,message:e.data.message,details:e.data.details});setThemeError({operation_id:e.data.operation_id,code:e.data.code,message:e.data.message,details:e.data.details});const saved=pending.current[e.data.operation_id];if(saved!==undefined){setText(current=>current||saved);delete pending.current[e.data.operation_id];}}if(e.kind==='notice')setNotice(e.data);});send({action:'ready'});return unsubscribe;},[]);
+useEffect(()=>{const unsubscribe=window.horizon.subscribe(e=>{if(e.kind==='archive_confirmation')setArchiveConfirmation(e.data);if(e.kind==='workspace_selected')send({action:'select_workspace',path:e.data});if(e.kind==='archive_report'&&e.data.report.report_id===requestedReport.current){setArchiveReport(e.data);setDetail('archive-report');}if(e.kind==='archive_document'&&e.data.document.source_id===requestedSource.current){setArchiveDocument(e.data);setDetail('archive-document');}if(e.kind==='archive_source_url'&&e.data.source_id===requestedSource.current){setSourceUrl(e.data.url);setDetail('source-url');}if(e.kind==='material_package' && requestedMaterial.current && (!e.data || e.data.material_id===requestedMaterial.current)){setSelectedMaterial(e.data);setDetail(e.data?'material':null);}if(e.kind==='frontier_view'){setFrontierView(e.data);setFrontierViewEvent({source:'view',operation_id:e.data?.operation_id,nonce:crypto.randomUUID()});setFrontierError(null);}if(e.kind==='card_view'){setCardView(e.data);setCardViewEvent({source:'view',operation_id:e.data?.operation_id,nonce:crypto.randomUUID()});setCardError(null);}if(e.kind==='theme_view'){setThemeView(e.data);setThemeViewEvent({source:'view',operation_id:e.data?.operation_id,nonce:crypto.randomUUID()});setThemeError(null);}if(e.kind==='configuration_saved'){setConfiguring(false);setSettings(false);setConfigError('');}if(e.kind==='configuration_error'){setConfiguring(false);setConfigError(e.data);}if(e.kind==='trace'){setState(prev=>prev.chats[prev.current]?.task_id===e.data.task_id&&!prev.trace?.some(row=>row.sequence===e.data.sequence)?{...prev,trace:[...(prev.trace||[]),e.data]}:prev);}if(e.kind==='state'){setState(e.data);if(e.data.busy)pending.current={};if(!e.data.busy)setLive(null);} if(e.kind==='agent'){if(e.data.type==='retry')setNotice(`请求暂时失败，正在重试 ${e.data.attempt}/3，等待 ${Math.ceil(e.data.delayMs/1000)} 秒`);if(e.data.turn_id && ['text','tool_call','tool_result'].includes(e.data.type))setLive(previous=>applyActivity(previous,e.data));}if(e.kind==='command_error'){setNotice(e.data.code==='unfinished_turn'?'请先继续或放弃未完成的轮次，再发送新消息。':e.data.message);setFrontierError({operation_id:e.data.operation_id,code:e.data.code,message:e.data.message});setCardError({operation_id:e.data.operation_id,code:e.data.code,message:e.data.message,details:e.data.details});setThemeError({operation_id:e.data.operation_id,code:e.data.code,message:e.data.message,details:e.data.details});const saved=pending.current[e.data.operation_id];if(saved!==undefined){setText(current=>current||saved);delete pending.current[e.data.operation_id];}}if(e.kind==='notice')setNotice(e.data);});send({action:'ready'});return unsubscribe;},[]);
 useEffect(()=>{bottom.current?.scrollIntoView({behavior:'smooth'});},[live,state.chats,tab]);
 const modelOpener=useRef<HTMLElement|null>(null);
 useEffect(()=>{
@@ -191,29 +192,63 @@ function chooseOption(action: () => void) {
 const chat=state.chats[state.current];
 const serious=useSeriousMode(chat,appearance,send,state.draft_serious);
 const currentActivity=React.useMemo(()=>restoreActivity(state.turns?.find(turn=>turn.status==='running'),state.trace||[],live),[state.turns,state.trace,live]);
-const conversationOpen=Boolean(chat) && tab==='chat';
+const todos = chat?.todos || [];
+const currentTodo = todos.find(item=>item.status==='active') || todos.find(item=>item.status==='pending');
+const conversationOpen=Boolean(chat) && (tab==='chat' || tab==='todos');
 const insertCard=useRef<((card:BulletinLink)=>void)|null>(null);
 type DraftFile={id:string;name:string;preview:string|null};
+const fileRange=useRef<{value:string;start:number;end:number}|null>(null);
 const [draftFiles,setDraftFiles]=useState<DraftFile[]>([]);
 const [fileSubmission,setFileSubmission]=useState('');
-const fileRequest=useRef<{operation:string;files:DraftFile[]}|null>(null);
+const fileRequest=useRef(new Map<string,{owner:string;files:DraftFile[]}>());
+const owner=JSON.stringify([state.workspace,chat?.task_id??null]);
+const draftOwner=useRef(owner);
+const savedDrafts=useRef(new Map<string,{text:string;files:DraftFile[]}>());
+const filePicker=useRef('');
+const chooseFiles=()=>{
+  filePicker.current=crypto.randomUUID();
+  send({action:'choose_chat_files',requestId:filePicker.current,workspace:state.workspace,task_id:chat?.task_id??null});
+};
+React.useLayoutEffect(()=>{
+  if(owner===draftOwner.current)return;
+  if(text || draftFiles.length)savedDrafts.current.set(draftOwner.current,{text,files:draftFiles});
+  else savedDrafts.current.delete(draftOwner.current);
+  draftOwner.current=owner;
+  const restored=savedDrafts.current.get(owner);
+  savedDrafts.current.delete(owner);
+  filePicker.current='';fileRange.current=null;pending.current={};
+  setDraftFiles(restored?.files || []);setFileSubmission('');setText(restored?.text || '');
+},[owner]);
 const fileMarkup=(file:DraftFile)=>'['+file.name.replace(/([\\\[\]])/g,'\\$1')+'](#horizon-file/'+file.id+')';
 useEffect(()=>window.horizon.subscribe(event=>{
   if(event.kind==='chat_files_selected'){
     const added=event.data as DraftFile[];
+    if(!filePicker.current || event.requestId!==filePicker.current){
+      for(const file of added)window.horizon.send({action:'discard_chat_file',id:file.id});
+      return;
+    }
+    filePicker.current='';
     setDraftFiles(files=>[...files,...added]);
     const links=added.filter(file=>!file.preview).map(fileMarkup);
-    if(links.length)setText(value=>[value,...links].filter(Boolean).join(' '));
+    const range=fileRange.current;
+    fileRange.current=null;
+    if(added.length)setText(value=>range && value===range.value
+      ? value.slice(0,range.start)+added.map(fileMarkup).join(' ')+value.slice(range.end)
+      : [value,...links].filter(Boolean).join(' '));
   }
-  const request=fileRequest.current;
+  const operation=event.kind==='attachments_accepted'?event.data:event.data?.operation_id;
+  const request=fileRequest.current.get(operation);
   if(!request)return;
-  if(event.kind==='attachments_accepted' && request.operation===event.data){
+  if(event.kind==='attachments_accepted'){
     for(const file of request.files)window.horizon.send({action:'discard_chat_file',id:file.id});
+    fileRequest.current.delete(operation);
+    if(request.owner!==draftOwner.current){savedDrafts.current.delete(request.owner);return;}
     setDraftFiles(files=>files.filter(item=>!request.files.some(sent=>sent.id===item.id)));
-    setText('');setFileSubmission('');fileRequest.current=null;
+    setText('');setFileSubmission('');
   }
-  if(event.kind==='command_error' && request.operation===event.data.operation_id){
-    setFileSubmission('');fileRequest.current=null;
+  if(event.kind==='command_error'){
+    fileRequest.current.delete(operation);
+    if(request.owner===draftOwner.current)setFileSubmission('');
   }
 }),[]);
 const removeFile=(file:DraftFile)=>{
@@ -235,7 +270,7 @@ const newDraft=()=>{
   send({action:'new',operation_id:crypto.randomUUID()});navigate('chat');
 };
 const composerMessage=useRef<(()=>string)|null>(null);
-const submit=()=>{if((!text.trim()&&!draftFiles.length)||state.busy||state.configuring||fileSubmission)return;setLive(null);const operation_id=crypto.randomUUID();pending.current[operation_id]=text;if(draftFiles.length){fileRequest.current={operation:operation_id,files:draftFiles};setFileSubmission(operation_id);}send({action:'send',draft:!chat,attachmentIds:draftFiles.map(file=>file.id),text:composerMessage.current?.()??text,operation_id,expected_version:state.chats[state.current]?.version||1});if(!draftFiles.length)setText('');};
+const submit=()=>{if((!text.trim()&&!draftFiles.length)||state.busy||state.configuring||fileSubmission)return;setLive(null);const operation_id=crypto.randomUUID();pending.current[operation_id]=text;if(draftFiles.length){fileRequest.current.set(operation_id,{owner,files:draftFiles});setFileSubmission(operation_id);}send({action:'send',workspace:state.workspace,task_id:chat?.task_id??null,draft:!chat,attachmentIds:draftFiles.map(file=>file.id),text:composerMessage.current?.()??text,operation_id,expected_version:state.chats[state.current]?.version||1});if(!draftFiles.length)setText('');};
 const navigate=(next:string)=>{closeDetail();setTab(next);};
 const openCard=(target:string)=>{
   const [,kind,id,owner]=target.split('/');
@@ -267,6 +302,18 @@ const navigation:[PanelName,string][]=[
   ['materials','资料库'],['hpedia','百科'],['writing-reference','写作参考'],
   ['bulletin','白板'],['retriever','信息源'],['schedules','自动任务'],
 ];
+const refRow=(group:string,kind:string,id:string,title:string,owner:string|undefined)=>{
+  const family=['term','question','frontier'].includes(kind)?'card':'library';
+  return {group,id,title,target:'#horizon-'+family+'/'+kind+'/'+id+'/'+owner};
+};
+const references=[
+  ...(state.cards||[]).map(c=>refRow('百科','term',c.card_id,c.title,state.pedia_identity)),
+  ...(state.questions||[]).map(c=>refRow('百科','question',c.question_id,c.prompt,state.pedia_identity)),
+  ...(state.frontiers||[]).map(c=>refRow('百科','frontier',c.frontier_id,c.question,state.pedia_identity)),
+  ...(state.themes||[]).map(c=>refRow('百科','theme',c.theme_id,c.judgement,state.pedia_identity)),
+  ...(state.archive_sources||[]).map(c=>refRow('资料库','document',c.horizon_id||c.source_id,c.title,state.archive_identity)),
+  ...(state.archive_reports||[]).map(c=>refRow('资料库','report',c.horizon_id||c.report_id,c.title,state.archive_identity)),
+];
 return <div className={'shell'+(navCollapsed?' navigation-collapsed':'')}>
   <div className="window-bar">
     <Button className="navigation-toggle" aria-controls="workspace-navigation" aria-expanded={!navCollapsed}
@@ -274,6 +321,8 @@ return <div className={'shell'+(navCollapsed?' navigation-collapsed':'')}>
   </div>
   <aside id="workspace-navigation">
     <div className="brand"><BrandMark active={serious.active} transition={serious.transition}/><span className="nav-label">horizon</span></div>
+    <Button onClick={()=>send({action:'choose_workspace'})}>选择工作区</Button>
+    {!!state.workspaces?.length&&<select aria-label="当前工作区" value={state.workspace} onChange={e=>send({action:'select_workspace',path:e.target.value})}>{state.workspaces.map(path=><option key={path} value={path}>{path}</option>)}</select>}
     <Button variant="primary" className="new" aria-label="新会话" title="新会话" disabled={state.busy||!!fileSubmission} onClick={newDraft}><PanelIcon name="chat"/><span className="nav-label">新会话</span></Button>
     <nav className="nav" aria-label="工作区">
       {navigation.map(([id,label])=><Button key={id} title={label} aria-label={label}
@@ -288,12 +337,17 @@ return <div className={'shell'+(navCollapsed?' navigation-collapsed':'')}>
       </Button></div>
     {sessionSearchOpen&&!navCollapsed&&<TextInput className="session-search" autoFocus type="search" aria-label="按会话标题搜索" placeholder="搜索会话标题" value={sessionQuery} onChange={e=>setSessionQuery(e.target.value)}
       onKeyDown={e=>{if(e.key==='Escape'){e.preventDefault();setSessionSearchOpen(false);setSessionQuery('');sessionSearchButton.current?.focus();}}}/>}
-    <div className="sessions">{matchingSessions.length===0&&<p role="status">没有匹配的会话</p>}{matchingSessions.map(({chat:c,index:i})=><Button disabled={state.busy} key={c.task_id} aria-label={c.title}
+    <div className="sessions">{matchingSessions.length===0&&<p role="status">没有匹配的会话</p>}{matchingSessions.map(({chat:c,index:i})=><div key={c.task_id}><Button disabled={state.busy} aria-label={c.title}
       aria-current={conversationOpen && i===state.current || undefined} title={c.title}
       className={conversationOpen && i===state.current?'selected':''}
       onClick={()=>{send({action:'select',task_id:c.task_id});navigate('chat');}}>
       <span className="session-icon" aria-hidden="true"><PanelIcon name="chat"/></span><span className="nav-label">{c.title}</span>
-    </Button>)}</div>
+    </Button><Button aria-label={'归档 '+c.title} onClick={()=>send({action:'archive_session',task_id:c.task_id})}>归档</Button></div>)}</div>
+    {!!state.archived_chats?.length&&<details><summary>已归档会话</summary>{state.archived_chats.map(c=><Button key={c.task_id} onClick={()=>send({action:'restore_session',task_id:c.task_id})}>恢复 {c.title}</Button>)}</details>}
+    {archiveConfirmation&&<dialog aria-label="归档会话" ref={node=>{if(node&&!node.open)node.showModal();}} onCancel={()=>setArchiveConfirmation(null)}>
+      <p>此会话正在运行或等待审核。</p><Button onClick={()=>setArchiveConfirmation(null)}>继续运行</Button>
+      <Button onClick={()=>{send({action:'archive_session',task_id:archiveConfirmation,stop:true});setArchiveConfirmation(null);}}>停止并归档</Button>
+    </dialog>}
     <Button className="settings" aria-label="选项" title="选项" aria-haspopup="menu" popoverTarget="horizon-options">
       <PanelIcon name="settings"/><span className="nav-label">选项</span>
     </Button>
@@ -321,21 +375,21 @@ return <div className={'shell'+(navCollapsed?' navigation-collapsed':'')}>
   else document.querySelector<HTMLButtonElement>('button.settings')?.focus();
 }}><label>外观模式 <select aria-label="外观模式" value={appearance} onChange={e=>send({action:'appearance_set',mode:e.target.value})}>
   <option value="system">跟随系统</option><option value="light">浅色</option><option value="dark">深色</option>
-</select></label></div></aside><div className="workzone" data-workspace={tab} ref={workzone}><main>{conversationOpen && <><ModuleHeading icon="chat" title={chat?.title||'新会话'}/><div className="tabs"><Button className={tab==='chat'?'active':''} onClick={()=>navigate('chat')}><span>对话</span></Button></div></>}{notice&&<div className="notice" role="alert">{notice}<Button onClick={()=>setNotice('')}>×</Button></div>}
+</select></label></div></aside><div className="workzone" data-workspace={tab} ref={workzone}><main>{conversationOpen && <><ModuleHeading icon="chat" title={chat?.title||'新会话'}/><div className="tabs"><Button className={tab==='chat'?'active':''} onClick={()=>navigate('chat')}><span>对话</span></Button><Button className={tab==='todos'?'active':''} onClick={()=>navigate('todos')}>待办</Button></div></>}{notice&&<div className="notice" role="alert">{notice}<Button onClick={()=>setNotice('')}>×</Button></div>}
 {state.migration_reviews?.map(review=><MigrationReviewCard key={review.id} review={review} decide={target=>send({action:'hpedia_migration_decide',review_id:review.id,target})}/>)}
 {state.gui_term_confirmations?.map(card=><TermConfirmationCard key={card.operation_id} card={card} terms={state.cards||[]} sources={state.archive_sources||[]}
   decide={choice=>send({action:card.entity==='question'?'question_confirm':card.entity==='source'?'source_confirm':card.entity==='frontier'?'frontier_confirm':card.entity==='progress'?'progress_confirm':card.entity==='test_cleanup'?'test_cleanup_confirm':'card_confirm',operation_id:card.operation_id,choice})}/>)}
-{tab==='writing-reference'?<WritingReferencePanel key={writerReferenceIdentity} codes={state.reference_codes||[]} frontiers={state.frontiers||[]} docs={state.reference_docs||[]}/>:tab==='test-cleanup'?<TestCleanupPanel send={send} pending={Boolean(state.gui_term_confirmations?.some(card=>card.entity==='test_cleanup'))}/>:tab==='bulletin'?<><BulletinBoard deleted={state.hpedia_deleted} links={state.bulletin_links||[]} terms={state.cards||[]}
+{tab==='todos'?<section aria-label="待办清单">{todos.length?<ol>{todos.map((item,index)=><li key={item.review_id || index}>{({active:'进行中',pending:'待处理',done:'已完成'})[item.status]} · {item.text}</li>)}</ol>:<p>暂无待办事项</p>}</section>:tab==='writing-reference'?<WritingReferencePanel key={writerReferenceIdentity} codes={state.reference_codes||[]} frontiers={state.frontiers||[]} docs={state.reference_docs||[]}/>:tab==='test-cleanup'?<TestCleanupPanel send={send} pending={Boolean(state.gui_term_confirmations?.some(card=>card.entity==='test_cleanup'))}/>:tab==='bulletin'?<><BulletinBoard deleted={state.hpedia_deleted} links={state.bulletin_links||[]} terms={state.cards||[]}
   selected={boardLink} onOpen={link=>{closeDetail();setBoardLink(link);setDetail(link.kind==='frontier'?'frontier':'hpedia');}}/>
   {boardLink?.kind==='frontier'?<div key={boardLink.id}>{renderFrontiers(()=>false,0,undefined,state.frontiers?.find(item=>item.frontier_id===boardLink.id))}</div>:
     boardLink?<HpediaPanel deleted={state.hpedia_deleted} key={boardLink.kind+boardLink.id} boardLink={boardLink} renderFrontiers={renderFrontiers} frontierRows={state.frontiers} questions={state.questions||[]} terms={state.cards||[]} send={send} closeDetail={closeDetail} cardEditor={{materials:state.materials||[],selected:cardView,viewEvent:cardViewEvent,commandError:cardError}}
   detailHost={detail==='hpedia'?detailHost:null} openDetail={()=>setDetail('hpedia')}/>:null}</>:tab==='hpedia'?<HpediaPanel key={pediaViewKey} deleted={state.hpedia_deleted} renderFrontiers={renderFrontiers} frontierRows={state.frontiers} questions={state.questions||[]} terms={state.cards||[]} send={send} closeDetail={closeDetail} cardEditor={{materials:state.materials||[],selected:cardView,viewEvent:cardViewEvent,commandError:cardError}}
-  detailHost={detail==='hpedia'?detailHost:null} openDetail={()=>{closeDetail();setDetail('hpedia');}}/>:tab==='feishu'?<FeishuSetup send={send} close={()=>setTab('chat')}/>:tab==='retriever'?<RetrieverPanel send={send}/>:['knowledge','themes'].includes(tab)?<KnowledgeWorkbench key="knowledge" initialType={tab==='themes'?'theme':'all'} frontiers={state.frontiers||[]} cards={state.cards||[]} themes={state.themes||[]} materials={state.materials||[]} cardSelected={cardView} cardViewEvent={cardViewEvent} cardError={cardError} frontierSelected={frontierView} frontierViewEvent={frontierViewEvent} frontierError={frontierError} themeSelected={themeView} themeViewEvent={themeViewEvent} themeError={themeError}  onCommand={send}/>:tab==='materials'?null:tab==='schedules'?<SchedulePanel schedules={state.schedules||[]} onCommand={send}/>:<><div className="messages">
+  detailHost={detail==='hpedia'?detailHost:null} openDetail={()=>{closeDetail();setDetail('hpedia');}}/>:tab==='feishu'?<FeishuSetup send={send} close={()=>setTab('chat')}/>:tab==='retriever'?<RetrieverPanel send={send}/>:['knowledge','themes'].includes(tab)?<KnowledgeWorkbench key="knowledge" initialType={tab==='themes'?'theme':'all'} frontiers={state.frontiers||[]} cards={state.cards||[]} themes={state.themes||[]} materials={state.materials||[]} cardSelected={cardView} cardViewEvent={cardViewEvent} cardError={cardError} frontierSelected={frontierView} frontierViewEvent={frontierViewEvent} frontierError={frontierError} themeSelected={themeView} themeViewEvent={themeViewEvent} themeError={themeError}  onCommand={send}/>:tab==='materials'?null:tab==='schedules'?<SchedulePanel workspace={state.workspace} workspaces={state.workspaces} schedules={state.schedules||[]} onCommand={send}/>:<><div className="messages">{currentTodo&&<Button onClick={()=>navigate('todos')}>当前事项 · {currentTodo.text}</Button>}
 {!chat?.messages.length&&!state.busy?<ConversationHome key={(chat?.task_id??'empty')+(state.pedia_identity??(state.bulletin_links?'loaded':'loading'))} links={state.bulletin_links || []} add={card=>insertCard.current?.(card)}/>:answerRows(chat?.messages || [],state.turns || []).map(({message:m,turn},i)=><article key={i} className={m.role==='You'?'user':'assistant'}>{turn&&<TurnActivity key={turn.turn_id} events={state.trace||[]} turn={turn} retry={!state.busy && turn.turn_id===state.turns.at(-1)?.turn_id && ['failed','recovery_required'].includes(turn.status)?()=>send({action:'resume_turn',turn_id:turn.turn_id,operation_id:crypto.randomUUID()}):undefined} live={currentActivity?.turnId===turn.turn_id?currentActivity:null}/>}<Markdown components={{a:({href,children})=><a href={href} title={href} onClick={event=>{event.preventDefault();if(href?.startsWith('#horizon-file/'))send({action:'open_chat_file',id:href.slice(14)});else if(href?.startsWith('#horizon-card/'))openCard(href);else if(href)send({action:'open_source_url',url:href});}}>{children}</a>}}>{m.text || (turn?.status==='running' && live?.turnId===turn.turn_id ? live.text : '')}</Markdown></article>)}{chat&&state.term_confirmations?.map(card=><TermConfirmationCard key={card.operation_id} card={card} terms={state.cards||[]} sources={state.archive_sources||[]}
   decide={choice=>send({action:'agent_term_confirm',task_id:chat.task_id,operation_id:card.operation_id,choice})}/>)}<div ref={bottom}/></div><div className="compose-wrap">{draftFiles.length>0&&<div className="chat-files">{draftFiles.map(file=><div key={file.id}>
   {file.preview?<img src={file.preview} alt={file.name}/>:<span>{file.name}</span>}
   <button aria-label={'移除 '+file.name} disabled={!!fileSubmission} onClick={()=>removeFile(file)}>×</button></div>)}</div>}
-  <div className="composer"><RichComposer pending={!!fileSubmission} insertCard={insertCard} openCard={openCard} message={composerMessage} value={text} change={updateComposerText} submit={submit}/><div className="compose-footer"><Button aria-label="添加附件" disabled={!!fileSubmission} onClick={()=>send({action:"choose_chat_files"})}>+</Button><SeriousSwitch active={serious.active} onToggle={serious.toggle}/>{state.configured?<FixedSelect aria-label="选择模型" value={state.model} disabled={state.busy||state.configuring||configuring} onChange={e=>send({action:'select_model',model:e.target.value})}>{Array.from(new Set([state.model,...(state.models||[])])).filter(Boolean).map(m=><option key={m} value={m}>{m}</option>)}</FixedSelect>:<Button onClick={()=>openSettings()}>配置模型 <span aria-hidden="true" className="disclosure-indicator"/></Button>}{state.busy?<Button className="send" aria-label="停止" onClick={()=>send({action:'stop'})}>■</Button>:<Button className="send" aria-label="发送" disabled={(!text.trim()&&!draftFiles.length)||state.configuring||!!fileSubmission} onClick={submit}><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 20V4m-7 7 7-7 7 7"/></svg></Button>}</div></div><footer>{state.busy?'Agent 正在运行':'就绪'} · Enter 发送 · Shift + Enter 换行</footer></div></>}
+  <div className="composer"><RichComposer chooseFile={(start,end)=>{fileRange.current={value:text,start,end};chooseFiles();}} references={references} workspace={state.workspace} compact={chat && !state.busy && state.configured ? ()=>send({action:'compact',task_id:chat.task_id}):undefined} pending={!!fileSubmission} insertCard={insertCard} openCard={openCard} message={composerMessage} value={text} change={updateComposerText} submit={submit}/><div className="compose-footer"><Button aria-label="添加附件" disabled={!!fileSubmission} onClick={()=>{fileRange.current=null;chooseFiles();}}>+</Button><SeriousSwitch active={serious.active} onToggle={serious.toggle}/>{state.configured?<FixedSelect aria-label="选择模型" value={state.model} disabled={state.busy||state.configuring||configuring} onChange={e=>send({action:'select_model',model:e.target.value})}>{Array.from(new Set([state.model,...(state.models||[])])).filter(Boolean).map(m=><option key={m} value={m}>{m}</option>)}</FixedSelect>:<Button onClick={()=>openSettings()}>配置模型 <span aria-hidden="true" className="disclosure-indicator"/></Button>}{state.busy?<Button className="send" aria-label="停止" disabled={!chat||state.busy_task_id!==chat.task_id} onClick={()=>send({action:'stop',task_id:chat?.task_id})}>■</Button>:<Button className="send" aria-label="发送" disabled={(!text.trim()&&!draftFiles.length)||state.configuring||!!fileSubmission} onClick={submit}><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 20V4m-7 7 7-7 7 7"/></svg></Button>}</div></div><footer>{state.busy?'Agent 正在运行':'就绪'} · Enter 发送 · Shift + Enter 换行</footer></div></>}
 {tab==='materials'&&<LibraryPanel sources={state.archive_sources||[]} reports={state.archive_reports||[]}
   selectedVersion={selectedVersion} openVersion={row=>{closeDetail();setSelectedVersion(row);setDetail('report');}}
   selectedDocument={detail==='archive-document'?archiveDocument?.document.source_id:undefined}
