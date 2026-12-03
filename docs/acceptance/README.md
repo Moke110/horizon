@@ -1,6 +1,5 @@
 # Desktop acceptance
 
-
 ## 2026-12-03 workspace conversations and Writer terminology review
 
 On Windows the development upgrade cleared one legacy schedule, 16 conversations and two cached artifacts, then prepared east and west coastal sample directories under `test-workspace/`. The migration regression preserved a registered Library original and the user's source file after a retry. The prior application data home and Library locations were reused. A real CPython README download of 8,920 bytes survived Library registration and session-cache cleanup with SHA-256 `c13615d8d9d4e8f3ac29b4f15817677279d89f181aa80e42699329edcd7053f2`.
@@ -9,12 +8,11 @@ The integrated Electron and Pi builds ran through `Horizon.cmd`. Windows UI Auto
 
 The embedded Pi declined to compact a short conversation. In session `bb1a47fd-e9c0-4171-8740-4c27dbf1445e`, real model turns processed two longer synthetic tide series. Typing `保留草稿 /cp` and confirming the candidate preserved the draft and produced Pi compaction entry `8e8c7fe6` with 46,500 tokens before compaction. Submitting the remaining draft with a follow-up question returned the original marker **BLUE25** on turn `fa3535ad-7cc5-4ed7-8ac8-1ad31f19cd0f`.
 
-An independent isolated run exercised the real DeepSeek Flash Writer, terminology reviewer and source retrieval with a synthetic glossary. It returned an article beginning with a sourced definition of 热木星 after full re-review. A separate insufficient-evidence run verified rewriting. These runs kept the production glossary outside the model input.
+The final upgrade recorded migration versions 1 and 2. The real profile had no orphaned Writer versions. Repeating the upgrade preserved four full table digests and nine file digests across the active Archive, Pedia, Writer Reference and sample workspace directories. A native file picker selected the west observation file. Switching to east cleared its draft attachment. After rebuilding both runtimes, the final `Horizon.cmd` restart restored the east Writer sample with its introductory definition and archived conversation list.
 
 ## 2026-12-03 strict Writer terminology review
 
 The Windows desktop worker ran the configured DeepSeek Flash model with a synthetic glossary. A Writer submitted “该观测目标是一颗热木星。” A fresh Retriever searched arXiv. The independent reviewer checked the revised article and compared the term across its definition and the body. The delivered article began with a definition of 热木星 as a gas giant with a short orbital period, citing the [public arXiv source](https://arxiv.org/abs/2611.28207v1). The stored Writer and Retriever children both succeeded. In a separate Europe PMC run, insufficient evidence sent the quoted sentence back to Writer, and the revised sentence passed full review. [Ticket 25-9](https://github.com/Moke110/horizon/issues/386)
-
 
 ## 2026-12-02 desktop GUI integration
 
@@ -59,7 +57,6 @@ Startup recovery: removed the two confirmed desktop test processes left running 
 - 52 focused tests passed: desktop, real Windows normal/forced job cleanup, child GetConsoleWindow == 0, Console, initialization and embedded Agent. Pytest cache emitted one permissions warning.
 - Interactive desktop shortcut launch/close acceptance remains pending: Explorer automation had unreliable focus; no successful visible GUI launch was observed in this verification. Do not treat process startup alone as visible GUI acceptance.
 - Native .cmd is retained for CLI compatibility and may flash its own console; the supported zero-console entry is Horizon.lnk / Start Menu Horizon.
-
 
 ### TypeScript desktop migration — 2026-11-07
 
@@ -164,7 +161,6 @@ Installed-package live DeepSeek task c940343f-db64-41aa-aad2-85eb6b19568d dispat
 
 Two builds from facfdfe match SHA-256 d02b8522c26e384463613bb21ad80595cc959651c5394fef22efb48888bc1b64. Clean install/minimal-PATH wrapper smoke passed, and all 17,730 manifest files matched in the user's normal extraction at E:/Horizon-acceptance. Local sandbox extraction had inherited Windows Low integrity labels, preventing Electron startup; normal user extraction resolved that environment limitation without changing ACLs, labels or security policy. Existing published runtime caches are now reused without requiring an installation write lock. Evidence was collected on Windows 10.0.19045; it does not establish #131's clean Windows 11 acceptance. No release tag was published.
 
-
 ### Recoverable turns and installer verification — 2026-11-08
 
 Issue #132 now persists original pending Pi tool calls and owner operation receipts, resumes the same task, and refreshes unfinished-step interface snapshots while retaining completed results. Knowledge/preferences remain explicitly unavailable development_empty providers under the agreed Agent-stage boundary; this is not live knowledge integration. Standards/spec review findings were corrected. Integrated checks passed 1071 tests with 3 skipped; Agent/desktop builds and desktop typecheck passed. The subsequent upgrade-journal schema checks passed 9 tests.
@@ -174,7 +170,6 @@ Two packages from a0e2303 (0.0.0-local.131.2) match SHA-256 d790fe5060df374aff06
 Issue #131 provides fixed-version runtime/license inventory and an external-runtime installer/upgrader with backups and atomic versioned journals. Actual Windows 10 testing exposed unclosed SQLite backup handles and Windows long-path backup failures; fixes 7563812/e70e68e passed 77 related tests. Two clean-source builds of 0.0.0-local.131.4 from e70e68ed6257b9240395318ebfb9b7cf75812814 match SHA-256 d3b1a34f52f56b2144ce08e23887f2fbb3ea9fa2ba6ba0750f02e4baf0f38631. Compared with the live-recovery package, only the upgrader and acceptance document differ; Agent/GUI/model runtime files are unchanged.
 
 The final package passed minimal-PATH installed-runtime checks: 131.1 to 131.4 upgrade, running-lock rejection, injected schema failure recovery, unchanged session/configuration, manifest and atomic version marker. Actual Inno installation, upgrade and uninstall passed on Windows 10; unknown files and the independent data home survived uninstall while owned program files were removed. Final setup SHA-256: 10d1d81e657110214e8ddffe3fd254b8f1a0c2c466fefc208f501b8a5ee14622. Baseline/final installers and concise steps were handed to the user for clean Windows 11 x64 live main/child conversation and upgrade-continuation acceptance. That requirement remains pending and #131 stays open. #132 was integrated in main b1b80bb and closed after the package/GUI evidence above. No release tag was published.
-
 
 ### Tray, bounded retry and offline diagnostics handoff — 2026-11-08
 
@@ -253,7 +248,6 @@ A4 candidate `0.1.0-a4.3`, built from `463b5d0`, reproduced twice with SHA-256 `
 The same artifact passed public ordinary installation and verification under a fresh Windows local-application directory (59.79 seconds). Its bundled Python 3.13.7 launched the packaged Electron UI under minimal PATH; the user confirmed the acceptance task/message was visible without an extra console, then explicitly exited. The recorded owner and all four Electron processes were absent afterward. Development-interpreter control windows were excluded and stopped. Startup probes varying STARTUPINFO, handles and creation flags did not resolve the workspace-hosted failure; identical Python/helper bytes ran successfully from C instead of the E workspace. This isolates an execution-context difference without identifying the OS mechanism. No product workaround, runtime-pin change or sandbox disabling was applied; C-hosted helper preparation also passed.
 
 [A4 evidence](https://github.com/Moke110/horizon/issues/191) preserves earlier failed candidates, the unsafe port-10080 fixture failure and corrected high-port tests, and native binding regressions. The additional full-package upgrade attempt failed at its 600-second guard during staging before original code moved. Supported recovery succeeded in 288.45 seconds and retained original database identity, sessions and child associations with no pending operation. This is not a successful latest-package upgrade or a performance acceptance claim; staging scalability remains under [P5 / Spec 6](https://github.com/Moke110/horizon/issues/230). A4 reuses the previously completed #129/#130/#132 real-provider/session evidence and #131 Windows 10 installation/upgrade/rollback/uninstall evidence. Windows 11, real Feishu integration and final platform kits remain outside this acceptance. No release or tag was published.
-
 
 ## Voyager V1/V7 acceptance — 2026-11-16
 
@@ -708,7 +702,6 @@ After combining the final synthesis coverage fix with report versioning, 101 rel
 - Source builds and TypeScript checks passed. The 77-check Editor, desktop and Keeper run passed, and separate production authority and Frontier confirmation checks passed. Scope and preference changes remain with their owning workflows. Tests used authenticated APIs and persisted state reads. The live probe did not use Computer Use.
 
 - Review recovery passed 40 focused checks, including terminal child replay before the request receipt, idempotent explicit retry and production-only startup selection. A real revision cancelled before dispatch stayed recoverable; an authenticated explicit retry used model child `43acbc51` and published proposal revision 2. It did not apply the proposed change.
-
 
 ## Installed Windows Editor distribution (#219)
 
