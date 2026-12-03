@@ -305,7 +305,7 @@ Use read_file and write_file for task JSON and artifacts. Do not claim delivery 
         emit({ type: writerChildId ? "term_review_request" : "delegate_request", writerChildId, requestId, toolCallId: _id, role: p.role, input: assignmentInput });
       }).catch(async error => {
         if (plan) {
-          await plan.apply(requestId+"-report",{action:"report",id:p.itemId,dispatchId:requestId,report:String(error)});
+          await plan.apply(requestId+"-failure",{action:"report",id:p.itemId,dispatchId:requestId,unsuccessful:true,report:JSON.stringify({error:String(error)})});
           emit({type:"plan_changed"});
         }
         throw error;
@@ -568,7 +568,17 @@ Use read_file and write_file for task JSON and artifacts. Do not claim delivery 
       }
       recoveredMessages = sessionManager.getBranch().slice(index + 1).filter((entry: any) => entry.type === "message").map((entry: any) => entry.message);
     }
-    else sessionManager.appendCustomEntry("horizon.turn", { turnId: values["turn-id"] });
+    else {
+      if (sessionId && !childRole) {
+        const store = sessionPlan(agentDir,sessionId,role);
+        for (const item of store.read()) {
+          if (item.status === "active" && item.dispatchId && !item.report) {
+            await store.apply(item.dispatchId+"-interrupted",{action:"report",id:item.id,dispatchId:item.dispatchId,unsuccessful:true,report:"上一轮执行中断，未收到执行者的验收证据。"});
+          }
+        }
+      }
+      sessionManager.appendCustomEntry("horizon.turn", { turnId: values["turn-id"] });
+    }
   }
   if (!childRole) {
     for (const entry of sessionManager.getBranch()) {
@@ -655,7 +665,9 @@ Use read_file and write_file for task JSON and artifacts. Do not claim delivery 
             if (after.some(message => message.role === "toolResult" && message.toolCallId === call.id)) continue;
             const tool = session.agent.state.tools.find(tool => tool.name === call.name);
             let output;
-            if (!tool && (call.name === "retriever_select_sources" || call.name.endsWith("_search"))) {
+            if ((call.name === "update_plan" && Array.isArray(call.arguments.items)) || (call.name === "delegate" && !call.arguments.itemId)) {
+              output = result(JSON.stringify({error_code:"plan_upgrade",message:"Read the migrated plan and create or select a pending item before dispatching."}));
+            } else if (!tool && (call.name === "retriever_select_sources" || call.name.endsWith("_search"))) {
               // Older saved turns may contain a pending call to a retired main-agent search tool.
               output = result(JSON.stringify({error_code:"tool_retired",message:"Delegate retrieval to char-retriever."}));
             } else {

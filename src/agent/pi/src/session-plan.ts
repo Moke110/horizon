@@ -2,8 +2,8 @@ import { DatabaseSync } from "node:sqlite";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 
-type Item = { attempts?:number; id:string; text:string; status:string; acceptance?:string; dependencies?:string[]; executor?:string; dispatchId?:string; report?:string; evidence?:string };
-type Command = { action:string; id?:string; text?:string; status?:string; sessionId?:string; acceptance?:string; dependencies?:string[]; executor?:string; dispatchId?:string; report?:string; evidence?:string };
+type Item = { attempts?:number; id:string; text:string; status:string; acceptance?:string; dependencies?:string[]; executor?:string; dispatchId?:string; report?:string; unsuccessful?:boolean; evidence?:string };
+type Command = { action:string; id?:string; text?:string; status?:string; sessionId?:string; acceptance?:string; dependencies?:string[]; executor?:string; dispatchId?:string; report?:string; unsuccessful?:boolean; evidence?:string };
 
 function validateDependencies(list:Item[], id:string, dependencies:string[]) {
   const visited = new Set<string>();
@@ -32,9 +32,10 @@ export function sessionPlan(directory:string, sessionId:string, role:string) {
     if (!existsSync(legacy)) return [];
     const host = new DatabaseSync(legacy, {readOnly:true});
     try {
+      host.exec("PRAGMA busy_timeout=5000");
       const task = host.prepare("SELECT json_extract(result, '$.todos') AS todos FROM agent_tasks WHERE json_extract(result, '$.session_id')=?").get(sessionId);
       const old: Array<Item & {review_id?:string}> = JSON.parse(String(task?.todos ?? "[]"));
-      return old.map((item,index) => ({...item,id:item.id ?? item.review_id ?? `legacy-${index+1}`}));
+      return old.map((item,index) => ({...item,status:item.status === "active" ? "pending" : item.status,id:item.id ?? item.review_id ?? `legacy-${index+1}`}));
     } finally { host.close(); }
   }
   return {
@@ -71,7 +72,7 @@ export function sessionPlan(directory:string, sessionId:string, role:string) {
             }
             if (command.status) {
               if (!["pending","done","failed"].includes(command.status)) throw Error("Invalid status");
-              if (command.status === "done" && (list[index].status !== "active" || !list[index].report || !command.evidence?.trim())) throw Error("Review the executor report and provide acceptance evidence");
+              if (command.status === "done" && (list[index].status !== "active" || !list[index].report || list[index].unsuccessful || !command.evidence?.trim())) throw Error("Review the executor report and provide acceptance evidence");
               const item = list[index];
               if (command.status !== "done") {
                 if (!command.evidence?.trim()) throw Error("Record the unmet criterion and supporting evidence");
@@ -87,11 +88,12 @@ export function sessionPlan(directory:string, sessionId:string, role:string) {
           case "dispatch":
             if (index < 0 || list[index].status !== "pending" || !command.executor) throw Error("Pending plan item and executor required");
             if (list[index].dependencies?.some(id => list.find(item => item.id === id)?.status !== "done")) throw Error("Blocked by unfinished predecessor");
-            Object.assign(list[index],{status:"active",attempts:(list[index].attempts ?? 0)+1,executor:command.executor,dispatchId:call,report:undefined});
+            Object.assign(list[index],{status:"active",attempts:(list[index].attempts ?? 0)+1,executor:command.executor,dispatchId:call,report:undefined,unsuccessful:undefined});
             break;
           case "report":
             if (index < 0 || list[index].status !== "active" || list[index].dispatchId !== command.dispatchId || !command.report) throw Error("Report requires the active dispatch");
             list[index].report = command.report;
+            list[index].unsuccessful = command.unsuccessful;
             break;
           case "delete":
             if (index < 0 || list.some(item => item.dependencies?.includes(command.id!))) throw Error("Unknown item or dependent exists");
