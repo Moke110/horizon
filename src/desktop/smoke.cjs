@@ -94,6 +94,13 @@ const server = net.createServer(socket => socket.on('data', chunk => {
         socket.write(JSON.stringify({kind:'archive_document',data:{document:doc,available:true,original}})+'\n');
       }
     }
+    if (line.includes('"action":"retriever_sources"') || line.includes('"action":"retriever_toggle"')) {
+      const cmd = JSON.parse(line);
+      socket.write(JSON.stringify({kind:'retriever_sources',data:{added:[],cards:[
+        {id:'public',name:'Public source',description:'Open catalog',key_label:null,configuration:'public',
+          enabled:cmd.enabled ?? true,connected:true,connection:'连接成功'}
+      ]}})+'\n');
+    }
     if(line.includes('"action":"archive_report_open"')&&JSON.parse(line).report_id==='r-html'){
       socket.write(JSON.stringify({kind:'archive_report',data:{report:libraryState.archive_reports[0],html:reportHtml}})+'\n');
     }
@@ -227,6 +234,17 @@ app.on('browser-window-created', (_, win) => win.webContents.once('did-finish-lo
           ['自动任务','schedules'], ['Smoke','chat'], ['轨迹','trace'], ['对话','chat']]) {
         const opener = openPanel(label) || Array.from(document.querySelectorAll('.tabs button')).find(b=>b.textContent===label);
         const actual = await measureHeader(opener, workspace);
+        if (workspace === 'retriever') {
+          const toggle = await wait(()=>document.querySelector('.source-card [role="switch"]'));
+          const card = toggle.closest('article');
+          const left = card.querySelector('.source-details').getBoundingClientRect();
+          const right = toggle.parentElement.getBoundingClientRect();
+          if (Math.abs(left.width/(left.width+right.width)-0.7)>0.01 ||
+              card.querySelector('details') || !card.textContent.includes('无需 API Key') ||
+              card.querySelectorAll('.source-dot.active').length !== 2) throw Error('Source card layout or status');
+          toggle.click();
+          await wait(()=>toggle.getAttribute('aria-checked')==='false');
+        }
         if (actual !== expectedHeading) throw Error(workspace+' heading '+actual+' differs from 百科 '+expectedHeading);
       }
       const homeCards = await wait(() => {
