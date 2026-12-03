@@ -137,7 +137,7 @@ select{font:inherit;background:var(--field-rest);color:var(--text-2);border:1px 
   outline-offset: -2px;
 }
 .compose-footer{ justify-content: flex-end; flex-wrap: wrap; margin-top: 8px; }
-.compose-footer > button:first-child { margin-inline-end: auto; }
+.compose-footer > button:first-child { margin-inline-end: auto !important; }
 .compose-footer select { min-width: 0; max-width: min(260px, 100%); }
 .shell > main > header { flex-wrap: wrap; height: auto; min-height: 60px; gap: 8px; padding-block: 8px; }
 .shell > main > header button { margin-left: 0; }
