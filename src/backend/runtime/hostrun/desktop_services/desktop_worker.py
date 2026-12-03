@@ -414,6 +414,7 @@ class DesktopWorker:
                     event = json.loads(line)
                 except ValueError:
                     continue
+                self._record_trace(event)
                 if event.get('type') in MODULE_TOOL_EVENTS:
                     self._reply(event['requestId'], self._role_result('char-main', event))
                     continue
@@ -466,6 +467,12 @@ class DesktopWorker:
                 finally:
                     self.process = None
                     self.events.put(('done', {'durable': True} if turn else None))
+
+    def _record_trace(self, event, parent=None):
+        turn = getattr(self, 'turn', None)
+        if turn and event.get('type') in ('model_start', 'model_end', 'tool_call', 'tool_result'):
+            record = self.service.append_trace(turn['turn_id'], event, parent=parent, token=self.service_token)
+            self.events.put(('trace', {**record, 'task_id':turn.get('task_id')}))
 
     def _attempt(self, turn):
         self.current_snapshots = self.version_provider()
@@ -542,6 +549,7 @@ class DesktopWorker:
             for line in child_process.stdout:
                 try: item = json.loads(line)
                 except ValueError: continue
+                self._record_trace(item, event.get('toolCallId') or child['child_id'])
                 if item.get('type') in MODULE_TOOL_EVENTS:
                     reply = self._role_result(child['role'], item, context=bound_context)
                     child_process.stdin.write(json.dumps({'requestId':item['requestId'], 'result':reply}) + '\n')

@@ -187,7 +187,12 @@ app.on('browser-window-created', (_, win) => win.webContents.once('did-finish-lo
     win.webContents.setBackgroundThrottling(false);
     if (process.env.HORIZON_SMOKE_NARROW) {win.setSize(920,760);win.focus();}
     await require('./smoke-turn-activity.cjs').verifyTurnActivity(win, libraryState);
+
     if (process.env.HORIZON_SMOKE_TURN_ONLY) return finish('PASS turn activity', 0);
+    if (process.env.HORIZON_SMOKE_TRACE_ONLY) {
+      await require('./smoke-trace.cjs').verifyTrace(win, libraryState);
+      return finish('Windows Electron trajectory checks passed', 0);
+    }
     const expectedAppearance = process.env.HORIZON_SMOKE_INITIAL_APPEARANCE || 'system';
     if (nativeTheme.themeSource !== expectedAppearance) throw Error('Unexpected initial appearance '+nativeTheme.themeSource);
     const expectedColor = nativeTheme.shouldUseDarkColors ? '#0a0a12' : '#ffffff';
@@ -796,6 +801,7 @@ app.on('browser-window-created', (_, win) => win.webContents.once('did-finish-lo
       fs.writeFileSync(process.env.HORIZON_SMOKE_SCREENSHOT, (await win.webContents.capturePage()).toPNG());
     }
     await require('./smoke-panel-icons.cjs').verifyPanelIcons(win.webContents);
+    await require('./smoke-trace.cjs').verifyTrace(win, libraryState);
     finish(result + '; visible navigation and heading artwork in light and dark themes; Library keyword search, same-title originals, empty results, all board detail links, Frontier tracking without a retrieval action and writing reference header menu actions', 0);
   } catch (error) {
     finish(error.stack || String(error), 1);
