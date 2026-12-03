@@ -438,3 +438,16 @@ def test_serious_mode_is_per_session_and_preserves_running_turn(tmp_path):
     assert not tasks[one['task_id']]['serious_mode'] and tasks[two['task_id']]['serious_mode']
     assert tasks[two['task_id']]['messages'] == []
     assert reopened.read_turn(turn['turn_id'], token='s') == turn
+
+def test_first_draft_message_creates_session_atomically(tmp_path):
+    from hostrun.agent_service import CommandError
+    service = AgentService(tmp_path, token='s')
+    command = dict(schema_version=1, operation_id='first', draft=True, expected_version=1, text='hello')
+    with pytest.raises(CommandError):
+        service.begin_turn({**command, 'attachments': 'invalid'}, token='s')
+    assert service.list_tasks(token='s') == []
+    turn = service.begin_turn(command, token='s')
+    assert service.begin_turn(command, token='s') == turn
+    task, = service.list_tasks(token='s')
+    assert task['task_id'] == turn['task_id']
+    assert task['messages'][0]['text'] == 'hello'
