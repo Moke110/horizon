@@ -374,7 +374,7 @@ class DesktopWorker:
         self.events.put(("term_confirmation_changed", self.task_id))
         return card
 
-    def run_agent(self, task, session_id=None, history=None):
+    def run_agent(self, task, session_id=None, history=None, *, compact=False):
         completed_text = None
         failure = None
         turn = getattr(self, 'turn', None)
@@ -390,6 +390,8 @@ class DesktopWorker:
                 prompt_file.write_text(task,encoding='utf8')
             argv = embedded_agent.argv(self.home, '会话' if prompt_file else task, kind='agent', code=Path(self.resolved['code']), session_id=session_id)
             turn = getattr(self, 'turn', None)
+            if compact:
+                argv.append('--compact')
             if prompt_file:
                 argv.extend(['--prompt-file',str(prompt_file)])
             if turn and turn.get('attachments'):
@@ -429,6 +431,8 @@ class DesktopWorker:
                     continue
                 if event.get('type') in ('retry','error'):
                     self.record_diagnostic(event['type'], **{k:v for k,v in event.items() if k != 'type'})
+                if compact and event.get('type') in ('error', 'compacted'):
+                    self.events.put(('notice', event.get('message') or '会话上下文已压缩'))
                 if event.get('type') == 'error':
                     failure = {key:event.get(key) for key in ('category','retryable','attempts','message')}
                     if failure.get('category') not in ('authentication','configuration','quota','transient','permanent','cancelled'):
@@ -472,7 +476,7 @@ class DesktopWorker:
                             process.wait(timeout=10)
                 finally:
                     self.process = None
-                    self.events.put(('done', {'durable': True} if turn else None))
+                    self.events.put(('done', {'durable': True} if turn or compact else None))
 
     def _record_trace(self, event, parent=None):
         turn = getattr(self, 'turn', None)
