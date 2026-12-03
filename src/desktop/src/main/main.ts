@@ -49,13 +49,13 @@ let selectedDocument:{id:string;path:string;sha256:string}|null=null;
 ipcMain.on('command',async(event,value)=>{
  if(event.sender!==win.webContents||event.senderFrame!==win.webContents.mainFrame||value?.action==='source_register_file'||value?.action==='source_restore_file'||value?.action==='materials_pending_resolve'&&value?.decision==='supplement')return;
  if(value?.action==='choose_chat_files'){
-   try{send({kind:'chat_files_selected',data:await chooseChatFiles(win)});}
+   try{send({kind:'chat_files_selected',requestId:value.requestId,data:await chooseChatFiles(win,JSON.stringify([value.workspace,value.task_id]))});}
    catch(error){send({kind:'notice',data:String(error)});} return;
  }
  if(value?.action==='discard_chat_file'){discardChatFile(value.id);return;}
  if(value?.action==='open_draft_file'){void openDraftFile(value.id);return;}
  if(value?.action==='send'){
-   try{value={...value,files:chatFiles(value.attachmentIds??[])}; delete value.attachmentIds;}
+   try{value={...value,files:chatFiles(value.attachmentIds??[],JSON.stringify([value.workspace,value.task_id]))}; delete value.attachmentIds;}
    catch(error){send({kind:'command_error',data:{operation_id:value.operation_id,message:String(error)}});return;}
  }
  if(value?.action==='appearance_get') {send({kind:'appearance',data:nativeTheme.themeSource});return;}
