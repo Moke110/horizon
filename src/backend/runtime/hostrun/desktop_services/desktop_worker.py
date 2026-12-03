@@ -535,6 +535,7 @@ class DesktopWorker:
         child_failure = None
         child_process = None
         instances = None
+        from hostrun.desktop_services.term_review import ReviewRequired
         try:
             if self.cancelled.is_set() or self._children_cancelled.is_set():
                 raise RuntimeError('Task cancelled')
@@ -582,7 +583,14 @@ class DesktopWorker:
                 from hostrun.role_communication import validate_delivery
                 validate_delivery("char-main", instances)
                 bound_context.validate(instances)
+            if child['role'] == 'char-writer' and self.service.read_task(self.task_id, token=self.service_token).get('serious_mode'):
+                from hostrun.desktop_services.term_review import audit_submission
+                audit_submission(self, child, envelope, output, instances)
             status = 'succeeded'
+        except ReviewRequired as exc:
+            error = str(exc)
+            output, instances = '', None
+            child_failure = {'category':'transient','retryable':True,'attempts':1,'message':error}
         except Exception:
             error = 'Child execution failed or was cancelled; completed sibling results are retained.'
         finally:
