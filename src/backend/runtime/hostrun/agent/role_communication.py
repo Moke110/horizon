@@ -95,7 +95,7 @@ def validate_child_delivery(role, envelope, instances):
         raise ValueError("Delivery requires an explicitly assigned context")
 
 
-def bind_context(home, token, role, envelope, *, child=None, library_locations=None):
+def bind_context(home, token, role, envelope, *, child=None, library_locations=None, task=None):
     from importlib import import_module
     profile = assignment_profile(role, envelope)
     if not profile:
@@ -104,7 +104,11 @@ def bind_context(home, token, role, envelope, *, child=None, library_locations=N
     metadata = {"child":child} if profile.get("bindChildIdentity") else {}
     if library_locations is not None:
         metadata["locations"] = library_locations
-    return getattr(import_module(module), name)(home, token, envelope["instances"], **metadata)
+    handler = getattr(import_module(module), name)
+    from hostrun.article_work import ArticleMaterials
+    if task and issubclass(handler, ArticleMaterials):
+        metadata["task"] = task
+    return handler(home, token, envelope["instances"], **metadata)
 
 
 def record_child_delivery(db, role, envelope, instances, child_id):
