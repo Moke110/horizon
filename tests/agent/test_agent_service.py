@@ -482,3 +482,21 @@ def test_conversation_plan_preserves_runtime_checks_and_survives_restart(tmp_pat
     assert AgentService(tmp_path, token='s').list_tasks(token='s')[0]['todos'] == [
         {'review_id':'review-1','text':'审核稿件','status':'active'}]
 
+
+def test_workspace_archive_survives_restart_and_preserves_history(tmp_path):
+    from hostrun.desktop_bridge import task_snapshot
+    from hostrun.agent_service import CommandError
+    service = AgentService(tmp_path, token='s')
+    turn = service.begin_turn(dict(schema_version=1, draft=True, workspace=str(tmp_path),
+        operation_id='start', expected_version=1, text='潮位'), token='s')
+    identity = turn['task_id']
+    with pytest.raises(CommandError, match='停止'):
+        service.set_archived(identity, str(tmp_path), True, token='s')
+    assert service.read_turn(turn['turn_id'],token='s')['status'] == 'running'
+    service.set_archived(identity, str(tmp_path), True, stop=True, token='s')
+    reopened = AgentService(tmp_path, token='s')
+    assert reopened.read_turn(turn['turn_id'],token='s')['status'] == 'cancelled'
+    assert not task_snapshot(reopened,None,workspace=str(tmp_path),token='s')[0]
+    reopened.set_archived(identity, str(tmp_path), False, token='s')
+    tasks,_ = task_snapshot(reopened,None,workspace=str(tmp_path),token='s')
+    assert tasks[0]['messages'][0]['text'] == '潮位'

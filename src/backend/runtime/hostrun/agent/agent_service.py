@@ -157,6 +157,31 @@ class AgentService:
             db.execute('UPDATE agent_tasks SET result=? WHERE task_id=?', (json.dumps(task), task_id))
             return {'todos': task['todos']}
 
+    def set_archived(self, task_id, workspace, archived, *, stop=False, token):
+        self._authorize(token)
+        with self._connect() as db:
+            db.execute('BEGIN IMMEDIATE')
+            task = self.read_task_in_transaction(db, task_id)
+            if not workspace or task.get('workspace') != workspace:
+                raise CommandError('wrong_workspace', '会话属于其他工作区')
+            turns = [json.loads(row[0]) for row in db.execute(
+                'SELECT result FROM agent_turns WHERE task_id=?', (task_id,))]
+            active = [turn for turn in turns if turn['status'] == 'running']
+            reviewing = any(item.get('review_id') and item['status'] != 'done' for item in task.get('todos', []))
+            if archived and (active or reviewing) and not stop:
+                raise CommandError('archive_confirmation', '请确认停止并归档，或继续运行。')
+            if archived:
+                for turn in active:
+                    turn.update(status='cancelled', version=turn['version'] + 1)
+                    db.execute('UPDATE agent_turns SET result=? WHERE turn_id=?', (json.dumps(turn), turn['turn_id']))
+                for child_id, encoded in db.execute('SELECT child_id,result FROM agent_children WHERE task_id=?', (task_id,)).fetchall():
+                    child = json.loads(encoded)
+                    if child['status'] == 'running':
+                        child.update(status='cancelled', version=child['version'] + 1)
+                        db.execute('UPDATE agent_children SET result=? WHERE child_id=?', (json.dumps(child), child_id))
+            task['archived'] = archived
+            db.execute('UPDATE agent_tasks SET result=? WHERE task_id=?', (json.dumps(task), task_id))
+
     def set_serious_mode(self, task_id, enabled, *, token):
         self._authorize(token)
         if type(enabled) is not bool:
@@ -487,6 +512,7 @@ class AgentService:
             row = db.execute('SELECT result FROM agent_tasks WHERE task_id=?',(command.get('task_id'),)).fetchone()
             if not row: raise CommandError('not_found','Unknown task')
             task = json.loads(row[0])
+        if task.get('archived'): raise CommandError('archived', '请先恢复此会话。')
         if type(command.get('expected_version')) is not int or command['expected_version'] != task['version']: raise CommandError('version_conflict','Task version changed')
         active = [json.loads(r[0]) for r in db.execute('SELECT result FROM agent_turns WHERE task_id=?',(task['task_id'],))]
         if any(t['status'] not in ('completed','cancelled') for t in active): raise CommandError('unfinished_turn','Continue or abandon the unfinished turn before sending another message')
