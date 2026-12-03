@@ -452,6 +452,27 @@ def test_first_draft_message_creates_session_atomically(tmp_path):
     assert task['task_id'] == turn['task_id']
     assert task['messages'][0]['text'] == 'hello'
 
+
+def test_workspace_owns_conversation_after_first_message(tmp_path):
+    workspace = tmp_path / 'project'
+    workspace.mkdir()
+    service = AgentService(tmp_path / 'profile', token='s')
+    turn = service.begin_turn(dict(schema_version=1, operation_id='first', draft=True,
+        workspace=str(workspace), expected_version=1, text='hello'), token='s')
+    assert service.read_task(turn['task_id'], token='s')['workspace'] == str(workspace)
+
+def test_workspace_snapshot_excludes_other_conversations(tmp_path):
+    from hostrun.desktop_services.desktop_bridge import task_snapshot
+    service = AgentService(tmp_path / 'profile', token='s')
+    for name in ('first', 'second'):
+        workspace = tmp_path / name
+        workspace.mkdir()
+        service.begin_turn(dict(schema_version=1, operation_id=name, draft=True,
+            workspace=str(workspace), expected_version=1, text=name), token='s')
+    tasks, selection = task_snapshot(service, None, workspace=str(tmp_path / 'first'), token='s')
+    assert [row['title'] for row in tasks] == ['first']
+    assert selection == 0
+
 def test_conversation_plan_preserves_runtime_checks_and_survives_restart(tmp_path):
     service = AgentService(tmp_path, token='s')
     tid = service.create_task({'schema_version':1,'operation_id':'p','title':'plan'}, token='s')['task_id']
@@ -460,3 +481,4 @@ def test_conversation_plan_preserves_runtime_checks_and_survives_restart(tmp_pat
     service.replace_plan(tid, [], token='s')
     assert AgentService(tmp_path, token='s').list_tasks(token='s')[0]['todos'] == [
         {'review_id':'review-1','text':'审核稿件','status':'active'}]
+
