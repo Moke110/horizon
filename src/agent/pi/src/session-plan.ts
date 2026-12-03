@@ -2,7 +2,7 @@ import { DatabaseSync } from "node:sqlite";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 
-type Item = { id:string; text:string; status:string; acceptance?:string; dependencies?:string[]; executor?:string; dispatchId?:string; report?:string; evidence?:string };
+type Item = { attempts?:number; id:string; text:string; status:string; acceptance?:string; dependencies?:string[]; executor?:string; dispatchId?:string; report?:string; evidence?:string };
 type Command = { action:string; id?:string; text?:string; status?:string; sessionId?:string; acceptance?:string; dependencies?:string[]; executor?:string; dispatchId?:string; report?:string; evidence?:string };
 
 function validateDependencies(list:Item[], id:string, dependencies:string[]) {
@@ -22,7 +22,7 @@ export function sessionPlan(directory:string, sessionId:string, role:string) {
   const path = join(directory, "todos.sqlite");
   function open() {
     const db = new DatabaseSync(path);
-    db.exec("PRAGMA busy_timeout=5000; CREATE TABLE IF NOT EXISTS plan (session TEXT PRIMARY KEY, items TEXT NOT NULL); CREATE TABLE IF NOT EXISTS receipt (session TEXT, call TEXT, result TEXT NOT NULL, PRIMARY KEY(session,call))");
+    db.exec("PRAGMA busy_timeout=5000; CREATE TABLE IF NOT EXISTS plan (session TEXT PRIMARY KEY, items TEXT NOT NULL); CREATE TABLE IF NOT EXISTS summary (session TEXT, items TEXT NOT NULL); CREATE TABLE IF NOT EXISTS receipt (session TEXT, call TEXT, result TEXT NOT NULL, PRIMARY KEY(session,call))");
     return db;
   }
   function items(db:DatabaseSync):Item[] {
@@ -38,6 +38,10 @@ export function sessionPlan(directory:string, sessionId:string, role:string) {
     } finally { host.close(); }
   }
   return {
+    summaries():Item[][] {
+      const db = open();
+      try { return db.prepare("SELECT items FROM summary WHERE session=? ORDER BY rowid").all(sessionId).map(row => JSON.parse(String(row.items))); } finally { db.close(); }
+    },
     read() {
       const db = open();
       try { return items(db); } finally { db.close(); }
@@ -68,14 +72,22 @@ export function sessionPlan(directory:string, sessionId:string, role:string) {
             if (command.status) {
               if (!["pending","done","failed"].includes(command.status)) throw Error("Invalid status");
               if (command.status === "done" && (list[index].status !== "active" || !list[index].report || !command.evidence?.trim())) throw Error("Review the executor report and provide acceptance evidence");
-              list[index].status = command.status;
+              const item = list[index];
+              if (command.status !== "done") {
+                if (!command.evidence?.trim()) throw Error("Record the unmet criterion and supporting evidence");
+                if (item.status === "pending" && command.status === "failed") {
+                  if (!item.dependencies?.some(id => list.find(other => other.id === id)?.status === "failed")) throw Error("Unexecuted failure requires a failed predecessor");
+                } else if (item.status !== "active" || !item.report) throw Error("Review the active executor report");
+                else if (command.status === "failed" && (item.attempts ?? 1) < 4) throw Error("Retries remain");
+              }
+              item.status = command.status === "pending" && (item.attempts ?? 1) >= 4 ? "failed" : command.status;
               list[index].evidence = command.evidence;
             }
             break;
           case "dispatch":
             if (index < 0 || list[index].status !== "pending" || !command.executor) throw Error("Pending plan item and executor required");
             if (list[index].dependencies?.some(id => list.find(item => item.id === id)?.status !== "done")) throw Error("Blocked by unfinished predecessor");
-            Object.assign(list[index],{status:"active",executor:command.executor,dispatchId:call,report:undefined,evidence:undefined});
+            Object.assign(list[index],{status:"active",attempts:(list[index].attempts ?? 0)+1,executor:command.executor,dispatchId:call,report:undefined});
             break;
           case "report":
             if (index < 0 || list[index].status !== "active" || list[index].dispatchId !== command.dispatchId || !command.report) throw Error("Report requires the active dispatch");
@@ -85,7 +97,11 @@ export function sessionPlan(directory:string, sessionId:string, role:string) {
             if (index < 0 || list.some(item => item.dependencies?.includes(command.id!))) throw Error("Unknown item or dependent exists");
             list.splice(index,1);
             break;
-          case "clear": list = []; break;
+          case "clear":
+            if (list.some(item => !["done","failed"].includes(item.status))) throw Error("Finish outstanding items before clearing");
+            if (list.length) db.prepare("INSERT INTO summary VALUES (?,?)").run(sessionId,JSON.stringify(list));
+            list = [];
+            break;
           default: throw Error("Unknown plan action");
         }
         const json = JSON.stringify(list);

@@ -34,3 +34,24 @@ test("dispatch waits for accepted predecessors and binds one report to its execu
     assert.equal(items[1].status,"active");
   } finally { await rm(directory,{recursive:true,force:true}); }
 });
+
+test("four unsuccessful attempts retain feedback and archive terminal results before clearing", async () => {
+  const directory = await mkdtemp(join(process.env.TEMP, "retry-"));
+  try {
+    const plan = sessionPlan(directory, "session", "char-main");
+    await plan.apply("create",{action:"create",id:"a",text:"Check",acceptance:"proof"});
+    await assert.rejects(plan.apply("early",{action:"clear"}));
+    for (let attempt = 1; attempt <= 4; attempt++) {
+      const key = "dispatch-" + attempt;
+      const [item] = await plan.apply(key,{action:"dispatch",id:"a",executor:"reviewer"});
+      assert.equal(item.attempts,attempt);
+      await plan.apply("report-"+attempt,{action:"report",id:"a",dispatchId:key,report:"missing source"});
+      const [reviewed] = await plan.apply("reject-"+attempt,{action:"update",id:"a",status:"pending",evidence:"proof missing: source absent"});
+      assert.equal(reviewed.status, attempt === 4 ? "failed" : "pending");
+    }
+    await assert.rejects(plan.apply("extra",{action:"dispatch",id:"a",executor:"reviewer"}));
+    await plan.apply("finish",{action:"clear"});
+    assert.deepEqual(plan.read(),[]);
+    assert.equal(sessionPlan(directory,"session","char-main").summaries()[0][0].evidence,"proof missing: source absent");
+  } finally { await rm(directory,{recursive:true,force:true}); }
+});
