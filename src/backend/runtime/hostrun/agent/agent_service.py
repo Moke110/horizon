@@ -16,6 +16,15 @@ class CommandError(ValueError):
         self.code = code
 
 
+def workspace_fields(directory, first_message, session_id):
+    import re
+    workspace = Path(directory).resolve()
+    if not workspace.is_dir():
+        raise CommandError('invalid_workspace', '请选择工作区目录。')
+    title = re.sub(r'[^\w-]+', '-', first_message[:32]).strip('-_') or 'session'
+    return {'workspace': str(workspace), 'cache_directory': title + '-' + session_id[:8]}
+
+
 def desktop_home():
     """New-product data only; never discovers or imports a legacy workspace."""
     override = os.environ.get('HORIZON_DATA_HOME')
@@ -501,13 +510,7 @@ class AgentService:
         if command.get('draft') is True and command.get('task_id') is None:
             task = AgentService._insert_task(db, str(uuid.uuid4()), text[:24], command.get('serious_mode') is True)
             if 'workspace' in command:
-                workspace = Path(command['workspace']).resolve(strict=True)
-                if not workspace.is_dir():
-                    raise CommandError('invalid_workspace', '请选择工作区目录。')
-                import re
-                title = re.sub(r'[^\w-]+', '-', text[:32]).strip('-_') or 'session'
-                task['workspace'] = str(workspace)
-                task['cache_directory'] = title + '-' + task['session_id'][:8]
+                task.update(workspace_fields(command['workspace'], text, task['session_id']))
         else:
             row = db.execute('SELECT result FROM agent_tasks WHERE task_id=?',(command.get('task_id'),)).fetchone()
             if not row: raise CommandError('not_found','Unknown task')

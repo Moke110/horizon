@@ -205,3 +205,23 @@ def test_resuming_timer_skips_occurrences_while_paused(tmp_path):
     resumed = command(service, {**update,'operation_id':'resume','action':'resume','expected_version':paused['version']}, token='s')
     assert resumed['next_at'] >= now
     assert tick(service, now=now-1, token='s') == []
+
+def test_claim_keeps_workspace_even_after_plan_moves(tmp_path):
+    from automation.agent_scheduling import tick, bind_run
+    from cache.task_cache import TaskCache
+    first, second = tmp_path / 'first', tmp_path / 'second'
+    first.mkdir()
+    second.mkdir()
+    service = AgentService(tmp_path / 'profile', token='s')
+    plan = command(service, dict(schema_version=1, operation_id='create', scope_kind='main_task',
+        title='Observation', scope='Check tides', interval_seconds=60, next_at=160,
+        workspace=str(first)), token='s')
+    claim, = tick(service, now=160, token='s')
+    updated = command(service, dict(schema_version=1, operation_id='move', schedule_id=plan['schedule_id'],
+        expected_version=list_schedules(service, token='s')[0]['version'], workspace=str(second)), token='s')
+    assert updated['workspace'] == str(second)
+    turn = bind_run(service, claim, token='s')
+    assert turn['workspace'] == service.read_task(turn['task_id'], token='s')['workspace'] == str(first)
+    receipt = TaskCache(service.home, task=turn).put(b'original', 'text/plain')
+    from pathlib import Path
+    assert Path(receipt['file_path']).is_relative_to(first / '.horizon-agent')

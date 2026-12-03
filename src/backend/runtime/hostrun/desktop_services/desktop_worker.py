@@ -98,6 +98,9 @@ class DesktopWorker:
             command = {**fields, "schema_version":1, "operation_id":event.get("requestId"), "action":action}
             if action == "create":
                 command["scope_kind"] = "main_task"
+                workspace = (getattr(self, "turn", None) or {}).get("workspace")
+                if workspace:
+                    command["workspace"] = workspace
             return self.service.schedule_command(command, token=self.service_token)
         if kind == "workspace_view_request":
             return self._workspace_view(event.get("module"))

@@ -777,6 +777,8 @@ def serve(resolved):
                         emit('material_package', package)
                     elif action == 'schedule_command':
                         schedule_request = cmd['command']
+                        if not schedule_request.get('schedule_id'):
+                            schedule_request = {**schedule_request, 'workspace': schedule_request.get('workspace') or registry['active']}
                         service.schedule_command(schedule_request,token=token)
                         emit('schedule_saved', {'operation_id': schedule_request['operation_id']})
                     elif action == 'set_serious_mode':
