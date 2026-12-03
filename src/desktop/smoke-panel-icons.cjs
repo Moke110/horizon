@@ -54,6 +54,14 @@ async function openPanel({panel,label,theme}) {
         const {x,y,width,height}=el.getBoundingClientRect();
         return {x:Math.round(x),y:Math.round(y),width:Math.round(width),height:Math.round(height)};
       };
+      if (panel === 'chat') {
+        const bubble = aside.querySelector('.new .panel-icon');
+        const gear = aside.querySelector('.settings .panel-icon');
+        if (!bubble || getComputedStyle(bubble).maskImage !== getComputedStyle(heading).maskImage)
+          throw Error('New conversation must use the chat bubble');
+        if (!gear || Math.abs(rect(gear).x + rect(gear).width / 2 - rect(aside).width / 2) > 1)
+          throw Error('Collapsed options gear must be centered');
+      }
       const nav = opener.querySelector('.panel-icon');
       return nav?{navigation:rect(nav),heading:rect(heading)}:{heading:rect(heading)};
     }

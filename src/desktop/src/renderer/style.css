@@ -752,3 +752,8 @@ dialog.modal {position:fixed;inset:0;margin:auto;color:var(--text-1)}
 .chat-files img+button{position:absolute;right:1px;top:1px;border-radius:50%}
 
 .turn-activity {overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--text-1);font-size:12px}
+.shell > aside :is(.new, .settings) { display: flex; align-items: center; gap: 10px; }
+.shell:not(.navigation-collapsed) > aside button.settings { justify-content: flex-start; padding-inline: 12px; }
+@media (max-width: 1050px) {
+  .shell:not(.navigation-collapsed) > aside button.settings { padding-inline: 10px; }
+}
