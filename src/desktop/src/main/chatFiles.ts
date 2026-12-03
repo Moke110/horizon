@@ -6,9 +6,9 @@ import {randomUUID} from 'node:crypto';
 const types:Record<string,string>={pdf:'application/pdf',html:'text/html',htm:'text/html',txt:'text/plain',
   md:'text/markdown',csv:'text/csv',json:'application/json',png:'image/png',jpeg:'image/jpeg',jpg:'image/jpeg',webp:'image/webp'};
 type File={id:string;name:string;path:string;mime:string;data:string};
-const selected=new Map<string,File>();
+const selected=new Map<string,File & {owner:string}>();
 
-export async function chooseChatFiles(win:BrowserWindow){
+export async function chooseChatFiles(win:BrowserWindow,owner:string){
   const picks=await dialog.showOpenDialog(win,{properties:['openFile','multiSelections'],
     filters:[{name:'文档或静态图片',extensions:Object.keys(types)}]});
   if(picks.canceled)return [];
@@ -28,9 +28,9 @@ export async function chooseChatFiles(win:BrowserWindow){
       added.push({id:randomUUID(),name:basename(path),path,mime,data:bytes.toString('base64')});
     }finally{await file.close();}
   }
-  for(const item of added)selected.set(item.id,item);
+  for(const item of added)selected.set(item.id,{...item,owner});
   return added.map(({id,name,mime,data})=>({id,name,preview:mime.startsWith('image/')?'data:'+mime+';base64,'+data:null}));
 }
-export function chatFiles(ids:string[]){return ids.map(id=>{const file=selected.get(id);if(!file)throw Error('请重新选择文件');return file;});}
+export function chatFiles(ids:string[],owner:string){return ids.map(id=>{const file=selected.get(id);if(!file || file.owner!==owner)throw Error('请在当前会话重新选择文件');return file;});}
 export function discardChatFile(id:string){selected.delete(id);}
 export function openDraftFile(id:string){const file=selected.get(id);if(file)return shell.openPath(file.path);}

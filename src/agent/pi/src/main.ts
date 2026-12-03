@@ -616,7 +616,7 @@ Use read_file and write_file for task JSON and artifacts. Do not claim delivery 
               // Older saved turns may contain a pending call to a retired main-agent search tool.
               output = result(JSON.stringify({error_code:"tool_retired",message:"Delegate retrieval to char-retriever."}));
             } else {
-              if (!tool || !["read_file", "schedule_task", "communication_types", "instance_value", "delegate", "retriever_operation", "workspace_view", "task_cache", "writer_reference", "dictionary", "archive_source", "archive_report", "frontier_tracking", "hpedia_question", "library_test_cleanup"].includes(call.name)) throw new Error("Unsafe pending tool cannot be recovered");
+              if (!tool || !["read_file", "schedule_task", "update_plan", "communication_types", "instance_value", "delegate", "retriever_operation", "workspace_view", "task_cache", "writer_reference", "dictionary", "archive_source", "archive_report", "frontier_tracking", "hpedia_question", "library_test_cleanup"].includes(call.name)) throw new Error("Unsafe pending tool cannot be recovered");
               output = await tool.execute(call.id, call.arguments, undefined);
             }
             sessionManager.appendMessage({ role: "toolResult", toolCallId: call.id, toolName: call.name, content: output.content, details: JSON.parse(JSON.stringify(output.details ?? {})), isError: false, timestamp: Date.now() });

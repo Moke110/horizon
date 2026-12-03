@@ -109,13 +109,30 @@ def _review_response(worker, request):
                 worker._children.discard(process)
 
 
+def review_identity(child, envelope, todos, children):
+    from hostrun.role_communication import assignment
+    pending = {item.get('review_id') for item in todos if item.get('status') == 'pending'}
+    def same_work(previous):
+        if previous.get('instances') or envelope.get('instances'):
+            return previous.get('instances') == envelope.get('instances')
+        return previous.get('prompt') == envelope.get('prompt')
+    for previous in children:
+        if (previous['child_id'] in pending and previous.get('role') == 'char-writer'
+                and previous.get('status') == 'failed' and previous['input_version'] == child['input_version']
+                and same_work(assignment(previous['input_text']))):
+            return previous['child_id']
+    return child['child_id']
+
+
 def audit_submission(worker, child, envelope, output, instances):
     from cache.task_cache import TaskCache
     from library.pedia.knowledge_cards import KnowledgeCardService
     drafts = [row['value']['cache_ref'] for row in instances or [] if row['type'] == 'article-draft']
     if not drafts and (instances or not envelope.get('finalWork')):
         return output
-    review_id = child['child_id']
+    task = worker.service.read_task(worker.task_id, token=worker.service_token)
+    review_id = review_identity(child, envelope, task.get('todos', []),
+                                worker.service.list_children(worker.task_id, token=worker.service_token))
     def update(label, status):
         worker.service.set_review_todo(worker.task_id, review_id, label, status, token=worker.service_token)
         worker.events.put(('plan_changed', worker.task_id))
