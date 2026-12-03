@@ -14,6 +14,7 @@
     "task_cache",
     "writer_reference",
     "workspace_view",
+    "update_plan",
     "schedule_task",
     "retriever_operation"
   ],

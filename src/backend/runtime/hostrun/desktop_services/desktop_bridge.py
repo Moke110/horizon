@@ -850,6 +850,11 @@ def serve(resolved):
                 emit('activate')
             try: kind, data = app.events.get(timeout=.1)
             except queue.Empty: continue
+            if kind == 'plan_changed':
+                with dispatch_lock:
+                    refresh_chats()
+                    state()
+                continue
             if kind == 'frontier_changed':
                 with dispatch_lock:
                     state()
