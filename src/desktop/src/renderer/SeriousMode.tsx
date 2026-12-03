@@ -7,10 +7,11 @@ export function useSeriousMode(
   chat: Session | undefined,
   theme: string,
   send: typeof window.horizon.send,
+  draftEnabled = false,
 ) {
   const [change, setChange] = useState<ManualChange | null>(null);
   const id = chat?.task_id ?? null;
-  const enabled = !!chat?.serious_mode;
+  const enabled = chat ? !!chat.serious_mode : draftEnabled;
   const dark = matchMedia('(prefers-color-scheme:dark)').matches;
   useEffect(() => {
     const media = matchMedia('(prefers-color-scheme:dark)');

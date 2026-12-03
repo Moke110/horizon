@@ -100,16 +100,21 @@ class AgentService:
                 if existing[0] != request:
                     raise CommandError('operation_conflict', 'operation_id conflicts with a previous command')
                 return json.loads(existing[1])
-            task_id = str(uuid.uuid4())
-            result = {'schema_version': 1, 'operation_id': operation, 'task_id': task_id,
-                      'entity_id': task_id, 'session_id': str(uuid.uuid4()), 'version': 1, 'title': title, 'messages': [], 'serious_mode': False}
-            encoded = json.dumps(result)
-            db.execute('INSERT INTO agent_tasks VALUES (?, ?)', (task_id, encoded))
-            db.execute('INSERT INTO agent_operations VALUES (?, ?, ?)', (operation, request, encoded))
-            event = {'schema_version': 1, 'type': 'agent.task_created', 'task_id': task_id, 'operation_id': operation}
-            db.execute('INSERT INTO agent_events(operation_id,event) VALUES (?, ?)', (operation, json.dumps(event)))
+            result = self._insert_task(db, operation, title)
+            db.execute('INSERT INTO agent_operations VALUES (?, ?, ?)', (operation, request, json.dumps(result)))
             self._transaction_observer('before_commit')
         self._transaction_observer('after_commit')
+        return result
+
+    @staticmethod
+    def _insert_task(db, operation, title, serious_mode=False):
+        task_id = str(uuid.uuid4())
+        result = {'schema_version': 1, 'operation_id': operation, 'task_id': task_id,
+                  'entity_id': task_id, 'session_id': str(uuid.uuid4()), 'version': 1, 'title': title, 'messages': [], 'serious_mode': serious_mode}
+        encoded = json.dumps(result)
+        db.execute('INSERT INTO agent_tasks VALUES (?, ?)', (task_id, encoded))
+        event = {'schema_version': 1, 'type': 'agent.task_created', 'task_id': task_id, 'operation_id': operation}
+        db.execute('INSERT INTO agent_events(operation_id,event) VALUES (?, ?)', (operation, json.dumps(event)))
         return result
 
     def schedule_command(self, command, *, token):
@@ -444,9 +449,12 @@ class AgentService:
     def _begin_turn(db, command, operation):
         text = command.get('text')
         if not isinstance(text,str) or not text.strip(): raise CommandError('invalid_command','text is required')
-        row = db.execute('SELECT result FROM agent_tasks WHERE task_id=?',(command.get('task_id'),)).fetchone()
-        if not row: raise CommandError('not_found','Unknown task')
-        task = json.loads(row[0])
+        if command.get('draft') is True and command.get('task_id') is None:
+            task = AgentService._insert_task(db, str(uuid.uuid4()), text[:24], command.get('serious_mode') is True)
+        else:
+            row = db.execute('SELECT result FROM agent_tasks WHERE task_id=?',(command.get('task_id'),)).fetchone()
+            if not row: raise CommandError('not_found','Unknown task')
+            task = json.loads(row[0])
         if type(command.get('expected_version')) is not int or command['expected_version'] != task['version']: raise CommandError('version_conflict','Task version changed')
         active = [json.loads(r[0]) for r in db.execute('SELECT result FROM agent_turns WHERE task_id=?',(task['task_id'],))]
         if any(t['status'] not in ('completed','cancelled') for t in active): raise CommandError('unfinished_turn','Continue or abandon the unfinished turn before sending another message')

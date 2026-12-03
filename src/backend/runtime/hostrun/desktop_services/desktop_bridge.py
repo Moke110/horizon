@@ -314,7 +314,8 @@ def serve(resolved):
     from automation import agent_scheduling
     scheduler = ScheduleRuntime(service, token, resolved, app.version_provider, library_locations=locations)
     chats = service.list_tasks(token=token)
-    current, response = 0, ''
+    current, response = (0 if chats else -1), ''
+    draft_serious = False
     lock = threading.Lock()
     dispatch_lock = threading.RLock()
     ui_ready = threading.Event()
@@ -356,15 +357,10 @@ def serve(resolved):
         nonlocal current
         with dispatch_lock:
             selected=chats[current]['task_id'] if chats and 0<=current<len(chats) else None
-            snapshot,current=task_snapshot(service,selected,token=token)
+            snapshot,index=task_snapshot(service,selected,token=token)
+            current = index if current >= 0 else -1
             chats[:]=snapshot
 
-    def create(operation=None):
-        nonlocal current
-        result = service.create_task({'schema_version': 1, 'operation_id': operation or str(uuid.uuid4()),
-                             'title': '新会话'}, token=token)
-        refresh_chats()
-        current = next(index for index, task in enumerate(chats) if task['task_id'] == result['task_id'])
     def message(role, text, operation=None, expected_version=None):
         previous_version = chats[current]['version']
         result = service.append_message({'schema_version': 1, 'operation_id': operation or str(uuid.uuid4()),
@@ -385,9 +381,9 @@ def serve(resolved):
     def state():
         with dispatch_lock:
             facts = embedded_agent.runtime(app.home, code=code)
-            emit('state', {'chats': chats, 'current': current, 'busy': app.busy,'materials':materials.list_summaries(token=token,include_version=True),'frontiers':librarian.list_frontiers(token=token),'cards':librarian.list(token=token),'questions':librarian.list_questions(token=token),'pedia_identity':selected_locations['pedia']['identity'],
+            emit('state', {'chats': chats, 'current': current, 'draft_serious': draft_serious, 'busy': app.busy,'materials':materials.list_summaries(token=token,include_version=True),'frontiers':librarian.list_frontiers(token=token),'cards':librarian.list(token=token),'questions':librarian.list_questions(token=token),'pedia_identity':selected_locations['pedia']['identity'],
                            'bulletin_links':[{**card,'owner':selected_locations['pedia']['identity']} for card in librarian.bulletin_links(token=token)],'themes':knowledge_themes.list(token=token),
-                            'term_confirmations':librarian.confirmations(token=token,origin='agent:'+chats[current]['task_id']) if chats else [],
+                            'term_confirmations':librarian.confirmations(token=token,origin='agent:'+chats[current]['task_id']) if chats and current >= 0 else [],
                             'migration_reviews':librarian.migration_reviews(token=token),
                             'hpedia_deleted':librarian.deleted_entries(token=token),
                            'archive_sources':librarian.list_sources(token=token),
@@ -396,7 +392,7 @@ def serve(resolved):
                            'gui_term_confirmations':[card for origin in ('gui', 'gui:hpedia')
                                 for card in librarian.confirmations(token=token,origin=origin)
                                 if card['status']=='pending'],
-                           'deliveries':deliveries.list(chats[current]['task_id'],token=token) if chats else [], 'delivery_enabled':deliveries.channel is not None, 'schedules':service.list_schedules(token=token), 'configuring': configuring.is_set(), 'model': facts['model'], 'provider': facts['provider'], 'configured': facts['configured'], 'models': facts.get('models', []), 'providers': providers(), 'trace': service.list_trace(chats[current]['task_id'], token=token) if chats else [], 'turns': service.list_turns(chats[current]['task_id'], token=token) if chats else [], 'children': service.list_children(chats[current]['task_id'], token=token) if chats else []})
+                           'deliveries':deliveries.list(chats[current]['task_id'],token=token) if chats and current >= 0 else [], 'delivery_enabled':deliveries.channel is not None, 'schedules':service.list_schedules(token=token), 'configuring': configuring.is_set(), 'model': facts['model'], 'provider': facts['provider'], 'configured': facts['configured'], 'models': facts.get('models', []), 'providers': providers(), 'trace': service.list_trace(chats[current]['task_id'], token=token) if chats and current >= 0 else [], 'turns': service.list_turns(chats[current]['task_id'], token=token) if chats and current >= 0 else [], 'children': service.list_children(chats[current]['task_id'], token=token) if chats and current >= 0 else []})
     def start_turn(turn):
         nonlocal current, response
         refresh_chats()
@@ -438,7 +434,7 @@ def serve(resolved):
     }
 
     def commands():
-        nonlocal current, response
+        nonlocal current, response, draft_serious
         for line in incoming:
             with dispatch_lock:
                 try:
@@ -480,13 +476,13 @@ def serve(resolved):
                     elif action == 'report_versions':
                         emit('report_versions', reports.list_versions(token=token))
                     elif action == 'report_open':
-                        task_id = cmd.get('task_id') or (chats[current]['task_id'] if chats else None)
+                        task_id = cmd.get('task_id') or (chats[current]['task_id'] if chats and current >= 0 else None)
                         if not task_id:
                             raise CommandError('not_found', '找不到报道')
                         report = reports.get(cmd.get('report_id'), task_id, token=token, version=cmd.get('version'))
                         emit('report_view', report)
                     elif action == 'report_citation':
-                        task_id = cmd.get('task_id') or (chats[current]['task_id'] if chats else None)
+                        task_id = cmd.get('task_id') or (chats[current]['task_id'] if chats and current >= 0 else None)
                         if not task_id:
                             raise CommandError('not_found', '找不到报道')
                         citation = reports.citation(cmd.get('report_id'), task_id,
@@ -694,7 +690,7 @@ def serve(resolved):
                         emit('test_cleanup_preview', librarian.preview_test_cleanup(token=token))
                     elif action == 'agent_term_confirm':
                         if exiting.is_set():raise CommandError('exiting','Desktop is exiting')
-                        if not chats or cmd.get('task_id') != chats[current]['task_id']:
+                        if current < 0 or not chats or cmd.get('task_id') != chats[current]['task_id']:
                             raise CommandError('not_found', '本会话没有该确认请求')
                         card = librarian.decide(cmd.get('operation_id'),cmd.get('choice'),
                                                 token=token,origin='agent:'+chats[current]['task_id'])
@@ -734,12 +730,12 @@ def serve(resolved):
                     elif action == 'set_serious_mode':
                         task_id = cmd.get('task_id')
                         if task_id is None:
-                            if chats:
+                            if current >= 0:
                                 raise CommandError('session_changed', '会话已切换，请重新选择严格模式。')
-                            create(cmd.get('operation_id'))
-                            task_id = chats[current]['task_id']
-                        service.set_serious_mode(task_id, cmd.get('enabled'), token=token)
-                        refresh_chats()
+                            draft_serious = cmd.get('enabled') is True
+                        else:
+                            service.set_serious_mode(task_id, cmd.get('enabled'), token=token)
+                            refresh_chats()
                     elif action == 'ready':
                         ui_ready.set()
                     elif action == 'export_diagnostics':
@@ -772,7 +768,8 @@ def serve(resolved):
                     elif action == 'console': app.answers.put(str(cmd['text']))
                     elif not app.busy:
                         if action == 'new':
-                            create(cmd.get('operation_id'))
+                            current = -1
+                            draft_serious = False
                         elif action == 'select':
                             index = next((i for i,t in enumerate(chats) if t['task_id']==cmd['task_id']),-1) if 'task_id' in cmd else int(cmd['index'])
                             if not 0 <= index < len(chats): raise ValueError('Invalid session')
@@ -784,7 +781,7 @@ def serve(resolved):
                             embedded_agent.select_model(app.home, cmd['model'])
                         elif action == 'open_chat_file':
                             identity = cmd.get('id')
-                            for turn in service.list_turns(chats[current]['task_id'],token=token) if chats else []:
+                            for turn in service.list_turns(chats[current]['task_id'],token=token) if chats and current >= 0 else []:
                                 digest = turn.get('attachments')
                                 if not digest: continue
                                 manifest = service.home / 'agent' / 'attachments' / (digest+'.json')
@@ -811,8 +808,8 @@ def serve(resolved):
                                 extras['attachments'] = stage(service.home,files)
                                 if not text: text = ' '.join(item['name'] for item in files)
                             if not text: continue
-                            if not chats: create()
-                            turn = service.begin_turn({'schema_version':1,'operation_id':cmd['operation_id'],'task_id':chats[current]['task_id'],'expected_version':cmd['expected_version'],'text':text,**extras},token=token)
+                            target = {'draft': True, 'serious_mode': draft_serious} if current < 0 else {'task_id': chats[current]['task_id']}
+                            turn = service.begin_turn({'schema_version':1,'operation_id':cmd['operation_id'],**target,'expected_version':cmd['expected_version'],'text':text,**extras},token=token)
                             if files: emit('attachments_accepted',cmd['operation_id'])
                             latest = next(t for t in service.list_turns(turn['task_id'],token=token) if t['turn_id'] == turn['turn_id'])
                             if latest['status'] == 'running': start_turn(latest)
