@@ -1,3 +1,4 @@
+import {SectionHeading} from "../common/SectionHeading";
 import {HeaderMenu} from '../common/elements/HeaderMenu';
 import {useEffect, useLayoutEffect, useRef, useState} from 'react';
 import {ReferenceCodes, type ReferenceCode} from '../settings/ReferenceCodes';
@@ -82,7 +83,7 @@ export function WritingReferencePanel({docs,codes,frontiers}:{docs:ReferenceSumm
       <Button disabled={busy} onClick={()=>{reset();setDraft({title:'',summary:'',html:''});}}>新增参照文档</Button>
       <Button onClick={()=>setCreateRequest(value=>value+1)}>新增参照要求</Button>
     </HeaderMenu></ModuleHeading>
-    <section className="tracked-section" aria-label="参照文档"><h2>参照文档</h2>
+    <section className="tracked-section" aria-label="参照文档"><SectionHeading title="参照文档"/>
     {error&&<p role="alert">{error}</p>}
     {draft&&<DocumentEditor initial={draft} key={draft.reference_id||draft.title} busy={busy} save={doc=>
       request('reference_doc_save',{fields:{title:doc.title,summary:doc.summary,html:doc.html,

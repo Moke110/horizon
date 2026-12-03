@@ -210,6 +210,25 @@ def test_authenticated_bridge_replayed_send_runs_model_once(tmp_path, monkeypatc
                     send({'action': 'new', 'operation_id': 'create'})
                     replayed = wait_state(lambda state: state['current'] == -1)
                     assert [chat['task_id'] for chat in replayed['chats']] == [original_id]
+                    other = tmp_path / 'second-workspace'
+                    other.mkdir()
+                    send({'action': 'select_workspace', 'path': str(other)})
+                    grouped = wait_state(lambda state: state['workspace'] == str(other))
+                    assert grouped['workspace_sessions'][str(tmp_path)][0]['task_id'] == original_id
+                    assert grouped['workspace_sessions'][str(other)] == []
+                    send({'action': 'archive_session', 'workspace': str(tmp_path), 'task_id': original_id})
+                    wait_state(lambda s: s['workspace_sessions'][str(tmp_path)][0]['archived'])
+                    send({'action': 'restore_session', 'workspace': str(tmp_path), 'task_id': original_id})
+                    wait_state(lambda s: not s['workspace_sessions'][str(tmp_path)][0]['archived'])
+                    send({'action': 'select', 'workspace': str(tmp_path), 'task_id': original_id})
+                    wait_state(lambda s: s['workspace'] == str(tmp_path) and s['current'] == 0)
+                    send({'action': 'new', 'workspace': str(other)})
+                    wait_state(lambda s: s['workspace'] == str(other) and s['current'] == -1)
+                    send({'action': 'remove_workspace', 'path': str(tmp_path)})
+                    wait_state(lambda s: str(tmp_path) not in s['workspaces'])
+                    send({'action': 'select_workspace', 'path': str(tmp_path)})
+                    reopened = wait_state(lambda s: s['workspace'] == str(tmp_path))
+                    assert reopened['chats'][0]['task_id'] == original_id
                     owner=AgentService(tmp_path,token='test-control')
                     active=owner.list_tasks(token='test-control')[-1]
                     historical=owner.create_task({'schema_version':1,'operation_id':'historical','title':'old'},token='test-control')

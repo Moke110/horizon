@@ -777,3 +777,37 @@ dialog.modal {position:fixed;inset:0;margin:auto;color:var(--text-1)}
 .reference-choices { max-height: 18rem; overflow: auto; max-width: 100%; padding: .45rem; }
 .reference-choices section, .reference-choices button { display: block; }
 .reference-choices button { text-align: left; overflow-wrap: anywhere; }
+
+.brand { align-items: center; gap: 3px; }
+.brand > .nav-label { font-style: italic; line-height: 1; }
+.brand .session-mark { width: 57.6px; height: 57.6px; }
+.navigation-collapsed aside .brand { padding-inline: 0; justify-content: center; }
+.navigation-collapsed aside .brand .session-mark { width: 32px; height: 32px; }
+.compose-footer button[aria-label="添加附件"] {
+  border: 0; box-shadow: none; background: var(--border-none); display: grid; place-items: center; padding: 5px;
+}
+.compose-footer button[aria-label="添加附件"]:hover { background: var(--action-active); }
+.section > span:first-child { margin-right: auto; }
+.section button[aria-label="新建工作区"] { display: grid; place-items: center; width: 36px; padding: 0; }
+.section button[aria-label="新建工作区"] svg { transform: scale(.9); }
+.workspace-groups :is(.group-row,.child-row) { display: flex; align-items: center; gap: 2px; border-radius: 8px; }
+.workspace-groups :is(.group-row,.child-row):is(:hover,:focus-within,:has([aria-current=true])) { background: var(--action-active); }
+.shell #workspace-navigation .workspace-groups button {
+  background: var(--border-none); border: 0; min-width: 0; width: auto; display: flex; align-items: center; gap: 5px; padding: 5px; margin: 0;
+}
+.shell > aside .workspace-groups button:first-child { flex: 1; }
+.shell > aside .workspace-groups button:not(:first-child) { flex: 0 0 25px; justify-content: center; }
+.workspace-groups :is(.group-row,.child-row):not(:hover):not(:focus-within) > button:not(:first-child) { opacity: 0; pointer-events: none; }
+.workspace-groups .group-row button[aria-expanded]::after { display: none; }
+.workspace-groups button svg { flex: none; width: 17px; height: 17px; }
+.workspace-groups .child-row button > span { overflow: hidden; text-overflow: ellipsis; }
+.group-children p { margin: 5px; color: var(--text-1); }
+.navigation-collapsed .workspace-groups { visibility: hidden; }
+.workspace-remove-actions { display: flex; align-items: center; gap: 12px; padding: 6px; }
+.workspace-remove-actions button { flex: 1; margin: 0; }
+.library-panel > .tracked-section > h2 { color: var(--text-2); }
+.bulletin-panel .module-card-list {
+  display: grid; grid-template-columns: repeat(var(--term-columns),minmax(0,1fr)); grid-auto-rows: 1fr; gap: 8px;
+}
+.bulletin-panel .module-card-list > li { position: static; display: grid; }
+.bulletin-panel .module-card-list button[data-result] { height: 100%!important; align-content: start; }

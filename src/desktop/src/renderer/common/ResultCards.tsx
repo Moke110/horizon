@@ -32,9 +32,9 @@ export function useMasonry(listRef:RefObject<HTMLUListElement|null>,enabled:bool
   }, [listRef,enabled,content,sizeToContent]);
 }
 
-export function ResultCards({children,label}:{children:ReactNode;label:string}) {
+export function ResultCards({children,label,equalHeight=false}:{children:ReactNode;label:string;equalHeight?:boolean}) {
   const ref=useRef<HTMLUListElement>(null);
-  useMasonry(ref,true,children,true);
+  useMasonry(ref,!equalHeight,children,true);
   return <div className="module-card-container"><ul ref={ref} className="module-card-list" aria-label={label}>{children}</ul></div>;
 }
 

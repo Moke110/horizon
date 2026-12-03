@@ -47,6 +47,7 @@ function blankPdf() {
 }
 
 const libraryState = {
+  workspace:'Smoke workspace', workspaces:['Smoke workspace'],
   chats:[{task_id:'smoke', title:'Smoke', messages:[]}], current:0, busy:false,
   cards:[{card_id:'related-term',version:1,title:'Related term',aliases:['Ａlternate name'],content:'Definition only',status:'active',updated_at:1}],
   questions:[{question_id:'q1',version:1,prompt:'Prompt marker',answer:'Answer marker [[term:related-term]]',term_ids:['related-term']}],
@@ -189,7 +190,11 @@ app.on('browser-window-created', (_, win) => {
 app.on('browser-window-created', (_, win) => win.webContents.once('did-finish-load', async () => {
   try {
     win.webContents.setBackgroundThrottling(false);
-    if (process.env.HORIZON_SMOKE_NARROW) {win.setSize(920,760);win.focus();}
+    if (process.env.HORIZON_SMOKE_NARROW) win.setSize(920,760);
+    win.focus();
+    win.webContents.focus();
+    win.webContents.debugger.attach();
+    await win.webContents.debugger.sendCommand('Emulation.setFocusEmulationEnabled',{enabled:true});
     await win.webContents.executeJavaScript(`(async () => {
       for (let i = 0; i < 100 && !document.querySelector('.rich-composer'); i++)
         await new Promise(resolve => setTimeout(resolve, 20));
@@ -275,7 +280,7 @@ app.on('browser-window-created', (_, win) => win.webContents.once('did-finish-lo
         const header = panel.querySelector('main header');
         const title = header?.querySelector('h1');
         if (!title) throw Error('Missing primary heading in '+workspace);
-        const navIcon = opener.querySelector('.panel-icon');
+        const navIcon = (workspace === 'chat' ? navigation.querySelector('.new') : opener).querySelector('.panel-icon');
         if (opener.closest('aside')) {
           const headingIcon = title.querySelector('.panel-icon');
           if (!navIcon || !headingIcon || getComputedStyle(navIcon).maskImage !== getComputedStyle(headingIcon).maskImage ||
@@ -396,6 +401,18 @@ app.on('browser-window-created', (_, win) => win.webContents.once('did-finish-lo
       independentAction.focus();
       if (getComputedStyle(composer).outlineStyle !== 'none' || getComputedStyle(independentAction).outlineStyle !== 'solid')
         throw Error('Composer action must show its own keyboard focus');
+      const groupButton = navigation.querySelector('.group-row button');
+      groupButton.click();
+      await wait(()=>groupButton.getAttribute('aria-expanded')==='false');
+      if(navigation.querySelector('.child-row'))throw Error('Collapsed workspace retained visible sessions');
+      groupButton.click();
+      const childRow = await wait(()=>navigation.querySelector('.child-row'));
+      if(childRow.querySelector('.panel-icon') || childRow.getBoundingClientRect().left!==groupButton.parentElement.getBoundingClientRect().left)throw Error('Incorrect session row alignment');
+      if(getComputedStyle(navigation.querySelector('.brand .nav-label')).fontStyle!=='italic')throw Error('Missing italic wordmark');
+      navigation.querySelector('button[aria-label^="移除工作区 "]').click();
+      const removal=await wait(()=>navigation.querySelector('dialog[open][aria-label="移除工作区"]'));
+      removal.querySelector('button').click();
+      await wait(()=>!removal.isConnected);
       const sessionSearchButton = navigation.querySelector('button[aria-label="搜索会话"]');
       sessionSearchButton.click();
       const sessionSearch = await wait(() => navigation.querySelector('input[aria-label="按会话标题搜索"]'));
@@ -458,7 +475,7 @@ app.on('browser-window-created', (_, win) => win.webContents.once('did-finish-lo
       if(!plan.isConnected || titleField.value!=='Preserved plan' || titleField.matches(':disabled'))throw Error('Schedule conflict lost or locked draft');
       plan.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}));
       await wait(()=>document.activeElement===createPlan && !plan.isConnected);
-      navigation.querySelector('.sessions button').click();
+      navigation.querySelector('.child-row button').click();
       const wide = navigation.getBoundingClientRect().width;
       toggle.click();
       await wait(() => navigation.getBoundingClientRect().width < wide);
@@ -497,7 +514,7 @@ app.on('browser-window-created', (_, win) => win.webContents.once('did-finish-lo
       const relatedTerm = search.querySelector('[role=combobox]');
       relatedTerm.focus();
       if (getComputedStyle(relatedTerm).outlineStyle !== 'none' || getComputedStyle(relatedTerm.parentElement).outlineStyle !== 'solid')
-        throw Error('Related term entry must indicate focus only on its container');
+        throw Error('Related term focus mismatch: '+[document.activeElement?.outerHTML.slice(0,110), relatedTerm.disabled, getComputedStyle(relatedTerm).outlineStyle, getComputedStyle(relatedTerm.parentElement).outlineStyle, document.hasFocus()]);
       tracking.focus();
       if (getComputedStyle(relatedTerm.parentElement).outlineStyle !== 'none') throw Error('Stale related term focus ring');
       if(!tracking||tracking.value!=='all'||status.value!=='all') throw Error('Missing initial encyclopedia filters');
@@ -737,7 +754,7 @@ app.on('browser-window-created', (_, win) => win.webContents.once('did-finish-lo
       await wait(() => review.textContent.includes('已确认') && !review.querySelector('button'));
       navigation.querySelector('button[aria-label="白板"]').click();
       await wait(() => main.innerText.includes('前沿'));
-      (await wait(() => navigation.querySelector('.sessions button'))).click();
+      (await wait(() => navigation.querySelector('.child-row button'))).click();
       for (const label of ['对话']) {
         (await wait(()=>Array.from(main.querySelectorAll('.tabs button')).find(b=>b.textContent===label))).click();
         await wait(()=>document.querySelector('.workzone').dataset.workspace===(label==='对话'?'chat':'trace'));
@@ -796,6 +813,8 @@ app.on('browser-window-created', (_, win) => win.webContents.once('did-finish-lo
     win.show();
     win.focus();
     win.webContents.focus();
+
+    win.webContents.debugger.detach();
     await mouseClick('#workspace-navigation button[aria-label="百科"]');
     await mouseClick('.hpedia-panel .header-menu-trigger');
     await mouseClick('.header-action-popup:popover-open [value=question]');
