@@ -137,6 +137,7 @@ select{font:inherit;background:var(--field-rest);color:var(--text-2);border:1px 
   outline-offset: -2px;
 }
 .compose-footer{ justify-content: flex-end; flex-wrap: wrap; margin-top: 8px; }
+.compose-footer > button:first-child { margin-inline-end: auto; }
 .compose-footer select { min-width: 0; max-width: min(260px, 100%); }
 .shell > main > header { flex-wrap: wrap; height: auto; min-height: 60px; gap: 8px; padding-block: 8px; }
 .shell > main > header button { margin-left: 0; }
@@ -664,7 +665,6 @@ body, .shell main {background:var(--surface-0);color:var(--text-1)}
 
 .shell .composer textarea {color:var(--text-2)}
 .shell .composer textarea::placeholder {opacity:1}
-.shell .composer:is(:hover,:focus-within),
 .shell :is(.session-search,[aria-label="外观模式"]):is(:hover,:focus-visible) {background:var(--field-active)}
 .shell aside :is(.session-search,[aria-label="外观模式"]) {background:var(--field-rest);border-color:var(--border-visible)}
 .shell .gui-collapsible > summary {color:var(--text-2)}
