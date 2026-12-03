@@ -731,6 +731,12 @@ def serve(resolved):
                         schedule_request = cmd['command']
                         service.schedule_command(schedule_request,token=token)
                         emit('schedule_saved', {'operation_id': schedule_request['operation_id']})
+                    elif action == 'set_serious_mode':
+                        if not chats and cmd.get('task_id') is None:
+                            create()
+                        task_id = cmd.get('task_id') or chats[current]['task_id']
+                        service.set_serious_mode(task_id, cmd.get('enabled'), token=token)
+                        refresh_chats()
                     elif action == 'ready':
                         ui_ready.set()
                     elif action == 'export_diagnostics':

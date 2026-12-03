@@ -1026,3 +1026,9 @@ A follow-up pixel check found that the desktop protocol returned HTTP 404 for th
 - 2026-12-03 · #368 · Windows Electron 用二十轮会话验证直接打开定位最新记录、三条时间轨道、搜索已折叠子调用、查看其结果与 15 ms 耗时、原生鼠标拖选时间范围，以及向上滚动后收到新行为仍保持位置。服务端测试通过重新打开 SQLite 验证按会话持久化，并通过真实 Pi 进程与本地测试模型检查父子调用归属。
 2026-12-03 · #367 · Windows Electron 通过真实 Python 桥接、嵌入式 Pi 和本机受控模型执行三轮聊天。第一轮四次调用 workspace_view，模型收到四项工具结果，聊天显示最近三行，再显示最终回答。第二轮点击停止，第三轮收到模型认证失败，历史状态依次为已完成、已停止、运行失败。
 2026-12-03 · #369 · Windows Electron 通过真实 Python 桥接、Pi 和本机受控模型形成完成、停止、失败三轮。逐一点按聊天状态，轨迹页将对应轮次移入可见范围；从对话直接点轨迹标签则滚动至最新记录。Electron 回归同时验证三个历史入口的键盘焦点分别落在对应轮次。
+
+## 2026-12-03 · Spec 23 · Session Serious Mode
+
+Windows Electron used a separate Horizon workspace, the real desktop bridge and Pi, and a local model fixture. A historical session with the field removed loaded with its switch off. Switching before the first message left the new session empty. Switching during four tool calls left the answer, activity row and message count intact. After exiting and restarting the same workspace, the two sessions retained different settings. Both historical and new assistant responses retained their contents without an author row.
+
+Light and dark renderer captures show the four supplied sidebar variants. Chromium animation samples increased on enable and decreased on disable; the reduced-motion media setting suppressed animation. The persistence and desktop tests passed (82 tests), as did the desktop type check and build.

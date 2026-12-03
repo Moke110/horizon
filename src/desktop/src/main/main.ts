@@ -148,7 +148,10 @@ ipcMain.on('command',async(event,value)=>{
   }catch{send({kind:'notice',data:'请选择可读取且不超过 10 MiB 的 PDF 文件。'});return;}
  }
  bridge.write(JSON.stringify(value)+'\n');});
-app.whenReady().then(()=>{loadAppearance();const colors=windowColors();serveReader();win=new BrowserWindow({
+app.whenReady().then(()=>{loadAppearance();const colors=windowColors();serveReader();
+const iconPath=join(__dirname,'assets','horizon.ico');
+if(process.platform==='win32') app.setAppUserModelId('Horizon.Desktop');
+win=new BrowserWindow({icon:iconPath,
   ...(process.platform === 'win32' ? {
     titleBarStyle: 'hidden' as const,
     titleBarOverlay: {color: colors.caption, symbolColor: colors.symbol, height: 44},
@@ -157,8 +160,8 @@ app.whenReady().then(()=>{loadAppearance();const colors=windowColors();serveRead
 const refreshWindowColors=()=>updateWindow(win);
 nativeTheme.on('updated',refreshWindowColors);
 win.once('closed',()=>nativeTheme.off('updated',refreshWindowColors));
-const themePixel=Buffer.from(colors.theme.slice(1),'hex');
-tray=new Tray(nativeImage.createFromBitmap(Buffer.alloc(16*16*4,Buffer.from([themePixel[2],themePixel[1],themePixel[0],255])),{width:16,height:16}));tray.setToolTip('Horizon');tray.setContextMenu(Menu.buildFromTemplate([{label:'打开 Horizon',click:showWindow},{type:'separator'},...optionsItems()]));tray.on('double-click',()=>{win.show();win.focus();});
+if(process.platform==='win32') win.setAppDetails({appId:'Horizon.Desktop',appIconPath:iconPath,appIconIndex:0});
+tray=new Tray(nativeImage.createFromPath(join(__dirname,'assets','tray.png')));tray.setToolTip('Horizon');tray.setContextMenu(Menu.buildFromTemplate([{label:'打开 Horizon',click:showWindow},{type:'separator'},...optionsItems()]));tray.on('double-click',()=>{win.show();win.focus();});
 win.on('close',e=>{if(!quitting){e.preventDefault();win.hide();}});
 win.webContents.setWindowOpenHandler(()=>({action:'deny'}));win.webContents.on('will-navigate',e=>e.preventDefault());
 win.webContents.once('did-finish-load',()=>{ready=true;pending.splice(0).forEach(send);});
