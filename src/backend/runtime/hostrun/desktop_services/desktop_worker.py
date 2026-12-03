@@ -514,7 +514,17 @@ class DesktopWorker:
         if event.get('role') not in contract()['roles'] or event['role'] == 'char-main':
             raise ValueError('Unsupported child role')
         operation = str(uuid.uuid5(uuid.UUID(self.task_id), json.dumps([self.input_version, request_id])))
-        existing = next((item for item in self.service.list_children(self.task_id, token=self.service_token) if item.get('start_operation_id') == operation), None)
+        children = {item.get('start_operation_id'):item
+                    for item in self.service.list_children(self.task_id, token=self.service_token)}
+        existing = children.get(operation)
+        # A resumed Pi call repeats its request ID. Keep failed receipts and start a
+        # new Writer attempt for a pending runtime review, reusing any successful retry.
+        while (existing and existing['role'] == 'char-writer' and existing['status'] == 'failed'
+               and (existing.get('failure') or {}).get('review_required')):
+            if existing['input_text'] != event.get('input') or event.get('role') != 'char-writer':
+                raise ValueError('Delegation identity conflicts with committed input')
+            operation = str(uuid.uuid5(uuid.UUID(operation), 'review-retry'))
+            existing = children.get(operation)
         if existing:
             if existing['role'] != event.get('role') or existing['input_text'] != event.get('input'):
                 raise ValueError('Delegation identity conflicts with committed input')
@@ -615,7 +625,7 @@ class DesktopWorker:
         except ReviewRequired as exc:
             error = str(exc)
             output, instances = '', None
-            child_failure = {'category':'transient','retryable':True,'attempts':1,'message':error}
+            child_failure = {'category':'transient','retryable':True,'attempts':1,'message':error,'review_required':True}
         except Exception:
             error = 'Child execution failed or was cancelled; completed sibling results are retained.'
         finally:

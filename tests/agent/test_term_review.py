@@ -83,3 +83,17 @@ def test_new_term_in_supplement_is_researched_before_release():
     article=supplement_article('使用甲词。',False,[],check,lambda *args:None,research)
     assert article.count('补充术语') == 1
     assert article.index('乙词：一种变化。') < article.index('使用甲词。')
+
+
+def test_retry_keeps_review_identity_and_leaves_other_articles_pending():
+    from hostrun.desktop_services.term_review import review_identity
+    import json
+    def draft(topic):
+        return {'prompt':'write '+topic,'instances':[{'type':'article-selection','value':{'topic':topic}}],'requiredTypes':[]}
+    children=[{'child_id':topic,'role':'char-writer','status':'failed','input_version':2,'input_text':json.dumps(draft(topic))} for topic in ('tides','winds')]
+    todos=[{'review_id':row['child_id'],'status':'pending'} for row in children]
+    revised={**draft('tides'),'prompt':'Rewrite the tides draft'}
+    child={'child_id':'new','input_version':2}
+    assert review_identity(child,revised,todos,children)=='tides'
+    assert review_identity(child,draft('other'),todos,children)=='new'
+    assert review_identity({**child,'input_version':3},revised,todos,children)=='new'

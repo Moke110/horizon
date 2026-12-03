@@ -5,9 +5,11 @@ const path = require('node:path');
 
 if (process.env.HORIZON_SMOKE_PROFILE) app.setPath('userData', process.env.HORIZON_SMOKE_PROFILE);
 
+let delayPicker;
 const nativeOpenDialog=dialog.showOpenDialog.bind(dialog);
 dialog.showOpenDialog=async(win,options)=>{
   if(options.properties?.includes('multiSelections')){
+    if(delayPicker) await new Promise(resolve=>delayPicker(resolve));
     const source=path.join(app.getPath('userData'),'smoke-note.txt');
     fs.writeFileSync(source,'Document to remove before sending.');
     return {canceled:false,filePaths:[source]};
@@ -201,6 +203,26 @@ app.on('browser-window-created', (_, win) => win.webContents.once('did-finish-lo
       if (!getComputedStyle(editor, '::before').content.includes(editor.dataset.placeholder))
         throw Error('Empty message editor lost its placeholder after blur');
     })()`);
+    const showWorkspace = workspace => win.webContents.send('event',{kind:'state',data:{...libraryState,workspace}});
+    const render = code => win.webContents.executeJavaScript(code);
+    const tick = () => render("new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done)))");
+    showWorkspace('A'); await tick();
+    await render("document.querySelector('[aria-label=添加附件]').click()");
+    for(let i=0;i<50 && !(await render("!!document.querySelector('.chat-files')"));i++) await tick();
+    if(!(await render("!!document.querySelector('.chat-files')")))throw Error('Test attachment missing');
+    showWorkspace('B'); await tick();
+    if(await render("!!document.querySelector('.chat-files') || !!document.querySelector('.rich-composer').textContent"))throw Error('Draft attachment followed workspace switch');
+    let finishPicker;
+    delayPicker = done=>{finishPicker=done;};
+    await render("document.querySelector('[aria-label=添加附件]').click()");
+    for(let i=0;i<50 && !finishPicker;i++)await tick();
+    showWorkspace('C'); await tick(); finishPicker(); delayPicker=null;
+    for(let i=0;i<5;i++)await tick();
+    if(await render("!!document.querySelector('.chat-files')"))throw Error('Late file picker populated another workspace');
+    showWorkspace('A'); await tick();
+    if(!(await render("!!document.querySelector('.chat-files')")))throw Error('Original workspace lost its draft file');
+    win.webContents.send('event',{kind:'state',data:libraryState}); await tick();
+    if(process.env.HORIZON_SMOKE_DRAFT_ONLY)return finish('PASS workspace attachment isolation',0);
     await require('./smoke-turn-activity.cjs').verifyTurnActivity(win, libraryState);
 
     const setSessions = chats => win.webContents.send('event',{kind:'state',data:{...libraryState,chats,current:0}});

@@ -200,11 +200,34 @@ type DraftFile={id:string;name:string;preview:string|null};
 const fileRange=useRef<{value:string;start:number;end:number}|null>(null);
 const [draftFiles,setDraftFiles]=useState<DraftFile[]>([]);
 const [fileSubmission,setFileSubmission]=useState('');
-const fileRequest=useRef<{operation:string;files:DraftFile[]}|null>(null);
+const fileRequest=useRef(new Map<string,{owner:string;files:DraftFile[]}>());
+const owner=JSON.stringify([state.workspace,chat?.task_id??null]);
+const draftOwner=useRef(owner);
+const savedDrafts=useRef(new Map<string,{text:string;files:DraftFile[]}>());
+const filePicker=useRef('');
+const chooseFiles=()=>{
+  filePicker.current=crypto.randomUUID();
+  send({action:'choose_chat_files',requestId:filePicker.current,workspace:state.workspace,task_id:chat?.task_id??null});
+};
+React.useLayoutEffect(()=>{
+  if(owner===draftOwner.current)return;
+  if(text || draftFiles.length)savedDrafts.current.set(draftOwner.current,{text,files:draftFiles});
+  else savedDrafts.current.delete(draftOwner.current);
+  draftOwner.current=owner;
+  const restored=savedDrafts.current.get(owner);
+  savedDrafts.current.delete(owner);
+  filePicker.current='';fileRange.current=null;pending.current={};
+  setDraftFiles(restored?.files || []);setFileSubmission('');setText(restored?.text || '');
+},[owner]);
 const fileMarkup=(file:DraftFile)=>'['+file.name.replace(/([\\\[\]])/g,'\\$1')+'](#horizon-file/'+file.id+')';
 useEffect(()=>window.horizon.subscribe(event=>{
   if(event.kind==='chat_files_selected'){
     const added=event.data as DraftFile[];
+    if(!filePicker.current || event.requestId!==filePicker.current){
+      for(const file of added)window.horizon.send({action:'discard_chat_file',id:file.id});
+      return;
+    }
+    filePicker.current='';
     setDraftFiles(files=>[...files,...added]);
     const links=added.filter(file=>!file.preview).map(fileMarkup);
     const range=fileRange.current;
@@ -213,15 +236,19 @@ useEffect(()=>window.horizon.subscribe(event=>{
       ? value.slice(0,range.start)+added.map(fileMarkup).join(' ')+value.slice(range.end)
       : [value,...links].filter(Boolean).join(' '));
   }
-  const request=fileRequest.current;
+  const operation=event.kind==='attachments_accepted'?event.data:event.data?.operation_id;
+  const request=fileRequest.current.get(operation);
   if(!request)return;
-  if(event.kind==='attachments_accepted' && request.operation===event.data){
+  if(event.kind==='attachments_accepted'){
     for(const file of request.files)window.horizon.send({action:'discard_chat_file',id:file.id});
+    fileRequest.current.delete(operation);
+    if(request.owner!==draftOwner.current){savedDrafts.current.delete(request.owner);return;}
     setDraftFiles(files=>files.filter(item=>!request.files.some(sent=>sent.id===item.id)));
-    setText('');setFileSubmission('');fileRequest.current=null;
+    setText('');setFileSubmission('');
   }
-  if(event.kind==='command_error' && request.operation===event.data.operation_id){
-    setFileSubmission('');fileRequest.current=null;
+  if(event.kind==='command_error'){
+    fileRequest.current.delete(operation);
+    if(request.owner===draftOwner.current)setFileSubmission('');
   }
 }),[]);
 const removeFile=(file:DraftFile)=>{
@@ -243,7 +270,7 @@ const newDraft=()=>{
   send({action:'new',operation_id:crypto.randomUUID()});navigate('chat');
 };
 const composerMessage=useRef<(()=>string)|null>(null);
-const submit=()=>{if((!text.trim()&&!draftFiles.length)||state.busy||state.configuring||fileSubmission)return;setLive(null);const operation_id=crypto.randomUUID();pending.current[operation_id]=text;if(draftFiles.length){fileRequest.current={operation:operation_id,files:draftFiles};setFileSubmission(operation_id);}send({action:'send',workspace:state.workspace,task_id:chat?.task_id??null,draft:!chat,attachmentIds:draftFiles.map(file=>file.id),text:composerMessage.current?.()??text,operation_id,expected_version:state.chats[state.current]?.version||1});if(!draftFiles.length)setText('');};
+const submit=()=>{if((!text.trim()&&!draftFiles.length)||state.busy||state.configuring||fileSubmission)return;setLive(null);const operation_id=crypto.randomUUID();pending.current[operation_id]=text;if(draftFiles.length){fileRequest.current.set(operation_id,{owner,files:draftFiles});setFileSubmission(operation_id);}send({action:'send',workspace:state.workspace,task_id:chat?.task_id??null,draft:!chat,attachmentIds:draftFiles.map(file=>file.id),text:composerMessage.current?.()??text,operation_id,expected_version:state.chats[state.current]?.version||1});if(!draftFiles.length)setText('');};
 const navigate=(next:string)=>{closeDetail();setTab(next);};
 const openCard=(target:string)=>{
   const [,kind,id,owner]=target.split('/');
@@ -362,7 +389,7 @@ return <div className={'shell'+(navCollapsed?' navigation-collapsed':'')}>
   decide={choice=>send({action:'agent_term_confirm',task_id:chat.task_id,operation_id:card.operation_id,choice})}/>)}<div ref={bottom}/></div><div className="compose-wrap">{draftFiles.length>0&&<div className="chat-files">{draftFiles.map(file=><div key={file.id}>
   {file.preview?<img src={file.preview} alt={file.name}/>:<span>{file.name}</span>}
   <button aria-label={'移除 '+file.name} disabled={!!fileSubmission} onClick={()=>removeFile(file)}>×</button></div>)}</div>}
-  <div className="composer"><RichComposer chooseFile={(start,end)=>{fileRange.current={value:text,start,end};send({action:'choose_chat_files'});}} references={references} workspace={state.workspace} compact={chat && !state.busy && state.configured ? ()=>send({action:'compact',task_id:chat.task_id}):undefined} pending={!!fileSubmission} insertCard={insertCard} openCard={openCard} message={composerMessage} value={text} change={updateComposerText} submit={submit}/><div className="compose-footer"><Button aria-label="添加附件" disabled={!!fileSubmission} onClick={()=>send({action:"choose_chat_files"})}>+</Button><SeriousSwitch active={serious.active} onToggle={serious.toggle}/>{state.configured?<FixedSelect aria-label="选择模型" value={state.model} disabled={state.busy||state.configuring||configuring} onChange={e=>send({action:'select_model',model:e.target.value})}>{Array.from(new Set([state.model,...(state.models||[])])).filter(Boolean).map(m=><option key={m} value={m}>{m}</option>)}</FixedSelect>:<Button onClick={()=>openSettings()}>配置模型 <span aria-hidden="true" className="disclosure-indicator"/></Button>}{state.busy?<Button className="send" aria-label="停止" disabled={!chat||state.busy_task_id!==chat.task_id} onClick={()=>send({action:'stop',task_id:chat?.task_id})}>■</Button>:<Button className="send" aria-label="发送" disabled={(!text.trim()&&!draftFiles.length)||state.configuring||!!fileSubmission} onClick={submit}><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 20V4m-7 7 7-7 7 7"/></svg></Button>}</div></div><footer>{state.busy?'Agent 正在运行':'就绪'} · Enter 发送 · Shift + Enter 换行</footer></div></>}
+  <div className="composer"><RichComposer chooseFile={(start,end)=>{fileRange.current={value:text,start,end};chooseFiles();}} references={references} workspace={state.workspace} compact={chat && !state.busy && state.configured ? ()=>send({action:'compact',task_id:chat.task_id}):undefined} pending={!!fileSubmission} insertCard={insertCard} openCard={openCard} message={composerMessage} value={text} change={updateComposerText} submit={submit}/><div className="compose-footer"><Button aria-label="添加附件" disabled={!!fileSubmission} onClick={()=>{fileRange.current=null;chooseFiles();}}>+</Button><SeriousSwitch active={serious.active} onToggle={serious.toggle}/>{state.configured?<FixedSelect aria-label="选择模型" value={state.model} disabled={state.busy||state.configuring||configuring} onChange={e=>send({action:'select_model',model:e.target.value})}>{Array.from(new Set([state.model,...(state.models||[])])).filter(Boolean).map(m=><option key={m} value={m}>{m}</option>)}</FixedSelect>:<Button onClick={()=>openSettings()}>配置模型 <span aria-hidden="true" className="disclosure-indicator"/></Button>}{state.busy?<Button className="send" aria-label="停止" disabled={!chat||state.busy_task_id!==chat.task_id} onClick={()=>send({action:'stop',task_id:chat?.task_id})}>■</Button>:<Button className="send" aria-label="发送" disabled={(!text.trim()&&!draftFiles.length)||state.configuring||!!fileSubmission} onClick={submit}><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 20V4m-7 7 7-7 7 7"/></svg></Button>}</div></div><footer>{state.busy?'Agent 正在运行':'就绪'} · Enter 发送 · Shift + Enter 换行</footer></div></>}
 {tab==='materials'&&<LibraryPanel sources={state.archive_sources||[]} reports={state.archive_reports||[]}
   selectedVersion={selectedVersion} openVersion={row=>{closeDetail();setSelectedVersion(row);setDetail('report');}}
   selectedDocument={detail==='archive-document'?archiveDocument?.document.source_id:undefined}
