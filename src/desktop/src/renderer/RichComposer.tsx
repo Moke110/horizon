@@ -1,12 +1,13 @@
 import {cardLinks,cardMarkup,cardTarget} from './cardReference';
 import type {BulletinLink} from './encyclopedia/BulletinBoard';
-import {useLayoutEffect, useRef, useState} from 'react';
+import {useEffect, useLayoutEffect, useRef, useState} from 'react';
 import temml from 'temml';
 
 import {composerTrigger, matchesQuery} from './composerTrigger';
 
 type Link = {start:number; end:number; url:string};
-type Props = {compact?:()=>void;pending:boolean;insertCard:React.RefObject<((card:BulletinLink)=>void)|null>;openCard:(target:string)=>void;value:string; change:(value:string)=>void; submit:()=>void; message:React.RefObject<(()=>string)|null>};
+export type ComposerReference={group:string;title:string;id:string;target:string};
+type Props = {chooseFile:(start:number,end:number)=>void;references:ComposerReference[];workspace?:string;compact?:()=>void;pending:boolean;insertCard:React.RefObject<((card:BulletinLink)=>void)|null>;openCard:(target:string)=>void;value:string; change:(value:string)=>void; submit:()=>void; message:React.RefObject<(()=>string)|null>};
 
 function source(node: Node): string {
   if (node.nodeType === Node.TEXT_NODE) return node.textContent || '';
@@ -69,6 +70,11 @@ function markup(value:string,caret:number,links:Link[]) {
     node.textContent=match[1].replace(/\\(.)/g,'$1'); node.contentEditable='false';
     runs.push({start:match.index!,end:match.index!+match[0].length,node});
   }
+  for (const match of value.matchAll(/\[((?:\\.|[^\]\n])*)\]\((#horizon-(?:local|library)\/[^()\s]+)\)/g)) {
+    const node=document.createElement('span');
+    node.dataset.cardSource=match[0]; node.textContent=match[1].replace(/\\(.)/g,'$1'); node.contentEditable='false';
+    runs.push({start:match.index!,end:match.index!+match[0].length,node});
+  }
   for (const match of value.matchAll(cardLinks)) {
     const node=document.createElement('a');
     node.href=cardTarget(match[2] as BulletinLink['kind'],match[3],match[4]);
@@ -115,7 +121,7 @@ function markup(value:string,caret:number,links:Link[]) {
   return result;
 }
 
-export function RichComposer({value,change,submit,message,insertCard,openCard,pending,compact}:Props) {
+export function RichComposer({value,change,submit,message,insertCard,openCard,pending,compact,references,workspace,chooseFile}:Props) {
   const [trigger,setTrigger]=useState<ReturnType<typeof composerTrigger>>(null);
   const editor=useRef<HTMLDivElement>(null);
   const links=useRef<Link[]>([]);
@@ -209,13 +215,37 @@ export function RichComposer({value,change,submit,message,insertCard,openCard,pe
     document.addEventListener('selectionchange',update);
     return ()=>document.removeEventListener('selectionchange',update);
   },[]);
+  const query=trigger?.marker==='@'?trigger.query:null;
+  const [localFiles,setLocalFiles]=useState<ComposerReference[]>([]);
+  useEffect(()=>{
+    setLocalFiles([]);
+    if(query===null || !workspace)return;
+    const id=crypto.randomUUID();
+    const unsubscribe=window.horizon.subscribe(event=>{
+      if(event.kind==='reference_files' && event.data.id===id){
+        setLocalFiles(event.data.files.map((row:{title:string;target:string})=>({...row,group:'本地文件',id:row.title})));
+      }
+    });
+    const timer=setTimeout(()=>window.horizon.send({action:'reference_files',id,query}),120);
+    return ()=>{clearTimeout(timer);unsubscribe();};
+  },[query,workspace]);
+  const matches=query===null?[]:[...references.filter(row=>matchesQuery(row.title,query)||matchesQuery(row.id,query)),...localFiles];
+  const insertReference=(row:ComposerReference)=>{
+    if(!trigger)return;
+    const label=row.title.replace(/[\\\[\]]/g,'\\$&');
+    replace(trigger.start,trigger.end,'['+label+']('+row.target+')');
+  };
   const command = compact && trigger?.marker==='/' && matchesQuery('compact',trigger.query) ? trigger : null;
   const confirmCommand=()=>{
     if (!command || !compact) return;
     replace(command.start,command.end,'');
     compact();
   };
-  return <>{command&&<button className="composer-candidate" onMouseDown={event=>event.preventDefault()} onClick={confirmCommand}>/compact</button>}<div ref={editor} role="textbox" aria-label="发送消息" aria-multiline="true" data-empty={!value}
+  return <>{query!==null&&<div className="composer-candidate reference-choices" aria-label="引用候选">
+    {['百科','资料库','本地文件'].map(group=><section key={group}><strong>{group}</strong>
+      {matches.filter(row=>row.group===group).slice(0,40).map(row=><button key={row.target} onMouseDown={e=>e.preventDefault()} onClick={()=>insertReference(row)}>{row.title} · {row.id}</button>)}</section>)}
+    <button onMouseDown={e=>e.preventDefault()} onClick={()=>{if(trigger)chooseFile(trigger.start,trigger.end);}}>选择其他文件…</button>
+  </div>}{command&&<button className="composer-candidate" onMouseDown={event=>event.preventDefault()} onClick={confirmCommand}>/compact</button>}<div ref={editor} role="textbox" aria-label="发送消息" aria-multiline="true" data-empty={!value}
     data-placeholder="发送消息，开始你的研究…" className="rich-composer" contentEditable={!pending} suppressContentEditableWarning
     onInput={input} onCompositionStart={()=>{composing.current=true;}} onCompositionEnd={()=>{composing.current=false;input();}}
     onBlur={()=>redraw(current.current,-1)}

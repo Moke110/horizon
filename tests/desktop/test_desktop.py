@@ -694,3 +694,20 @@ def test_agent_file_handoff_replays_its_original_receipt_after_cache_clear(tmp_p
         with pytest.raises(CommandError) as error:
             app._role_request("char-librarian", {**cmd, "fields":{**fields, **changed}})
         assert error.value.code == "operation_conflict"
+
+def test_workspace_reference_excludes_cache_and_rejects_same_named_file_in_other_workspace(tmp_path):
+    from hostrun.desktop_services.composer_references import file_candidates, referenced_files
+    first, second = tmp_path / 'first', tmp_path / 'second'
+    for directory in (first, second):
+        directory.mkdir()
+        (directory / 'data.txt').write_text(directory.name)
+        (directory / '.horizon-agent').mkdir()
+        (directory / '.horizon-agent' / 'data.txt').write_text('cache')
+    candidates = list(file_candidates(str(first), 'dt'))
+    assert [item['title'] for item in candidates] == ['data.txt']
+    text = '阅读 [data.txt](' + candidates[0]['target'] + ')'
+    import base64
+    assert base64.b64decode(referenced_files(str(first), text)[0]['data']) == b'first'
+    from hostrun.agent_service import CommandError
+    with pytest.raises(CommandError):
+        referenced_files(str(second), text)

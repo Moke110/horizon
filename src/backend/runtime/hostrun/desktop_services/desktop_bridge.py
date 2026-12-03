@@ -26,6 +26,7 @@ from hostrun.agent_service import AgentService, CommandError, desktop_home
 from hostrun.editor_reports import ReportService
 from hostrun.lark_adapter import LarkAdapter
 from pathlib import Path
+from hostrun.desktop_services.composer_references import file_candidates, referenced_files, library_prompt, library_images
 from hostrun import embedded_agent, console, desktop_runtime, desktop_processes
 
 _AUTHORITY_FIELDS = ('role', 'principal', 'actor', 'output', 'provenance', 'report_kind')
@@ -399,7 +400,7 @@ def serve(resolved):
         with dispatch_lock:
             task_id = chats[current]['task_id'] if chats and current >= 0 else None
             facts = embedded_agent.runtime(app.home, code=code)
-            emit('state', {'workspace': registry['active'], 'workspaces': list(registry['views']), 'archived_chats': [{'task_id': row['task_id'], 'title': row['title']} for row in task_snapshot(service,None,token=token,workspace=registry['active'],archived=True)[0]], 'chats': chats, 'current': current, 'draft_serious': draft_serious, 'busy': app.busy,'materials':materials.list_summaries(token=token,include_version=True),'frontiers':librarian.list_frontiers(token=token),'cards':librarian.list(token=token),'questions':librarian.list_questions(token=token),'pedia_identity':selected_locations['pedia']['identity'],
+            emit('state', {'workspace': registry['active'], 'workspaces': list(registry['views']), 'archived_chats': [{'task_id': row['task_id'], 'title': row['title']} for row in task_snapshot(service,None,token=token,workspace=registry['active'],archived=True)[0]], 'chats': chats, 'current': current, 'draft_serious': draft_serious, 'busy': app.busy,'materials':materials.list_summaries(token=token,include_version=True),'frontiers':librarian.list_frontiers(token=token),'cards':librarian.list(token=token),'questions':librarian.list_questions(token=token),'pedia_identity':selected_locations['pedia']['identity'], 'archive_identity':selected_locations['archive']['identity'],
                            'bulletin_links':[{**card,'owner':selected_locations['pedia']['identity']} for card in librarian.bulletin_links(token=token)],'themes':knowledge_themes.list(token=token),
                             'term_confirmations':librarian.confirmations(token=token,origin='agent:'+task_id) if task_id else [],
                             'migration_reviews':librarian.migration_reviews(token=token),
@@ -421,6 +422,7 @@ def serve(resolved):
         response = ''; app.busy = True; app.cancelled.clear()
         app.task_id, app.input_version, app.turn = turn['task_id'], turn['input_version'], turn
         prompt = conversation_card_prompt(librarian, turn['text'], token=token, pedia_identity=selected_locations['pedia']['identity'])
+        prompt = library_prompt(librarian, knowledge_themes, prompt, selected_locations, token=token)
         history = [{'role': item['role'], 'text': item['text']} for item in chat['messages'][:-1]]
         threading.Thread(target=app.run_agent, args=(prompt,turn['session_id'],history),daemon=True).start()
 
@@ -455,6 +457,7 @@ def serve(resolved):
 
     def commands():
         nonlocal current, response, draft_serious, chats
+        reference_search = threading.Event()
         for line in incoming:
             with dispatch_lock:
                 try:
@@ -462,6 +465,16 @@ def serve(resolved):
                     action = cmd.get('action')
                     if configuring.is_set() and action in ('configure', 'refresh_models', 'select_model', 'send'):
                         raise CommandError('configuration_busy', '正在查询模型，请稍后重试')
+                    if action == 'reference_files':
+                        from itertools import islice
+                        reference_search.set()
+                        reference_search = threading.Event()
+                        def search(directory, query, request_id, cancellation):
+                            rows = list(islice(file_candidates(directory, query, cancellation.is_set), 40))
+                            if cancellation.is_set(): return
+                            emit('reference_files', {'id': request_id, 'files': rows})
+                        threading.Thread(target=search, args=(registry['active'], str(cmd.get('query', '')), cmd.get('id'), reference_search), daemon=True).start()
+                        continue
                     if action == 'select_workspace':
                         directory = Path(cmd.get('path', '')).resolve()
                         if not cmd.get('path') or not directory.is_dir():
@@ -861,7 +874,8 @@ def serve(resolved):
                             if not isinstance(cmd.get('operation_id'), str) or not cmd['operation_id'].strip() or type(cmd.get('expected_version')) is not int:
                                 raise CommandError('invalid_command', 'operation_id and expected_version are required')
                             text = str(cmd['text']).strip()
-                            files = cmd.get('files') or []
+                            files = (cmd.get('files') or []) + referenced_files(registry['active'], text)
+                            files.extend(library_images(librarian, text, selected_locations['archive']['identity'], token=token))
                             extras = {}
                             if files:
                                 from hostrun.desktop_services.conversation_files import stage
