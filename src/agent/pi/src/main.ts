@@ -26,7 +26,7 @@ const { values } = parseArgs({ options: {
   "attachments-file": { type: "string" }, "check-image": {type:"boolean"}, "prompt-file": {type:"string"},
   home: { type: "string" }, kind: { type: "string", default: "agent" },
   "child-role": { type: "string" },
-  task: { type: "string" }, "session-id": { type: "string" }, "history-file": { type: "string" }, "history-stdin": { type: "boolean" }, "turn-id": { type: "string" }, check: { type: "boolean" },
+  compact: {type:"boolean"}, task: { type: "string" }, "session-id": { type: "string" }, "history-file": { type: "string" }, "history-stdin": { type: "boolean" }, "turn-id": { type: "string" }, check: { type: "boolean" },
 } });
 
 async function main() {
@@ -588,6 +588,12 @@ Use read_file and write_file for task JSON and artifacts. Do not claim delivery 
     if (event.type === "message_end" && event.message.role === "assistant" && ["error", "aborted"].includes(event.message.stopReason)) failure = event.message.errorMessage || event.message.stopReason;
   });
   try {
+    if (values.compact) {
+      if (!sessionId || !sessionManager.getBranch().some(entry=>entry.type==="message")) throw Error("会话尚无可压缩的内容");
+      await session.compact();
+      emit({type:"compacted",sessionId});
+      return;
+    }
     if (recoveredMessages.length) {
       const lastAssistant = recoveredMessages.findLast(message => message.role === "assistant");
       const calls = lastAssistant?.content.filter((part: any) => part.type === "toolCall") || [];

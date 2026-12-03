@@ -1,10 +1,12 @@
 import {cardLinks,cardMarkup,cardTarget} from './cardReference';
 import type {BulletinLink} from './encyclopedia/BulletinBoard';
-import {useLayoutEffect, useRef} from 'react';
+import {useLayoutEffect, useRef, useState} from 'react';
 import temml from 'temml';
 
+import {composerTrigger, matchesQuery} from './composerTrigger';
+
 type Link = {start:number; end:number; url:string};
-type Props = {pending:boolean;insertCard:React.RefObject<((card:BulletinLink)=>void)|null>;openCard:(target:string)=>void;value:string; change:(value:string)=>void; submit:()=>void; message:React.RefObject<(()=>string)|null>};
+type Props = {compact?:()=>void;pending:boolean;insertCard:React.RefObject<((card:BulletinLink)=>void)|null>;openCard:(target:string)=>void;value:string; change:(value:string)=>void; submit:()=>void; message:React.RefObject<(()=>string)|null>};
 
 function source(node: Node): string {
   if (node.nodeType === Node.TEXT_NODE) return node.textContent || '';
@@ -113,7 +115,8 @@ function markup(value:string,caret:number,links:Link[]) {
   return result;
 }
 
-export function RichComposer({value,change,submit,message,insertCard,openCard,pending}:Props) {
+export function RichComposer({value,change,submit,message,insertCard,openCard,pending,compact}:Props) {
+  const [trigger,setTrigger]=useState<ReturnType<typeof composerTrigger>>(null);
   const editor=useRef<HTMLDivElement>(null);
   const links=useRef<Link[]>([]);
   const current=useRef('');
@@ -133,6 +136,7 @@ export function RichComposer({value,change,submit,message,insertCard,openCard,pe
   const redraw=(text:string,anchor:number,focus=anchor)=>{
     const root=editor.current!;
     root.replaceChildren(markup(text,focus,links.current));
+    setTrigger(anchor===focus?composerTrigger(text,focus):null);
     caret.current=focus;
     if(focus>=0) lastSelection.current=[anchor,focus];
     if (focus>=0 && document.activeElement===root) {
@@ -199,12 +203,19 @@ export function RichComposer({value,change,submit,message,insertCard,openCard,pe
     const update=()=>{
       if (composing.current || document.activeElement!==editor.current) return;
       const [anchor,focus]=selection();
+      if(anchor!==focus) setTrigger(null);
       if (anchor===focus && focus!==caret.current) redraw(current.current,anchor,focus);
     };
     document.addEventListener('selectionchange',update);
     return ()=>document.removeEventListener('selectionchange',update);
   },[]);
-  return <div ref={editor} role="textbox" aria-label="发送消息" aria-multiline="true" data-empty={!value}
+  const command = compact && trigger?.marker==='/' && matchesQuery('compact',trigger.query) ? trigger : null;
+  const confirmCommand=()=>{
+    if (!command || !compact) return;
+    replace(command.start,command.end,'');
+    compact();
+  };
+  return <>{command&&<button className="composer-candidate" onMouseDown={event=>event.preventDefault()} onClick={confirmCommand}>/compact</button>}<div ref={editor} role="textbox" aria-label="发送消息" aria-multiline="true" data-empty={!value}
     data-placeholder="发送消息，开始你的研究…" className="rich-composer" contentEditable={!pending} suppressContentEditableWarning
     onInput={input} onCompositionStart={()=>{composing.current=true;}} onCompositionEnd={()=>{composing.current=false;input();}}
     onBlur={()=>redraw(current.current,-1)}
@@ -234,6 +245,7 @@ export function RichComposer({value,change,submit,message,insertCard,openCard,pe
         else replace(lineStart,lineStart,'  ');
         redraw(current.current,Math.max(lineStart,start+(event.shiftKey?-Math.min(2,list[1].length):2)));
       }
+      if(event.key==='Enter' && !event.shiftKey && command){event.preventDefault();confirmCommand();return;}
       if(event.key==='Enter') {
         event.preventDefault();
         if(list) {
@@ -242,5 +254,5 @@ export function RichComposer({value,change,submit,message,insertCard,openCard,pe
         } else if(event.shiftKey) replace(start,end,'\n');
         else submit();
       }
-    }}/>;
+    }}/></>;
 }
