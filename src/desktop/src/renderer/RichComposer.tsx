@@ -230,8 +230,12 @@ export function RichComposer({value,change,submit,message,insertCard,openCard,pe
     return ()=>{clearTimeout(timer);unsubscribe();};
   },[query,workspace]);
   const matches=query===null?[]:[...references.filter(row=>matchesQuery(row.title,query)||matchesQuery(row.id,query)),...localFiles];
+  const [choiceIndex,setChoiceIndex]=useState(0);
+  useEffect(()=>setChoiceIndex(0),[query]);
+  const visibleMatches=['百科','资料库','本地文件'].flatMap(group=>matches.filter(row=>row.group===group).slice(0,40));
   const insertReference=(row:ComposerReference)=>{
     if(!trigger)return;
+    editor.current?.focus();
     const label=row.title.replace(/[\\\[\]]/g,'\\$&');
     replace(trigger.start,trigger.end,'['+label+']('+row.target+')');
   };
@@ -243,12 +247,12 @@ export function RichComposer({value,change,submit,message,insertCard,openCard,pe
   };
   return <>{query!==null&&<div className="composer-candidate reference-choices" aria-label="引用候选">
     {['百科','资料库','本地文件'].map(group=><section key={group}><strong>{group}</strong>
-      {matches.filter(row=>row.group===group).slice(0,40).map(row=><button key={row.target} onMouseDown={e=>e.preventDefault()} onClick={()=>insertReference(row)}>{row.title} · {row.id}</button>)}</section>)}
+      {matches.filter(row=>row.group===group).slice(0,40).map(row=><button key={row.target} aria-current={visibleMatches[choiceIndex]?.target===row.target||undefined} onMouseDown={e=>e.preventDefault()} onClick={()=>insertReference(row)}>{row.title} · {row.id}</button>)}</section>)}
     <button onMouseDown={e=>e.preventDefault()} onClick={()=>{if(trigger)chooseFile(trigger.start,trigger.end);}}>选择其他文件…</button>
   </div>}{command&&<button className="composer-candidate" onMouseDown={event=>event.preventDefault()} onClick={confirmCommand}>/compact</button>}<div ref={editor} role="textbox" aria-label="发送消息" aria-multiline="true" data-empty={!value}
     data-placeholder="发送消息，开始你的研究…" className="rich-composer" contentEditable={!pending} suppressContentEditableWarning
     onInput={input} onCompositionStart={()=>{composing.current=true;}} onCompositionEnd={()=>{composing.current=false;input();}}
-    onBlur={()=>redraw(current.current,-1)}
+    onBlur={event=>{if(!(event.relatedTarget instanceof Element && event.relatedTarget.closest('.reference-choices')))redraw(current.current,-1);}}
     onClick={event=>{
       const anchor=(event.target as HTMLElement).closest('a');
       if(anchor){
@@ -269,6 +273,13 @@ export function RichComposer({value,change,submit,message,insertCard,openCard,pe
       const lineStart=current.current.lastIndexOf('\n',start-1)+1;
       const before=current.current.slice(lineStart,start);
       const list=/^( *)(\d+\.|-) (.*)$/.exec(before);
+      if(query!==null && visibleMatches.length && ['ArrowDown','ArrowUp','Enter'].includes(event.key) && !event.shiftKey){
+        event.preventDefault();
+        const index=Math.min(choiceIndex,visibleMatches.length-1);
+        if(event.key==='Enter')insertReference(visibleMatches[index]);
+        else setChoiceIndex((index+(event.key==='ArrowDown'?1:-1)+visibleMatches.length)%visibleMatches.length);
+        return;
+      }
       if(event.key==='Tab' && list) {
         event.preventDefault();
         if(event.shiftKey) {if(list[1].length) replace(lineStart,lineStart+Math.min(2,list[1].length),'');}
