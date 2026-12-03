@@ -1,4 +1,5 @@
 import { pathToFileURL } from "node:url";
+import { sessionPlan } from "./session-plan.js";
 import { boundedFetch, retryDecision } from "./retry.js";
 import { readFile, mkdir, writeFile, realpath, stat, readdir } from "node:fs/promises";
 import { resolve, relative, dirname, join, isAbsolute } from "node:path";
@@ -388,9 +389,20 @@ Use read_file and write_file for task JSON and artifacts. Do not claim delivery 
   });
   const plan = defineTool({
     name: "update_plan", label: "Update conversation plan",
-    description: "Replace the ordinary steps for the current conversation. Track multi-step work and update progress. Simple answers need no plan.",
-    parameters: Type.Object({items: Type.Array(Type.Object({text: Type.String(), status: Type.Union([Type.Literal("pending"), Type.Literal("active"), Type.Literal("done")])}))}),
-    execute: (id, params, signal) => requestLibrary(id, {type:"plan_request", ...params}, signal),
+    description: "Manage the current session's plan. List items, create a pending item by unique id and text, update its status, delete one item, or clear the list.",
+    parameters: Type.Object({
+      action: Type.Union([Type.Literal("list"), Type.Literal("create"), Type.Literal("update"), Type.Literal("delete"), Type.Literal("clear")]),
+      sessionId: Type.Optional(Type.String()), id: Type.Optional(Type.String()),
+      text: Type.Optional(Type.String()), status: Type.Optional(Type.String()),
+    }, { additionalProperties:false }),
+    execute: async (callId, params) => {
+      if (!sessionId || childRole || sessionManager.getSessionId() !== sessionId ||
+          (params.sessionId !== undefined && params.sessionId !== sessionId)) throw Error("Session plan access denied");
+      const store = sessionPlan(agentDir, sessionId, role);
+      const todos = params.action === "list" ? store.read() : await store.apply(callId, params);
+      if (params.action !== "list") emit({ type:"plan_changed" });
+      return result(JSON.stringify(todos));
+    },
   });
   const scheduleTask = defineTool({
     name: "schedule_task", label: "Manage scheduled main-agent sessions",
