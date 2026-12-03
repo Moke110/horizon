@@ -451,6 +451,11 @@ class AgentService:
         if not isinstance(text,str) or not text.strip(): raise CommandError('invalid_command','text is required')
         if command.get('draft') is True and command.get('task_id') is None:
             task = AgentService._insert_task(db, str(uuid.uuid4()), text[:24], command.get('serious_mode') is True)
+            if 'workspace' in command:
+                workspace = Path(command['workspace']).resolve(strict=True)
+                if not workspace.is_dir():
+                    raise CommandError('invalid_workspace', '请选择工作区目录。')
+                task['workspace'] = str(workspace)
         else:
             row = db.execute('SELECT result FROM agent_tasks WHERE task_id=?',(command.get('task_id'),)).fetchone()
             if not row: raise CommandError('not_found','Unknown task')
@@ -458,6 +463,7 @@ class AgentService:
         if type(command.get('expected_version')) is not int or command['expected_version'] != task['version']: raise CommandError('version_conflict','Task version changed')
         active = [json.loads(r[0]) for r in db.execute('SELECT result FROM agent_turns WHERE task_id=?',(task['task_id'],))]
         if any(t['status'] not in ('completed','cancelled') for t in active): raise CommandError('unfinished_turn','Continue or abandon the unfinished turn before sending another message')
+        task['last_activity'] = time.time_ns() // 1_000_000
         if not task['messages']: task['title'] = text[:24]
         task['messages'].append({'role':'You','text':text,'turn_id':operation}); task['version'] += 1
         turn = {'schema_version':1,'turn_id':operation,'operation_id':operation,'entity_id':operation,'task_id':task['task_id'],'session_id':task['session_id'],'input_version':task['version'],'version':1,'status':'running','text':text,'started_at':time.time_ns() // 1_000_000,'result':'','error':'','attempts':[]}

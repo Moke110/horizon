@@ -37,9 +37,12 @@ def authenticate(incoming, token):
         raise PermissionError('Desktop bridge authentication failed')
 
 
-def task_snapshot(service, selected_task_id, *, token):
+def task_snapshot(service, selected_task_id, *, token, workspace=None):
     """Keep selection attached to entity identity when background tasks arrive."""
     tasks=service.list_tasks(token=token)
+    if workspace is not None:
+        tasks = [row for row in tasks if row.get('workspace') == workspace]
+        tasks.sort(key=lambda row: row.get('last_activity', 0), reverse=True)
     current=next((i for i,t in enumerate(tasks) if t['task_id']==selected_task_id),0)
     return tasks,current
 
@@ -313,8 +316,22 @@ def serve(resolved):
     from automation.schedule_runtime import ScheduleRuntime
     from automation import agent_scheduling
     scheduler = ScheduleRuntime(service, token, resolved, app.version_provider, library_locations=locations)
-    chats = service.list_tasks(token=token)
-    current, response = (0 if chats else -1), ''
+    registry_path = service.home / 'workspaces.json'
+    registry = json.loads(registry_path.read_text(encoding='utf8')) if registry_path.exists() else {'active': '', 'views': {}}
+    def remember_view():
+        active = registry['active']
+        registry['views'][active] = chats[current]['task_id'] if current >= 0 else None
+        staged = registry_path.with_suffix('.tmp')
+        staged.write_text(json.dumps(registry), encoding='utf8')
+        staged.replace(registry_path)
+
+    def restore_view():
+        selected = registry['views'].get(registry['active'])
+        rows, index = task_snapshot(service, selected, token=token, workspace=registry['active'])
+        return rows, index if selected and rows else -1
+
+    chats, current = restore_view()
+    response = ''
     draft_serious = False
     lock = threading.Lock()
     dispatch_lock = threading.RLock()
@@ -357,7 +374,7 @@ def serve(resolved):
         nonlocal current
         with dispatch_lock:
             selected=chats[current]['task_id'] if chats and 0<=current<len(chats) else None
-            snapshot,index=task_snapshot(service,selected,token=token)
+            snapshot,index=task_snapshot(service,selected,token=token,workspace=registry['active'])
             current = index if current >= 0 else -1
             chats[:]=snapshot
 
@@ -382,7 +399,7 @@ def serve(resolved):
         with dispatch_lock:
             task_id = chats[current]['task_id'] if chats and current >= 0 else None
             facts = embedded_agent.runtime(app.home, code=code)
-            emit('state', {'chats': chats, 'current': current, 'draft_serious': draft_serious, 'busy': app.busy,'materials':materials.list_summaries(token=token,include_version=True),'frontiers':librarian.list_frontiers(token=token),'cards':librarian.list(token=token),'questions':librarian.list_questions(token=token),'pedia_identity':selected_locations['pedia']['identity'],
+            emit('state', {'workspace': registry['active'], 'workspaces': list(registry['views']), 'chats': chats, 'current': current, 'draft_serious': draft_serious, 'busy': app.busy,'materials':materials.list_summaries(token=token,include_version=True),'frontiers':librarian.list_frontiers(token=token),'cards':librarian.list(token=token),'questions':librarian.list_questions(token=token),'pedia_identity':selected_locations['pedia']['identity'],
                            'bulletin_links':[{**card,'owner':selected_locations['pedia']['identity']} for card in librarian.bulletin_links(token=token)],'themes':knowledge_themes.list(token=token),
                             'term_confirmations':librarian.confirmations(token=token,origin='agent:'+task_id) if task_id else [],
                             'migration_reviews':librarian.migration_reviews(token=token),
@@ -397,8 +414,10 @@ def serve(resolved):
     def start_turn(turn):
         nonlocal current, response
         refresh_chats()
-        current = next(i for i,t in enumerate(chats) if t['task_id'] == turn['task_id'])
-        chat = chats[current]
+        chat = service.read_task(turn['task_id'], token=token)
+        if chat.get('workspace') == registry['active']:
+            current = next(i for i,t in enumerate(chats) if t['task_id'] == turn['task_id'])
+            remember_view()
         response = ''; app.busy = True; app.cancelled.clear()
         app.task_id, app.input_version, app.turn = turn['task_id'], turn['input_version'], turn
         prompt = conversation_card_prompt(librarian, turn['text'], token=token, pedia_identity=selected_locations['pedia']['identity'])
@@ -435,7 +454,7 @@ def serve(resolved):
     }
 
     def commands():
-        nonlocal current, response, draft_serious
+        nonlocal current, response, draft_serious, chats
         for line in incoming:
             with dispatch_lock:
                 try:
@@ -443,7 +462,15 @@ def serve(resolved):
                     action = cmd.get('action')
                     if configuring.is_set() and action in ('configure', 'refresh_models', 'select_model', 'send'):
                         raise CommandError('configuration_busy', '正在查询模型，请稍后重试')
-                    if action == 'library_locations':
+                    if action == 'select_workspace':
+                        directory = Path(cmd.get('path', '')).resolve()
+                        if not cmd.get('path') or not directory.is_dir():
+                            raise CommandError('invalid_workspace', '请选择工作区目录。')
+                        registry['active'] = next((old for old in registry['views'] if Path(old) == directory), str(directory))
+                        chats, current = restore_view()
+                        draft_serious = False
+                        remember_view()
+                    elif action == 'library_locations':
                         emit('library_locations', selected_locations)
                     elif action == 'switch_library':
                         try:
@@ -770,11 +797,13 @@ def serve(resolved):
                     elif not app.busy:
                         if action == 'new':
                             current = -1
+                            if registry['active']: remember_view()
                             draft_serious = False
                         elif action == 'select':
                             index = next((i for i,t in enumerate(chats) if t['task_id']==cmd['task_id']),-1) if 'task_id' in cmd else int(cmd['index'])
                             if not 0 <= index < len(chats): raise ValueError('Invalid session')
                             current = index
+                            remember_view()
                         elif action in ('configure', 'refresh_models'):
                             configuring.set()
                             threading.Thread(target=discover_models, args=(dict(cmd),), daemon=True).start()
@@ -792,6 +821,8 @@ def serve(resolved):
                                     emit('open_selected_chat_path', selected['path'])
                                     break
                         elif action == 'send':
+                            if not registry['active']:
+                                raise CommandError('workspace_required', '请先选择工作区。')
                             if not isinstance(cmd.get('operation_id'), str) or not cmd['operation_id'].strip() or type(cmd.get('expected_version')) is not int:
                                 raise CommandError('invalid_command', 'operation_id and expected_version are required')
                             text = str(cmd['text']).strip()
@@ -809,7 +840,7 @@ def serve(resolved):
                                 extras['attachments'] = stage(service.home,files)
                                 if not text: text = ' '.join(item['name'] for item in files)
                             if not text: continue
-                            target = {'draft': True, 'serious_mode': draft_serious} if current < 0 or cmd.get('draft') is True else {'task_id': chats[current]['task_id']}
+                            target = {'draft': True, 'serious_mode': draft_serious, 'workspace': registry['active']} if current < 0 or cmd.get('draft') is True else {'task_id': chats[current]['task_id']}
                             turn = service.begin_turn({'schema_version':1,'operation_id':cmd['operation_id'],**target,'expected_version':cmd['expected_version'],'text':text,**extras},token=token)
                             if files: emit('attachments_accepted',cmd['operation_id'])
                             latest = next(t for t in service.list_turns(turn['task_id'],token=token) if t['turn_id'] == turn['turn_id'])
