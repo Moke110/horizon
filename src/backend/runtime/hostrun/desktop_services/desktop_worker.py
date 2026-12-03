@@ -506,7 +506,7 @@ class DesktopWorker:
             raise RuntimeError("Child cancelled before execution")
         return self._delegate(event)
 
-    def _delegate(self, event):
+    def _delegate(self, event, *, research_sources=None):
         request_id = str(event.get('requestId', ''))
         if not request_id or len(request_id) > 256:
             raise ValueError('Invalid delegation request')
@@ -566,6 +566,12 @@ class DesktopWorker:
                 self._record_trace(item, event.get('toolCallId') or child['child_id'])
                 if item.get('type') in MODULE_TOOL_EVENTS:
                     reply = self._role_result(child['role'], item, context=bound_context)
+                    if research_sources is not None and item['type'] == 'retriever_operation_request':
+                        for outcome in reply.get('outcomes', []):
+                            if outcome.get('url') and outcome.get('excerpt'):
+                                research_sources[outcome['url']] = outcome['excerpt']
+                            if outcome.get('status') == 'downloaded':
+                                research_sources[outcome['cache_ref']] = outcome['url']
                     child_process.stdin.write(json.dumps({'requestId':item['requestId'], 'result':reply}) + '\n')
                     child_process.stdin.flush()
                     continue
@@ -588,7 +594,7 @@ class DesktopWorker:
                 bound_context.validate(instances)
             if child['role'] == 'char-writer' and self.service.read_task(self.task_id, token=self.service_token).get('serious_mode'):
                 from hostrun.desktop_services.term_review import audit_submission
-                audit_submission(self, child, envelope, output, instances)
+                output = audit_submission(self, child, envelope, output, instances)
             status = 'succeeded'
         except ReviewRequired as exc:
             error = str(exc)

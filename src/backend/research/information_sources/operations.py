@@ -49,6 +49,9 @@ def _retrieve(home, source, query, cache):
     outcomes = []
     for row in rows:
         item = {"query": query, "title": row.get("title", ""), "url": row.get("url")}
+        snippet = row.get("snippet")
+        if isinstance(snippet, str) and snippet.strip() and not echoes_source_key(home, source, snippet.encode()):
+            item["excerpt"] = snippet[:750]
         try:
             data, media_type = fetch_original(item["url"])
             if echoes_source_key(home, source, data):
