@@ -2,8 +2,21 @@ import { DatabaseSync } from "node:sqlite";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 
-type Item = { id:string; text:string; status:string };
-type Command = { action:string; id?:string; text?:string; status?:string; sessionId?:string };
+type Item = { id:string; text:string; status:string; acceptance?:string; dependencies?:string[]; executor?:string; dispatchId?:string; report?:string; evidence?:string };
+type Command = { action:string; id?:string; text?:string; status?:string; sessionId?:string; acceptance?:string; dependencies?:string[]; executor?:string; dispatchId?:string; report?:string; evidence?:string };
+
+function validateDependencies(list:Item[], id:string, dependencies:string[]) {
+  const visited = new Set<string>();
+  function visit(key:string) {
+    if (key === id) throw Error("Cyclic plan dependencies");
+    if (visited.has(key)) return;
+    visited.add(key);
+    const item = list.find(item => item.id === key);
+    if (!item) throw Error("Unknown predecessor");
+    item.dependencies?.forEach(visit);
+  }
+  dependencies.forEach(visit);
+}
 
 export function sessionPlan(directory:string, sessionId:string, role:string) {
   const path = join(directory, "todos.sqlite");
@@ -41,14 +54,35 @@ export function sessionPlan(directory:string, sessionId:string, role:string) {
         switch (command.action) {
           case "create":
             if (!command.id?.trim() || !command.text?.trim() || index >= 0) throw Error("Unique id and text required");
-            list.push({id:command.id, text:command.text, status:"pending"});
+            if (!command.acceptance?.trim()) throw Error("Acceptance criteria required");
+            validateDependencies(list,command.id,command.dependencies ?? []);
+            list.push({id:command.id, text:command.text, acceptance:command.acceptance, dependencies:command.dependencies ?? [], status:"pending"});
             break;
           case "update":
-            if (index < 0 || !command.status || !["pending","active","done","failed"].includes(command.status)) throw Error("Invalid plan update");
-            list[index].status = command.status;
+            if (index < 0) throw Error("Unknown item");
+            if (command.dependencies) {
+              if (list[index].status !== "pending") throw Error("Only pending dependencies are editable");
+              validateDependencies(list,list[index].id,command.dependencies);
+              list[index].dependencies = command.dependencies;
+            }
+            if (command.status) {
+              if (!["pending","done","failed"].includes(command.status)) throw Error("Invalid status");
+              if (command.status === "done" && (list[index].status !== "active" || !list[index].report || !command.evidence?.trim())) throw Error("Review the executor report and provide acceptance evidence");
+              list[index].status = command.status;
+              list[index].evidence = command.evidence;
+            }
+            break;
+          case "dispatch":
+            if (index < 0 || list[index].status !== "pending" || !command.executor) throw Error("Pending plan item and executor required");
+            if (list[index].dependencies?.some(id => list.find(item => item.id === id)?.status !== "done")) throw Error("Blocked by unfinished predecessor");
+            Object.assign(list[index],{status:"active",executor:command.executor,dispatchId:call,report:undefined,evidence:undefined});
+            break;
+          case "report":
+            if (index < 0 || list[index].status !== "active" || list[index].dispatchId !== command.dispatchId || !command.report) throw Error("Report requires the active dispatch");
+            list[index].report = command.report;
             break;
           case "delete":
-            if (index < 0) throw Error("Unknown plan item");
+            if (index < 0 || list.some(item => item.dependencies?.includes(command.id!))) throw Error("Unknown item or dependent exists");
             list.splice(index,1);
             break;
           case "clear": list = []; break;

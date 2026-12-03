@@ -8,7 +8,7 @@ test("only the owning main agent can edit a plan that survives reopening", async
   const directory = await mkdtemp(join(process.env.TEMP, "plan-"));
   try {
     const owner = sessionPlan(directory, "session-a", "char-main");
-    await owner.apply("create-1", {action:"create", id:"collect", text:"Collect evidence"});
+    await owner.apply("create-1", {action:"create", id:"collect", text:"Collect evidence",acceptance:"sources"});
     for (const [role, target] of [["char-writer","session-a"], ["char-main","session-b"]]) {
       await assert.rejects(sessionPlan(directory, "session-a", role).apply("clear-1", {action:"clear", sessionId:target}));
     }
@@ -16,4 +16,21 @@ test("only the owning main agent can edit a plan that survives reopening", async
   } finally {
     await rm(directory, {recursive:true, force:true});
   }
+});
+
+test("dispatch waits for accepted predecessors and binds one report to its executor", async () => {
+  const directory = await mkdtemp(join(process.env.TEMP, "graph-"));
+  try {
+    const plan = sessionPlan(directory, "session", "char-main");
+    await plan.apply("a", {action:"create", id:"a", text:"Collect", acceptance:"sources"});
+    await plan.apply("b", {action:"create", id:"b", text:"Write", acceptance:"draft", dependencies:["a"]});
+    await assert.rejects(plan.apply("cycle",{action:"update",id:"a",dependencies:["b"]}));
+    await assert.rejects(plan.apply("early",{action:"dispatch",id:"b",executor:"writer"}));
+    await plan.apply("start",{action:"dispatch",id:"a",executor:"retriever"});
+    await assert.rejects(plan.apply("premature",{action:"update",id:"a",status:"done",evidence:"sources"}));
+    await plan.apply("returned",{action:"report",id:"a",dispatchId:"start",report:"source A"});
+    await plan.apply("accept",{action:"update",id:"a",status:"done",evidence:"source A verified"});
+    const items = await plan.apply("next",{action:"dispatch",id:"b",executor:"writer"});
+    assert.equal(items[1].status,"active");
+  } finally { await rm(directory,{recursive:true,force:true}); }
 });

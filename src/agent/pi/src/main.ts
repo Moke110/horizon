@@ -113,6 +113,7 @@ async function main() {
     noExtensions: true, noSkills: true, noPromptTemplates: true, noThemes: true, noContextFiles: true,
     systemPrompt: childRole && profile ? (assignedProfile?.prompt ?? profile.prompt) + "\n" + roleSkill : termReview ? reviewInstructions : judgement ? "Return only the requested intent JSON. You have no tools and must perform no actions."
       : `${profile?.prompt ?? ""}\n${roleSkill}\nYou are Horizon's built-in research agent. Complete the current bounded task using Horizon business tools.
+In a desktop session, directly answer clarifications, plan explanations and questions about existing results. For new investigation, actions, creation or verification, only coordinate and review. Create pending update_plan items with acceptance criteria and dependencies, each estimated below 20% of a single child's context. Dispatch each ready item with delegate and its itemId to an independent worker. Inspect the actual report against the criteria and mark done only with evidence.
 Read the workflow references before performing a workflow. Existing Python commands in references map to horizon_cli(module, args).
 Use the installed interpreter implicitly through horizon_cli; no shell or external agent is needed.
 Desktop recoverable turns expose read_file, delegate, and Librarian tools. Legacy mutating CLI and file writes are unavailable there because their commits cannot be safely replayed. Never claim those operations completed.
@@ -252,7 +253,7 @@ Use read_file and write_file for task JSON and artifacts. Do not claim delivery 
     items.map(item => item.fromIndex === undefined ? item :
       {type:item.type, value:originalValue(item.fromIndex,item.path ?? [],item.type)});
   const delegate = defineTool({ name: "delegate", label: "Delegate task", executionMode: "parallel", description: "Assign a prompt and optional typed instances to a child role. Require structured return using requiredTypes. Available production roles: " + Object.keys(communication.roles).filter(name => name !== "char-main").join(", "),
-    parameters: Type.Object({ role: Type.String(), input: Type.String({ maxLength: 12000 }),
+    parameters: Type.Object({ itemId: Type.Optional(Type.String()), role: Type.String(), input: Type.String({ maxLength: 12000 }),
       finalWork: Type.Optional(Type.Boolean({description:"Set true when Writer is producing a final user-facing work."})),
       instances: Type.Optional(Type.Array(instanceArgument)),
       requiredTypes: Type.Optional(Type.Array(Type.String())) }),
@@ -275,7 +276,12 @@ Use read_file and write_file for task JSON and artifacts. Do not claim delivery 
       const requiredTypes = [...new Set([...(p.requiredTypes ?? []), ...(declared?.requiredTypes ?? [])])];
       const assignmentInput = JSON.stringify({prompt:p.input, instances:outbound, requiredTypes, ...(p.finalWork ? {finalWork:true} : {})});
       if (assignmentInput.length > 16000) throw Error("Assignment exceeds bounded context");
-      return await new Promise<any>((resolveReply, reject) => {
+      const plan = values["turn-id"] && sessionId ? sessionPlan(agentDir,sessionId,role) : undefined;
+      if (plan) {
+        await plan.apply(requestId,{action:"dispatch",id:p.itemId,executor:p.role});
+        emit({type:"plan_changed"});
+      }
+      const reply = await new Promise<any>((resolveReply, reject) => {
         const abort = () => { pending.delete(requestId); reject(new Error("Delegation cancelled")); };
         if (signal?.aborted) return abort();
         signal?.addEventListener("abort", abort, { once: true });
@@ -285,6 +291,11 @@ Use read_file and write_file for task JSON and artifacts. Do not claim delivery 
         pending.set(requestId, { callId: _id, assignment:assignmentKey, replaces, resolve: value => { signal?.removeEventListener("abort", abort); resolveReply(value); }, reject });
         emit({ type: "delegate_request", requestId, toolCallId: _id, role: p.role, input: assignmentInput });
       });
+      if (plan) {
+        await plan.apply(requestId+"-report",{action:"report",id:p.itemId,dispatchId:requestId,report:JSON.stringify(reply)});
+        emit({type:"plan_changed"});
+      }
+      return reply;
     } });
   const requestLibrary = async (callId: string, event: Record<string,unknown>, signal?: AbortSignal) => {
     const entry = sessionManager.getBranch().findLast((candidate: any) =>
@@ -393,7 +404,7 @@ Use read_file and write_file for task JSON and artifacts. Do not claim delivery 
     parameters: Type.Object({
       action: Type.Union([Type.Literal("list"), Type.Literal("create"), Type.Literal("update"), Type.Literal("delete"), Type.Literal("clear")]),
       sessionId: Type.Optional(Type.String()), id: Type.Optional(Type.String()),
-      text: Type.Optional(Type.String()), status: Type.Optional(Type.String()),
+      text: Type.Optional(Type.String()), status: Type.Optional(Type.String()), acceptance:Type.Optional(Type.String()), dependencies:Type.Optional(Type.Array(Type.String())), evidence:Type.Optional(Type.String()),
     }, { additionalProperties:false }),
     execute: async (callId, params) => {
       if (!sessionId || childRole || sessionManager.getSessionId() !== sessionId ||
