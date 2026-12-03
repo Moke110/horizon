@@ -17,6 +17,20 @@ GENERATED = (('agent/pi/sessions', r'[a-fA-F0-9-]{36}'), ('agent/attachments', r
              ('agent/prompts', r'[a-f0-9]{64}\.txt'), ('task-originals', r'[a-f0-9]{32}\.[a-z0-9]+'))
 
 
+def _purge_orphaned_writer_snapshots(db):
+    tables = {row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+    if 'writing_versions' not in tables:
+        return
+    # The registered Writer Reference library has its own storage. These are
+    # per-assignment copies. Keep unbound versions and every surviving task.
+    orphaned = "SELECT version_id FROM writing_versions WHERE task_id IS NOT NULL"
+    if 'agent_tasks' in tables:
+        orphaned += " AND NOT EXISTS (SELECT 1 FROM agent_tasks WHERE agent_tasks.task_id=writing_versions.task_id)"
+    for table in ('writing_choices', 'writing_draft_versions', 'writing_versions'):
+        if table in tables:
+            db.execute(f"DELETE FROM {table} WHERE version_id IN ({orphaned})")
+
+
 def upgrade(home):
     home = Path(home).resolve()
     home.mkdir(parents=True, exist_ok=True)
@@ -47,6 +61,9 @@ def upgrade(home):
                 if table in tables:
                     db.execute('DELETE FROM ' + table)
             db.execute('INSERT INTO workspace_upgrade VALUES(1,?)', (json.dumps(pending),))
+        if not db.execute('SELECT 1 FROM workspace_upgrade WHERE version=2').fetchone():
+            _purge_orphaned_writer_snapshots(db)
+            db.execute("INSERT INTO workspace_upgrade VALUES(2,'[]')")
     for relative, inode, modified, size in pending:
         path = home / relative
         if path.resolve() != path or not path.is_relative_to(home):
