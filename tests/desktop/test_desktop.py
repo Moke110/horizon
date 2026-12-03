@@ -186,7 +186,8 @@ def test_authenticated_bridge_replayed_send_runs_model_once(tmp_path, monkeypatc
                     wait_state(lambda state: not state['configuring'])
                     send({'action': 'select_workspace', 'path': str(tmp_path)})
                     wait_state(lambda state: state.get('workspace') == str(tmp_path))
-                    for invalid in ({'action': 'send', 'text': 'Rejected'}, {'action': 'send', 'operation_id': 'stale', 'expected_version': 0, 'text': 'Rejected'}):
+                    for invalid in ({'action': 'send', 'text': 'Rejected'}, {'action': 'send', 'operation_id': 'stale', 'expected_version': 0, 'text': 'Rejected'},
+                                    {'action': 'send', 'operation_id': 'moved', 'expected_version': 1, 'workspace': str(tmp_path / 'other'), 'text': 'Rejected'}):
                         send(invalid)
                         refreshed = wait_state(lambda state: True)
                         assert refreshed['chats'] == []
@@ -194,8 +195,8 @@ def test_authenticated_bridge_replayed_send_runs_model_once(tmp_path, monkeypatc
                         while error['kind'] != 'command_error':
                             error = json.loads(incoming.readline())
                         assert error['kind'] == 'command_error'
-                        assert error['data']['code'] in ('invalid_command', 'version_conflict')
-                    command = {'action': 'send', 'operation_id': 'send', 'draft': True, 'expected_version': 1, 'text': 'Hello'}
+                        assert error['data']['code'] in ('invalid_command', 'version_conflict', 'session_changed')
+                    command = {'action': 'send', 'operation_id': 'send', 'draft': True, 'workspace': str(tmp_path), 'task_id': None, 'expected_version': 1, 'text': 'Hello'}
                     send(command)
                     saved = wait_state(lambda state: not state['busy'] and state['chats'] and len(state['chats'][0]['messages']) == 2)
                     send(command)

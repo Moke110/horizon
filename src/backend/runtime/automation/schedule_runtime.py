@@ -4,6 +4,7 @@ import threading
 import time
 from automation import agent_scheduling as schedules
 from hostrun.desktop_worker import DesktopWorker
+from hostrun.agent_service import CommandError
 
 class ScheduleRuntime:
     def __init__(self, service, token, resolved, version_provider, *, library_locations=None):
@@ -49,7 +50,14 @@ class ScheduleRuntime:
             if not run or run['run_id'] in self.workers:continue
             turn=turns.get(run.get('turn_id'))
             if turn is None and plan['status']!='active':continue
-            if turn is None:turn=schedules.bind_run(self.service,run,token=self.token)
+            if turn is None:
+                try:
+                    turn = schedules.bind_run(self.service, run, token=self.token)
+                except CommandError as error:
+                    if error.code not in ('invalid_workspace', 'invalid_cache_path'):
+                        raise
+                    # A disconnected drive can return without redirecting its claimed run.
+                    continue
             if turn['status']!='running':continue
             identity = turn['turn_id'] if turn.get('trigger', {}).get('kind') == 'schedule' else run['run_id']
             self._start_worker(identity, turn)
