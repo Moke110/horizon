@@ -405,7 +405,8 @@ def serve(resolved):
         response = ''; app.busy = True; app.cancelled.clear()
         app.task_id, app.input_version, app.turn = turn['task_id'], turn['input_version'], turn
         prompt = conversation_card_prompt(librarian, turn['text'], token=token, pedia_identity=selected_locations['pedia']['identity'])
-        threading.Thread(target=app.run_agent, args=(prompt,turn['session_id'],chat['messages'][:-1]),daemon=True).start()
+        history = [{'role': item['role'], 'text': item['text']} for item in chat['messages'][:-1]]
+        threading.Thread(target=app.run_agent, args=(prompt,turn['session_id'],history),daemon=True).start()
 
     def discover_models(command):
         try:
