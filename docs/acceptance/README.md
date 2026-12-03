@@ -1,5 +1,13 @@
 # Desktop acceptance
 
+## 2026-12-04 Pi session plans
+
+On Windows, the east coastal sample session `0d21307a-5c6c-4717-8e0c-09f3dc9cdad4` delegated multiplication to Writer and its inverse check to Reviewer. Both completed on their first attempt with separate reports and acceptance evidence. The stored summary retained both outcomes after the current plan cleared.
+
+A second plan in that session asked for an integer strictly between five and six. Two pending items survived explicit desktop exit and restart through `Horizon.cmd`. The requested integer failed acceptance on four attempts. A Reviewer then proved the interval contained no integer. The downstream check ran after its dependency changed to that proof. The final summary retained the failed item and both completed checks, with reports and evidence for all three. The current plan was empty.
+
+At `f370fdc`, both runtime builds passed, the Python suite passed 1,166 tests with five skips, and all three Pi plan tests passed. Those tests exercised owner-only writes, rejected cross-session and child writes, dependency cycles, premature dispatch, report binding, retry exhaustion and terminal summaries. The restarted Electron window showed a blank content area during the subsequent live check. Strict Writer review, supplemental review and the revised read-only display still require verification in that build. [Ticket 26-5](https://github.com/Moke110/horizon/issues/393)
+
 ## 2026-12-03 workspace conversations and Writer terminology review
 
 On Windows the development upgrade cleared one legacy schedule, 16 conversations and two cached artifacts, then prepared east and west coastal sample directories under `test-workspace/`. The migration regression preserved a registered Library original and the user's source file after a retry. The prior application data home and Library locations were reused. A real CPython README download of 8,920 bytes survived Library registration and session-cache cleanup with SHA-256 `c13615d8d9d4e8f3ac29b4f15817677279d89f181aa80e42699329edcd7053f2`.
