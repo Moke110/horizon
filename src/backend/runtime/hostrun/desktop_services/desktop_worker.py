@@ -47,7 +47,15 @@ class DesktopWorker:
 
     def _delegate_reply(self, event):
         try:
-            result = self.delegate(event)
+            from hostrun.desktop_services.term_review import review_writer_receipt, writer_receipt, ReviewRequired
+            if event.get('type') == 'term_review_request':
+                result = review_writer_receipt(self, event.get('writerChildId'))
+            else:
+                child = self.delegate(event)
+                strict = child.get('role') == 'char-writer' and self.service.read_task(self.task_id, token=self.service_token).get('serious_mode')
+                result = writer_receipt(child, strict=strict)
+        except ReviewRequired as error:
+            result = {'status':'failed','error':str(error)}
         except Exception:
             result = {'status': 'failed', 'error': 'Delegation rejected by the Agent service'}
         try:
@@ -427,7 +435,7 @@ class DesktopWorker:
                 if event.get('type') in MODULE_TOOL_EVENTS:
                     self._reply(event['requestId'], self._role_result('char-main', event))
                     continue
-                if event.get('type') == 'delegate_request':
+                if event.get('type') in ('delegate_request','term_review_request'):
                     pool.submit(self._delegate_reply, event)
                     continue
                 if event.get('type') in ('retry','error'):
@@ -620,9 +628,6 @@ class DesktopWorker:
                 from hostrun.role_communication import validate_delivery
                 validate_delivery("char-main", instances)
                 bound_context.validate(instances)
-            if child['role'] == 'char-writer' and self.service.read_task(self.task_id, token=self.service_token).get('serious_mode'):
-                from hostrun.desktop_services.term_review import audit_submission
-                output = audit_submission(self, child, envelope, output, instances)
             status = 'succeeded'
         except ReviewRequired as exc:
             error = str(exc)

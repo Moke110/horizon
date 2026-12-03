@@ -309,3 +309,23 @@ def _rewrite(worker, item):
         return replacement if isinstance(replacement, str) else None
     except (ValueError, TypeError, KeyError):
         return None
+def writer_receipt(child, *, strict):
+    from hostrun.role_communication import assignment
+    if strict and child.get('role') == 'char-writer' and child.get('status') == 'succeeded':
+        article = any(i['type'] == 'article-draft' for i in child.get('instances', []))
+        if article or assignment(child['input_text']).get('finalWork'):
+            return {'child_id': child['child_id'], 'status':'succeeded', 'term_review_required':True}
+    return child
+
+
+def review_writer_receipt(worker, child_id):
+    from hostrun.role_communication import assignment
+    for child in worker.service.list_children(worker.task_id, token=worker.service_token):
+        if child['child_id'] != child_id or child['input_version'] != worker.input_version:
+            continue
+        if not writer_receipt(child, strict=True).get('term_review_required'):
+            break
+        instances = child.get('instances') or []
+        output = audit_submission(worker, child, assignment(child['input_text']), child['result'], instances)
+        return {'status':'succeeded','child_id':child_id,'result':output,'instances':instances}
+    raise ReviewRequired('需要本轮已完成的 Writer 稿件')
