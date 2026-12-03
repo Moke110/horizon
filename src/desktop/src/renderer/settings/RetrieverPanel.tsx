@@ -71,8 +71,8 @@ export function RetrieverPanel({send}:{send:typeof window.horizon.send}) {
     send({action:'retriever_sources'});
     return unsubscribe;
   },[send]);
-  return <section className="configuration-panel" ref={panel} aria-label="检索器" aria-busy={!!testing}>
-    <ModuleHeading title="检索器" icon="retriever">
+  return <section className="configuration-panel" ref={panel} aria-label="信息源" aria-busy={!!testing}>
+    <ModuleHeading title="信息源" icon="retriever">
     <Button type="button" disabled={!!testing} onClick={()=>{
       setTesting('all');
       send({action:'retriever_refresh'});
@@ -105,7 +105,7 @@ export function RetrieverPanel({send}:{send:typeof window.horizon.send}) {
       {source.id==='tavily'&&source.configuration==='saved'&&
         <TavilyBudget key={source.monthly_limit??'unset'} limit={source.monthly_limit} disabled={!!testing} send={send}/>}
       </Collapsible>:<div className="source-row"><i aria-hidden="true" className="source-dot active"/>无需 API Key</div>}
-      </div><div className="source-control"><button type="button" role="switch" aria-checked={source.enabled} aria-label={source.name+' 启用'} disabled={!!testing} onClick={()=>send({action:'retriever_toggle',source:source.id,enabled:!source.enabled})}>{source.enabled?'已启用':'已停用'}</button></div>
+      </div><div className="source-control"><button type="button" className="serious-switch" role="switch" aria-checked={source.enabled} aria-label={source.name+' 启用'} disabled={!!testing} onClick={()=>send({action:'retriever_toggle',source:source.id,enabled:!source.enabled})}><span aria-hidden="true" className="serious-pill"><span/></span><span>{source.enabled?'已启用':'已禁用'}</span></button></div>
     </article>)}
   </section>;
 }

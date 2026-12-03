@@ -261,7 +261,7 @@ app.on('browser-window-created', (_, win) => win.webContents.once('did-finish-lo
       referenceForm.requestSubmit();
       await wait(()=>document.querySelector('[role="alert"]')?.textContent.includes('适用范围'));
       const expectedHeading = await measureHeader(openPanel('百科'), 'hpedia');
-      for (const [label, workspace] of [['白板','bulletin'], ['资料库','materials'], ['检索器','retriever'],
+      for (const [label, workspace] of [['白板','bulletin'], ['资料库','materials'], ['信息源','retriever'],
           ['自动任务','schedules'], ['Smoke','chat'], ['轨迹','trace'], ['对话','chat']]) {
         const opener = openPanel(label) || Array.from(document.querySelectorAll('.tabs button')).find(b=>b.textContent===label);
         const actual = await measureHeader(opener, workspace);
@@ -270,11 +270,11 @@ app.on('browser-window-created', (_, win) => win.webContents.once('did-finish-lo
           const card = toggle.closest('article');
           const left = card.querySelector('.source-details').getBoundingClientRect();
           const right = toggle.parentElement.getBoundingClientRect();
-          if (Math.abs(left.width/(left.width+right.width)-0.7)>0.01 ||
+          if (Math.abs(left.width/(left.width+right.width)-0.9)>0.01 ||
               card.querySelector('details') || !card.textContent.includes('无需 API Key') ||
               card.querySelectorAll('.source-dot.active').length !== 2) throw Error('Source card layout or status');
           toggle.click();
-          await wait(()=>toggle.getAttribute('aria-checked')==='false');
+          await wait(()=>toggle.getAttribute('aria-checked')==='false' && toggle.textContent.includes('已禁用'));
         }
         if (actual !== expectedHeading) throw Error(workspace+' heading '+actual+' differs from 百科 '+expectedHeading);
       }

@@ -6,7 +6,7 @@ async function verifyPanelIcons(contents) {
   const originalTheme = nativeTheme.themeSource;
   const panels = [
     ['materials','资料库'], ['hpedia','百科'], ['writing-reference','写作参考'],
-    ['bulletin','白板'], ['retriever','检索器'], ['schedules','自动任务'],
+    ['bulletin','白板'], ['retriever','信息源'], ['schedules','自动任务'],
     ['chat','Smoke'], ['feishu','飞书适配器'], ['test-cleanup','清理测试内容'],
   ];
   try {
@@ -60,7 +60,7 @@ async function openPanel({panel,label,theme}) {
         if (!bubble || getComputedStyle(bubble).maskImage !== getComputedStyle(heading).maskImage)
           throw Error('New conversation must use the chat bubble');
         if (!gear || Math.abs(rect(gear).x + rect(gear).width / 2 - rect(aside).width / 2) > 1)
-          throw Error('Collapsed options gear must be centered');
+          throw Error('Collapsed options gear must be centered '+JSON.stringify({gear:rect(gear),aside:rect(aside),button:rect(gear.parentElement)}));
       }
       const nav = opener.querySelector('.panel-icon');
       return nav?{navigation:rect(nav),heading:rect(heading)}:{heading:rect(heading)};

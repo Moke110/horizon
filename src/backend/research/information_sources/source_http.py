@@ -61,7 +61,7 @@ def fetch_json(request, *, timeout=12, allow_redirects=True):
 
 def failure(label, code):
     detail = {
-        "unconfigured": "请在检索器中配置 API Key。",
+        "unconfigured": "请在信息源中配置 API Key。",
         "authentication": "凭据未通过验证，请检查 API Key 或访问权限。",
         "rate_limited": "请求受限，请稍后重试或检查可用额度。",
         "timeout": "请求超时，请稍后重试。",
