@@ -119,7 +119,7 @@ def audit_submission(worker, child, envelope, output, instances):
         texts = []
         for ref in drafts:
             parser = VisibleReportText()
-            data, media = TaskCache(worker.home).read(ref)
+            data, media = TaskCache(worker.home, task=worker.turn).read(ref)
             if media != 'text/html':
                 raise ReviewRequired('Writer 稿件不是 HTML 正文')
             parser.feed(data.decode('utf8'))
