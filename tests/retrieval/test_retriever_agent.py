@@ -28,9 +28,9 @@ def test_retriever_search_uses_selected_sources_and_keeps_provider_failures_loca
     from information_sources import operations, registry
 
     catalog = [
-        {"id": "alpha", "name": "Alpha", "trusted": True, "enabled": choice != "empty"},
-        {"id": "beta", "name": "Beta", "trusted": True, "enabled": choice != "empty"},
-        {"id": "gamma", "name": "Gamma", "trusted": True, "enabled": False},
+        {"id": "alpha", "name": "Alpha", "enabled": choice != "empty"},
+        {"id": "beta", "name": "Beta", "enabled": choice != "empty"},
+        {"id": "gamma", "name": "Gamma", "enabled": choice in ("explicit", "removed")},
     ]
     monkeypatch.setattr(registry, "list_sources", lambda home: catalog)
     monkeypatch.setattr(operations, "list_sources", lambda home: catalog)
@@ -170,12 +170,12 @@ def test_retriever_search_uses_selected_sources_and_keeps_provider_failures_loca
             if choice == "default":
                 assert any("search_failed" in value for value in results)
             if choice == "removed":
-                assert any("untrusted_source" in value for value in results)
+                assert any("disabled_source" in value for value in results)
         turn, = service.list_turns(token="s")
         assert turn["status"] == "completed"
         assert (turn["result"] if entry == "manual" else json.loads(turn["result"])["result"]) == report
         assert [item["enabled"] for item in registry.list_sources(tmp_path)] == (
-            [True, False] if choice == "removed" else [choice != "empty", choice != "empty", False]
+            [True, True] if choice == "removed" else [choice != "empty", choice != "empty", choice == "explicit"]
         )
     finally:
         runtime.stop()

@@ -18,7 +18,7 @@ Use the Horizon desktop to read archived reports and discuss interpretations and
 flowchart LR
     UI[Desktop interface] --> Bridge[Authenticated local bridge]
     Bridge --> Agent[Agent · tasks and scheduling]
-    Bridge --> Retriever[Retriever · trusted sources]
+    Bridge --> Retriever[Retriever · enabled sources]
     Bridge --> Librarian[Librarian · Library access and confirmation]
     Librarian --> Hpedia[Hpedia · Terms, Questions and Frontiers]
     Librarian --> Archive[Archive · source documents and reports]
@@ -72,7 +72,7 @@ For an older workspace, `python -m library.archive.retire_pasted --home "<data d
 
 To correct an Archive report, open its detail and start a separate task. Confirm the new report before the old original is retired. The replacement has its own ID and names the old report. Earlier references to the retired ID show **报道已删除**. A credibility reassessment records its evidence and reason separately from the report content.
 
-For a scheduled research run, name the question and any required sources in the plan scope. Trust those sources in **检索器**. The main agent can assign retrieval, split the selected evidence into separate article drafts, and send each draft for review. In the originating conversation, check the covered document IDs and confirm each final article for Archive. To check a published article later, identify the report and the question to investigate so the main agent can assign reconciliation.
+For a scheduled research run, name the question and any required sources in the plan scope. Enable those sources in **检索器**. The main agent can assign retrieval, split the selected evidence into separate article drafts, and send each draft for review. In the originating conversation, check the covered document IDs and confirm each final article for Archive. To check a published article later, identify the report and the question to investigate so the main agent can assign reconciliation.
 
 
 The Trace tab is currently empty. A completed response or rewrite does not authorize sending. When a delivery channel is configured, explicitly prepare and send a completed result. Uncertain delivery requires a lookup first; sending again requires acknowledging the risk of duplicate delivery. An unconfigured channel shows its status and does not send.
@@ -89,7 +89,7 @@ Desktop conversations retain their model context when you continue a completed t
 
 Model setup: choose a provider and enter its API key. Horizon queries the provider for models visible to that credential; choose a model in the lower-right conversation menu. Refresh reloads the list without re-entering the key. An advertised model may still require account permissions or quota. Custom OpenAI-compatible services additionally require their API base URL.
 
-The main agent can assign retrieval to Retriever. Grant trust on the source card in the Retriever panel.
+The main agent can assign retrieval to Retriever. Enable the source on the source card in the Retriever panel.
 
 Desktop conversations recover unfinished turns after an unexpected process exit. Committed child results are reused. This development stage exposes read-only and restricted child tools for recoverable turns; legacy mutating workflows are not automatically replayed.
 
@@ -129,9 +129,9 @@ Choose **打开来源** to read the pinned page or paragraph. Use an exact locat
 
 ### Retriever
 
-Open **检索器** and choose **刷新并测试连接** to test every source, including disabled ones. Configure required API keys on their cards and grant Retriever permission to run the sources you trust. A source is enabled after its first successful test. Later tests preserve your switches. Horizon stores configuration and switches locally.
+Open **检索器** and choose **刷新并测试连接** to test every source, including disabled ones. Configure required API keys on their cards and enable the sources Retriever may run. A source is enabled after its first successful test. Later tests preserve your switches. Horizon stores configuration and switches locally.
 
-Ask Agent to search from a conversation or in the scope of an **自动任务**. By default it searches the enabled sources. To search only certain sources, name them in the request, for example “Use OpenAlex and Crossref to search for graph Laplacians.” Naming a disabled source permits it for that request. Agent can refine the query after reading results, and reports source failures or gaps while continuing with the other sources.
+Ask Agent to search from a conversation or in the scope of an **自动任务**. By default it searches the enabled sources. To search only certain sources, name them in the request, for example “Use OpenAlex and Crossref to search for graph Laplacians.” Enable a disabled source before requesting it. Agent can refine the query after reading results, and reports source failures or gaps while continuing with the other sources.
 
 Academic sources include OpenAlex, arXiv, Europe PMC, Crossref, PubMed, PubMed Central, Semantic Scholar, and Google Scholar via SerpApi. PubMed searches the citation index, while PubMed Central searches its full-text archive. Web sources include Tavily, Brave Search, Exa, and Google, DuckDuckGo and Bing via SerpApi. The SerpApi cards share one local key and the provider’s quota. For Tavily, use the free plan with PAYG disabled and set **Tavily 免费预算** on its card if the service does not return the limits.
 

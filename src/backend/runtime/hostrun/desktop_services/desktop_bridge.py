@@ -494,10 +494,10 @@ def serve(resolved):
                                                     version=cmd.get('version'))
                         emit('report_citation', {'report_id': cmd.get('report_id'), 'version': cmd.get('version'), 'citation': citation})
                     elif action in ('retriever_sources', 'retriever_configure', 'retriever_toggle',
-                                    'retriever_test', 'retriever_refresh', 'retriever_tavily_budget', 'retriever_trust'):
+                                    'retriever_test', 'retriever_refresh', 'retriever_tavily_budget'):
                         from information_sources.connection import refresh_sources, test_connection
                         from information_sources.registry import (
-                            configure_source, discover_sources, invalidate_connection, list_sources, toggle_source, trust_source,
+                            configure_source, discover_sources, invalidate_connection, list_sources, toggle_source,
                         )
                         source = cmd.get('source')
                         added = []
@@ -506,8 +506,6 @@ def serve(resolved):
                                 _, added = discover_sources(service.home)
                             elif action == 'retriever_configure':
                                 configure_source(service.home, source, cmd.get('key'))
-                            elif action == 'retriever_trust':
-                                trust_source(service.home, source, cmd.get('trusted'))
                             elif action == 'retriever_toggle':
                                 toggle_source(service.home, source, cmd.get('enabled'))
                             elif action == 'retriever_tavily_budget':

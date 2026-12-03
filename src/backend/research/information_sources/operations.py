@@ -11,13 +11,13 @@ def role_request(home, role, request):
         raise CommandError("forbidden", "此角色不能操作信息源。")
     sources = list_sources(home)
     if action == "list":
-        return {"sources": [{key: row[key] for key in ("id", "name", "trusted", "enabled")} for row in sources]}
+        return {"sources": [{key: row[key] for key in ("id", "name", "enabled")} for row in sources]}
     source = request.get("source")
-    if not any(row["id"] == source and row["trusted"] for row in sources):
-        raise CommandError("untrusted_source", "请在检索器中信任此信息源。")
     if role == "char-main" and action == "set_enabled":
         toggle_source(home, source, request.get("enabled"))
         return {"enabled": request["enabled"]}
+    if not any(row['id'] == source and row['enabled'] for row in sources):
+        raise CommandError('disabled_source', '请先启用此信息源。')
     if role == "char-retriever" and action == "test":
         result = search_source(home, source, "graph theory")
         return {"connected": not bool(result.get("error_code"))}

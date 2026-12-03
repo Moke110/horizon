@@ -14,7 +14,7 @@ type Source = {
   key_label:string|null;
   monthly_limit?:number|null;
   enabled:boolean;
-  trusted:boolean;
+  connected:boolean;
   connection:string;
 };
 
@@ -79,24 +79,16 @@ export function RetrieverPanel({send}:{send:typeof window.horizon.send}) {
     }}>{testing==='all'?'正在刷新和测试…':'刷新并测试连接'}</Button></ModuleHeading>
     {error&&<p role="alert">{error}</p>}
     {!sources.length&&!error&&<p role="status">尚无信息源。</p>}
-    {sources.map(source=><article key={source.id} className="card">
+    {sources.map(source=><article key={source.id} className="card source-card"><div className="source-details">
       <h3>{source.name}</h3>
       <p>{source.description}</p>
-      <p role="status">{source.connection||'尚未测试连接'}</p>
-      <p>{{
-        missing:'尚未配置 API Key',
-        saved:'使用本机保存的配置', environment:'使用环境变量中的配置',
-        public:'无需 API Key', optional:'可选 API Key，当前使用公开额度',
-      }[source.configuration]}</p>
-      <Checkbox checked={source.trusted} disabled={!!testing}
-        onChange={event=>send({action:'retriever_trust',source:source.id,trusted:event.target.checked})}>允许 Retriever 运行此信息源</Checkbox>
-      <Checkbox checked={source.enabled} disabled={!!testing}
-        onChange={event=>send({action:'retriever_toggle',source:source.id,enabled:event.target.checked})}>启用</Checkbox>
+      <div className="source-row">
       <Button type="button" disabled={!!testing} onClick={()=>{
         setTesting(source.id);
         send({action:'retriever_test',source:source.id});
       }}>{testing===source.id?'正在测试…':'测试连接'}</Button>
-      {source.key_label&&<Collapsible title="信息源配置">
+      <i aria-hidden="true" className={source.connected?'source-dot active':'source-dot'}/><span role="status">{source.connection||'尚未测试连接'}</span></div>
+      {source.key_label?<Collapsible title={<><span>信息源配置</span> <i aria-hidden="true" className={source.configuration==='missing'?'source-dot':'source-dot active'}/> {{missing:'尚未配置 API Key',saved:'使用本机保存的配置',environment:'使用环境变量中的配置',public:'无需 API Key',optional:'可选 API Key，当前使用公开额度'}[source.configuration]}</>}>
       <form onSubmit={event=>{
         event.preventDefault();
         const form=event.currentTarget;
@@ -112,7 +104,8 @@ export function RetrieverPanel({send}:{send:typeof window.horizon.send}) {
       </form>
       {source.id==='tavily'&&source.configuration==='saved'&&
         <TavilyBudget key={source.monthly_limit??'unset'} limit={source.monthly_limit} disabled={!!testing} send={send}/>}
-      </Collapsible>}
+      </Collapsible>:<div className="source-row"><i aria-hidden="true" className="source-dot active"/>无需 API Key</div>}
+      </div><div className="source-control"><button type="button" role="switch" aria-checked={source.enabled} aria-label={source.name+' 启用'} disabled={!!testing} onClick={()=>send({action:'retriever_toggle',source:source.id,enabled:!source.enabled})}>{source.enabled?'已启用':'已停用'}</button></div>
     </article>)}
   </section>;
 }

@@ -100,7 +100,7 @@ async function main() {
   const judgement = values.kind === "intent_judgement";
   const reading = values.kind === "kb_read";
   const skill = judgement ? "" : await readFile(join(horizonSkill, "SKILL.md"), "utf8");
-  const retrievalInstructions = "Delegate searches to char-retriever. Preserve named source choices. Without a named source, use enabled trusted sources. Report missing evidence and failed downloads.";
+  const retrievalInstructions = "Delegate searches to char-retriever. Preserve named source choices. Without a named source, use enabled sources. Report missing evidence and failed downloads.";
   const loader = new DefaultResourceLoader({ cwd: code, agentDir, settingsManager: settings,
     noExtensions: true, noSkills: true, noPromptTemplates: true, noThemes: true, noContextFiles: true,
     systemPrompt: childRole && profile ? (assignedProfile?.prompt ?? profile.prompt) + "\n" + roleSkill : judgement ? "Return only the requested intent JSON. You have no tools and must perform no actions."
@@ -298,7 +298,7 @@ Use read_file and write_file for task JSON and artifacts. Do not claim delivery 
   };
   const retrieverOperations = defineTool({
     name: "retriever_operation", label: "Information sources",
-    description: "List registered sources and trust settings. Main can set_enabled. Retriever can test or search trusted sources with up to five queries, receiving cache references and per-query gaps.",
+    description: "List registered sources and enable settings. Main can set_enabled. Retriever can test or search enabled sources with up to five queries, receiving cache references and per-query gaps.",
     parameters: Type.Object({action: Type.Union([Type.Literal("list"), Type.Literal("set_enabled"), Type.Literal("test"), Type.Literal("search")]),
       source: Type.Optional(Type.String()), enabled: Type.Optional(Type.Boolean()), queries: Type.Optional(Type.Array(Type.String()))}),
     execute: (id, input, signal) => requestLibrary(id, {type: "retriever_operation_request", ...input}, signal),
