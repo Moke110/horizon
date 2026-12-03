@@ -1017,3 +1017,12 @@ All six navigation panels reused their SVG at a larger heading size. The homepag
 The final integrated Windows suite passed 1,143 tests with five skips. Desktop type checking, Electron and Pi builds, the Pi self-check, five role tests and Electron smoke passed. A second isolated run on the reviewed build repeated the native file selection, text-only rejection, provider request capture, conversation restart, legacy coverage, offline webpage reading, card rename, file reconnection and panel checks.
 
 A follow-up pixel check found that the desktop protocol returned HTTP 404 for the packaged panel SVGs. The earlier check verified mask URLs and element dimensions. Comparing screenshots from the original and corrected protocol found zero contrasting pixels in each of 32 icon regions before the correction. Afterwards, all nine SVGs returned HTTP 200 with the SVG media type. Each theme covered seven navigation icons and nine headings. Light-theme regions contained 121–387 contrasting pixels, and dark-theme regions contained 123–388. The Electron smoke test now checks the painted regions, including the session icon in the collapsed sidebar.
+
+- 2026-12-03 · #365 · Windows Electron：单行及五行输入时，附件按钮左边缘与页脚左边缘对齐，中心点命中按钮。通过原生鼠标事件逐一悬停输入区、附件、模型和发送按钮，背景保持原色，仅目标按钮变色。
+
+- 2026-12-03 · #366 · Windows Electron 打开检索器后，实测免 Key 卡片两栏宽度占 70% 和 30%，连接与配置状态点生效，点击启用开关后读回停用状态。该桌面检查使用固定来源回包；Python 通过实际角色入口验证旧配置中仅启用、未授权的信息源可以检索，停用后拒绝检索。
+- 2026-12-03 · #367 · Windows Electron（隔离事件输入）：四次工具调用滚动至最近三行，同一调用结束时原位更新，首段回答到达后收成已完成，历史完成、停止与失败轮次各保留状态。AgentService 持久化回归 37 项通过。
+
+- 2026-12-03 · #368 · Windows Electron 用二十轮会话验证直接打开定位最新记录、三条时间轨道、搜索已折叠子调用、查看其结果与 15 ms 耗时、原生鼠标拖选时间范围，以及向上滚动后收到新行为仍保持位置。服务端测试通过重新打开 SQLite 验证按会话持久化，并通过真实 Pi 进程与本地测试模型检查父子调用归属。
+2026-12-03 · #367 · Windows Electron 通过真实 Python 桥接、嵌入式 Pi 和本机受控模型执行三轮聊天。第一轮四次调用 workspace_view，模型收到四项工具结果，聊天显示最近三行，再显示最终回答。第二轮点击停止，第三轮收到模型认证失败，历史状态依次为已完成、已停止、运行失败。
+2026-12-03 · #369 · Windows Electron 通过真实 Python 桥接、Pi 和本机受控模型形成完成、停止、失败三轮。逐一点按聊天状态，轨迹页将对应轮次移入可见范围；从对话直接点轨迹标签则滚动至最新记录。Electron 回归同时验证三个历史入口的键盘焦点分别落在对应轮次。

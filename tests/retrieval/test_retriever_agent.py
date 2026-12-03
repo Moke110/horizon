@@ -28,9 +28,9 @@ def test_retriever_search_uses_selected_sources_and_keeps_provider_failures_loca
     from information_sources import operations, registry
 
     catalog = [
-        {"id": "alpha", "name": "Alpha", "trusted": True, "enabled": choice != "empty"},
-        {"id": "beta", "name": "Beta", "trusted": True, "enabled": choice != "empty"},
-        {"id": "gamma", "name": "Gamma", "trusted": True, "enabled": False},
+        {"id": "alpha", "name": "Alpha", "enabled": choice != "empty"},
+        {"id": "beta", "name": "Beta", "enabled": choice != "empty"},
+        {"id": "gamma", "name": "Gamma", "enabled": choice in ("explicit", "removed")},
     ]
     monkeypatch.setattr(registry, "list_sources", lambda home: catalog)
     monkeypatch.setattr(operations, "list_sources", lambda home: catalog)
@@ -152,6 +152,13 @@ def test_retriever_search_uses_selected_sources_and_keeps_provider_failures_loca
                     "expected_version": failed["version"], "action": "resume",
                 }, token="s")
                 worker.run_agent(scope, turn["session_id"])
+        trace = service.list_trace(service.list_turns(token="s")[0]["task_id"], token="s")
+        assert any(record["type"] == "model_end" for record in trace)
+        if choice != "empty":
+            delegate_ids = {record["toolCallId"] for record in trace
+                            if record["type"] == "tool_call" and record["name"] == "delegate"}
+            assert any(record["type"] == "tool_result" and record["parent"] in delegate_ids
+                       for record in trace)
         assert source_calls == expected
         assert len(exchanges) == len(steps) + 1
         main_tools = {tool["function"]["name"] for tool in exchanges[0]["tools"]}
@@ -170,12 +177,12 @@ def test_retriever_search_uses_selected_sources_and_keeps_provider_failures_loca
             if choice == "default":
                 assert any("search_failed" in value for value in results)
             if choice == "removed":
-                assert any("untrusted_source" in value for value in results)
+                assert any("disabled_source" in value for value in results)
         turn, = service.list_turns(token="s")
         assert turn["status"] == "completed"
         assert (turn["result"] if entry == "manual" else json.loads(turn["result"])["result"]) == report
         assert [item["enabled"] for item in registry.list_sources(tmp_path)] == (
-            [True, False] if choice == "removed" else [choice != "empty", choice != "empty", False]
+            [True, True] if choice == "removed" else [choice != "empty", choice != "empty", choice == "explicit"]
         )
     finally:
         runtime.stop()

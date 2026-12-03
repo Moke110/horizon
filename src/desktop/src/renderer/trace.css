@@ -1,0 +1,10 @@
+.trajectory { display:flex; flex-direction:column; min-height:0; flex:1; gap:.5rem; padding:0 1.5rem 1rem; }
+.trace-lane,.trace-line { display:flex; align-items:center; gap:.5rem; }
+.trace-track { flex:1; height:1.1rem; position:relative; background:var(--field-rest); touch-action:none; cursor:crosshair; }
+.trace-track button { position:absolute; top:20%; height:60%; width:4px; min-width:3px; padding:0; border:0; background:var(--theme); }
+.trace-list,.trace-inspector { overflow:auto; min-height:0; }
+.trace-list { flex:1; overflow-anchor:none; }
+.trace-list ul { list-style:none; padding-inline-start:1.15rem; }
+.trace-preview { min-width:0; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; text-align:start; }
+.trace-inspector { max-height:35%; border-top:1px solid var(--border-visible); }
+.trace-inspector pre { white-space:pre-wrap; overflow-wrap:anywhere; }

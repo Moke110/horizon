@@ -97,6 +97,8 @@ def test_real_pi_stream_and_tool_policy(tmp_path, kind):
                 chunks = [({"role": "assistant", "tool_calls": [{"index": 0, "id": "call_read",
                     "type": "function", "function": {"name": "read_file",
                     "arguments": json.dumps({"path": target})}}]}, None), ({}, "tool_calls")]
+            if kind == "push_tool" and len(requests) == 1:
+                chunks.insert(0, ({"role":"assistant","content":"Checking the file first."}, None))
             for delta, finish in chunks:
                 event = {"id": "test", "object": "chat.completion.chunk", "created": 1, "model": "test-model",
                          "choices": [{"index": 0, "delta": delta, "finish_reason": finish}]}
@@ -125,6 +127,8 @@ def test_real_pi_stream_and_tool_policy(tmp_path, kind):
         events = [json.loads(line) for line in proc.stdout.splitlines()]
         assert next(e for e in events if e["type"] == "final")["text"] == "Horizon ready"
         assert "private-test-key" not in proc.stdout + proc.stderr
+        if kind == "push_tool":
+            assert "".join(event["text"] for event in events if event["type"] == "text") == "Horizon ready"
         if kind == "with_image":
             parts = next(msg["content"] for msg in requests[0]["messages"] if msg["role"] == "user")
             assert any(item.get("image_url", {}).get("url") == "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jI8sAAAAASUVORK5CYII=" for item in parts), parts

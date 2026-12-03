@@ -396,7 +396,7 @@ def serve(resolved):
                            'gui_term_confirmations':[card for origin in ('gui', 'gui:hpedia')
                                 for card in librarian.confirmations(token=token,origin=origin)
                                 if card['status']=='pending'],
-                           'deliveries':deliveries.list(chats[current]['task_id'],token=token) if chats else [], 'delivery_enabled':deliveries.channel is not None, 'schedules':service.list_schedules(token=token), 'configuring': configuring.is_set(), 'model': facts['model'], 'provider': facts['provider'], 'configured': facts['configured'], 'models': facts.get('models', []), 'providers': providers(), 'turns': service.list_turns(chats[current]['task_id'], token=token) if chats else [], 'children': service.list_children(chats[current]['task_id'], token=token) if chats else []})
+                           'deliveries':deliveries.list(chats[current]['task_id'],token=token) if chats else [], 'delivery_enabled':deliveries.channel is not None, 'schedules':service.list_schedules(token=token), 'configuring': configuring.is_set(), 'model': facts['model'], 'provider': facts['provider'], 'configured': facts['configured'], 'models': facts.get('models', []), 'providers': providers(), 'trace': service.list_trace(chats[current]['task_id'], token=token) if chats else [], 'turns': service.list_turns(chats[current]['task_id'], token=token) if chats else [], 'children': service.list_children(chats[current]['task_id'], token=token) if chats else []})
     def start_turn(turn):
         nonlocal current, response
         refresh_chats()
@@ -405,7 +405,8 @@ def serve(resolved):
         response = ''; app.busy = True; app.cancelled.clear()
         app.task_id, app.input_version, app.turn = turn['task_id'], turn['input_version'], turn
         prompt = conversation_card_prompt(librarian, turn['text'], token=token, pedia_identity=selected_locations['pedia']['identity'])
-        threading.Thread(target=app.run_agent, args=(prompt,turn['session_id'],chat['messages'][:-1]),daemon=True).start()
+        history = [{'role': item['role'], 'text': item['text']} for item in chat['messages'][:-1]]
+        threading.Thread(target=app.run_agent, args=(prompt,turn['session_id'],history),daemon=True).start()
 
     def discover_models(command):
         try:
@@ -494,10 +495,10 @@ def serve(resolved):
                                                     version=cmd.get('version'))
                         emit('report_citation', {'report_id': cmd.get('report_id'), 'version': cmd.get('version'), 'citation': citation})
                     elif action in ('retriever_sources', 'retriever_configure', 'retriever_toggle',
-                                    'retriever_test', 'retriever_refresh', 'retriever_tavily_budget', 'retriever_trust'):
+                                    'retriever_test', 'retriever_refresh', 'retriever_tavily_budget'):
                         from information_sources.connection import refresh_sources, test_connection
                         from information_sources.registry import (
-                            configure_source, discover_sources, invalidate_connection, list_sources, toggle_source, trust_source,
+                            configure_source, discover_sources, invalidate_connection, list_sources, toggle_source,
                         )
                         source = cmd.get('source')
                         added = []
@@ -506,8 +507,6 @@ def serve(resolved):
                                 _, added = discover_sources(service.home)
                             elif action == 'retriever_configure':
                                 configure_source(service.home, source, cmd.get('key'))
-                            elif action == 'retriever_trust':
-                                trust_source(service.home, source, cmd.get('trusted'))
                             elif action == 'retriever_toggle':
                                 toggle_source(service.home, source, cmd.get('enabled'))
                             elif action == 'retriever_tavily_budget':
@@ -859,6 +858,8 @@ def serve(resolved):
             if kind == 'children':
                 state()
             if kind == 'agent':
+                if getattr(app, 'turn', None):
+                    data = {**data, 'turn_id': app.turn['turn_id']}
                 if data['type'] == 'text': response += data['text']
                 elif data['type'] == 'error': response += '\n错误：' + data['message']
             elif kind == 'term_confirmation_changed':

@@ -94,6 +94,13 @@ const server = net.createServer(socket => socket.on('data', chunk => {
         socket.write(JSON.stringify({kind:'archive_document',data:{document:doc,available:true,original}})+'\n');
       }
     }
+    if (line.includes('"action":"retriever_sources"') || line.includes('"action":"retriever_toggle"')) {
+      const cmd = JSON.parse(line);
+      socket.write(JSON.stringify({kind:'retriever_sources',data:{added:[],cards:[
+        {id:'public',name:'Public source',description:'Open catalog',key_label:null,configuration:'public',
+          enabled:cmd.enabled ?? true,connected:true,connection:'连接成功'}
+      ]}})+'\n');
+    }
     if(line.includes('"action":"archive_report_open"')&&JSON.parse(line).report_id==='r-html'){
       socket.write(JSON.stringify({kind:'archive_report',data:{report:libraryState.archive_reports[0],html:reportHtml}})+'\n');
     }
@@ -179,6 +186,13 @@ app.on('browser-window-created', (_, win) => win.webContents.once('did-finish-lo
   try {
     win.webContents.setBackgroundThrottling(false);
     if (process.env.HORIZON_SMOKE_NARROW) {win.setSize(920,760);win.focus();}
+    await require('./smoke-turn-activity.cjs').verifyTurnActivity(win, libraryState);
+
+    if (process.env.HORIZON_SMOKE_TURN_ONLY) return finish('PASS turn activity', 0);
+    if (process.env.HORIZON_SMOKE_TRACE_ONLY) {
+      await require('./smoke-trace.cjs').verifyTrace(win, libraryState);
+      return finish('Windows Electron trajectory checks passed', 0);
+    }
     const expectedAppearance = process.env.HORIZON_SMOKE_INITIAL_APPEARANCE || 'system';
     if (nativeTheme.themeSource !== expectedAppearance) throw Error('Unexpected initial appearance '+nativeTheme.themeSource);
     const expectedColor = nativeTheme.shouldUseDarkColors ? '#0a0a12' : '#ffffff';
@@ -227,6 +241,17 @@ app.on('browser-window-created', (_, win) => win.webContents.once('did-finish-lo
           ['自动任务','schedules'], ['Smoke','chat'], ['轨迹','trace'], ['对话','chat']]) {
         const opener = openPanel(label) || Array.from(document.querySelectorAll('.tabs button')).find(b=>b.textContent===label);
         const actual = await measureHeader(opener, workspace);
+        if (workspace === 'retriever') {
+          const toggle = await wait(()=>document.querySelector('.source-card [role="switch"]'));
+          const card = toggle.closest('article');
+          const left = card.querySelector('.source-details').getBoundingClientRect();
+          const right = toggle.parentElement.getBoundingClientRect();
+          if (Math.abs(left.width/(left.width+right.width)-0.7)>0.01 ||
+              card.querySelector('details') || !card.textContent.includes('无需 API Key') ||
+              card.querySelectorAll('.source-dot.active').length !== 2) throw Error('Source card layout or status');
+          toggle.click();
+          await wait(()=>toggle.getAttribute('aria-checked')==='false');
+        }
         if (actual !== expectedHeading) throw Error(workspace+' heading '+actual+' differs from 百科 '+expectedHeading);
       }
       const homeCards = await wait(() => {
@@ -245,6 +270,9 @@ app.on('browser-window-created', (_, win) => win.webContents.once('did-finish-lo
       const composer = document.querySelector('.composer');
       const message = composer.querySelector('[role=textbox]');
       if (!message) throw Error('Rich composer missing');
+      const attachment = composer.querySelector('[aria-label=添加附件]');
+      if (Math.abs(attachment.getBoundingClientRect().left - attachment.parentElement.getBoundingClientRect().left) > 1)
+        throw Error('Attachment must align with the left edge of the composer footer');
       document.querySelector('button[aria-label="添加附件"]').click();
       await wait(()=>message.querySelector('a[data-file-id]'));
       message.focus();document.execCommand('selectAll');document.execCommand('delete');
@@ -773,6 +801,7 @@ app.on('browser-window-created', (_, win) => win.webContents.once('did-finish-lo
       fs.writeFileSync(process.env.HORIZON_SMOKE_SCREENSHOT, (await win.webContents.capturePage()).toPNG());
     }
     await require('./smoke-panel-icons.cjs').verifyPanelIcons(win.webContents);
+    await require('./smoke-trace.cjs').verifyTrace(win, libraryState);
     finish(result + '; visible navigation and heading artwork in light and dark themes; Library keyword search, same-title originals, empty results, all board detail links, Frontier tracking without a retrieval action and writing reference header menu actions', 0);
   } catch (error) {
     finish(error.stack || String(error), 1);

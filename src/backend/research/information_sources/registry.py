@@ -47,6 +47,7 @@ def discover_sources(home):
                 state.pop("added_order")
                 state.pop("trusted", None)
                 state.pop("connection", None)
+                state.pop("connected", None)
                 state["configuration_revision"] = state.get("configuration_revision", 0) + 1
                 removed = True
         added = []
@@ -75,7 +76,8 @@ def list_sources(home):
         cards.append({
             "id": source, "name": module.NAME, "configuration": configuration,
             "key_label": module.KEY_LABEL,
-            "enabled": status.get("enabled", False), "trusted": status.get("trusted", False),
+            "enabled": status.get("enabled", False),
+            "connected": status.get("connected", status.get("connection") == "连接成功"),
             "connection": status.get("connection", ""),
             "description": (SOURCE_DIRECTORY / source / "README.md").read_text(encoding="utf-8").strip(),
         })
@@ -107,6 +109,7 @@ def configure_source(home, source, key):
 
 def _invalidate_connection(status):
     status.pop("connection", None)
+    status.pop("connected", None)
     status["configuration_revision"] = status.get("configuration_revision", 0) + 1
 
 
@@ -130,7 +133,8 @@ def set_connection(home, source, result, *, expected_revision=None):
             return
         if not result.get("error_code") and not status.get("connected_once"):
             status["connected_once"] = True
-            status["enabled"] = True
+            status.setdefault("enabled", True)
+        status["connected"] = not bool(result.get("error_code"))
         status["connection"] = result.get("message", "连接成功")
         write_json(Path(home) / "retriever-settings.json", settings)
 
@@ -180,15 +184,6 @@ def search_source(home, source, query):
             return value
         return sanitized(result)
     return result
-
-def trust_source(home, source, trusted):
-    """Persist the Explorer's permission to execute a registered adapter."""
-    if _module(source) is None or type(trusted) is not bool:
-        raise CommandError("invalid_source", "无效的信息源信任设置。")
-    with file_lock(Path(home) / "retriever-settings.lock"):
-        settings = _settings(home)
-        settings.setdefault(source, {})["trusted"] = trusted
-        write_json(Path(home) / "retriever-settings.json", settings)
 
 def configure_tavily_budget(home, paygo_disabled, monthly_limit):
     from hostrun.embedded_agent import save_tavily_budget
