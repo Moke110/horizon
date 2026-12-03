@@ -91,16 +91,22 @@ type Chat={todos?:{text:string;status:"pending"|"active"|"done";review_id?:strin
 declare global {interface Window {horizon:{send:(c:unknown)=>void;subscribe:(f:(e:any)=>void)=>()=>void}}}
 const childRoleLabel=(role:string)=>role;
 function App(){
-const [state,setState]=useState<{busy_task_id?:string;archive_identity?:string;archived_chats?:Pick<Chat,"task_id"|"title">[];workspace?:string;workspaces?:string[];pedia_identity?:string;hpedia_deleted?:Record<string,string>;migration_reviews?:MigrationReview[];archive_sources?:ArchiveSource[];archive_reports?:ArchiveReport[];reference_docs?:ReferenceSummary[];reference_codes?:ReferenceCode[];materials?:(MaterialSummary&{version?:number})[];frontiers?:FrontierSummary[];cards?:CardSummary[];questions?:Question[];bulletin_links?:BulletinLink[];term_confirmations?:TermConfirmation[];gui_term_confirmations?:TermConfirmation[];themes?:ThemeSummary[];deliveries?:{delivery_id:string;version:number;status:string;attempts:unknown[];receipts:unknown[];checked?:boolean}[];delivery_enabled?:boolean;schedules?:Schedule[];trace?:TraceEvent[];draft_serious?:boolean;chats:Chat[];current:number;busy:boolean;model:string;provider:string;turns:{turn_id:string;status:string;version:number;error?:string;failure?:{category:string;retryable:boolean;attempts:number;message:string}}[];children:Child[];configured:boolean;configuring:boolean;providers:{id:string;label:string}[];models:string[]}>({chats:[],current:0,busy:false,model:'',provider:'',turns:[],children:[],configured:false,configuring:false,providers:[],models:[]});
+const [state,setState]=useState<{busy_task_id?:string;archive_identity?:string;archived_chats?:Pick<Chat,"task_id"|"title">[];workspace?:string;workspaces?:string[];workspace_sessions?:Record<string,{task_id:string;title:string;archived:boolean}[]>;pedia_identity?:string;hpedia_deleted?:Record<string,string>;migration_reviews?:MigrationReview[];archive_sources?:ArchiveSource[];archive_reports?:ArchiveReport[];reference_docs?:ReferenceSummary[];reference_codes?:ReferenceCode[];materials?:(MaterialSummary&{version?:number})[];frontiers?:FrontierSummary[];cards?:CardSummary[];questions?:Question[];bulletin_links?:BulletinLink[];term_confirmations?:TermConfirmation[];gui_term_confirmations?:TermConfirmation[];themes?:ThemeSummary[];deliveries?:{delivery_id:string;version:number;status:string;attempts:unknown[];receipts:unknown[];checked?:boolean}[];delivery_enabled?:boolean;schedules?:Schedule[];trace?:TraceEvent[];draft_serious?:boolean;chats:Chat[];current:number;busy:boolean;model:string;provider:string;turns:{turn_id:string;status:string;version:number;error?:string;failure?:{category:string;retryable:boolean;attempts:number;message:string}}[];children:Child[];configured:boolean;configuring:boolean;providers:{id:string;label:string}[];models:string[]}>({chats:[],current:0,busy:false,model:'',provider:'',turns:[],children:[],configured:false,configuring:false,providers:[],models:[]});
 const [text,setText]=useState(''),[live,setLive]=useState<LiveActivity|null>(null),[tab,setTab]=useState('chat'),[settings,setSettings]=useState(false),[notice,setNotice]=useState('');
 const [boardLink,setBoardLink]=useState<BulletinLink|null>(null);
 const [navCollapsed,setNavCollapsed]=useState(false);
-const [archiveConfirmation,setArchiveConfirmation]=useState<string|null>(null);
+const [archiveConfirmation,setArchiveConfirmation]=useState<{task_id:string;workspace:string}|null>(null);
+const [collapsed,setCollapsed]=useState<Record<string,boolean>>({});
+const [onlyArchived,setOnlyArchived]=useState<Record<string,boolean>>({});
+
+const [removingGroup,setRemovingGroup]=useState('');
+const groups=state.workspaces?.length?state.workspaces:(state.chats.length?[state.workspace||'']:[]);
+
 const [sessionSearchOpen,setSessionSearchOpen]=useState(false);
 const [sessionQuery,setSessionQuery]=useState('');
 const sessionSearchButton=useRef<HTMLButtonElement>(null);
 const sessionNeedle=sessionQuery.trim().toLocaleLowerCase();
-const matchingSessions=state.chats.map((chat,index)=>({chat,index})).filter(({chat})=>!sessionNeedle||chat.title.toLocaleLowerCase().includes(sessionNeedle));
+
 const requestedSource=useRef<string|null>(null);
 const requestedReport=useRef<string|null>(null);
 const [archiveReport,setArchiveReport]=useState<ArchiveReportOriginal|null>(null);
@@ -264,10 +270,12 @@ const updateComposerText=(value:string)=>{
   }
   setText(value);
 };
-const newDraft=()=>{
-  for(const file of draftFiles)send({action:'discard_chat_file',id:file.id});
-  setDraftFiles([]);setText('');pending.current={};
-  send({action:'new',operation_id:crypto.randomUUID()});navigate('chat');
+const newDraft=(workspace?:string)=>{
+  if(!workspace||workspace===state.workspace){
+    for(const file of draftFiles)send({action:'discard_chat_file',id:file.id});
+    setDraftFiles([]);setText('');pending.current={};
+  }
+  send({action:'new',workspace,operation_id:crypto.randomUUID()});navigate('chat');
 };
 const composerMessage=useRef<(()=>string)|null>(null);
 const submit=()=>{if((!text.trim()&&!draftFiles.length)||state.busy||state.configuring||fileSubmission)return;setLive(null);const operation_id=crypto.randomUUID();pending.current[operation_id]=text;if(draftFiles.length){fileRequest.current.set(operation_id,{owner,files:draftFiles});setFileSubmission(operation_id);}send({action:'send',workspace:state.workspace,task_id:chat?.task_id??null,draft:!chat,attachmentIds:draftFiles.map(file=>file.id),text:composerMessage.current?.()??text,operation_id,expected_version:state.chats[state.current]?.version||1});if(!draftFiles.length)setText('');};
@@ -320,33 +328,36 @@ return <div className={'shell'+(navCollapsed?' navigation-collapsed':'')}>
       aria-label={navCollapsed?'展开导航':'折叠导航'} onClick={()=>setNavCollapsed(value=>!value)}></Button>
   </div>
   <aside id="workspace-navigation">
-    <div className="brand"><BrandMark active={serious.active} transition={serious.transition}/><span className="nav-label">horizon</span></div>
-    <Button onClick={()=>send({action:'choose_workspace'})}>选择工作区</Button>
-    {!!state.workspaces?.length&&<select aria-label="当前工作区" value={state.workspace} onChange={e=>send({action:'select_workspace',path:e.target.value})}>{state.workspaces.map(path=><option key={path} value={path}>{path}</option>)}</select>}
-    <Button variant="primary" className="new" aria-label="新会话" title="新会话" disabled={state.busy||!!fileSubmission} onClick={newDraft}><PanelIcon name="chat"/><span className="nav-label">新会话</span></Button>
+    <div className="brand"><BrandMark active={serious.active} transition={serious.transition}/><span className="nav-label">HORIZON</span></div>
+    <Button variant="primary" className="new" aria-label="新会话" title="新会话" disabled={state.busy||!!fileSubmission} onClick={()=>newDraft()}><PanelIcon name="chat"/><span className="nav-label">新会话</span></Button>
     <nav className="nav" aria-label="工作区">
       {navigation.map(([id,label])=><Button key={id} title={label} aria-label={label}
         aria-current={tab===id||undefined} onClick={()=>navigate(id)}>
         <span aria-hidden="true"><PanelIcon name={id}/></span><span className="nav-label">{label}</span>
       </Button>)}
     </nav>
-    <div className="section">会话
+    <div className="section"><span>工作区</span>
       <Button type="button" ref={sessionSearchButton} aria-label="搜索会话" aria-pressed={sessionSearchOpen}
         title="按标题搜索会话" onClick={()=>{setSessionSearchOpen(!sessionSearchOpen);setSessionQuery('');}}>
         <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"><circle cx="10" cy="10" r="6.5"/><path d="m15 15 6 6"/></svg>
-      </Button></div>
+      </Button><Button aria-label="新建工作区" title="新建工作区" onClick={()=>{send({action:'choose_workspace'});}}><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d="M13 7H9L7 4H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h15a2 2 0 0 0 2-2v-6M18 2v8m-4-4h8"/></svg></Button></div>
     {sessionSearchOpen&&!navCollapsed&&<TextInput className="session-search" autoFocus type="search" aria-label="按会话标题搜索" placeholder="搜索会话标题" value={sessionQuery} onChange={e=>setSessionQuery(e.target.value)}
       onKeyDown={e=>{if(e.key==='Escape'){e.preventDefault();setSessionSearchOpen(false);setSessionQuery('');sessionSearchButton.current?.focus();}}}/>}
-    <div className="sessions">{matchingSessions.length===0&&<p role="status">没有匹配的会话</p>}{matchingSessions.map(({chat:c,index:i})=><div key={c.task_id}><Button disabled={state.busy} aria-label={c.title}
-      aria-current={conversationOpen && i===state.current || undefined} title={c.title}
-      className={conversationOpen && i===state.current?'selected':''}
-      onClick={()=>{send({action:'select',task_id:c.task_id});navigate('chat');}}>
-      <span className="session-icon" aria-hidden="true"><PanelIcon name="chat"/></span><span className="nav-label">{c.title}</span>
-    </Button><Button aria-label={'归档 '+c.title} onClick={()=>send({action:'archive_session',task_id:c.task_id})}>归档</Button></div>)}</div>
-    {!!state.archived_chats?.length&&<details><summary>已归档会话</summary>{state.archived_chats.map(c=><Button key={c.task_id} onClick={()=>send({action:'restore_session',task_id:c.task_id})}>恢复 {c.title}</Button>)}</details>}
+    <div className="sessions workspace-groups">{groups.map(group=>{
+      const name=group.split(/[\\/]/).filter(Boolean).at(-1)||group||'工作区';
+      const sessions=state.workspace_sessions?.[group]??(group===(state.workspace||'')?[...state.chats.map(c=>({...c,archived:false})),...(state.archived_chats??[]).map(c=>({...c,archived:true}))]:[]);
+      const rows=sessions.filter(c=>c.archived===!!onlyArchived[group]&&c.title.toLocaleLowerCase().includes(sessionNeedle));
+      return <section key={group}><div className="group-row"><Button aria-label={name} title={group} aria-expanded={!collapsed[group]} onClick={()=>setCollapsed({...collapsed,[group]:!collapsed[group]})}><span aria-hidden="true">{collapsed[group]?'▸':'▾'}</span> {name}</Button>
+      <Button aria-label={'显示选项 '+group} title={onlyArchived[group]?'仅已归档':'仅未归档'} aria-pressed={!!onlyArchived[group]} onClick={()=>setOnlyArchived({...onlyArchived,[group]:!onlyArchived[group]})}><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d="M3 6h18M6 12h12m-9 6h6"/></svg></Button>
+      <Button aria-label={'移除工作区 '+group} title="移除工作区" onClick={()=>setRemovingGroup(group)}><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d="M4 6h16M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7m4-7v7"/></svg></Button><Button disabled={state.busy||!!fileSubmission} title="新会话" aria-label={'新会话 '+group} onClick={()=>{setCollapsed({...collapsed,[group]:false});setOnlyArchived({...onlyArchived,[group]:false});setSessionQuery('');newDraft(group)}}><PanelIcon name="chat"/></Button></div>
+      {!collapsed[group]&&<div className="group-children">{rows.length===0&&<p>暂无{onlyArchived[group]?'已归档':'未归档'}会话</p>}{rows.map(c=><div className="child-row" key={c.task_id}>
+      <Button disabled={state.busy||!!fileSubmission||c.archived} aria-label={c.title} aria-current={conversationOpen&&chat?.task_id===c.task_id||undefined} title={c.title} onClick={()=>{send({action:'select',workspace:group,task_id:c.task_id});navigate('chat')}}><span>{c.title}</span></Button>
+      <Button aria-label={(onlyArchived[group]?'恢复 ':'归档 ')+c.title} onClick={()=>send({action:c.archived?'restore_session':'archive_session',workspace:group,task_id:c.task_id})}>{onlyArchived[group]?<svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d="M4 4v6h6M4 10a8 8 0 1 1 2 9"/></svg>:<svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d="M3 7l9-4 9 4v11l-9 4-9-4zM3 7l9 4 9-4M12 11v11M7 5l9 4"/></svg>}</Button></div>)}</div>}</section>
+    })}</div>
+    {removingGroup&&<dialog aria-label="移除工作区" ref={el=>{if(el&&!el.open)el.showModal()}} onCancel={()=>setRemovingGroup('')}><p>确认移除「{removingGroup}」工作区？</p><div className="workspace-remove-actions"><Button onClick={()=>setRemovingGroup('')}>取消</Button><Button onClick={()=>{send({action:'remove_workspace',path:removingGroup});setRemovingGroup('')}}>确认移除</Button></div></dialog>}
     {archiveConfirmation&&<dialog aria-label="归档会话" ref={node=>{if(node&&!node.open)node.showModal();}} onCancel={()=>setArchiveConfirmation(null)}>
       <p>此会话正在运行或等待审核。</p><Button onClick={()=>setArchiveConfirmation(null)}>继续运行</Button>
-      <Button onClick={()=>{send({action:'archive_session',task_id:archiveConfirmation,stop:true});setArchiveConfirmation(null);}}>停止并归档</Button>
+      <Button onClick={()=>{send({action:'archive_session',...archiveConfirmation,stop:true});setArchiveConfirmation(null);}}>停止并归档</Button>
     </dialog>}
     <Button className="settings" aria-label="选项" title="选项" aria-haspopup="menu" popoverTarget="horizon-options">
       <PanelIcon name="settings"/><span className="nav-label">选项</span>
@@ -389,7 +400,7 @@ return <div className={'shell'+(navCollapsed?' navigation-collapsed':'')}>
   decide={choice=>send({action:'agent_term_confirm',task_id:chat.task_id,operation_id:card.operation_id,choice})}/>)}<div ref={bottom}/></div><div className="compose-wrap">{draftFiles.length>0&&<div className="chat-files">{draftFiles.map(file=><div key={file.id}>
   {file.preview?<img src={file.preview} alt={file.name}/>:<span>{file.name}</span>}
   <button aria-label={'移除 '+file.name} disabled={!!fileSubmission} onClick={()=>removeFile(file)}>×</button></div>)}</div>}
-  <div className="composer"><RichComposer chooseFile={(start,end)=>{fileRange.current={value:text,start,end};chooseFiles();}} references={references} workspace={state.workspace} compact={chat && !state.busy && state.configured ? ()=>send({action:'compact',task_id:chat.task_id}):undefined} pending={!!fileSubmission} insertCard={insertCard} openCard={openCard} message={composerMessage} value={text} change={updateComposerText} submit={submit}/><div className="compose-footer"><Button aria-label="添加附件" disabled={!!fileSubmission} onClick={()=>{fileRange.current=null;chooseFiles();}}>+</Button><SeriousSwitch active={serious.active} onToggle={serious.toggle}/>{state.configured?<FixedSelect aria-label="选择模型" value={state.model} disabled={state.busy||state.configuring||configuring} onChange={e=>send({action:'select_model',model:e.target.value})}>{Array.from(new Set([state.model,...(state.models||[])])).filter(Boolean).map(m=><option key={m} value={m}>{m}</option>)}</FixedSelect>:<Button onClick={()=>openSettings()}>配置模型 <span aria-hidden="true" className="disclosure-indicator"/></Button>}{state.busy?<Button className="send" aria-label="停止" disabled={!chat||state.busy_task_id!==chat.task_id} onClick={()=>send({action:'stop',task_id:chat?.task_id})}>■</Button>:<Button className="send" aria-label="发送" disabled={(!text.trim()&&!draftFiles.length)||state.configuring||!!fileSubmission} onClick={submit}><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 20V4m-7 7 7-7 7 7"/></svg></Button>}</div></div><footer>{state.busy?'Agent 正在运行':'就绪'} · Enter 发送 · Shift + Enter 换行</footer></div></>}
+  <div className="composer"><RichComposer chooseFile={(start,end)=>{fileRange.current={value:text,start,end};chooseFiles();}} references={references} workspace={state.workspace} compact={chat && !state.busy && state.configured ? ()=>send({action:'compact',task_id:chat.task_id}):undefined} pending={!!fileSubmission} insertCard={insertCard} openCard={openCard} message={composerMessage} value={text} change={updateComposerText} submit={submit}/><div className="compose-footer"><Button aria-label="添加附件" disabled={!!fileSubmission} onClick={()=>{fileRange.current=null;chooseFiles();}}><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d="M12 4v16M4 12h16"/></svg></Button><SeriousSwitch active={serious.active} onToggle={serious.toggle}/>{state.configured?<FixedSelect aria-label="选择模型" value={state.model} disabled={state.busy||state.configuring||configuring} onChange={e=>send({action:'select_model',model:e.target.value})}>{Array.from(new Set([state.model,...(state.models||[])])).filter(Boolean).map(m=><option key={m} value={m}>{m}</option>)}</FixedSelect>:<Button onClick={()=>openSettings()}>配置模型 <span aria-hidden="true" className="disclosure-indicator"/></Button>}{state.busy?<Button className="send" aria-label="停止" disabled={!chat||state.busy_task_id!==chat.task_id} onClick={()=>send({action:'stop',task_id:chat?.task_id})}>■</Button>:<Button className="send" aria-label="发送" disabled={(!text.trim()&&!draftFiles.length)||state.configuring||!!fileSubmission} onClick={submit}><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 20V4m-7 7 7-7 7 7"/></svg></Button>}</div></div><footer>{state.busy?'Agent 正在运行':'就绪'} · Enter 发送 · Shift + Enter 换行</footer></div></>}
 {tab==='materials'&&<LibraryPanel sources={state.archive_sources||[]} reports={state.archive_reports||[]}
   selectedVersion={selectedVersion} openVersion={row=>{closeDetail();setSelectedVersion(row);setDetail('report');}}
   selectedDocument={detail==='archive-document'?archiveDocument?.document.source_id:undefined}

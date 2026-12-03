@@ -1,3 +1,4 @@
+import {SectionHeading} from "../common/SectionHeading";
 import {useEffect, useRef, useState} from 'react';
 import type {FrontierSummary} from '../encyclopedia/KnowledgePanel';
 import {Button} from '../common/elements/Button';
@@ -36,7 +37,7 @@ export function ReferenceCodes({codes,frontiers,createRequest=0}:{createRequest?
     }
     lastCreate.current=createRequest;
   },[createRequest]);
-  return <section className="tracked-section" aria-label="参照要求"><h2>参照要求</h2>
+  return <section className="tracked-section" aria-label="参照要求"><SectionHeading title="参照要求"/>
     {editing&&<form key={edit?.reference_id||'new'} aria-label="编辑参照要求" className="library-intake" onSubmit={event=>{
       event.preventDefault();
       if(edit?.scope_disconnected && scope===edit.frontier_id){

@@ -1,4 +1,4 @@
-.hpedia-panel .workbench-result-title {
+:is(.hpedia-panel,.bulletin-panel) .workbench-result-title {
   font-size:20px;
   line-height:1.35;
 }
@@ -77,6 +77,7 @@
     --term-columns:4;
   }
 }
+.bulletin-panel .module-card-list .workbench-result-title,
 .hpedia-panel .module-card-list:is([aria-label="百科问题结果"],[aria-label="前沿结果"]) .workbench-result-title {
   display:block;
   -webkit-line-clamp:unset;
@@ -85,25 +86,25 @@
   overflow-wrap:anywhere;
   font-weight:700;
 }
-.hpedia-panel .module-card-list :is(.module-card-summary,.entry-states,.workbench-result-meta) {
+:is(.hpedia-panel,.bulletin-panel) .module-card-list :is(.module-card-summary,.entry-states,.workbench-result-meta) {
   font-family:inherit;
   font-size:12px;
   line-height:1.5;
   font-weight:400;
   color:var(--text-1);
 }
-.hpedia-panel .module-card-summary {
+:is(.hpedia-panel,.bulletin-panel) .module-card-summary {
   white-space:pre-line;
 }
-.hpedia-panel .module-card-list .entry-states {
+:is(.hpedia-panel,.bulletin-panel) .module-card-list .entry-states {
   order:4;
   gap:0;
 }
-.hpedia-panel .entry-validity+.entry-tracking::before {
+:is(.hpedia-panel,.bulletin-panel) .entry-validity+.entry-tracking::before {
   content:" · ";
   white-space:pre;
 }
-.hpedia-panel .module-card-list .entry-states:empty {
+:is(.hpedia-panel,.bulletin-panel) .module-card-list .entry-states:empty {
   display:none;
 }
 .shell .dictionary-heading h1,.shell .dictionary-heading h1 .module-title {

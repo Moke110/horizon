@@ -322,6 +322,9 @@ def serve(resolved):
     def remember_view():
         active = registry['active']
         registry['views'][active] = chats[current]['task_id'] if current >= 0 else None
+        save_registry()
+
+    def save_registry():
         staged = registry_path.with_suffix('.tmp')
         staged.write_text(json.dumps(registry), encoding='utf8')
         staged.replace(registry_path)
@@ -400,7 +403,12 @@ def serve(resolved):
         with dispatch_lock:
             task_id = chats[current]['task_id'] if chats and current >= 0 else None
             facts = embedded_agent.runtime(app.home, code=code)
-            emit('state', {'workspace': registry['active'], 'workspaces': list(registry['views']), 'archived_chats': [{'task_id': row['task_id'], 'title': row['title']} for row in task_snapshot(service,None,token=token,workspace=registry['active'],archived=True)[0]], 'chats': chats, 'current': current, 'draft_serious': draft_serious, 'busy': app.busy, 'busy_task_id': getattr(app, 'task_id', None) if app.busy else None,'materials':materials.list_summaries(token=token,include_version=True),'frontiers':librarian.list_frontiers(token=token),'cards':librarian.list(token=token),'questions':librarian.list_questions(token=token),'pedia_identity':selected_locations['pedia']['identity'], 'archive_identity':selected_locations['archive']['identity'],
+            grouped = {path: [] for path in registry['views']}
+            for row in sorted(service.list_tasks(token=token), key=lambda task: task.get('last_activity', 0), reverse=True):
+                if row.get('workspace') in grouped:
+                    grouped[row['workspace']].append({'task_id': row['task_id'], 'title': row['title'], 'archived': bool(row.get('archived'))})
+            emit('state', {'workspace': registry['active'], 'workspaces': list(grouped), 'workspace_sessions': grouped,
+                           'archived_chats': [row for row in grouped.get(registry['active'], []) if row['archived']], 'chats': chats, 'current': current, 'draft_serious': draft_serious, 'busy': app.busy, 'busy_task_id': getattr(app, 'task_id', None) if app.busy else None,'materials':materials.list_summaries(token=token,include_version=True),'frontiers':librarian.list_frontiers(token=token),'cards':librarian.list(token=token),'questions':librarian.list_questions(token=token),'pedia_identity':selected_locations['pedia']['identity'], 'archive_identity':selected_locations['archive']['identity'],
                            'bulletin_links':[{**card,'owner':selected_locations['pedia']['identity']} for card in librarian.bulletin_links(token=token)],'themes':knowledge_themes.list(token=token),
                             'term_confirmations':librarian.confirmations(token=token,origin='agent:'+task_id) if task_id else [],
                             'migration_reviews':librarian.migration_reviews(token=token),
@@ -487,14 +495,26 @@ def serve(resolved):
                         chats, current = restore_view()
                         draft_serious = False
                         remember_view()
+                    elif action == 'remove_workspace':
+                        directory = cmd.get('path')
+                        if directory in registry['views']:
+                            del registry['views'][directory]
+                            if directory == registry['active']:
+                                registry['active'] = next(iter(registry['views']), '')
+                                chats, current = restore_view()
+                                draft_serious = False
+                            save_registry()
                     elif action in ('archive_session', 'restore_session'):
+                        directory = cmd.get('workspace', registry['active'])
+                        if directory not in registry['views']:
+                            raise CommandError('invalid_workspace', '工作区已移除。')
                         identity = cmd.get('task_id')
                         archived = action == 'archive_session'
                         try:
-                            service.set_archived(identity, registry['active'], archived, stop=cmd.get('stop') is True, token=token)
+                            service.set_archived(identity, directory, archived, stop=cmd.get('stop') is True, token=token)
                         except CommandError as error:
                             if error.code != 'archive_confirmation': raise
-                            emit('archive_confirmation', identity)
+                            emit('archive_confirmation', {'task_id': identity, 'workspace': directory})
                             continue
                         if archived and cmd.get('stop') is True:
                             if app.busy and app.task_id == identity:
@@ -502,11 +522,15 @@ def serve(resolved):
                             for worker, thread in list(scheduler.workers.values()):
                                 if worker.task_id == identity and thread.is_alive():
                                     worker.stop()
-                        selected = identity if not archived else (chats[current]['task_id'] if current >= 0 else None)
-                        if archived and selected == identity: selected = None
-                        chats, index = task_snapshot(service, selected, token=token, workspace=registry['active'])
-                        current = index if chats and selected else -1
-                        remember_view()
+                        if directory == registry['active']:
+                            selected = identity if not archived else (chats[current]['task_id'] if current >= 0 else None)
+                            if archived and selected == identity: selected = None
+                            chats, index = task_snapshot(service, selected, token=token, workspace=registry['active'])
+                            current = index if chats and selected else -1
+                            remember_view()
+                        elif archived and registry['views'].get(directory) == identity:
+                            registry['views'][directory] = None
+                            save_registry()
                     elif action == 'library_locations':
                         emit('library_locations', selected_locations)
                     elif action == 'switch_library':
@@ -841,6 +865,15 @@ def serve(resolved):
                     elif action == 'send' and app.busy:
                         raise CommandError('busy', '请等待当前任务结束再发送。')
                     elif not app.busy:
+                        if action in ('new', 'select') and cmd.get('workspace') and cmd['workspace'] != registry['active']:
+                            directory = cmd['workspace']
+                            if directory not in registry['views'] or not Path(directory).is_dir():
+                                raise CommandError('invalid_workspace', '工作区不可用。')
+                            if action == 'select' and not any(row['task_id'] == cmd.get('task_id') for row in task_snapshot(service, None, token=token, workspace=directory)[0]):
+                                raise CommandError('invalid_session', '会话不可用。')
+                            registry['active'] = directory
+                            chats, current = restore_view()
+                            draft_serious = False
                         if action == 'new':
                             current = -1
                             if registry['active']: remember_view()
