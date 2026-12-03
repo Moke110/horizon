@@ -195,6 +195,8 @@ app.on('browser-window-created', (_, win) => win.webContents.once('did-finish-lo
       editor.focus();
       if (getComputedStyle(editor, '::before').content !== 'none')
         throw Error('Focused message editor still displays a placeholder');
+      document.execCommand('insertText', false, 'x');
+      document.execCommand('delete');
       editor.blur();
       if (!getComputedStyle(editor, '::before').content.includes(editor.dataset.placeholder))
         throw Error('Empty message editor lost its placeholder after blur');
