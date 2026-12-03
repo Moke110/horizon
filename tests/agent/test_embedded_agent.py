@@ -270,16 +270,20 @@ def test_child_role_exposes_only_bounded_tools(tmp_path):
         server.shutdown();server.server_close();worker.join()
 
 
-def seed_pending_plan(home, session_id, ids):
+def seed_pending_plan(home, session_id, ids, *, writer_review=False):
     """Begin the replay scenario after the coordinator has planned its assignments."""
     import sqlite3
     directory = home / 'agent' / 'pi'
     directory.mkdir(parents=True, exist_ok=True)
     with sqlite3.connect(directory / 'todos.sqlite') as db:
         db.execute('CREATE TABLE plan(session TEXT PRIMARY KEY, items TEXT NOT NULL)')
-        db.execute('INSERT INTO plan VALUES (?,?)', (session_id, json.dumps([
-            dict(id=id, text='Read source', status='pending', acceptance='Return evidence') for id in ids
-        ])))
+        items = [dict(id=id, text='Read source', status='pending', acceptance='Return evidence') for id in ids]
+        if writer_review:
+            receipt = json.dumps({'term_review_required':True, 'child_id':'writer-child'})
+            items.append(dict(id='draft',text='Write draft',status='done',executor='char-writer',
+                              report=json.dumps({'content':[{'text':receipt}]})))
+            next(item for item in items if item['id']=='next')['dependencies']=['draft']
+        db.execute('INSERT INTO plan VALUES (?,?)', (session_id, json.dumps(items)))
 
 
 @pytest.mark.skipif(not shutil.which('node') or not (ROOT/'src/agent/pi/dist/main.js').exists(), reason='build Pi first')
@@ -296,7 +300,7 @@ def test_recovered_turn_replays_stable_distinct_delegations_without_duplicate_co
                 calls=[{'index':i,'id':f'call_{i}','type':'function','function':{'name':'delegate','arguments':json.dumps({'role':'char-retriever','itemId':f'read{i}','input':'same bounded input'})}} for i in range(2)]
                 chunks=[({'role':'assistant','tool_calls':calls},None),({},'tool_calls')]
             elif len(requests)%3 == 2:
-                chunks=[({'role':'assistant','tool_calls':[{'index':0,'id':'call_0','type':'function','function':{'name':'delegate','arguments':json.dumps({'role':'char-retriever','itemId':'next','input':'different next response input'})}}]},None),({},'tool_calls')]
+                chunks=[({'role':'assistant','tool_calls':[{'index':0,'id':'call_0','type':'function','function':{'name':'delegate','arguments':json.dumps({'itemId':'next','input':'different next response input', **({'role':'char-reviewer','reviewOf':'draft','requiredTypes':['article-review']} if history_pipe else {'role':'char-retriever'})})}}]},None),({},'tool_calls')]
             else: chunks=[({'role':'assistant','content':'Both child artifacts received'},None),({},'stop')]
             for delta,finish in chunks:
                 event={'id':'test','object':'chat.completion.chunk','created':1,'model':'test-model','choices':[{'index':0,'delta':delta,'finish_reason':finish}]}
@@ -307,7 +311,7 @@ def test_recovered_turn_replays_stable_distinct_delegations_without_duplicate_co
     try:
         embedded_agent.configure(tmp_path,provider='horizon-test',model='test-model',api_key='recovery-key',base_url=f'http://127.0.0.1:{server.server_port}/v1')
         session_id=str(uuid.uuid4()); identities=[]
-        seed_pending_plan(tmp_path,session_id,['read0','read1','next'])
+        seed_pending_plan(tmp_path,session_id,['read0','read1','next'], writer_review=history_pipe)
         args=embedded_agent.argv(tmp_path,'Recovery unique question',kind='agent',code=ROOT,session_id=session_id)+['--turn-id','stable-turn']
         if history_pipe: args.append('--history-stdin')
         for attempt in range(3):
@@ -320,7 +324,9 @@ def test_recovered_turn_replays_stable_distinct_delegations_without_duplicate_co
                     assert 'recovery-key' not in line
                     event=json.loads(line)
                     events.append(event)
-                    if event['type']=='delegate_request':
+                    if event['type'] in ('delegate_request','term_review_request'):
+                        if history_pipe and len(ids)==2:
+                            assert event['type']=='term_review_request' and event['writerChildId']=='writer-child'
                         ids.append(event['requestId'])
                         if attempt == 0:
                             proc.kill(); break  # owner committed, reply not yet persisted by Pi
