@@ -380,10 +380,11 @@ def serve(resolved):
 
     def state():
         with dispatch_lock:
+            task_id = chats[current]['task_id'] if chats and current >= 0 else None
             facts = embedded_agent.runtime(app.home, code=code)
             emit('state', {'chats': chats, 'current': current, 'draft_serious': draft_serious, 'busy': app.busy,'materials':materials.list_summaries(token=token,include_version=True),'frontiers':librarian.list_frontiers(token=token),'cards':librarian.list(token=token),'questions':librarian.list_questions(token=token),'pedia_identity':selected_locations['pedia']['identity'],
                            'bulletin_links':[{**card,'owner':selected_locations['pedia']['identity']} for card in librarian.bulletin_links(token=token)],'themes':knowledge_themes.list(token=token),
-                            'term_confirmations':librarian.confirmations(token=token,origin='agent:'+chats[current]['task_id']) if chats and current >= 0 else [],
+                            'term_confirmations':librarian.confirmations(token=token,origin='agent:'+task_id) if task_id else [],
                             'migration_reviews':librarian.migration_reviews(token=token),
                             'hpedia_deleted':librarian.deleted_entries(token=token),
                            'archive_sources':librarian.list_sources(token=token),
@@ -392,7 +393,7 @@ def serve(resolved):
                            'gui_term_confirmations':[card for origin in ('gui', 'gui:hpedia')
                                 for card in librarian.confirmations(token=token,origin=origin)
                                 if card['status']=='pending'],
-                           'deliveries':deliveries.list(chats[current]['task_id'],token=token) if chats and current >= 0 else [], 'delivery_enabled':deliveries.channel is not None, 'schedules':service.list_schedules(token=token), 'configuring': configuring.is_set(), 'model': facts['model'], 'provider': facts['provider'], 'configured': facts['configured'], 'models': facts.get('models', []), 'providers': providers(), 'trace': service.list_trace(chats[current]['task_id'], token=token) if chats and current >= 0 else [], 'turns': service.list_turns(chats[current]['task_id'], token=token) if chats and current >= 0 else [], 'children': service.list_children(chats[current]['task_id'], token=token) if chats and current >= 0 else []})
+                           'deliveries':deliveries.list(task_id,token=token) if task_id else [], 'delivery_enabled':deliveries.channel is not None, 'schedules':service.list_schedules(token=token), 'configuring': configuring.is_set(), 'model': facts['model'], 'provider': facts['provider'], 'configured': facts['configured'], 'models': facts.get('models', []), 'providers': providers(), 'trace': service.list_trace(task_id, token=token) if task_id else [], 'turns': service.list_turns(task_id, token=token) if task_id else [], 'children': service.list_children(task_id, token=token) if task_id else []})
     def start_turn(turn):
         nonlocal current, response
         refresh_chats()
@@ -808,7 +809,7 @@ def serve(resolved):
                                 extras['attachments'] = stage(service.home,files)
                                 if not text: text = ' '.join(item['name'] for item in files)
                             if not text: continue
-                            target = {'draft': True, 'serious_mode': draft_serious} if current < 0 else {'task_id': chats[current]['task_id']}
+                            target = {'draft': True, 'serious_mode': draft_serious} if current < 0 or cmd.get('draft') is True else {'task_id': chats[current]['task_id']}
                             turn = service.begin_turn({'schema_version':1,'operation_id':cmd['operation_id'],**target,'expected_version':cmd['expected_version'],'text':text,**extras},token=token)
                             if files: emit('attachments_accepted',cmd['operation_id'])
                             latest = next(t for t in service.list_turns(turn['task_id'],token=token) if t['turn_id'] == turn['turn_id'])

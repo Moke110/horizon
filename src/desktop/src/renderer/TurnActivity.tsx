@@ -69,7 +69,7 @@ export function restoreActivity(turn:ConversationTurn|undefined, events:TraceEve
   return {turnId:turn.turn_id, text:live?.turnId===turn.turn_id?live.text:'', actions:[...actions.values()].slice(-3)};
 }
 
-export function TurnActivity({turn,live,events}:{turn:ConversationTurn;live?:LiveActivity|null;events:TraceEvent[]}) {
+export function TurnActivity({turn,live,events,retry}:{retry?:()=>void;turn:ConversationTurn;live?:LiveActivity|null;events:TraceEvent[]}) {
   const [expanded,setExpanded] = useState(false);
   const status = live?.text.trim() || turn.status === 'completed' ? '已完成' :
     ['paused','cancelled'].includes(turn.status) ? '已停止' : turn.status === 'running' ? '' : '运行失败';
@@ -78,6 +78,7 @@ export function TurnActivity({turn,live,events}:{turn:ConversationTurn;live?:Liv
     {!status && <div aria-live="polite">{live?.actions.slice(-3).map((action,i)=><div className="turn-activity" key={i}>{action.label}</div>)}</div>}
     <button type="button" className={status?'turn-activity':'running-trace'} data-turn-id={turn.turn_id}
       aria-expanded={expanded} aria-label={(status || '运行中')+'，回合轨迹'} onClick={()=>setExpanded(!expanded)}>{status || '轨迹'}</button>
+    {retry && <button type="button" onClick={retry}>重试回复</button>}
     {expanded && <div className="turn-trace" role="region" aria-label="回合轨迹" tabIndex={0}>
       {rows.length ? rows.map(row=><div key={row.sequence}>
         <time>{new Date(row.at).toLocaleTimeString()}</time> {row.name} {row.type} {row.isError && '失败'} {formatValue(row.input)} {formatValue(row.output)}
