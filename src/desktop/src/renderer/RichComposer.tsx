@@ -172,7 +172,10 @@ export function RichComposer({value,change,submit,message,insertCard,openCard,pe
   });
   const input=()=>{
     if (composing.current) return;
-    const next=source(editor.current!),old=current.current;
+    const element=editor.current!;
+    // Chromium leaves a single caret placeholder after deleting the last character.
+    const next=element.childNodes.length===1 && element.firstChild instanceof HTMLBRElement ? '' : source(element);
+    const old=current.current;
     const [anchor,focus]=selection();
     let start=0,tail=0;
     while(start<Math.min(old.length,next.length) && old[start]===next[start]) start++;
