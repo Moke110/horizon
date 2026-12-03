@@ -270,15 +270,8 @@ Use read_file and write_file for task JSON and artifacts. Do not claim delivery 
       }
       const businessRole = Object.hasOwn(communication.roles, p.role) && p.role !== "char-main";
       if (!businessRole) throw Error("Unsupported child role");
-        const outbound = resolveInstances(p.instances ?? []);
-      communication.delivery(p.role, outbound);
-      if (p.requiredTypes?.some(type => !communication.roles["char-main"].accept.includes(type))) throw Error("Invalid required type");
-      const declared = communication.validateAssignment(p.role, outbound, p.requiredTypes ?? []);
-      const requiredTypes = [...new Set([...(p.requiredTypes ?? []), ...(declared?.requiredTypes ?? [])])];
       const plan = values["turn-id"] && sessionId ? sessionPlan(agentDir,sessionId,role) : undefined;
       const prior = plan?.read().find(item => item.id === p.itemId);
-      const assignmentInput = JSON.stringify({...(prior?.evidence ? {retryFeedback:prior.evidence, acceptance:prior.acceptance} : {}),prompt:p.input, instances:outbound, requiredTypes, ...(p.finalWork ? {finalWork:true} : {})});
-      if (assignmentInput.length > 16000) throw Error("Assignment exceeds bounded context");
       let writerChildId: string | undefined;
       if (p.reviewOf) {
         const items = plan?.read() ?? [];
@@ -286,10 +279,19 @@ Use read_file and write_file for task JSON and artifacts. Do not claim delivery 
         const review = items.find(item => item.id === p.itemId);
         if (p.role !== "char-reviewer" || !review?.dependencies?.includes(p.reviewOf) || writer?.executor !== "char-writer" || !writer.report)
           throw Error("Review requires a dependency on the completed Writer item");
+        if (p.instances?.length || p.requiredTypes?.some(type => type !== "article-review"))
+          throw Error("Strict review takes its draft from the Writer receipt and returns its reviewed result");
         const receipt = JSON.parse(JSON.parse(writer.report).content[0].text);
         if (!receipt.term_review_required || !receipt.child_id) throw Error("Missing strict Writer receipt");
         writerChildId = receipt.child_id;
       }
+      const outbound = writerChildId ? [] : resolveInstances(p.instances ?? []);
+      communication.delivery(p.role, outbound);
+      if (p.requiredTypes?.some(type => !communication.roles["char-main"].accept.includes(type))) throw Error("Invalid required type");
+      const declared = writerChildId ? undefined : communication.validateAssignment(p.role, outbound, p.requiredTypes ?? []);
+      const requiredTypes = [...new Set([...(p.requiredTypes ?? []), ...(declared?.requiredTypes ?? [])])];
+      const assignmentInput = JSON.stringify({...(prior?.evidence ? {retryFeedback:prior.evidence, acceptance:prior.acceptance} : {}),prompt:p.input, instances:outbound, requiredTypes, ...(p.finalWork ? {finalWork:true} : {})});
+      if (assignmentInput.length > 16000) throw Error("Assignment exceeds bounded context");
       if (plan) {
         await plan.apply(requestId,{action:"dispatch",id:p.itemId,executor:p.role});
         emit({type:"plan_changed"});
