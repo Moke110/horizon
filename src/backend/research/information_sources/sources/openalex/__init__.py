@@ -18,7 +18,7 @@ def configuration(home):
 def search(home, query):
     key, _ = configuration(home)
     if not key:
-        return {"error_code": "unconfigured", "message": "请在检索器中配置 OpenAlex API Key 后重试。"}
+        return {"error_code": "unconfigured", "message": "请在信息源中配置 OpenAlex API Key 后重试。"}
     result = OpenAlexProvider(home / "source-rates", key=key).search(
         {"term": query, "limit": 5, "cursor": None, "timeout_seconds": 20}
     )

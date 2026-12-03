@@ -260,7 +260,7 @@ const renderFrontiers=(matches:React.ComponentProps<typeof FrontierTracking>['ma
     />;
 const navigation:[PanelName,string][]=[
   ['materials','资料库'],['hpedia','百科'],['writing-reference','写作参考'],
-  ['bulletin','白板'],['retriever','检索器'],['schedules','自动任务'],
+  ['bulletin','白板'],['retriever','信息源'],['schedules','自动任务'],
 ];
 return <div className={'shell'+(navCollapsed?' navigation-collapsed':'')}>
   <div className="window-bar">

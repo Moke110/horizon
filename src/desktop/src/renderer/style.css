@@ -757,6 +757,10 @@ dialog.modal {position:fixed;inset:0;margin:auto;color:var(--text-1)}
 @media (max-width: 1050px) {
   .shell:not(.navigation-collapsed) > aside button.settings { padding-inline: 10px; }
 }
+.navigation-collapsed #workspace-navigation button.settings {justify-content:center; padding-inline:0}
+.navigation-collapsed #workspace-navigation button.settings .nav-label {display:none}
+.navigation-collapsed #workspace-navigation button.settings .panel-icon {flex:none}
+.navigation-collapsed #workspace-navigation button.settings::after {display:none}
 
 .turn-trace {line-height:1.6;max-height:16em;overflow:auto;}
 .turn-trace > div {white-space:pre;}

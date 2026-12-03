@@ -7,10 +7,10 @@
 .configuration-panel form button { justify-self: start; }
 .configuration-panel [role="alert"] { border-inline-start: 3px solid var(--warning); padding-inline-start: 8px; color: var(--text-2); }
 .configuration-panel .gui-checkbox { margin-inline-end: 8px; }
-.source-card { display:grid; grid-template-columns: minmax(0,7fr) minmax(0,3fr); }
+.source-card { display:grid; grid-template-columns: minmax(0,9fr) minmax(max-content,1fr); }
 .source-details { min-width:0; padding-inline-end:1rem; }
 .source-control { display:grid; place-items:center; border-inline-start:1px solid currentColor; margin-block:.5rem; }
-.source-control button { border-radius:999px; padding:.35em 1em; }
+.source-control button { display:grid; justify-items:center; gap:3px; padding:4px; white-space:nowrap; }
 .source-control button[aria-checked=true] { font-weight:bold; }
 .source-row { display:flex; align-items:center; gap:.45rem; margin-block:.5rem; }
 .source-dot { display:inline-block; width:.6rem; height:.6rem; border-radius:50%; background:var(--border-visible); }
