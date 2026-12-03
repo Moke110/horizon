@@ -102,7 +102,7 @@ class AgentService:
                 return json.loads(existing[1])
             task_id = str(uuid.uuid4())
             result = {'schema_version': 1, 'operation_id': operation, 'task_id': task_id,
-                      'entity_id': task_id, 'session_id': str(uuid.uuid4()), 'version': 1, 'title': title, 'messages': []}
+                      'entity_id': task_id, 'session_id': str(uuid.uuid4()), 'version': 1, 'title': title, 'messages': [], 'serious_mode': False}
             encoded = json.dumps(result)
             db.execute('INSERT INTO agent_tasks VALUES (?, ?)', (task_id, encoded))
             db.execute('INSERT INTO agent_operations VALUES (?, ?, ?)', (operation, request, encoded))
@@ -123,7 +123,21 @@ class AgentService:
     def list_tasks(self, *, token):
         self._authorize(token)
         with self._connect() as db:
-            return [json.loads(row[0]) for row in db.execute('SELECT result FROM agent_tasks ORDER BY rowid DESC')]
+            tasks = [json.loads(row[0]) for row in db.execute('SELECT result FROM agent_tasks ORDER BY rowid DESC')]
+            for task in tasks:
+                task.setdefault('serious_mode', False)
+            return tasks
+
+    def set_serious_mode(self, task_id, enabled, *, token):
+        self._authorize(token)
+        if type(enabled) is not bool:
+            raise CommandError('invalid_command', 'serious_mode must be boolean')
+        with self._connect() as db:
+            db.execute('BEGIN IMMEDIATE')
+            task = self.read_task_in_transaction(db, task_id)
+            task['serious_mode'] = enabled
+            # A presentation setting does not advance the conversation input version.
+            db.execute('UPDATE agent_tasks SET result=? WHERE task_id=?', (json.dumps(task), task_id))
 
     @classmethod
     def read_task_in_transaction(cls, db, task_id):

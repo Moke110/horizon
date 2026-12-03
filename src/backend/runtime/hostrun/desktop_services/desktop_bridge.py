@@ -731,6 +731,15 @@ def serve(resolved):
                         schedule_request = cmd['command']
                         service.schedule_command(schedule_request,token=token)
                         emit('schedule_saved', {'operation_id': schedule_request['operation_id']})
+                    elif action == 'set_serious_mode':
+                        task_id = cmd.get('task_id')
+                        if task_id is None:
+                            if chats:
+                                raise CommandError('session_changed', '会话已切换，请重新选择严格模式。')
+                            create(cmd.get('operation_id'))
+                            task_id = chats[current]['task_id']
+                        service.set_serious_mode(task_id, cmd.get('enabled'), token=token)
+                        refresh_chats()
                     elif action == 'ready':
                         ui_ready.set()
                     elif action == 'export_diagnostics':
@@ -822,7 +831,7 @@ def serve(resolved):
                         emit('command_error', error)
                         emit('notice', str(exc))
                 except Exception as exc:
-                    if cmd.get('action') in ('schedule_command', 'send'):
+                    if cmd.get('action') in ('schedule_command', 'send', 'set_serious_mode'):
                         emit('command_error', {'operation_id': cmd.get('operation_id'), 'message': str(exc)})
                     emit('document_intake_error' if cmd.get('action') in ('source_register_file', 'source_register_content') else 'notice', str(exc))
     state()
