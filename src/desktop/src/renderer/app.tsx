@@ -271,7 +271,7 @@ return <div className={'shell'+(navCollapsed?' navigation-collapsed':'')}>
   </div>
   <aside id="workspace-navigation">
     <div className="brand"><BrandMark active={serious.active} transition={serious.transition}/><span className="nav-label">horizon</span></div>
-    <Button variant="primary" className="new" aria-label="新会话" title="新会话" disabled={state.busy} onClick={()=>{send({action:'new',operation_id:crypto.randomUUID()});navigate('chat');}}>⊕ <span className="nav-label">新会话</span></Button>
+    <Button variant="primary" className="new" aria-label="新会话" title="新会话" disabled={state.busy} onClick={()=>{send({action:'new',operation_id:crypto.randomUUID()});navigate('chat');}}><PanelIcon name="chat"/><span className="nav-label">新会话</span></Button>
     <nav className="nav" aria-label="工作区">
       {navigation.map(([id,label])=><Button key={id} title={label} aria-label={label}
         aria-current={tab===id||undefined} onClick={()=>navigate(id)}>
@@ -292,7 +292,7 @@ return <div className={'shell'+(navCollapsed?' navigation-collapsed':'')}>
       <span className="session-icon" aria-hidden="true"><PanelIcon name="chat"/></span><span className="nav-label">{c.title}</span>
     </Button>)}</div>
     <Button className="settings" aria-label="选项" title="选项" aria-haspopup="menu" popoverTarget="horizon-options">
-      <span>⚙ <span className="nav-label">选项</span></span>
+      <PanelIcon name="settings"/><span className="nav-label">选项</span>
     </Button>
 <div id="horizon-options" popover="auto" ref={optionsMenu} role="menu" aria-label="选项"
   onToggle={event=>{
