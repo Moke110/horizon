@@ -154,7 +154,9 @@ app.whenReady().then(()=>{loadAppearance();const colors=windowColors();serveRead
     titleBarOverlay: {color: colors.caption, symbolColor: colors.symbol, height: 44},
   } : {}),
   width:1440,height:940,minWidth:900,minHeight:620,backgroundColor:colors.backgroundColor,title:'Horizon',autoHideMenuBar:true,webPreferences:{preload:join(__dirname,'preload.cjs'),contextIsolation:true,nodeIntegration:false,sandbox:true}});
-nativeTheme.on('updated',()=>updateWindow(win));
+const refreshWindowColors=()=>updateWindow(win);
+nativeTheme.on('updated',refreshWindowColors);
+win.once('closed',()=>nativeTheme.off('updated',refreshWindowColors));
 const themePixel=Buffer.from(colors.theme.slice(1),'hex');
 tray=new Tray(nativeImage.createFromBitmap(Buffer.alloc(16*16*4,Buffer.from([themePixel[2],themePixel[1],themePixel[0],255])),{width:16,height:16}));tray.setToolTip('Horizon');tray.setContextMenu(Menu.buildFromTemplate([{label:'打开 Horizon',click:showWindow},{type:'separator'},...optionsItems()]));tray.on('double-click',()=>{win.show();win.focus();});
 win.on('close',e=>{if(!quitting){e.preventDefault();win.hide();}});

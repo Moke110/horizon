@@ -772,7 +772,8 @@ app.on('browser-window-created', (_, win) => win.webContents.once('did-finish-lo
     if (process.env.HORIZON_SMOKE_SCREENSHOT) {
       fs.writeFileSync(process.env.HORIZON_SMOKE_SCREENSHOT, (await win.webContents.capturePage()).toPNG());
     }
-    finish(result + '; Library keyword search, same-title originals, empty results, all board detail links, Frontier tracking without a retrieval action and writing reference header menu actions', 0);
+    await require('./smoke-panel-icons.cjs').verifyPanelIcons(win.webContents);
+    finish(result + '; visible navigation and heading artwork in light and dark themes; Library keyword search, same-title originals, empty results, all board detail links, Frontier tracking without a retrieval action and writing reference header menu actions', 0);
   } catch (error) {
     finish(error.stack || String(error), 1);
   }

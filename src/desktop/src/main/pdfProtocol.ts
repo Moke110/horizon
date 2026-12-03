@@ -16,8 +16,10 @@ export function serveReader(){
    return new Response(new Uint8Array(current.bytes),{headers:{'Content-Type':'application/pdf','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'}});
   }
   const asset=url.pathname.slice(1);
-  if(!/^(index\.html|app\.(js|css)|pdf(?:\.worker)?\.mjs|(?:standard_fonts|cmaps)\/[A-Za-z0-9_.-]+\.(?:pfb|ttf|bcmap))$/.test(asset))return new Response(null,{status:404});
+  const panelIcon = /^icons\/[a-z]+(?:-[a-z]+)*\.svg$/.test(asset);
+  if(!panelIcon && !/^(index\.html|app\.(js|css)|pdf(?:\.worker)?\.mjs|(?:standard_fonts|cmaps)\/[A-Za-z0-9_.-]+\.(?:pfb|ttf|bcmap))$/.test(asset))return new Response(null,{status:404});
   const response=await net.fetch(pathToFileURL(join(__dirname,asset)).href);
+  if(panelIcon)return new Response(response.body,{status:response.status,headers:{'Content-Type':'image/svg+xml','X-Content-Type-Options':'nosniff'}});
   if(asset.endsWith('.mjs'))return new Response(response.body,{status:response.status,headers:{'Content-Type':'text/javascript','X-Content-Type-Options':'nosniff'}});
   return response;
  });
