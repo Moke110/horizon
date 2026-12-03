@@ -778,6 +778,15 @@ def serve(resolved):
                         elif action in ('configure', 'refresh_models'):
                             configuring.set()
                             threading.Thread(target=discover_models, args=(dict(cmd),), daemon=True).start()
+                        elif action == 'compact':
+                            if current < 0 or chats[current]['task_id'] != cmd.get('task_id'):
+                                raise CommandError('invalid_session', '请选择要压缩的会话')
+                            chat = chats[current]
+                            app.busy = True
+                            app.cancelled.clear()
+                            app.task_id, app.turn = chat['task_id'], None
+                            threading.Thread(target=app.run_agent, args=('/compact', chat['session_id']),
+                                             kwargs={'compact': True}, daemon=True).start()
                         elif action == 'select_model':
                             embedded_agent.select_model(app.home, cmd['model'])
                         elif action == 'open_chat_file':
