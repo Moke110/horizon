@@ -68,3 +68,18 @@ def test_insufficient_evidence_returns_sentence_to_writer_then_reviews_new_text(
     result=supplement_article('观测存在测试词。',False,[],check,lambda *args:None,lambda item:None,rewrite)
     assert rewrites == [{'term':'测试词','quote':'观测存在测试词。'}]
     assert checked[-1] == result == '观测资料已记录。'
+
+
+def test_new_term_in_supplement_is_researched_before_release():
+    from hostrun.desktop_services.term_review import supplement_article
+    def check(request):
+        names = {term['title'] for term in request['terms']}
+        for term,quote in [('甲词','使用甲词。'), ('乙词','甲词：依赖乙词。')]:
+            if term not in names and quote in request['passage']:
+                return {'unknown':[{'term':term,'quote':quote}], 'conflicts':[], 'uses':[]}
+        return {'unknown':[], 'conflicts':[], 'uses':[]}
+    def research(item):
+        return {'title':item['term'], 'content':'依赖乙词。' if item['term']=='甲词' else '一种变化。', 'source':'https://example.org'}
+    article=supplement_article('使用甲词。',False,[],check,lambda *args:None,research)
+    assert article.count('补充术语') == 1
+    assert article.index('乙词：一种变化。') < article.index('使用甲词。')
