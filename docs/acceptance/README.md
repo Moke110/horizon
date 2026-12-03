@@ -1034,3 +1034,5 @@ Windows Electron used a separate Horizon workspace, the real desktop bridge and 
 Light and dark renderer captures show the four supplied sidebar variants. Chromium animation samples increased on enable and decreased on disable; the reduced-motion media setting suppressed animation. The persistence and desktop tests passed (82 tests), as did the desktop type check and build.
 
 The review regression exercised a first-session change, immediately navigated to a different disabled session during the animation, and rejected a later write. The destination retained its persisted setting. The complete Windows Electron smoke suite passed with exclusive foreground input.
+
+The final installer was exercised in Windows Explorer under both light and dark system themes. The installed shortcut, taskbar button, native window icon and notification overflow tray each showed the approved black H on its white rounded background. Paired captures are in the local acceptance run under `tmp/tests/s23shell/` (`explorer-link`, `taskbar`, `window`, and `overflow`, each with `-1.png` and `-0.png`). The integrated Python suite passed 1,146 tests with five skips.
