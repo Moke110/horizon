@@ -1,3 +1,4 @@
+import type {TraceEvent} from './TracePanel';
 export type ChatMessage = {role:string; text:string; turn_id?:string};
 export type ConversationTurn = {turn_id:string; status:string; text?:string};
 export type LiveActivity = {turnId:string; text:string; actions:{id:string; label:string; done:boolean}[]};
@@ -38,9 +39,22 @@ export function applyActivity(previous:LiveActivity|null, event:{turn_id:string;
   return {...current,actions};
 }
 
+export function restoreActivity(turn:ConversationTurn|undefined, events:TraceEvent[], live:LiveActivity|null) {
+  if (!turn || turn.status!=='running') return live;
+  const actions = new Map<string,LiveActivity['actions'][number]>();
+  for (const event of events) {
+    if (event.turn_id!==turn.turn_id || !['tool_call','tool_result'].includes(event.type)) continue;
+    const done = event.type==='tool_result';
+    const id = (event.parent || '')+'/'+(event.toolCallId || event.sequence);
+    actions.set(id,{id,done,label:(done?'完成':'调用')+' · '+event.name+(event.isError?' · 失败':'')});
+  }
+  if (!actions.size) return live;
+  return {turnId:turn.turn_id, text:live?.turnId===turn.turn_id?live.text:'', actions:[...actions.values()].slice(-3)};
+}
+
 export function TurnActivity({turn,live,openTrace}:{turn:ConversationTurn;live?:LiveActivity|null;openTrace:(turnId:string)=>void}) {
   const status = live?.text.trim() || turn.status === 'completed' ? '已完成' :
-    turn.status === 'cancelled' ? '已停止' : turn.status === 'running' ? '' : '运行失败';
+    ['paused','cancelled'].includes(turn.status) ? '已停止' : turn.status === 'running' ? '' : '运行失败';
   if (status) return <button type="button" className="turn-activity" data-turn-id={turn.turn_id} onClick={()=>openTrace(turn.turn_id)}>{status}</button>;
   return <div aria-live="polite">{live?.actions.slice(-3).map((action,i)=><div className="turn-activity" key={i}>{action.label}</div>)}</div>;
 }
