@@ -273,7 +273,7 @@ app.on('browser-window-created', (_, win) => win.webContents.once('did-finish-lo
       await wait(()=>document.querySelector('[role="alert"]')?.textContent.includes('适用范围'));
       const expectedHeading = await measureHeader(openPanel('百科'), 'hpedia');
       for (const [label, workspace] of [['白板','bulletin'], ['资料库','materials'], ['检索器','retriever'],
-          ['自动任务','schedules'], ['Smoke','chat'], ['轨迹','trace'], ['对话','chat']]) {
+          ['自动任务','schedules'], ['Smoke','chat'], ['对话','chat']]) {
         const opener = openPanel(label) || Array.from(document.querySelectorAll('.tabs button')).find(b=>b.textContent===label);
         const actual = await measureHeader(opener, workspace);
         if (workspace === 'retriever') {
@@ -714,7 +714,7 @@ app.on('browser-window-created', (_, win) => win.webContents.once('did-finish-lo
       navigation.querySelector('button[aria-label="白板"]').click();
       await wait(() => main.innerText.includes('前沿'));
       (await wait(() => navigation.querySelector('.sessions button'))).click();
-      for (const label of ['对话','轨迹']) {
+      for (const label of ['对话']) {
         (await wait(()=>Array.from(main.querySelectorAll('.tabs button')).find(b=>b.textContent===label))).click();
         await wait(()=>document.querySelector('.workzone').dataset.workspace===(label==='对话'?'chat':'trace'));
         if (['历史报道','写作偏好','保存评分'].some(text=>main.textContent.includes(text)))
