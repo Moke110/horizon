@@ -60,6 +60,7 @@ async function main() {
   const config = configuration.config;
   secret = String(config.apiKey || "");
   if (!secret) throw new Error("Configure a model API key in Horizon first");
+  const termReview = values.kind === "term_review";
   const settings = SettingsManager.inMemory({ retry: { enabled: false }, images:{autoResize:false}, packages: [] });
   const agentDir = join(home, "agent", "pi");
   await mkdir(agentDir, { recursive: true });
@@ -69,7 +70,7 @@ async function main() {
     const catalogModel = models.getModel(config.provider, config.model);
     models.registerProvider(config.provider, { baseUrl: config.baseUrl,
       api: "openai-completions", models: [{ id: config.model, name: config.model,
-        reasoning: false, input: config.imageInputs?.[config.model]===true ? ["text","image"] : config.imageInputs?.[config.model]===false ? ["text"] : catalogModel?.input ?? ["text"], cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+        reasoning: termReview && config.provider === "deepseek", input: config.imageInputs?.[config.model]===true ? ["text","image"] : config.imageInputs?.[config.model]===false ? ["text"] : catalogModel?.input ?? ["text"], cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
         contextWindow: 64000, maxTokens: 8192 }] });
   }
   await models.setRuntimeApiKey(config.provider, config.apiKey);
@@ -97,7 +98,6 @@ async function main() {
   let delivered: any[] | undefined;
   if (!profile) throw new Error("Unknown child role");
   if (childRole && !values["session-id"]) throw new Error("Child session identity required");
-  const termReview = values.kind === "term_review";
   const judgement = values.kind === "intent_judgement" || termReview;
   const compareTerms = termReview && typeof JSON.parse(values.task).compare === "string";
   const reviewInstructions = compareTerms
@@ -541,7 +541,7 @@ Use read_file and write_file for task JSON and artifacts. Do not claim delivery 
     }
   }
   const { session } = await createAgentSession({ cwd: code, agentDir, modelRuntime: models, model,
-    settingsManager: settings, resourceLoader: loader, sessionManager,
+    settingsManager: settings, resourceLoader: loader, sessionManager, ...(termReview ? {thinkingLevel:"off" as const} : {}),
     tools: judgement ? [] : reading ? ["read_file"] : allowedTools.map(t => t.name),
     customTools: judgement ? [] : reading ? tools.filter(t => t.name === "read_file") : allowedTools });
   const originalStream = session.agent.streamFunction;
@@ -578,7 +578,7 @@ Use read_file and write_file for task JSON and artifacts. Do not claim delivery 
     if (event.type === "message_end" && event.message.role === "assistant") {
       const output = event.message.content.filter(part => part.type === "text").map(part => part.text).join("");
       emit({type:"model_end", toolCallId:modelStep, name:event.message.model, output,
-        isError:["error","aborted"].includes(event.message.stopReason)});
+        isError:["error","aborted"].includes(event.message.stopReason), ...(termReview && !output ? {reason:event.message.stopReason,parts:event.message.content.map(part=>part.type),tokens:event.message.usage.output}: {})});
     }
     if (streamFinalDeltas && event.type === "message_update" && event.assistantMessageEvent.type === "text_delta") streamText(event.assistantMessageEvent.delta);
     if (event.type === "message_end" && event.message.role === "assistant") {
