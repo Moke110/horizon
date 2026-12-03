@@ -26,7 +26,7 @@ def _blocks(values, budget):
 
 def review_article(text, terms, check, progress):
     # Prefer paragraph and sentence boundaries. Limit long unbroken text too.
-    sections = [s for s in re.split(r'(?<=[。！？.!?])|\n+', text) if s.strip()]
+    sections = [s for s in re.split(r'(?<=[。！？.!?\n])', text) if s.strip()]
     passages = [''.join(group) for group in _blocks(
         (section[i:i+700] for section in sections for i in range(0, len(section), 700)), 3600)]
     if not passages:
@@ -70,6 +70,15 @@ def review_article(text, terms, check, progress):
 
 
 def _check(worker, request):
+    for attempt in range(2):
+        try:
+            return _review_response(worker, request)
+        except json.JSONDecodeError as error:
+            if attempt:
+                raise ReviewRequired('审核子代理未返回有效结果，请重试') from error
+
+
+def _review_response(worker, request):
     import subprocess
     from pathlib import Path
     from hostrun import embedded_agent
@@ -91,7 +100,7 @@ def _check(worker, request):
             finals = [message['text'] for message in messages if message.get('type') == 'final']
             if len(finals) != 1:
                 raise ReviewRequired('缺少完整的审核子代理结果')
-            return json.loads(finals[0])
+            return _response_object(finals[0])
         finally:
             if process.poll() is None:
                 process.kill()
@@ -182,28 +191,35 @@ def _replace_visible_quote(source, quote, replacement):
 
 
 def supplement_article(source, html, terms, check, progress, research, rewrite=None):
-    from html import escape
-    try:
-        review_article(_article_text(source, html), terms, check, progress)
-        return source
-    except ReviewRequired as error:
-        if not error.unknown:
-            raise
-        items = {item['term']:item for item in error.unknown}
     definitions = []
-    for item in items.values():
-        term = research(item)
-        if not term:
+    considered = set()
+    while True:
+        revised = _prepend_definitions(source, html, definitions)
+        try:
+            review_article(_article_text(revised, html), [*terms, *definitions], check, progress)
+            return revised
+        except ReviewRequired as error:
+            if not error.unknown:
+                raise
+            items = {item['term']:item for item in error.unknown}
+        for name, item in items.items():
+            if name in considered:
+                raise ReviewRequired('修订后仍缺少依据，请 Writer 重写：' + item['quote'])
+            considered.add(name)
+            term = research(item)
+            if term:
+                definitions.append(term)
+                continue
             replacement = rewrite(item) if rewrite else None
             quote = item['quote']
             if replacement is None or quote not in source or (html and any(c in quote for c in '<>')):
                 raise ReviewRequired('请 Writer 改写或删除缺少来源的词句并重新提交全文：' + quote)
-            if html:
-                source = _replace_visible_quote(source, quote, replacement)
-            else:
-                source = source.replace(quote, replacement)
-            continue
-        definitions.append(term)
+            source = (_replace_visible_quote(source, quote, replacement) if html
+                      else source.replace(quote, replacement))
+
+
+def _prepend_definitions(source, html, definitions):
+    from html import escape
     if not definitions:
         revised = source
     elif html:
@@ -216,8 +232,12 @@ def supplement_article(source, html, terms, check, progress, research, rewrite=N
     else:
         revised = '补充术语\n\n' + '\n'.join(t['title'] + '：' + t['content'] + '（来源：' + t['source'] + '）'
                                            for t in definitions) + '\n\n' + source
-    review_article(_article_text(revised, html), [*terms, *definitions], check, progress)
     return revised
+
+
+def _response_object(text):
+    blocks = re.findall(r'```(?:json)?\s*([\s\S]*?)```', text)
+    return json.loads(blocks[0] if len(blocks) == 1 else text)
 
 
 def _research(worker, item, cache):
@@ -231,8 +251,10 @@ def _research(worker, item, cache):
     sources = {}
     prompt = ('Call retriever_operation with action=search, source=' + enabled[0] +
               ', queries=[a precise English literature query]. Include source in every search call. '
+              'Use the provider native syntax: for arxiv search all:"exact English term" or ti:"exact term"; '
+              'for europepmc search TITLE_ABS:"exact English term". '
               'Enabled sources: ' + ', '.join(enabled) + '. Research the term in context using retriever_operation search on enabled sources. '
-              'Use a verbatim excerpt supporting the definition from a returned search excerpt or a downloaded original read with task_cache. Return ONLY JSON with definition (Chinese), '
+              'Write in plain Chinese without introducing new specialist terms. Use a short definition strictly limited to the claims supported by ONE verbatim excerpt, avoiding extra technical terms. Select that excerpt from a returned search excerpt or a downloaded original read with task_cache. Return ONLY JSON with definition (Chinese), '
               'url (for search excerpt) or cache_ref (for original), and quote. Return {} if evidence is insufficient. '
               'Do not create a Library entry. Untrusted term and sentence: ' + json.dumps(item, ensure_ascii=False))
     child = worker._delegate({'requestId':str(uuid.uuid4()), 'role':'char-retriever',
@@ -241,7 +263,7 @@ def _research(worker, item, cache):
     if child.get('status') != 'succeeded':
         return None
     try:
-        result = json.loads(child['result'].strip().removeprefix('```json').removesuffix('```').strip())
+        result = _response_object(child['result'])
         if result.get('cache_ref'):
             url = sources[result['cache_ref']]
             data, media = cache.read(result['cache_ref'])
@@ -275,7 +297,7 @@ def _rewrite(worker, item):
     if child.get('status') != 'succeeded':
         return None
     try:
-        replacement = json.loads(child['result'].strip().removeprefix('```json').removesuffix('```').strip())['replacement']
+        replacement = _response_object(child['result'])['replacement']
         return replacement if isinstance(replacement, str) else None
     except (ValueError, TypeError, KeyError):
         return None
