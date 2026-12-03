@@ -1036,3 +1036,11 @@ Light and dark renderer captures show the four supplied sidebar variants. Chromi
 The review regression exercised a first-session change, immediately navigated to a different disabled session during the animation, and rejected a later write. The destination retained its persisted setting. The complete Windows Electron smoke suite passed with exclusive foreground input.
 
 The final installer was exercised in Windows Explorer under both light and dark system themes. The installed shortcut, taskbar button, native window icon and notification overflow tray each showed the approved black H on its white rounded background. Paired captures are in the local acceptance run under `tmp/tests/s23shell/` (`explorer-link`, `taskbar`, `window`, and `overflow`, each with `-1.png` and `-0.png`). The integrated Python suite passed 1,146 tests with five skips.
+
+## Spec 24 — Navigation, draft conversations, inline traces and information sources
+
+The integrated Windows build passed 1,147 Python tests with five skips. Desktop type checking and bundling passed. Normal and narrow Electron smoke runs exercised the updated renderer. The composer checks cover transparency, focus, deletion to empty and placeholder restoration. The sidebar and source settings checks cover the navigation artwork and source switches.
+
+A separate Electron window used the Python bridge, embedded Pi, a loopback model provider and the native Windows file chooser. Opening a new draft cleared a staged attachment. Opening two empty drafts left the history count unchanged. An injected first-save error retained the text and created no history row. Resubmitting added one session before the provider answered. After the provider rejected the reply, retrying completed the same turn in the same session. Submitting an attachment alone from a new draft added exactly one further session. Local evidence is in `tmp/tests/s24draft/fifth/result.json`.
+
+The real Electron renderer displayed fixture transcripts with and without persisted message turn IDs. Two replies expanded independently, each showed its own fifteen trace events, and the last event was reachable by scrolling. Live activity remained visible. The focused check used the normal cached Windows Electron runtime. The integrated suite log is in `tmp/tests/s24final/suite.log`.

@@ -1,5 +1,5 @@
 import {BrandMark,SeriousSwitch,useSeriousMode} from './SeriousMode';
-import {TracePanel,type TraceEvent} from './TracePanel';
+import type {TraceEvent} from './TurnActivity';
 import {answerRows,applyActivity,restoreActivity,TurnActivity,type ChatMessage,type LiveActivity} from './TurnActivity';
 import {ConversationHome} from './ConversationHome';
 import {RetrieverPanel} from './settings/RetrieverPanel';
@@ -91,7 +91,7 @@ type Chat={task_id:string;serious_mode?:boolean;version:number;title:string;mess
 declare global {interface Window {horizon:{send:(c:unknown)=>void;subscribe:(f:(e:any)=>void)=>()=>void}}}
 const childRoleLabel=(role:string)=>role;
 function App(){
-const [state,setState]=useState<{pedia_identity?:string;hpedia_deleted?:Record<string,string>;migration_reviews?:MigrationReview[];archive_sources?:ArchiveSource[];archive_reports?:ArchiveReport[];reference_docs?:ReferenceSummary[];reference_codes?:ReferenceCode[];materials?:(MaterialSummary&{version?:number})[];frontiers?:FrontierSummary[];cards?:CardSummary[];questions?:Question[];bulletin_links?:BulletinLink[];term_confirmations?:TermConfirmation[];gui_term_confirmations?:TermConfirmation[];themes?:ThemeSummary[];deliveries?:{delivery_id:string;version:number;status:string;attempts:unknown[];receipts:unknown[];checked?:boolean}[];delivery_enabled?:boolean;schedules?:Schedule[];trace?:TraceEvent[];chats:Chat[];current:number;busy:boolean;model:string;provider:string;turns:{turn_id:string;status:string;version:number;error?:string;failure?:{category:string;retryable:boolean;attempts:number;message:string}}[];children:Child[];configured:boolean;configuring:boolean;providers:{id:string;label:string}[];models:string[]}>({chats:[],current:0,busy:false,model:'',provider:'',turns:[],children:[],configured:false,configuring:false,providers:[],models:[]});
+const [state,setState]=useState<{pedia_identity?:string;hpedia_deleted?:Record<string,string>;migration_reviews?:MigrationReview[];archive_sources?:ArchiveSource[];archive_reports?:ArchiveReport[];reference_docs?:ReferenceSummary[];reference_codes?:ReferenceCode[];materials?:(MaterialSummary&{version?:number})[];frontiers?:FrontierSummary[];cards?:CardSummary[];questions?:Question[];bulletin_links?:BulletinLink[];term_confirmations?:TermConfirmation[];gui_term_confirmations?:TermConfirmation[];themes?:ThemeSummary[];deliveries?:{delivery_id:string;version:number;status:string;attempts:unknown[];receipts:unknown[];checked?:boolean}[];delivery_enabled?:boolean;schedules?:Schedule[];trace?:TraceEvent[];draft_serious?:boolean;chats:Chat[];current:number;busy:boolean;model:string;provider:string;turns:{turn_id:string;status:string;version:number;error?:string;failure?:{category:string;retryable:boolean;attempts:number;message:string}}[];children:Child[];configured:boolean;configuring:boolean;providers:{id:string;label:string}[];models:string[]}>({chats:[],current:0,busy:false,model:'',provider:'',turns:[],children:[],configured:false,configuring:false,providers:[],models:[]});
 const [text,setText]=useState(''),[live,setLive]=useState<LiveActivity|null>(null),[tab,setTab]=useState('chat'),[settings,setSettings]=useState(false),[notice,setNotice]=useState('');
 const [boardLink,setBoardLink]=useState<BulletinLink|null>(null);
 const [navCollapsed,setNavCollapsed]=useState(false);
@@ -189,9 +189,9 @@ function chooseOption(action: () => void) {
   action();
 }
 const chat=state.chats[state.current];
-const serious=useSeriousMode(chat,appearance,send);
+const serious=useSeriousMode(chat,appearance,send,state.draft_serious);
 const currentActivity=React.useMemo(()=>restoreActivity(state.turns?.find(turn=>turn.status==='running'),state.trace||[],live),[state.turns,state.trace,live]);
-const conversationOpen=Boolean(chat) && ['chat','trace'].includes(tab);
+const conversationOpen=Boolean(chat) && tab==='chat';
 const insertCard=useRef<((card:BulletinLink)=>void)|null>(null);
 type DraftFile={id:string;name:string;preview:string|null};
 const [draftFiles,setDraftFiles]=useState<DraftFile[]>([]);
@@ -229,10 +229,13 @@ const updateComposerText=(value:string)=>{
   }
   setText(value);
 };
+const newDraft=()=>{
+  for(const file of draftFiles)send({action:'discard_chat_file',id:file.id});
+  setDraftFiles([]);setText('');pending.current={};
+  send({action:'new',operation_id:crypto.randomUUID()});navigate('chat');
+};
 const composerMessage=useRef<(()=>string)|null>(null);
-const submit=()=>{if((!text.trim()&&!draftFiles.length)||state.busy||state.configuring||fileSubmission)return;setLive(null);const operation_id=crypto.randomUUID();pending.current[operation_id]=text;if(draftFiles.length){fileRequest.current={operation:operation_id,files:draftFiles};setFileSubmission(operation_id);}send({action:'send',attachmentIds:draftFiles.map(file=>file.id),text:composerMessage.current?.()??text,operation_id,expected_version:state.chats[state.current]?.version||1});if(!draftFiles.length)setText('');};
-const [traceEntry,setTraceEntry]=useState({turnId:null as string|null,visit:0});
-const openTrace=(turnId:string|null)=>{setTraceEntry(previous=>({turnId,visit:previous.visit+1}));navigate('trace');};
+const submit=()=>{if((!text.trim()&&!draftFiles.length)||state.busy||state.configuring||fileSubmission)return;setLive(null);const operation_id=crypto.randomUUID();pending.current[operation_id]=text;if(draftFiles.length){fileRequest.current={operation:operation_id,files:draftFiles};setFileSubmission(operation_id);}send({action:'send',draft:!chat,attachmentIds:draftFiles.map(file=>file.id),text:composerMessage.current?.()??text,operation_id,expected_version:state.chats[state.current]?.version||1});if(!draftFiles.length)setText('');};
 const navigate=(next:string)=>{closeDetail();setTab(next);};
 const openCard=(target:string)=>{
   const [,kind,id,owner]=target.split('/');
@@ -262,7 +265,7 @@ const renderFrontiers=(matches:React.ComponentProps<typeof FrontierTracking>['ma
     />;
 const navigation:[PanelName,string][]=[
   ['materials','资料库'],['hpedia','百科'],['writing-reference','写作参考'],
-  ['bulletin','白板'],['retriever','检索器'],['schedules','自动任务'],
+  ['bulletin','白板'],['retriever','信息源'],['schedules','自动任务'],
 ];
 return <div className={'shell'+(navCollapsed?' navigation-collapsed':'')}>
   <div className="window-bar">
@@ -271,7 +274,7 @@ return <div className={'shell'+(navCollapsed?' navigation-collapsed':'')}>
   </div>
   <aside id="workspace-navigation">
     <div className="brand"><BrandMark active={serious.active} transition={serious.transition}/><span className="nav-label">horizon</span></div>
-    <Button variant="primary" className="new" aria-label="新会话" title="新会话" disabled={state.busy} onClick={()=>{send({action:'new',operation_id:crypto.randomUUID()});navigate('chat');}}>⊕ <span className="nav-label">新会话</span></Button>
+    <Button variant="primary" className="new" aria-label="新会话" title="新会话" disabled={state.busy||!!fileSubmission} onClick={newDraft}><PanelIcon name="chat"/><span className="nav-label">新会话</span></Button>
     <nav className="nav" aria-label="工作区">
       {navigation.map(([id,label])=><Button key={id} title={label} aria-label={label}
         aria-current={tab===id||undefined} onClick={()=>navigate(id)}>
@@ -292,7 +295,7 @@ return <div className={'shell'+(navCollapsed?' navigation-collapsed':'')}>
       <span className="session-icon" aria-hidden="true"><PanelIcon name="chat"/></span><span className="nav-label">{c.title}</span>
     </Button>)}</div>
     <Button className="settings" aria-label="选项" title="选项" aria-haspopup="menu" popoverTarget="horizon-options">
-      <span>⚙ <span className="nav-label">选项</span></span>
+      <PanelIcon name="settings"/><span className="nav-label">选项</span>
     </Button>
 <div id="horizon-options" popover="auto" ref={optionsMenu} role="menu" aria-label="选项"
   onToggle={event=>{
@@ -318,7 +321,7 @@ return <div className={'shell'+(navCollapsed?' navigation-collapsed':'')}>
   else document.querySelector<HTMLButtonElement>('button.settings')?.focus();
 }}><label>外观模式 <select aria-label="外观模式" value={appearance} onChange={e=>send({action:'appearance_set',mode:e.target.value})}>
   <option value="system">跟随系统</option><option value="light">浅色</option><option value="dark">深色</option>
-</select></label></div></aside><div className="workzone" data-workspace={tab} ref={workzone}><main>{conversationOpen && <><ModuleHeading icon="chat" title={chat?.title||'新会话'}/><div className="tabs"><Button className={tab==='chat'?'active':''} onClick={()=>navigate('chat')}><span>对话</span></Button><Button className={tab==='trace'?'active':''} onClick={()=>openTrace(null)}><span>轨迹</span></Button></div></>}{notice&&<div className="notice" role="alert">{notice}<Button onClick={()=>setNotice('')}>×</Button></div>}
+</select></label></div></aside><div className="workzone" data-workspace={tab} ref={workzone}><main>{conversationOpen && <><ModuleHeading icon="chat" title={chat?.title||'新会话'}/><div className="tabs"><Button className={tab==='chat'?'active':''} onClick={()=>navigate('chat')}><span>对话</span></Button></div></>}{notice&&<div className="notice" role="alert">{notice}<Button onClick={()=>setNotice('')}>×</Button></div>}
 {state.migration_reviews?.map(review=><MigrationReviewCard key={review.id} review={review} decide={target=>send({action:'hpedia_migration_decide',review_id:review.id,target})}/>)}
 {state.gui_term_confirmations?.map(card=><TermConfirmationCard key={card.operation_id} card={card} terms={state.cards||[]} sources={state.archive_sources||[]}
   decide={choice=>send({action:card.entity==='question'?'question_confirm':card.entity==='source'?'source_confirm':card.entity==='frontier'?'frontier_confirm':card.entity==='progress'?'progress_confirm':card.entity==='test_cleanup'?'test_cleanup_confirm':'card_confirm',operation_id:card.operation_id,choice})}/>)}
@@ -327,8 +330,8 @@ return <div className={'shell'+(navCollapsed?' navigation-collapsed':'')}>
   {boardLink?.kind==='frontier'?<div key={boardLink.id}>{renderFrontiers(()=>false,0,undefined,state.frontiers?.find(item=>item.frontier_id===boardLink.id))}</div>:
     boardLink?<HpediaPanel deleted={state.hpedia_deleted} key={boardLink.kind+boardLink.id} boardLink={boardLink} renderFrontiers={renderFrontiers} frontierRows={state.frontiers} questions={state.questions||[]} terms={state.cards||[]} send={send} closeDetail={closeDetail} cardEditor={{materials:state.materials||[],selected:cardView,viewEvent:cardViewEvent,commandError:cardError}}
   detailHost={detail==='hpedia'?detailHost:null} openDetail={()=>setDetail('hpedia')}/>:null}</>:tab==='hpedia'?<HpediaPanel key={pediaViewKey} deleted={state.hpedia_deleted} renderFrontiers={renderFrontiers} frontierRows={state.frontiers} questions={state.questions||[]} terms={state.cards||[]} send={send} closeDetail={closeDetail} cardEditor={{materials:state.materials||[],selected:cardView,viewEvent:cardViewEvent,commandError:cardError}}
-  detailHost={detail==='hpedia'?detailHost:null} openDetail={()=>{closeDetail();setDetail('hpedia');}}/>:tab==='feishu'?<FeishuSetup send={send} close={()=>setTab('chat')}/>:tab==='retriever'?<RetrieverPanel send={send}/>:['knowledge','themes'].includes(tab)?<KnowledgeWorkbench key="knowledge" initialType={tab==='themes'?'theme':'all'} frontiers={state.frontiers||[]} cards={state.cards||[]} themes={state.themes||[]} materials={state.materials||[]} cardSelected={cardView} cardViewEvent={cardViewEvent} cardError={cardError} frontierSelected={frontierView} frontierViewEvent={frontierViewEvent} frontierError={frontierError} themeSelected={themeView} themeViewEvent={themeViewEvent} themeError={themeError}  onCommand={send}/>:tab==='materials'?null:tab==='schedules'?<SchedulePanel schedules={state.schedules||[]} onCommand={send}/>:tab==='trace'?<TracePanel key={chat?.task_id+':'+traceEntry.visit} focusTurnId={traceEntry.turnId} turns={state.turns} events={state.trace||[]}/>:<><div className="messages">
-{!chat?.messages.length&&!state.busy?<ConversationHome key={(chat?.task_id??'empty')+(state.pedia_identity??(state.bulletin_links?'loaded':'loading'))} links={state.bulletin_links || []} add={card=>insertCard.current?.(card)}/>:answerRows(chat?.messages || [],state.turns || []).map(({message:m,turn},i)=><article key={i} className={m.role==='You'?'user':'assistant'}>{turn&&<TurnActivity openTrace={openTrace} turn={turn} live={currentActivity?.turnId===turn.turn_id?currentActivity:null}/>}<Markdown components={{a:({href,children})=><a href={href} title={href} onClick={event=>{event.preventDefault();if(href?.startsWith('#horizon-file/'))send({action:'open_chat_file',id:href.slice(14)});else if(href?.startsWith('#horizon-card/'))openCard(href);else if(href)send({action:'open_source_url',url:href});}}>{children}</a>}}>{m.text || (turn?.status==='running' && live?.turnId===turn.turn_id ? live.text : '')}</Markdown></article>)}{chat&&state.term_confirmations?.map(card=><TermConfirmationCard key={card.operation_id} card={card} terms={state.cards||[]} sources={state.archive_sources||[]}
+  detailHost={detail==='hpedia'?detailHost:null} openDetail={()=>{closeDetail();setDetail('hpedia');}}/>:tab==='feishu'?<FeishuSetup send={send} close={()=>setTab('chat')}/>:tab==='retriever'?<RetrieverPanel send={send}/>:['knowledge','themes'].includes(tab)?<KnowledgeWorkbench key="knowledge" initialType={tab==='themes'?'theme':'all'} frontiers={state.frontiers||[]} cards={state.cards||[]} themes={state.themes||[]} materials={state.materials||[]} cardSelected={cardView} cardViewEvent={cardViewEvent} cardError={cardError} frontierSelected={frontierView} frontierViewEvent={frontierViewEvent} frontierError={frontierError} themeSelected={themeView} themeViewEvent={themeViewEvent} themeError={themeError}  onCommand={send}/>:tab==='materials'?null:tab==='schedules'?<SchedulePanel schedules={state.schedules||[]} onCommand={send}/>:<><div className="messages">
+{!chat?.messages.length&&!state.busy?<ConversationHome key={(chat?.task_id??'empty')+(state.pedia_identity??(state.bulletin_links?'loaded':'loading'))} links={state.bulletin_links || []} add={card=>insertCard.current?.(card)}/>:answerRows(chat?.messages || [],state.turns || []).map(({message:m,turn},i)=><article key={i} className={m.role==='You'?'user':'assistant'}>{turn&&<TurnActivity key={turn.turn_id} events={state.trace||[]} turn={turn} retry={!state.busy && turn.turn_id===state.turns.at(-1)?.turn_id && ['failed','recovery_required'].includes(turn.status)?()=>send({action:'resume_turn',turn_id:turn.turn_id,operation_id:crypto.randomUUID()}):undefined} live={currentActivity?.turnId===turn.turn_id?currentActivity:null}/>}<Markdown components={{a:({href,children})=><a href={href} title={href} onClick={event=>{event.preventDefault();if(href?.startsWith('#horizon-file/'))send({action:'open_chat_file',id:href.slice(14)});else if(href?.startsWith('#horizon-card/'))openCard(href);else if(href)send({action:'open_source_url',url:href});}}>{children}</a>}}>{m.text || (turn?.status==='running' && live?.turnId===turn.turn_id ? live.text : '')}</Markdown></article>)}{chat&&state.term_confirmations?.map(card=><TermConfirmationCard key={card.operation_id} card={card} terms={state.cards||[]} sources={state.archive_sources||[]}
   decide={choice=>send({action:'agent_term_confirm',task_id:chat.task_id,operation_id:card.operation_id,choice})}/>)}<div ref={bottom}/></div><div className="compose-wrap">{draftFiles.length>0&&<div className="chat-files">{draftFiles.map(file=><div key={file.id}>
   {file.preview?<img src={file.preview} alt={file.name}/>:<span>{file.name}</span>}
   <button aria-label={'移除 '+file.name} disabled={!!fileSubmission} onClick={()=>removeFile(file)}>×</button></div>)}</div>}
@@ -358,9 +361,8 @@ return <div className={'shell'+(navCollapsed?' navigation-collapsed':'')}>
           : <ArchiveReportView entry={archiveReport} sources={state.archive_sources||[]} onOpenSource={openArchiveSource}
             assessment={state.archive_reports?.find(report=>report.report_id===archiveReport.report.report_id)?.assessment
               ?? archiveReport.report.assessment}
-            onCorrect={state.busy?undefined:()=>{
-              send({action:'new',operation_id:crypto.randomUUID()});
-              navigate('chat');
+            onCorrect={state.busy||fileSubmission?undefined:()=>{
+              newDraft();
               setText(`请更正报道 ${archiveReport.report.report_id}。更正理由：`);
             }}/>)}
         {detail==='source-url'&&sourceUrl&&<section aria-label="原始来源链接">

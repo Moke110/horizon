@@ -111,6 +111,7 @@ def test_authenticated_bridge_replayed_send_runs_model_once(tmp_path, monkeypatc
     monkeypatch.setattr(bridge.embedded_agent, 'runtime', lambda *a, **k: {'model': 'test', 'provider': 'test', 'configured': True})
     def hard_exit(code):
         events = [json.loads(line) for line in (tmp_path / 'diagnostics/events.jsonl').read_text(encoding='utf-8').splitlines()]
+        if failures: raise failures[0]
         assert events[-1]['event'] == 'desktop_exit'
         assert events[-1]['status'] == 'explicit_exit'
         assert events[-1]['exit_code'] == code
@@ -177,7 +178,8 @@ def test_authenticated_bridge_replayed_send_runs_model_once(tmp_path, monkeypatc
                     assert query_started.wait(2)
                     send({'action': 'configure', 'provider': 'test', 'key': 'second'})
                     send({'action': 'new', 'operation_id': 'create'})
-                    during = wait_state(lambda state: bool(state['chats']))
+                    during = wait_state(lambda state: state['current'] == -1 and state['configuring'])
+                    assert during['chats'] == []
                     assert during['configuring']
                     assert len(query_calls) == 1
                     query_release.set()
@@ -185,25 +187,26 @@ def test_authenticated_bridge_replayed_send_runs_model_once(tmp_path, monkeypatc
                     for invalid in ({'action': 'send', 'text': 'Rejected'}, {'action': 'send', 'operation_id': 'stale', 'expected_version': 0, 'text': 'Rejected'}):
                         send(invalid)
                         refreshed = wait_state(lambda state: True)
-                        assert refreshed['chats'][0]['messages'] == []
+                        assert refreshed['chats'] == []
                         error = json.loads(incoming.readline())
+                        while error['kind'] != 'command_error':
+                            error = json.loads(incoming.readline())
                         assert error['kind'] == 'command_error'
                         assert error['data']['code'] in ('invalid_command', 'version_conflict')
-                    command = {'action': 'send', 'operation_id': 'send', 'expected_version': 1, 'text': 'Hello'}
+                    command = {'action': 'send', 'operation_id': 'send', 'draft': True, 'expected_version': 1, 'text': 'Hello'}
                     send(command)
-                    wait_state(lambda state: not state['busy'] and len(state['chats'][0]['messages']) == 2)
+                    saved = wait_state(lambda state: not state['busy'] and state['chats'] and len(state['chats'][0]['messages']) == 2)
                     send(command)
                     wait_state(lambda state: not state['busy'])
                     send({'action': 'send', 'operation_id': 'followup', 'expected_version': 3, 'text': 'Continue'})
                     wait_state(lambda state: not state['busy'] and len(state['chats'][0]['messages']) == 4)
-                    original_id = refreshed['chats'][0]['task_id']
+                    original_id = saved['chats'][0]['task_id']
                     send({'action': 'new', 'operation_id': 'create-second'})
-                    second = wait_state(lambda state: len(state['chats']) == 2)
-                    assert second['chats'][second['current']]['task_id'] != original_id
+                    second = wait_state(lambda state: state['current'] == -1)
+                    assert len(second['chats']) == 1
                     send({'action': 'new', 'operation_id': 'create'})
-                    replayed = wait_state(lambda state: True)
-                    assert len(replayed['chats']) == 2
-                    assert replayed['chats'][replayed['current']]['task_id'] == original_id
+                    replayed = wait_state(lambda state: state['current'] == -1)
+                    assert [chat['task_id'] for chat in replayed['chats']] == [original_id]
                     owner=AgentService(tmp_path,token='test-control')
                     active=owner.list_tasks(token='test-control')[-1]
                     historical=owner.create_task({'schema_version':1,'operation_id':'historical','title':'old'},token='test-control')
@@ -242,7 +245,7 @@ def test_authenticated_bridge_replayed_send_runs_model_once(tmp_path, monkeypatc
     assert calls[0][2] == []
     assert calls[1][2] == [{'role': 'You', 'text': 'Hello'}, {'role': 'Horizon', 'text': 'Answer'}]
     reopened = AgentService(tmp_path, token='new-launch')
-    assert sorted(len(task['messages']) for task in reopened.list_tasks(token='new-launch')) == [0, 1, 6 if complete_during_exit else 5]
+    assert sorted(len(task['messages']) for task in reopened.list_tasks(token='new-launch')) == [1, 6 if complete_during_exit else 5]
 
 
 def test_child_handoff_persists_success_and_failure(tmp_path, monkeypatch):

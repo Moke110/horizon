@@ -188,6 +188,19 @@ app.on('browser-window-created', (_, win) => win.webContents.once('did-finish-lo
   try {
     win.webContents.setBackgroundThrottling(false);
     if (process.env.HORIZON_SMOKE_NARROW) {win.setSize(920,760);win.focus();}
+    await win.webContents.executeJavaScript(`(async () => {
+      for (let i = 0; i < 100 && !document.querySelector('.rich-composer'); i++)
+        await new Promise(resolve => setTimeout(resolve, 20));
+      const editor = document.querySelector('.rich-composer');
+      editor.focus();
+      if (getComputedStyle(editor, '::before').content !== 'none')
+        throw Error('Focused message editor still displays a placeholder');
+      document.execCommand('insertText', false, 'x');
+      document.execCommand('delete');
+      editor.blur();
+      if (!getComputedStyle(editor, '::before').content.includes(editor.dataset.placeholder))
+        throw Error('Empty message editor lost its placeholder after blur');
+    })()`);
     await require('./smoke-turn-activity.cjs').verifyTurnActivity(win, libraryState);
 
     const setSessions = chats => win.webContents.send('event',{kind:'state',data:{...libraryState,chats,current:0}});
@@ -261,8 +274,8 @@ app.on('browser-window-created', (_, win) => win.webContents.once('did-finish-lo
       referenceForm.requestSubmit();
       await wait(()=>document.querySelector('[role="alert"]')?.textContent.includes('适用范围'));
       const expectedHeading = await measureHeader(openPanel('百科'), 'hpedia');
-      for (const [label, workspace] of [['白板','bulletin'], ['资料库','materials'], ['检索器','retriever'],
-          ['自动任务','schedules'], ['Smoke','chat'], ['轨迹','trace'], ['对话','chat']]) {
+      for (const [label, workspace] of [['白板','bulletin'], ['资料库','materials'], ['信息源','retriever'],
+          ['自动任务','schedules'], ['Smoke','chat'], ['对话','chat']]) {
         const opener = openPanel(label) || Array.from(document.querySelectorAll('.tabs button')).find(b=>b.textContent===label);
         const actual = await measureHeader(opener, workspace);
         if (workspace === 'retriever') {
@@ -270,11 +283,11 @@ app.on('browser-window-created', (_, win) => win.webContents.once('did-finish-lo
           const card = toggle.closest('article');
           const left = card.querySelector('.source-details').getBoundingClientRect();
           const right = toggle.parentElement.getBoundingClientRect();
-          if (Math.abs(left.width/(left.width+right.width)-0.7)>0.01 ||
+          if (Math.abs(left.width/(left.width+right.width)-0.9)>0.01 ||
               card.querySelector('details') || !card.textContent.includes('无需 API Key') ||
               card.querySelectorAll('.source-dot.active').length !== 2) throw Error('Source card layout or status');
           toggle.click();
-          await wait(()=>toggle.getAttribute('aria-checked')==='false');
+          await wait(()=>toggle.getAttribute('aria-checked')==='false' && toggle.textContent.includes('已禁用'));
         }
         if (actual !== expectedHeading) throw Error(workspace+' heading '+actual+' differs from 百科 '+expectedHeading);
       }
@@ -378,13 +391,13 @@ app.on('browser-window-created', (_, win) => win.webContents.once('did-finish-lo
         if (mode !== 'system') {
           await wait(() => matchMedia('(prefers-color-scheme: '+mode+')').matches);
           const expected = mode === 'dark' ? 'rgb(10, 10, 18)' : 'rgb(255, 255, 255)';
-          const field = mode === 'light' ? 'rgb(242, 242, 242)' : 'rgb(25, 25, 34)';
+          const transparent = 'rgba(0, 0, 0, 0)';
           const text = mode === 'light' ? 'rgb(84, 84, 84)' : 'rgb(198, 197, 206)';
           const newChat = getComputedStyle(navigation.querySelector('button[aria-label="新会话"]'));
           if (newChat.backgroundColor !== 'rgb(38, 198, 218)' || newChat.color !== 'rgb(36, 36, 36)')
             throw Error('New chat must have a solid theme fill and contrasting label or icon');
           const background = selector => getComputedStyle(document.querySelector(selector)).backgroundColor;
-          if (background('.composer') !== field) throw Error('Composer retained an incorrect control fill');
+          if (['.composer','.rich-composer','.compose-footer button:not(.send)'].some(selector => background(selector) !== transparent)) throw Error('Composer retained an incorrect control fill');
           if (document.querySelector('.welcome h1')?.textContent !== '检索，阅读，总结，成长') throw Error('Missing new conversation welcome');
           if (getComputedStyle(document.querySelector('.composer [role=textbox]'),'::before').color !== text) throw Error('Incorrect placeholder color');
 
@@ -703,7 +716,7 @@ app.on('browser-window-created', (_, win) => win.webContents.once('did-finish-lo
       navigation.querySelector('button[aria-label="白板"]').click();
       await wait(() => main.innerText.includes('前沿'));
       (await wait(() => navigation.querySelector('.sessions button'))).click();
-      for (const label of ['对话','轨迹']) {
+      for (const label of ['对话']) {
         (await wait(()=>Array.from(main.querySelectorAll('.tabs button')).find(b=>b.textContent===label))).click();
         await wait(()=>document.querySelector('.workzone').dataset.workspace===(label==='对话'?'chat':'trace'));
         if (['历史报道','写作偏好','保存评分'].some(text=>main.textContent.includes(text)))
