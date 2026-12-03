@@ -188,6 +188,17 @@ app.on('browser-window-created', (_, win) => win.webContents.once('did-finish-lo
   try {
     win.webContents.setBackgroundThrottling(false);
     if (process.env.HORIZON_SMOKE_NARROW) {win.setSize(920,760);win.focus();}
+    await win.webContents.executeJavaScript(`(async () => {
+      for (let i = 0; i < 100 && !document.querySelector('.rich-composer'); i++)
+        await new Promise(resolve => setTimeout(resolve, 20));
+      const editor = document.querySelector('.rich-composer');
+      editor.focus();
+      if (getComputedStyle(editor, '::before').content !== 'none')
+        throw Error('Focused message editor still displays a placeholder');
+      editor.blur();
+      if (!getComputedStyle(editor, '::before').content.includes(editor.dataset.placeholder))
+        throw Error('Empty message editor lost its placeholder after blur');
+    })()`);
     await require('./smoke-turn-activity.cjs').verifyTurnActivity(win, libraryState);
 
     const setSessions = chats => win.webContents.send('event',{kind:'state',data:{...libraryState,chats,current:0}});
