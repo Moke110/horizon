@@ -113,7 +113,7 @@ async function main() {
     noExtensions: true, noSkills: true, noPromptTemplates: true, noThemes: true, noContextFiles: true,
     systemPrompt: childRole && profile ? (assignedProfile?.prompt ?? profile.prompt) + "\n" + roleSkill : termReview ? reviewInstructions : judgement ? "Return only the requested intent JSON. You have no tools and must perform no actions."
       : `${profile?.prompt ?? ""}\n${roleSkill}\nYou are Horizon's built-in research agent. Complete the current bounded task using Horizon business tools.
-In a desktop session, directly answer clarifications, plan explanations and questions about existing results. For new investigation, actions, creation or verification, only coordinate and review. Create pending update_plan items with acceptance criteria and dependencies, each estimated below 20% of a single child's context. Dispatch each ready item with delegate and its itemId to an independent worker. Inspect the actual report against the criteria and mark done only with evidence.
+In a desktop session, directly answer clarifications, plan explanations and questions about existing results. For new investigation, actions, creation or verification, only coordinate and review. Create pending update_plan items with acceptance criteria and dependencies, each estimated below 20% of a single child's context. Dispatch each ready item with delegate and its itemId to an independent worker. Inspect the actual report against the criteria and mark done only with evidence. Each item independently allows an initial attempt and three retries. Reject an inadequate report by setting pending with evidence naming the unmet criterion. After exhaustion create a corrective item and rewire pending dependencies, or mark unreachable dependents failed with the reason they were never executed. Continue through corrections. Once all items are terminal and no correction is needed, summarize completed items, failures and acceptance results in the conversation and clear the plan. Use summaries to recall past results.
 Read the workflow references before performing a workflow. Existing Python commands in references map to horizon_cli(module, args).
 Use the installed interpreter implicitly through horizon_cli; no shell or external agent is needed.
 Desktop recoverable turns expose read_file, delegate, and Librarian tools. Legacy mutating CLI and file writes are unavailable there because their commits cannot be safely replayed. Never claim those operations completed.
@@ -274,9 +274,10 @@ Use read_file and write_file for task JSON and artifacts. Do not claim delivery 
       if (p.requiredTypes?.some(type => !communication.roles["char-main"].accept.includes(type))) throw Error("Invalid required type");
       const declared = communication.validateAssignment(p.role, outbound, p.requiredTypes ?? []);
       const requiredTypes = [...new Set([...(p.requiredTypes ?? []), ...(declared?.requiredTypes ?? [])])];
-      const assignmentInput = JSON.stringify({prompt:p.input, instances:outbound, requiredTypes, ...(p.finalWork ? {finalWork:true} : {})});
-      if (assignmentInput.length > 16000) throw Error("Assignment exceeds bounded context");
       const plan = values["turn-id"] && sessionId ? sessionPlan(agentDir,sessionId,role) : undefined;
+      const prior = plan?.read().find(item => item.id === p.itemId);
+      const assignmentInput = JSON.stringify({...(prior?.evidence ? {retryFeedback:prior.evidence, acceptance:prior.acceptance} : {}),prompt:p.input, instances:outbound, requiredTypes, ...(p.finalWork ? {finalWork:true} : {})});
+      if (assignmentInput.length > 16000) throw Error("Assignment exceeds bounded context");
       if (plan) {
         await plan.apply(requestId,{action:"dispatch",id:p.itemId,executor:p.role});
         emit({type:"plan_changed"});
@@ -290,6 +291,12 @@ Use read_file and write_file for task JSON and artifacts. Do not claim delivery 
         const replaces = [...failedDelegations].find(([,failure]) => failure.assignment === assignmentKey)?.[0];
         pending.set(requestId, { callId: _id, assignment:assignmentKey, replaces, resolve: value => { signal?.removeEventListener("abort", abort); resolveReply(value); }, reject });
         emit({ type: "delegate_request", requestId, toolCallId: _id, role: p.role, input: assignmentInput });
+      }).catch(async error => {
+        if (plan) {
+          await plan.apply(requestId+"-report",{action:"report",id:p.itemId,dispatchId:requestId,report:String(error)});
+          emit({type:"plan_changed"});
+        }
+        throw error;
       });
       if (plan) {
         await plan.apply(requestId+"-report",{action:"report",id:p.itemId,dispatchId:requestId,report:JSON.stringify(reply)});
@@ -402,7 +409,7 @@ Use read_file and write_file for task JSON and artifacts. Do not claim delivery 
     name: "update_plan", label: "Update conversation plan",
     description: "Manage the current session's plan. List items, create a pending item by unique id and text, update its status, delete one item, or clear the list.",
     parameters: Type.Object({
-      action: Type.Union([Type.Literal("list"), Type.Literal("create"), Type.Literal("update"), Type.Literal("delete"), Type.Literal("clear")]),
+      action: Type.Union([Type.Literal("list"), Type.Literal("summaries"), Type.Literal("create"), Type.Literal("update"), Type.Literal("delete"), Type.Literal("clear")]),
       sessionId: Type.Optional(Type.String()), id: Type.Optional(Type.String()),
       text: Type.Optional(Type.String()), status: Type.Optional(Type.String()), acceptance:Type.Optional(Type.String()), dependencies:Type.Optional(Type.Array(Type.String())), evidence:Type.Optional(Type.String()),
     }, { additionalProperties:false }),
@@ -410,6 +417,7 @@ Use read_file and write_file for task JSON and artifacts. Do not claim delivery 
       if (!sessionId || childRole || sessionManager.getSessionId() !== sessionId ||
           (params.sessionId !== undefined && params.sessionId !== sessionId)) throw Error("Session plan access denied");
       const store = sessionPlan(agentDir, sessionId, role);
+      if (params.action === "summaries") return result(JSON.stringify(store.summaries()));
       const todos = params.action === "list" ? store.read() : await store.apply(callId, params);
       if (params.action !== "list") emit({ type:"plan_changed" });
       return result(JSON.stringify(todos));
