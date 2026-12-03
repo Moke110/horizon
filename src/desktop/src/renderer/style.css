@@ -774,3 +774,6 @@ dialog.modal {position:fixed;inset:0;margin:auto;color:var(--text-1)}
   background: var(--surface-1);
   border: 1px solid var(--border-visible);
 }
+.reference-choices { max-height: 18rem; overflow: auto; max-width: 100%; padding: .45rem; }
+.reference-choices section, .reference-choices button { display: block; }
+.reference-choices button { text-align: left; overflow-wrap: anywhere; }

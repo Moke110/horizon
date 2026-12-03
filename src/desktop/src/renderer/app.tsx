@@ -91,7 +91,7 @@ type Chat={todos?:{text:string;status:"pending"|"active"|"done";review_id?:strin
 declare global {interface Window {horizon:{send:(c:unknown)=>void;subscribe:(f:(e:any)=>void)=>()=>void}}}
 const childRoleLabel=(role:string)=>role;
 function App(){
-const [state,setState]=useState<{archived_chats?:Pick<Chat,"task_id"|"title">[];workspace?:string;workspaces?:string[];pedia_identity?:string;hpedia_deleted?:Record<string,string>;migration_reviews?:MigrationReview[];archive_sources?:ArchiveSource[];archive_reports?:ArchiveReport[];reference_docs?:ReferenceSummary[];reference_codes?:ReferenceCode[];materials?:(MaterialSummary&{version?:number})[];frontiers?:FrontierSummary[];cards?:CardSummary[];questions?:Question[];bulletin_links?:BulletinLink[];term_confirmations?:TermConfirmation[];gui_term_confirmations?:TermConfirmation[];themes?:ThemeSummary[];deliveries?:{delivery_id:string;version:number;status:string;attempts:unknown[];receipts:unknown[];checked?:boolean}[];delivery_enabled?:boolean;schedules?:Schedule[];trace?:TraceEvent[];draft_serious?:boolean;chats:Chat[];current:number;busy:boolean;model:string;provider:string;turns:{turn_id:string;status:string;version:number;error?:string;failure?:{category:string;retryable:boolean;attempts:number;message:string}}[];children:Child[];configured:boolean;configuring:boolean;providers:{id:string;label:string}[];models:string[]}>({chats:[],current:0,busy:false,model:'',provider:'',turns:[],children:[],configured:false,configuring:false,providers:[],models:[]});
+const [state,setState]=useState<{archive_identity?:string;archived_chats?:Pick<Chat,"task_id"|"title">[];workspace?:string;workspaces?:string[];pedia_identity?:string;hpedia_deleted?:Record<string,string>;migration_reviews?:MigrationReview[];archive_sources?:ArchiveSource[];archive_reports?:ArchiveReport[];reference_docs?:ReferenceSummary[];reference_codes?:ReferenceCode[];materials?:(MaterialSummary&{version?:number})[];frontiers?:FrontierSummary[];cards?:CardSummary[];questions?:Question[];bulletin_links?:BulletinLink[];term_confirmations?:TermConfirmation[];gui_term_confirmations?:TermConfirmation[];themes?:ThemeSummary[];deliveries?:{delivery_id:string;version:number;status:string;attempts:unknown[];receipts:unknown[];checked?:boolean}[];delivery_enabled?:boolean;schedules?:Schedule[];trace?:TraceEvent[];draft_serious?:boolean;chats:Chat[];current:number;busy:boolean;model:string;provider:string;turns:{turn_id:string;status:string;version:number;error?:string;failure?:{category:string;retryable:boolean;attempts:number;message:string}}[];children:Child[];configured:boolean;configuring:boolean;providers:{id:string;label:string}[];models:string[]}>({chats:[],current:0,busy:false,model:'',provider:'',turns:[],children:[],configured:false,configuring:false,providers:[],models:[]});
 const [text,setText]=useState(''),[live,setLive]=useState<LiveActivity|null>(null),[tab,setTab]=useState('chat'),[settings,setSettings]=useState(false),[notice,setNotice]=useState('');
 const [boardLink,setBoardLink]=useState<BulletinLink|null>(null);
 const [navCollapsed,setNavCollapsed]=useState(false);
@@ -197,6 +197,7 @@ const currentTodo = todos.find(item=>item.status==='active') || todos.find(item=
 const conversationOpen=Boolean(chat) && (tab==='chat' || tab==='todos');
 const insertCard=useRef<((card:BulletinLink)=>void)|null>(null);
 type DraftFile={id:string;name:string;preview:string|null};
+const fileRange=useRef<{value:string;start:number;end:number}|null>(null);
 const [draftFiles,setDraftFiles]=useState<DraftFile[]>([]);
 const [fileSubmission,setFileSubmission]=useState('');
 const fileRequest=useRef<{operation:string;files:DraftFile[]}|null>(null);
@@ -206,7 +207,11 @@ useEffect(()=>window.horizon.subscribe(event=>{
     const added=event.data as DraftFile[];
     setDraftFiles(files=>[...files,...added]);
     const links=added.filter(file=>!file.preview).map(fileMarkup);
-    if(links.length)setText(value=>[value,...links].filter(Boolean).join(' '));
+    const range=fileRange.current;
+    fileRange.current=null;
+    if(added.length)setText(value=>range && value===range.value
+      ? value.slice(0,range.start)+added.map(fileMarkup).join(' ')+value.slice(range.end)
+      : [value,...links].filter(Boolean).join(' '));
   }
   const request=fileRequest.current;
   if(!request)return;
@@ -269,6 +274,18 @@ const renderFrontiers=(matches:React.ComponentProps<typeof FrontierTracking>['ma
 const navigation:[PanelName,string][]=[
   ['materials','资料库'],['hpedia','百科'],['writing-reference','写作参考'],
   ['bulletin','白板'],['retriever','信息源'],['schedules','自动任务'],
+];
+const refRow=(group:string,kind:string,id:string,title:string,owner:string|undefined)=>{
+  const family=['term','question','frontier'].includes(kind)?'card':'library';
+  return {group,id,title,target:'#horizon-'+family+'/'+kind+'/'+id+'/'+owner};
+};
+const references=[
+  ...(state.cards||[]).map(c=>refRow('百科','term',c.card_id,c.title,state.pedia_identity)),
+  ...(state.questions||[]).map(c=>refRow('百科','question',c.question_id,c.prompt,state.pedia_identity)),
+  ...(state.frontiers||[]).map(c=>refRow('百科','frontier',c.frontier_id,c.question,state.pedia_identity)),
+  ...(state.themes||[]).map(c=>refRow('百科','theme',c.theme_id,c.judgement,state.pedia_identity)),
+  ...(state.archive_sources||[]).map(c=>refRow('资料库','document',c.horizon_id||c.source_id,c.title,state.archive_identity)),
+  ...(state.archive_reports||[]).map(c=>refRow('资料库','report',c.horizon_id||c.report_id,c.title,state.archive_identity)),
 ];
 return <div className={'shell'+(navCollapsed?' navigation-collapsed':'')}>
   <div className="window-bar">
@@ -345,7 +362,7 @@ return <div className={'shell'+(navCollapsed?' navigation-collapsed':'')}>
   decide={choice=>send({action:'agent_term_confirm',task_id:chat.task_id,operation_id:card.operation_id,choice})}/>)}<div ref={bottom}/></div><div className="compose-wrap">{draftFiles.length>0&&<div className="chat-files">{draftFiles.map(file=><div key={file.id}>
   {file.preview?<img src={file.preview} alt={file.name}/>:<span>{file.name}</span>}
   <button aria-label={'移除 '+file.name} disabled={!!fileSubmission} onClick={()=>removeFile(file)}>×</button></div>)}</div>}
-  <div className="composer"><RichComposer compact={chat && !state.busy && state.configured ? ()=>send({action:'compact',task_id:chat.task_id}):undefined} pending={!!fileSubmission} insertCard={insertCard} openCard={openCard} message={composerMessage} value={text} change={updateComposerText} submit={submit}/><div className="compose-footer"><Button aria-label="添加附件" disabled={!!fileSubmission} onClick={()=>send({action:"choose_chat_files"})}>+</Button><SeriousSwitch active={serious.active} onToggle={serious.toggle}/>{state.configured?<FixedSelect aria-label="选择模型" value={state.model} disabled={state.busy||state.configuring||configuring} onChange={e=>send({action:'select_model',model:e.target.value})}>{Array.from(new Set([state.model,...(state.models||[])])).filter(Boolean).map(m=><option key={m} value={m}>{m}</option>)}</FixedSelect>:<Button onClick={()=>openSettings()}>配置模型 <span aria-hidden="true" className="disclosure-indicator"/></Button>}{state.busy?<Button className="send" aria-label="停止" onClick={()=>send({action:'stop'})}>■</Button>:<Button className="send" aria-label="发送" disabled={(!text.trim()&&!draftFiles.length)||state.configuring||!!fileSubmission} onClick={submit}><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 20V4m-7 7 7-7 7 7"/></svg></Button>}</div></div><footer>{state.busy?'Agent 正在运行':'就绪'} · Enter 发送 · Shift + Enter 换行</footer></div></>}
+  <div className="composer"><RichComposer chooseFile={(start,end)=>{fileRange.current={value:text,start,end};send({action:'choose_chat_files'});}} references={references} workspace={state.workspace} compact={chat && !state.busy && state.configured ? ()=>send({action:'compact',task_id:chat.task_id}):undefined} pending={!!fileSubmission} insertCard={insertCard} openCard={openCard} message={composerMessage} value={text} change={updateComposerText} submit={submit}/><div className="compose-footer"><Button aria-label="添加附件" disabled={!!fileSubmission} onClick={()=>send({action:"choose_chat_files"})}>+</Button><SeriousSwitch active={serious.active} onToggle={serious.toggle}/>{state.configured?<FixedSelect aria-label="选择模型" value={state.model} disabled={state.busy||state.configuring||configuring} onChange={e=>send({action:'select_model',model:e.target.value})}>{Array.from(new Set([state.model,...(state.models||[])])).filter(Boolean).map(m=><option key={m} value={m}>{m}</option>)}</FixedSelect>:<Button onClick={()=>openSettings()}>配置模型 <span aria-hidden="true" className="disclosure-indicator"/></Button>}{state.busy?<Button className="send" aria-label="停止" onClick={()=>send({action:'stop'})}>■</Button>:<Button className="send" aria-label="发送" disabled={(!text.trim()&&!draftFiles.length)||state.configuring||!!fileSubmission} onClick={submit}><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 20V4m-7 7 7-7 7 7"/></svg></Button>}</div></div><footer>{state.busy?'Agent 正在运行':'就绪'} · Enter 发送 · Shift + Enter 换行</footer></div></>}
 {tab==='materials'&&<LibraryPanel sources={state.archive_sources||[]} reports={state.archive_reports||[]}
   selectedVersion={selectedVersion} openVersion={row=>{closeDetail();setSelectedVersion(row);setDetail('report');}}
   selectedDocument={detail==='archive-document'?archiveDocument?.document.source_id:undefined}
