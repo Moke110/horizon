@@ -400,7 +400,7 @@ def serve(resolved):
         with dispatch_lock:
             task_id = chats[current]['task_id'] if chats and current >= 0 else None
             facts = embedded_agent.runtime(app.home, code=code)
-            emit('state', {'workspace': registry['active'], 'workspaces': list(registry['views']), 'archived_chats': [{'task_id': row['task_id'], 'title': row['title']} for row in task_snapshot(service,None,token=token,workspace=registry['active'],archived=True)[0]], 'chats': chats, 'current': current, 'draft_serious': draft_serious, 'busy': app.busy,'materials':materials.list_summaries(token=token,include_version=True),'frontiers':librarian.list_frontiers(token=token),'cards':librarian.list(token=token),'questions':librarian.list_questions(token=token),'pedia_identity':selected_locations['pedia']['identity'], 'archive_identity':selected_locations['archive']['identity'],
+            emit('state', {'workspace': registry['active'], 'workspaces': list(registry['views']), 'archived_chats': [{'task_id': row['task_id'], 'title': row['title']} for row in task_snapshot(service,None,token=token,workspace=registry['active'],archived=True)[0]], 'chats': chats, 'current': current, 'draft_serious': draft_serious, 'busy': app.busy, 'busy_task_id': getattr(app, 'task_id', None) if app.busy else None,'materials':materials.list_summaries(token=token,include_version=True),'frontiers':librarian.list_frontiers(token=token),'cards':librarian.list(token=token),'questions':librarian.list_questions(token=token),'pedia_identity':selected_locations['pedia']['identity'], 'archive_identity':selected_locations['archive']['identity'],
                            'bulletin_links':[{**card,'owner':selected_locations['pedia']['identity']} for card in librarian.bulletin_links(token=token)],'themes':knowledge_themes.list(token=token),
                             'term_confirmations':librarian.confirmations(token=token,origin='agent:'+task_id) if task_id else [],
                             'migration_reviews':librarian.migration_reviews(token=token),
@@ -824,7 +824,12 @@ def serve(resolved):
                         emit('exit_ready')
                         break
                     elif action in ('stop','resume_turn','cancel_turn'):
-                        turn_id = cmd.get('turn_id') or getattr(app,'turn',{}).get('turn_id')
+                        if action == 'stop' and cmd.get('task_id') and (current < 0 or cmd['task_id'] != chats[current]['task_id'] or cmd['task_id'] != getattr(app, 'task_id', None)):
+                            raise CommandError('session_changed', '运行会话已切换。')
+                        if action == 'stop' and app.busy and not getattr(app, 'turn', None):
+                            app.stop()
+                            continue
+                        turn_id = cmd.get('turn_id') or (getattr(app,'turn',None) or {}).get('turn_id')
                         target = next(t for t in service.list_turns(token=token) if t['turn_id'] == turn_id)
                         service.transition_turn({'schema_version':1,'operation_id':cmd.get('operation_id') or str(uuid.uuid4()),'turn_id':turn_id,'expected_version':target['version'],'action':'resume' if action == 'resume_turn' else 'cancel'},token=token)
                         record_event(service.home, 'task_transition', turn_id=turn_id, status='running' if action == 'resume_turn' else 'cancelled')
@@ -833,6 +838,8 @@ def serve(resolved):
                                 if scheduled_worker.turn['turn_id']==turn_id:scheduled_worker.stop()
                             if (getattr(app,'turn',None) or {}).get('turn_id') == turn_id: app.stop()
                     elif action == 'console': app.answers.put(str(cmd['text']))
+                    elif action == 'send' and app.busy:
+                        raise CommandError('busy', '请等待当前任务结束再发送。')
                     elif not app.busy:
                         if action == 'new':
                             current = -1
@@ -869,6 +876,14 @@ def serve(resolved):
                                     emit('open_selected_chat_path', selected['path'])
                                     break
                         elif action == 'send':
+                            viewed = chats[current]['task_id'] if current >= 0 else None
+                            stale_task = 'task_id' in cmd and cmd['task_id'] != viewed
+                            if stale_task and cmd.get('draft') and cmd['task_id'] is None and viewed:
+                                # Retry of the first send after its draft became the selected task.
+                                stale_task = not any(turn['turn_id'] == cmd.get('operation_id')
+                                                     for turn in service.list_turns(viewed, token=token))
+                            if stale_task or ('workspace' in cmd and cmd['workspace'] != registry['active']):
+                                raise CommandError('session_changed', '会话已切换，请核对后重新发送。')
                             if not registry['active']:
                                 raise CommandError('workspace_required', '请先选择工作区。')
                             if not isinstance(cmd.get('operation_id'), str) or not cmd['operation_id'].strip() or type(cmd.get('expected_version')) is not int:

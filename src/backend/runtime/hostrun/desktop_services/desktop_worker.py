@@ -581,7 +581,10 @@ class DesktopWorker:
                 if item.get('type') == 'error':
                     child_failure = {key:item.get(key) for key in ('category','retryable','attempts','message')}
                 if item.get('type') == 'final':
-                    output = str(item.get('text', ''))[:100000]
+                    output = str(item.get('text', ''))
+                    if len(output) > 100000 and child['role'] == 'char-writer' and envelope.get('finalWork'):
+                        raise ReviewRequired('最终作品超过回执长度，请通过完整稿件缓存引用重新提交')
+                    output = output[:100000]
                     instances = item.get('instances')
                 if item.get('type') == 'tool_result':
                     self.events.put(('agent', {'type': 'tool_result', 'name': child['role'] + ': ' + str(item.get('name')), 'isError': item.get('isError', False)}))

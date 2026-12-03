@@ -459,7 +459,9 @@ def test_workspace_owns_conversation_after_first_message(tmp_path):
     service = AgentService(tmp_path / 'profile', token='s')
     turn = service.begin_turn(dict(schema_version=1, operation_id='first', draft=True,
         workspace=str(workspace), expected_version=1, text='hello'), token='s')
-    assert service.read_task(turn['task_id'], token='s')['workspace'] == str(workspace)
+    task = service.read_task(turn['task_id'], token='s')
+    assert task['workspace'] == str(workspace)
+    assert (workspace / '.horizon-agent' / task['cache_directory']).is_dir()
 
 def test_workspace_snapshot_excludes_other_conversations(tmp_path):
     from hostrun.desktop_services.desktop_bridge import task_snapshot

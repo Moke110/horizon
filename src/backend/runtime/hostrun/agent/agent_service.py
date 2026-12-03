@@ -25,6 +25,18 @@ def workspace_fields(directory, first_message, session_id):
     return {'workspace': str(workspace), 'cache_directory': title + '-' + session_id[:8]}
 
 
+def prepare_session_cache(task):
+    if not task.get('workspace'):
+        return
+    directory = Path(task['workspace']) / '.horizon-agent' / task['cache_directory']
+    if directory.resolve() != directory:
+        raise CommandError('invalid_cache_path', '工作区缓存路径不可用。')
+    try:
+        directory.mkdir(parents=True, exist_ok=True)
+    except OSError as error:
+        raise CommandError('invalid_cache_path', '无法创建工作区会话缓存。') from error
+
+
 def desktop_home():
     """New-product data only; never discovers or imports a legacy workspace."""
     override = os.environ.get('HORIZON_DATA_HOME')
@@ -272,6 +284,7 @@ class AgentService:
                 raise CommandError('version_conflict', 'expected_version conflicts with current task version')
             if not result['messages'] and command['role'] == 'You':
                 result['title'] = command['text'][:24]
+            result['last_activity'] = time.time_ns() // 1_000_000
             result['messages'].append({'role': command['role'], 'text': command['text']})
             result['version'] += 1
             result['operation_id'] = operation
@@ -496,6 +509,7 @@ class AgentService:
                     turn.update(status=status,result=result,error=error,failure=failure,version=turn['version']+1)
                     if status == 'completed':
                         task = json.loads(db.execute('SELECT result FROM agent_tasks WHERE task_id=?',(turn['task_id'],)).fetchone()[0])
+                        task['last_activity'] = time.time_ns() // 1_000_000
                         task['messages'].append({'role':'Horizon','text':result,'turn_id':turn['turn_id']}); task['version'] += 1
                         db.execute('UPDATE agent_tasks SET result=? WHERE task_id=?',(json.dumps(task),task['task_id']))
             self._persist_turn(db, turn, operation, request, action=action)
@@ -531,6 +545,7 @@ class AgentService:
             if not isinstance(digest,str) or not re.fullmatch('[a-f0-9]{64}',digest):
                 raise CommandError('invalid_attachment','Invalid file manifest')
             turn['attachments'] = digest
+        prepare_session_cache(task)
         db.execute('UPDATE agent_tasks SET result=? WHERE task_id=?',(json.dumps(task),task['task_id']))
         return turn
 
