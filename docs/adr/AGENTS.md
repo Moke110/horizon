@@ -10,6 +10,9 @@
 | [0006-source-layout-and-retirement.md](0006-source-layout-and-retirement.md) | 源码模块目录、运行时角色身份与旧部署链路退役 |
 | [0007-desktop-appearance.md](0007-desktop-appearance.md) | 桌面共享调色盘、控件复用与百科状态标记 |
 | [0008-writer-reference.md](0008-writer-reference.md) | 写作参考的切换范围、维护方式与报道版本快照 |
+| [0009-library-storage.md](0009-library-storage.md) | 三库独立存储与切换 |
+| [0010-materials-and-conversation-input.md](0010-materials-and-conversation-input.md) | 资料身份与会话输入 |
+| [0011-workspaces-and-writer-review.md](0011-workspaces-and-writer-review.md) | 会话工作区、待办与术语审核 |
 
 ## Verification
 
