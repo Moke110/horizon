@@ -12,7 +12,10 @@
 | Term | 术语 | One vocabulary entry and its definition, corresponding to one existing Knowledge Card |
 | Pedia | 百科 | The Library collection of Terms, Questions and Frontiers, previously called Hpedia. |
 | Writer Reference | 写作参考 | The Library collection of reference-doc and reference-code entries that guide report writing. |
-| Cache | 缓存区 | Temporary task files that every role can read and write. Clearing the cache does not affect archived materials. |
+| Workspace | 工作区 | A local directory to which conversations belong. Each conversation has one workspace, which scopes local file search and holds its temporary files. |
+| Cache | 缓存区 | Temporary files grouped by conversation within a workspace. Each role working on the conversation can read and write its cache. Clearing the cache preserves archived materials. |
+| To-do list | 待办清单 | A conversation’s plan and required checks. The Explorer can follow their progress. |
+| Temporary supplementary term | 临时补充术语 | A researched definition accompanying a Writer delivery for a term absent from the Pedia. It uses the format of a formal Term and belongs to that delivery. |
 | Hpedia entry | 百科条目 | A Term, Question or Frontier with its own identity in Hpedia |
 | Hpedia ID | 百科 ID | The permanent identifier of an Hpedia entry, with a type prefix and a hexadecimal body. References use the same ID across workspaces. |
 | Question | 问题 | A specific question and its answer, together referencing at least one Term |
