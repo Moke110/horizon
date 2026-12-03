@@ -28,9 +28,8 @@ exports.verifyTurnActivity = async function (win, base) {
   await expect(['已完成','已停止','运行失败']);
   for(const id of ids){
     await win.webContents.executeJavaScript("document.querySelector('.turn-activity[data-turn-id="+id+"]').click()");
-    if(!await win.webContents.executeJavaScript("document.activeElement.closest('.trajectory section')?.dataset.turnId==='"+id+"'"))
-      throw Error('Chat status did not open trajectory for '+id);
-    await win.webContents.executeJavaScript("document.querySelector('.tabs button').click()");
+    if(!await win.webContents.executeJavaScript("document.querySelector('.turn-activity[data-turn-id="+id+"]').getAttribute('aria-expanded')==='true'"))
+      throw Error('Turn did not expand inline: '+id);
   }
   send('state',{...base, busy:false,turns:[{turn_id:'restored',status:'running',text:'old prompt'}],
     trace:['a','b','c','d'].map((name,i)=>({sequence:i+1,at:i,turn_id:'restored',type:'tool_call',name,toolCallId:name})),

@@ -670,9 +670,9 @@ body, .shell main {background:var(--surface-0);color:var(--text-1)}
 .shell .gui-collapsible > summary {color:var(--text-2)}
 .shell .gui-collapsible > summary:hover,
 .shell .gui-collapsible[open] > summary {background:var(--action-active)}
-.shell .compose-footer :is(button:not(.send),select),
+.shell .composer, .shell .composer .rich-composer, .shell .compose-footer :is(button:not(.send),select) {background:var(--border-none)}
 .shell > aside :is(.nav,.sessions) button {background:var(--action-rest);border-color:var(--border-none)}
-.shell .compose-footer :is(button:not(.send),select):hover,
+.shell .compose-footer :is(button:not(.send),select):enabled:hover {background:var(--action-active)}
 .shell > aside :is(.nav,.sessions) button:is(:hover,[aria-current=true]) {background:var(--action-active)}
 .shell .compose-footer .send {background:var(--theme);color:var(--on-theme)}
 .shell .compose-footer .send:disabled {background:var(--action-rest);color:var(--text-1)}
@@ -739,7 +739,7 @@ dialog.modal {position:fixed;inset:0;margin:auto;color:var(--text-1)}
 .home-preview::backdrop {background:var(--surface-0);opacity:.65}
 
 .rich-composer {width:100%;min-height:3.5rem;max-height:28vh;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;color:var(--text-2);padding:8px;outline:none}
-.rich-composer[data-empty=true]::before {content:attr(data-placeholder);color:var(--text-1);pointer-events:none}
+.rich-composer[data-empty=true]:not(:focus)::before {content:attr(data-placeholder);color:var(--text-1);pointer-events:none}
 .rich-composer a {font-weight:bold;color:var(--theme);text-decoration:none;cursor:pointer}
 .rich-composer a:hover {text-decoration:underline}
 .rich-composer::before {color:var(--text-1)} .composer-bullet {font-size:0} .composer-bullet::before {content:"•";font-size:14px}
@@ -761,3 +761,6 @@ dialog.modal {position:fixed;inset:0;margin:auto;color:var(--text-1)}
 .navigation-collapsed #workspace-navigation button.settings .nav-label {display:none}
 .navigation-collapsed #workspace-navigation button.settings .panel-icon {flex:none}
 .navigation-collapsed #workspace-navigation button.settings::after {display:none}
+
+.turn-trace {line-height:1.6;max-height:16em;overflow:auto;}
+.turn-trace > div {white-space:pre;}
