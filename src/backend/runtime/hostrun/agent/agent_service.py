@@ -133,6 +133,30 @@ class AgentService:
                 task.setdefault('serious_mode', False)
             return tasks
 
+    def replace_plan(self, task_id, items, *, token):
+        self._authorize(token)
+        if not isinstance(items, list) or any(
+            not isinstance(item, dict) or set(item) != {'text', 'status'}
+            or not isinstance(item['text'], str) or not item['text'].strip()
+            or item['status'] not in ('pending', 'active', 'done') for item in items
+        ):
+            raise CommandError('invalid_plan', '待办事项无效')
+        return self._update_todos(task_id, items, None)
+
+    def set_review_todo(self, task_id, review_id, text, status, *, token):
+        self._authorize(token)
+        if not review_id or not text or status not in ('pending', 'active', 'done'):
+            raise CommandError('invalid_plan', '审核事项无效')
+        return self._update_todos(task_id, [{'review_id': review_id, 'text': text, 'status': status}], review_id)
+
+    def _update_todos(self, task_id, items, review_id):
+        with self._connect() as db:
+            db.execute('BEGIN IMMEDIATE')
+            task = self.read_task_in_transaction(db, task_id)
+            task['todos'] = [item for item in task.get('todos', []) if item.get('review_id') != review_id] + items
+            db.execute('UPDATE agent_tasks SET result=? WHERE task_id=?', (json.dumps(task), task_id))
+            return {'todos': task['todos']}
+
     def set_serious_mode(self, task_id, enabled, *, token):
         self._authorize(token)
         if type(enabled) is not bool:

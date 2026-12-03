@@ -378,6 +378,12 @@ Use read_file and write_file for task JSON and artifacts. Do not claim delivery 
       fields: p.fields ? JSON.parse(p.fields) : {},
     }, signal),
   });
+  const plan = defineTool({
+    name: "update_plan", label: "Update conversation plan",
+    description: "Replace the ordinary steps for the current conversation. Track multi-step work and update progress. Simple answers need no plan.",
+    parameters: Type.Object({items: Type.Array(Type.Object({text: Type.String(), status: Type.Union([Type.Literal("pending"), Type.Literal("active"), Type.Literal("done")])}))}),
+    execute: (id, params, signal) => requestLibrary(id, {type:"plan_request", ...params}, signal),
+  });
   const scheduleTask = defineTool({
     name: "schedule_task", label: "Manage scheduled main-agent sessions",
     description: "Create, edit, pause or resume a timer. List schedules with workspace_view. Create takes title, scope (the main agent's task), interval_seconds and next_at (UTC epoch seconds). Later changes require schedule_id and expected_version.",
@@ -445,7 +451,7 @@ Use read_file and write_file for task JSON and artifacts. Do not claim delivery 
       }}));
   } else {
     tools.push(delegate);
-    if (values["turn-id"]) tools.push(scheduleTask, libraryTestCleanup);
+    if (values["turn-id"]) tools.push(plan, scheduleTask, libraryTestCleanup);
   }
   if (profile && (childRole || values["turn-id"])) {
     tools.push(dictionary, archiveSource, archiveReport, frontierTracking, hpediaQuestion, writerReference, taskCache, workspaceView);

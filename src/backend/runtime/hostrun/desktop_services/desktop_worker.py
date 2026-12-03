@@ -19,7 +19,7 @@ LIBRARY_READS = {
     "test_cleanup_request": {"preview"},
     "writer_reference_request": {"list", "open_example"},
 }
-MODULE_TOOL_EVENTS = {"assignment_context_request", "assignment_validate_request", "schedule_request", *LIBRARY_READS, "task_cache_request", "workspace_view_request", "retriever_operation_request"}
+MODULE_TOOL_EVENTS = {"plan_request", "assignment_context_request", "assignment_validate_request", "schedule_request", *LIBRARY_READS, "task_cache_request", "workspace_view_request", "retriever_operation_request"}
 
 
 def _agent_environment():
@@ -77,6 +77,12 @@ class DesktopWorker:
                 raise CommandError("role_forbidden", "只有主代理可以取得当前会话中的探索者选择")
             from hostrun.writing_basis import resolve_choice
             return resolve_choice(self.home, self.task_id, self.input_version)
+        if kind == "plan_request":
+            if role != "char-main":
+                raise CommandError("role_forbidden", "只有主代理可维护会话待办")
+            plan = self.service.replace_plan(self.task_id, event.get("items"), token=self.service_token)
+            self.events.put(("plan_changed", self.task_id))
+            return plan
         if kind == "schedule_request":
             if role != "char-main":
                 raise CommandError("role_forbidden", "只有主代理可以维护定时任务")
