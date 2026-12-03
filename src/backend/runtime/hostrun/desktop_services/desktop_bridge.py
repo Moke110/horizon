@@ -37,11 +37,11 @@ def authenticate(incoming, token):
         raise PermissionError('Desktop bridge authentication failed')
 
 
-def task_snapshot(service, selected_task_id, *, token, workspace=None):
+def task_snapshot(service, selected_task_id, *, token, workspace=None, archived=False):
     """Keep selection attached to entity identity when background tasks arrive."""
     tasks=service.list_tasks(token=token)
     if workspace is not None:
-        tasks = [row for row in tasks if row.get('workspace') == workspace]
+        tasks = [row for row in tasks if row.get('workspace') == workspace and bool(row.get('archived')) == archived]
         tasks.sort(key=lambda row: row.get('last_activity', 0), reverse=True)
     current=next((i for i,t in enumerate(tasks) if t['task_id']==selected_task_id),0)
     return tasks,current
@@ -399,7 +399,7 @@ def serve(resolved):
         with dispatch_lock:
             task_id = chats[current]['task_id'] if chats and current >= 0 else None
             facts = embedded_agent.runtime(app.home, code=code)
-            emit('state', {'workspace': registry['active'], 'workspaces': list(registry['views']), 'chats': chats, 'current': current, 'draft_serious': draft_serious, 'busy': app.busy,'materials':materials.list_summaries(token=token,include_version=True),'frontiers':librarian.list_frontiers(token=token),'cards':librarian.list(token=token),'questions':librarian.list_questions(token=token),'pedia_identity':selected_locations['pedia']['identity'],
+            emit('state', {'workspace': registry['active'], 'workspaces': list(registry['views']), 'archived_chats': [{'task_id': row['task_id'], 'title': row['title']} for row in task_snapshot(service,None,token=token,workspace=registry['active'],archived=True)[0]], 'chats': chats, 'current': current, 'draft_serious': draft_serious, 'busy': app.busy,'materials':materials.list_summaries(token=token,include_version=True),'frontiers':librarian.list_frontiers(token=token),'cards':librarian.list(token=token),'questions':librarian.list_questions(token=token),'pedia_identity':selected_locations['pedia']['identity'],
                            'bulletin_links':[{**card,'owner':selected_locations['pedia']['identity']} for card in librarian.bulletin_links(token=token)],'themes':knowledge_themes.list(token=token),
                             'term_confirmations':librarian.confirmations(token=token,origin='agent:'+task_id) if task_id else [],
                             'migration_reviews':librarian.migration_reviews(token=token),
@@ -466,9 +466,33 @@ def serve(resolved):
                         directory = Path(cmd.get('path', '')).resolve()
                         if not cmd.get('path') or not directory.is_dir():
                             raise CommandError('invalid_workspace', '请选择工作区目录。')
+                        cache_root = directory / '.horizon-agent'
+                        if cache_root.resolve() != cache_root:
+                            raise CommandError('invalid_cache_path', '工作区缓存路径不可用。')
+                        cache_root.mkdir(exist_ok=True)
                         registry['active'] = next((old for old in registry['views'] if Path(old) == directory), str(directory))
                         chats, current = restore_view()
                         draft_serious = False
+                        remember_view()
+                    elif action in ('archive_session', 'restore_session'):
+                        identity = cmd.get('task_id')
+                        archived = action == 'archive_session'
+                        try:
+                            service.set_archived(identity, registry['active'], archived, stop=cmd.get('stop') is True, token=token)
+                        except CommandError as error:
+                            if error.code != 'archive_confirmation': raise
+                            emit('archive_confirmation', identity)
+                            continue
+                        if archived and cmd.get('stop') is True:
+                            if app.busy and app.task_id == identity:
+                                app.stop()
+                            for worker, thread in list(scheduler.workers.values()):
+                                if worker.task_id == identity and thread.is_alive():
+                                    worker.stop()
+                        selected = identity if not archived else (chats[current]['task_id'] if current >= 0 else None)
+                        if archived and selected == identity: selected = None
+                        chats, index = task_snapshot(service, selected, token=token, workspace=registry['active'])
+                        current = index if chats and selected else -1
                         remember_view()
                     elif action == 'library_locations':
                         emit('library_locations', selected_locations)
@@ -920,7 +944,8 @@ def serve(resolved):
                 if not data or not data.get('durable'):
                     if getattr(app, 'turn', None):
                         turn = app.turn
-                        service.commit_turn({'schema_version':1,'operation_id':str(uuid.uuid5(uuid.UUID(turn['task_id']),turn['turn_id']+':complete')),'turn_id':turn['turn_id'],'expected_version':turn['version'],'status':'completed','result':response,'error':''},token=token)
+                        if service.read_turn(turn['turn_id'], token=token)['status'] == 'running':
+                            service.commit_turn({'schema_version':1,'operation_id':str(uuid.uuid5(uuid.UUID(turn['task_id']),turn['turn_id']+':complete')),'turn_id':turn['turn_id'],'expected_version':turn['version'],'status':'completed','result':response,'error':''},token=token)
                     else: message('Horizon', response)
                 refresh_chats()
                 app.busy = False; state()

@@ -9,11 +9,11 @@ from cache.task_cache import TaskCache, artifact_page
 
 
 class ArticleMaterials:
-    def __init__(self, home, token, refs, *, locations=None):
+    def __init__(self, home, token, refs, *, locations=None, task=None):
         self.home, self.token = home, token
         self.refs = refs
         self.library = Librarian(KnowledgeCardService(home, token=token, locations=locations), token=token, locations=locations)
-        self.cache = TaskCache(home)
+        self.cache = TaskCache(home, task=task)
         self.opened = set()
 
     def read_material(self, event):
@@ -51,9 +51,9 @@ class ArticleMaterials:
 
 
 class ArticleSelection(ArticleMaterials):
-    def __init__(self, home, token, instances, *, locations=None):
+    def __init__(self, home, token, instances, *, locations=None, task=None):
         materials = next(item["value"] for item in instances if item["type"] == "material-list")
-        super().__init__(home, token, materials["ids"], locations=locations)
+        super().__init__(home, token, materials["ids"], locations=locations, task=task)
 
     def context(self, event):
         if event.get("action") != "read_material":
@@ -81,9 +81,9 @@ class ArticleSelection(ArticleMaterials):
 
 
 class ArticleWriting(ArticleMaterials):
-    def __init__(self, home, token, instances, *, child=None, locations=None):
+    def __init__(self, home, token, instances, *, child=None, locations=None, task=None):
         article = next(item["value"] for item in instances if item["type"] == "article-selection")
-        super().__init__(home, token, [item["material_ref"] for item in article["materials"]], locations=locations)
+        super().__init__(home, token, [item["material_ref"] for item in article["materials"]], locations=locations, task=task)
         choices = [i["value"] for i in instances if i["type"] == "reference-choice"]
         scopes = [i["value"]["frontier_id"] for i in instances if i["type"] == "writing-frontier"]
         if len(choices) > 1 or len(scopes) > 1:

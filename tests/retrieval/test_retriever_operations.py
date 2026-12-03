@@ -105,3 +105,21 @@ def test_reopened_legacy_selection_alone_controls_retriever_calls(tmp_path, monk
     with pytest.raises(CommandError) as error:
         operations.role_request(tmp_path, 'char-retriever', request)
     assert error.value.code == 'disabled_source'
+
+def test_workspace_cache_is_stable_and_isolated_between_same_title_sessions(tmp_path):
+    from cache.task_cache import TaskCache
+    workspace = tmp_path / 'bay'
+    workspace.mkdir()
+    profile = tmp_path / 'profile'
+    first = TaskCache(profile, task={'workspace': str(workspace), 'cache_directory':'high-tide-01234567'})
+    second = TaskCache(profile, task={'workspace': str(workspace), 'cache_directory':'high-tide-76543210'})
+    ref = first.put(b'original', 'text/plain', file_backed=True)
+    other = second.put(b'other', 'text/plain', file_backed=True)
+    path = Path(ref['file_path'])
+    assert path.is_relative_to(workspace / '.horizon-agent' / 'high-tide-01234567')
+    assert first.original_for_handoff(str(path))[0] == path
+    with pytest.raises(CommandError):
+        second.read(ref['cache_ref'])
+    first.clear()
+    assert not path.exists()
+    assert Path(other['file_path']).read_bytes() == b'other'
