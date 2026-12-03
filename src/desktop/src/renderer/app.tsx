@@ -1,3 +1,4 @@
+import {BrandMark,SeriousSwitch,useSeriousMode} from './SeriousMode';
 import {TracePanel,type TraceEvent} from './TracePanel';
 import {answerRows,applyActivity,restoreActivity,TurnActivity,type ChatMessage,type LiveActivity} from './TurnActivity';
 import {ConversationHome} from './ConversationHome';
@@ -14,6 +15,7 @@ import React,{useEffect,useState,useRef} from 'react';
 import {createRoot} from 'react-dom/client';
 import Markdown from 'react-markdown';
 import './style.css';
+import './serious-mode.css';
 import './window-caption.css';
 import './workspace-panels.css';
 import {SchedulePanel,type Schedule} from './settings/SchedulePanel';
@@ -85,7 +87,7 @@ function TermConfirmationCard({card,decide,terms=[],sources=[]}:{card:TermConfir
     </div>:<p>{({confirmed:'已确认',rejected:'已取消',expired:'已过期',returned:'已退回',revising:'正在复审',cancelled:'已取消'} as Record<string,string>)[status]}</p>}
   </article>;
 }
-type Chat={task_id:string;version:number;title:string;messages:ChatMessage[]};
+type Chat={task_id:string;serious_mode?:boolean;version:number;title:string;messages:ChatMessage[]};
 declare global {interface Window {horizon:{send:(c:unknown)=>void;subscribe:(f:(e:any)=>void)=>()=>void}}}
 const childRoleLabel=(role:string)=>role;
 function App(){
@@ -187,6 +189,7 @@ function chooseOption(action: () => void) {
   action();
 }
 const chat=state.chats[state.current];
+const serious=useSeriousMode(chat,appearance,send);
 const currentActivity=React.useMemo(()=>restoreActivity(state.turns?.find(turn=>turn.status==='running'),state.trace||[],live),[state.turns,state.trace,live]);
 const conversationOpen=Boolean(chat) && ['chat','trace'].includes(tab);
 const insertCard=useRef<((card:BulletinLink)=>void)|null>(null);
@@ -267,7 +270,7 @@ return <div className={'shell'+(navCollapsed?' navigation-collapsed':'')}>
       aria-label={navCollapsed?'展开导航':'折叠导航'} onClick={()=>setNavCollapsed(value=>!value)}></Button>
   </div>
   <aside id="workspace-navigation">
-    <div className="brand"><span className="mark">◈</span><span className="nav-label">horizon</span></div>
+    <div className="brand"><BrandMark active={serious.active} transition={serious.transition}/><span className="nav-label">horizon</span></div>
     <Button variant="primary" className="new" aria-label="新会话" title="新会话" disabled={state.busy} onClick={()=>{send({action:'new',operation_id:crypto.randomUUID()});navigate('chat');}}>⊕ <span className="nav-label">新会话</span></Button>
     <nav className="nav" aria-label="工作区">
       {navigation.map(([id,label])=><Button key={id} title={label} aria-label={label}
@@ -325,11 +328,11 @@ return <div className={'shell'+(navCollapsed?' navigation-collapsed':'')}>
     boardLink?<HpediaPanel deleted={state.hpedia_deleted} key={boardLink.kind+boardLink.id} boardLink={boardLink} renderFrontiers={renderFrontiers} frontierRows={state.frontiers} questions={state.questions||[]} terms={state.cards||[]} send={send} closeDetail={closeDetail} cardEditor={{materials:state.materials||[],selected:cardView,viewEvent:cardViewEvent,commandError:cardError}}
   detailHost={detail==='hpedia'?detailHost:null} openDetail={()=>setDetail('hpedia')}/>:null}</>:tab==='hpedia'?<HpediaPanel key={pediaViewKey} deleted={state.hpedia_deleted} renderFrontiers={renderFrontiers} frontierRows={state.frontiers} questions={state.questions||[]} terms={state.cards||[]} send={send} closeDetail={closeDetail} cardEditor={{materials:state.materials||[],selected:cardView,viewEvent:cardViewEvent,commandError:cardError}}
   detailHost={detail==='hpedia'?detailHost:null} openDetail={()=>{closeDetail();setDetail('hpedia');}}/>:tab==='feishu'?<FeishuSetup send={send} close={()=>setTab('chat')}/>:tab==='retriever'?<RetrieverPanel send={send}/>:['knowledge','themes'].includes(tab)?<KnowledgeWorkbench key="knowledge" initialType={tab==='themes'?'theme':'all'} frontiers={state.frontiers||[]} cards={state.cards||[]} themes={state.themes||[]} materials={state.materials||[]} cardSelected={cardView} cardViewEvent={cardViewEvent} cardError={cardError} frontierSelected={frontierView} frontierViewEvent={frontierViewEvent} frontierError={frontierError} themeSelected={themeView} themeViewEvent={themeViewEvent} themeError={themeError}  onCommand={send}/>:tab==='materials'?null:tab==='schedules'?<SchedulePanel schedules={state.schedules||[]} onCommand={send}/>:tab==='trace'?<TracePanel key={chat?.task_id+':'+traceEntry.visit} focusTurnId={traceEntry.turnId} turns={state.turns} events={state.trace||[]}/>:<><div className="messages">
-{!chat?.messages.length&&!state.busy?<ConversationHome key={(chat?.task_id??'empty')+(state.pedia_identity??(state.bulletin_links?'loaded':'loading'))} links={state.bulletin_links || []} add={card=>insertCard.current?.(card)}/>:answerRows(chat?.messages || [],state.turns || []).map(({message:m,turn},i)=><article key={i} className={m.role==='You'?'user':'assistant'}>{m.role!=='You'&&<div className="author">◈ Horizon</div>}{turn&&<TurnActivity openTrace={openTrace} turn={turn} live={currentActivity?.turnId===turn.turn_id?currentActivity:null}/>}<Markdown components={{a:({href,children})=><a href={href} title={href} onClick={event=>{event.preventDefault();if(href?.startsWith('#horizon-file/'))send({action:'open_chat_file',id:href.slice(14)});else if(href?.startsWith('#horizon-card/'))openCard(href);else if(href)send({action:'open_source_url',url:href});}}>{children}</a>}}>{m.text || (turn?.status==='running' && live?.turnId===turn.turn_id ? live.text : '')}</Markdown></article>)}{chat&&state.term_confirmations?.map(card=><TermConfirmationCard key={card.operation_id} card={card} terms={state.cards||[]} sources={state.archive_sources||[]}
+{!chat?.messages.length&&!state.busy?<ConversationHome key={(chat?.task_id??'empty')+(state.pedia_identity??(state.bulletin_links?'loaded':'loading'))} links={state.bulletin_links || []} add={card=>insertCard.current?.(card)}/>:answerRows(chat?.messages || [],state.turns || []).map(({message:m,turn},i)=><article key={i} className={m.role==='You'?'user':'assistant'}>{turn&&<TurnActivity openTrace={openTrace} turn={turn} live={currentActivity?.turnId===turn.turn_id?currentActivity:null}/>}<Markdown components={{a:({href,children})=><a href={href} title={href} onClick={event=>{event.preventDefault();if(href?.startsWith('#horizon-file/'))send({action:'open_chat_file',id:href.slice(14)});else if(href?.startsWith('#horizon-card/'))openCard(href);else if(href)send({action:'open_source_url',url:href});}}>{children}</a>}}>{m.text || (turn?.status==='running' && live?.turnId===turn.turn_id ? live.text : '')}</Markdown></article>)}{chat&&state.term_confirmations?.map(card=><TermConfirmationCard key={card.operation_id} card={card} terms={state.cards||[]} sources={state.archive_sources||[]}
   decide={choice=>send({action:'agent_term_confirm',task_id:chat.task_id,operation_id:card.operation_id,choice})}/>)}<div ref={bottom}/></div><div className="compose-wrap">{draftFiles.length>0&&<div className="chat-files">{draftFiles.map(file=><div key={file.id}>
   {file.preview?<img src={file.preview} alt={file.name}/>:<span>{file.name}</span>}
   <button aria-label={'移除 '+file.name} disabled={!!fileSubmission} onClick={()=>removeFile(file)}>×</button></div>)}</div>}
-  <div className="composer"><RichComposer pending={!!fileSubmission} insertCard={insertCard} openCard={openCard} message={composerMessage} value={text} change={updateComposerText} submit={submit}/><div className="compose-footer"><Button aria-label="添加附件" disabled={!!fileSubmission} onClick={()=>send({action:"choose_chat_files"})}>+</Button>{state.configured?<FixedSelect aria-label="选择模型" value={state.model} disabled={state.busy||state.configuring||configuring} onChange={e=>send({action:'select_model',model:e.target.value})}>{Array.from(new Set([state.model,...(state.models||[])])).filter(Boolean).map(m=><option key={m} value={m}>{m}</option>)}</FixedSelect>:<Button onClick={()=>openSettings()}>配置模型 <span aria-hidden="true" className="disclosure-indicator"/></Button>}{state.busy?<Button className="send" aria-label="停止" onClick={()=>send({action:'stop'})}>■</Button>:<Button className="send" aria-label="发送" disabled={(!text.trim()&&!draftFiles.length)||state.configuring||!!fileSubmission} onClick={submit}><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 20V4m-7 7 7-7 7 7"/></svg></Button>}</div></div><footer>{state.busy?'Agent 正在运行':'就绪'} · Enter 发送 · Shift + Enter 换行</footer></div></>}
+  <div className="composer"><RichComposer pending={!!fileSubmission} insertCard={insertCard} openCard={openCard} message={composerMessage} value={text} change={updateComposerText} submit={submit}/><div className="compose-footer"><Button aria-label="添加附件" disabled={!!fileSubmission} onClick={()=>send({action:"choose_chat_files"})}>+</Button><SeriousSwitch active={serious.active} onToggle={serious.toggle}/>{state.configured?<FixedSelect aria-label="选择模型" value={state.model} disabled={state.busy||state.configuring||configuring} onChange={e=>send({action:'select_model',model:e.target.value})}>{Array.from(new Set([state.model,...(state.models||[])])).filter(Boolean).map(m=><option key={m} value={m}>{m}</option>)}</FixedSelect>:<Button onClick={()=>openSettings()}>配置模型 <span aria-hidden="true" className="disclosure-indicator"/></Button>}{state.busy?<Button className="send" aria-label="停止" onClick={()=>send({action:'stop'})}>■</Button>:<Button className="send" aria-label="发送" disabled={(!text.trim()&&!draftFiles.length)||state.configuring||!!fileSubmission} onClick={submit}><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 20V4m-7 7 7-7 7 7"/></svg></Button>}</div></div><footer>{state.busy?'Agent 正在运行':'就绪'} · Enter 发送 · Shift + Enter 换行</footer></div></>}
 {tab==='materials'&&<LibraryPanel sources={state.archive_sources||[]} reports={state.archive_reports||[]}
   selectedVersion={selectedVersion} openVersion={row=>{closeDetail();setSelectedVersion(row);setDetail('report');}}
   selectedDocument={detail==='archive-document'?archiveDocument?.document.source_id:undefined}

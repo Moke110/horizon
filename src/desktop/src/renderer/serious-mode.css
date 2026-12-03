@@ -1,0 +1,107 @@
+.session-mark {
+  display: inline-grid;
+  width: 32px;
+  height: 32px;
+  flex: none;
+}
+.session-mark > span {
+  grid-area: 1/1;
+  background-size: contain;
+  background-repeat: no-repeat;
+}
+.mark-outline {
+  background-image: url('/assets/brand-light-inactive.svg');
+}
+.mark-active {
+  background-image: url('/assets/brand-light-active.svg');
+}
+@media (prefers-color-scheme: dark) {
+  .mark-outline {
+    background-image: url('/assets/brand-dark-inactive.svg');
+  }
+  .mark-active {
+    background-image: url('/assets/brand-dark-active.svg');
+  }
+}
+.session-mark[data-active='false'] .mark-active,
+.session-mark[data-active='true'] .mark-outline {
+  visibility: hidden;
+}
+@property --mark-reveal {
+  syntax: '<percentage>';
+  inherits: true;
+  initial-value: 0%;
+}
+@keyframes mark-enable {
+  from {
+    --mark-reveal: -10%;
+  }
+  to {
+    --mark-reveal: 110%;
+  }
+}
+@keyframes mark-disable {
+  from {
+    --mark-reveal: 110%;
+  }
+  to {
+    --mark-reveal: -10%;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .session-mark[data-transition] {
+    animation: mark-enable 220ms ease both;
+  }
+  .session-mark[data-transition='disable'] {
+    animation-name: mark-disable;
+  }
+  .session-mark[data-transition][data-active] > span {
+    visibility: visible;
+  }
+  .session-mark[data-transition] .mark-active {
+    mask-image: linear-gradient(
+      to top,
+      var(--text-2) calc(var(--mark-reveal) - 8%),
+      var(--border-none) var(--mark-reveal)
+    );
+  }
+  .session-mark[data-transition] .mark-outline {
+    mask-image: linear-gradient(
+      to top,
+      var(--border-none) calc(var(--mark-reveal) - 8%),
+      var(--text-2) var(--mark-reveal)
+    );
+  }
+}
+.compose-footer > button:first-child {
+  margin-inline-end: 0 !important;
+}
+.composer .compose-footer > button.serious-switch {
+  margin-inline-end: auto !important;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+.serious-pill {
+  display: inline-flex;
+  align-items: center;
+  width: 32px;
+  height: 18px;
+  border: 1px solid var(--border-visible);
+  border-radius: 20px;
+  padding: 2px;
+}
+.serious-pill span {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--text-1);
+}
+.serious-switch[aria-checked='true'] .serious-pill {
+  background: var(--theme);
+}
+.serious-switch[aria-checked='true'] .serious-pill span {
+  margin-inline-start: auto;
+  background: var(--on-theme);
+}

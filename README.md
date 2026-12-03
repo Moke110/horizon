@@ -77,6 +77,8 @@ For a scheduled research run, name the question and any required sources in the 
 
 The Trace tab is currently empty. A completed response or rewrite does not authorize sending. When a delivery channel is configured, explicitly prepare and send a completed result. Uncertain delivery requires a lookup first; sending again requires acknowledging the risk of duplicate delivery. An unconfigured channel shows its status and does not send.
 
+The **Serious Mode** switch beside the attachment button saves a setting for the current conversation. When enabled, the sidebar H takes on the theme color. You can change the setting before the first message or while an answer is being generated.
+
 ### Desktop development
 
 Run `Horizon.cmd --sample` to open the development workspace with fictional coastal observations. It keeps its libraries, conversations, timers and desktop profile under `tmp/development-sample/`. Reopening it preserves your sample edits. The missing chart can be reconnected to `originals/recovered-chart.html` in that workspace.

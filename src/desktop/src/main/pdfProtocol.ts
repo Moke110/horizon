@@ -17,9 +17,10 @@ export function serveReader(){
   }
   const asset=url.pathname.slice(1);
   const panelIcon = /^icons\/[a-z]+(?:-[a-z]+)*\.svg$/.test(asset);
-  if(!panelIcon && !/^(index\.html|app\.(js|css)|pdf(?:\.worker)?\.mjs|(?:standard_fonts|cmaps)\/[A-Za-z0-9_.-]+\.(?:pfb|ttf|bcmap))$/.test(asset))return new Response(null,{status:404});
+  const brandIcon = /^assets\/brand-(light|dark)-(active|inactive)\.svg$/.test(asset);
+  if(!brandIcon && !panelIcon && !/^(index\.html|app\.(js|css)|pdf(?:\.worker)?\.mjs|(?:standard_fonts|cmaps)\/[A-Za-z0-9_.-]+\.(?:pfb|ttf|bcmap))$/.test(asset))return new Response(null,{status:404});
   const response=await net.fetch(pathToFileURL(join(__dirname,asset)).href);
-  if(panelIcon)return new Response(response.body,{status:response.status,headers:{'Content-Type':'image/svg+xml','X-Content-Type-Options':'nosniff'}});
+  if(panelIcon || brandIcon)return new Response(response.body,{status:response.status,headers:{'Content-Type':'image/svg+xml','X-Content-Type-Options':'nosniff'}});
   if(asset.endsWith('.mjs'))return new Response(response.body,{status:response.status,headers:{'Content-Type':'text/javascript','X-Content-Type-Options':'nosniff'}});
   return response;
  });

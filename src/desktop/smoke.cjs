@@ -271,6 +271,11 @@ app.on('browser-window-created', (_, win) => win.webContents.once('did-finish-lo
       const message = composer.querySelector('[role=textbox]');
       if (!message) throw Error('Rich composer missing');
       const attachment = composer.querySelector('[aria-label=添加附件]');
+      const seriousSwitch = attachment.nextElementSibling;
+      if (seriousSwitch?.getAttribute('role')!=='switch' || !['严格模式','Serious Mode'].includes(seriousSwitch.textContent) ||
+          seriousSwitch.getAttribute('aria-checked')!=='false' || !seriousSwitch.querySelector('.serious-pill'))
+        throw Error('Missing initial Serious Mode controls');
+
       if (Math.abs(attachment.getBoundingClientRect().left - attachment.parentElement.getBoundingClientRect().left) > 1)
         throw Error('Attachment must align with the left edge of the composer footer');
       document.querySelector('button[aria-label="添加附件"]').click();

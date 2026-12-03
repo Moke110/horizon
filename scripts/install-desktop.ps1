@@ -16,6 +16,7 @@ foreach ($destination in $destinations) {
     $link.Arguments = '-B -X utf8 -m hostrun.desktop --code "' + $code + '" --archive "' + $archive + '"'
     $link.WorkingDirectory = $code
     $link.Description = 'Horizon Research Agent'
+    $link.IconLocation = (Join-Path $code 'src\desktop\assets\horizon.ico') + ',0'
     $link.Save()
     Unblock-File -LiteralPath $destination
     Write-Output $destination
