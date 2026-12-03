@@ -3,7 +3,7 @@ import json
 import time
 import uuid
 from pathlib import Path
-from hostrun.agent_service import CommandError, workspace_fields
+from hostrun.agent_service import CommandError, workspace_fields, prepare_session_cache
 
 
 def initialize(db):
@@ -150,6 +150,7 @@ def bind_run(service, run, *, token):
             fields = workspace_fields(run['workspace'], text, session_id)
             task.update(fields, last_activity=int(time.time() * 1000))
             turn.update(fields)
+            prepare_session_cache(task)
         if timer:
             task['title'] = plan['title']
             turn['trigger'] = {'kind':'schedule','schedule_id':plan['schedule_id'],'at':run['until_at']}

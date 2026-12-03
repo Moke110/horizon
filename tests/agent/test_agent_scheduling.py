@@ -225,3 +225,22 @@ def test_claim_keeps_workspace_even_after_plan_moves(tmp_path):
     receipt = TaskCache(service.home, task=turn).put(b'original', 'text/plain')
     from pathlib import Path
     assert Path(receipt['file_path']).is_relative_to(first / '.horizon-agent')
+
+def test_missing_schedule_workspace_leaves_claim_recoverable(tmp_path):
+    from automation.schedule_runtime import ScheduleRuntime
+    directory = tmp_path / 'project'
+    directory.mkdir()
+    service = AgentService(tmp_path / 'profile', token='s')
+    plan = command(service, dict(schema_version=1, operation_id='create', scope_kind='main_task',
+        title='Tides', scope='Read tides', interval_seconds=60, next_at=160,
+        workspace=str(directory)), token='s')
+    directory.rename(tmp_path / 'offline')
+    runtime = ScheduleRuntime(service, 's', {}, None)
+    runtime.step(now=160)
+    assert list_schedules(service, token='s')[0]['schedule_id'] == plan['schedule_id']
+    assert service.list_tasks(token='s') == []
+    (tmp_path / 'offline').rename(directory)
+    launched = []
+    runtime._start_worker = lambda identity, turn: launched.append(turn)
+    runtime.step(now=160)
+    assert [turn['workspace'] for turn in launched] == [str(directory)]
