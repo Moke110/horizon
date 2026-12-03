@@ -33,3 +33,23 @@ def test_preparing_sample_twice_preserves_ids_and_daily_library(tmp_path):
     prepare_sample(sample)
     assert {r["horizon_id"] for r in owner.list_sources(token="test")} == ids
     assert not (project / "horizon-library").exists()
+
+def test_workspace_upgrade_preserves_new_data_and_user_originals_on_retry(tmp_path):
+    from hostrun.desktop_services.workspace_upgrade import upgrade, prepare_workspaces
+    home = tmp_path / 'profile'
+    service = AgentService(home, token='test')
+    service.create_task(dict(schema_version=1, operation_id='old', title='Old'),token='test')
+    source = tmp_path / 'my-source.txt'
+    source.write_text('user data')
+    upgrade(home)
+    assert service.list_tasks(token='test') == []
+    prepare_workspaces(tmp_path, home)
+    first = service.list_tasks(token='test')
+    assert {Path(row['workspace']).name for row in first} == {'甲湾东岸', '甲湾西岸'}
+    assert any(row.get('archived') for row in first)
+    assert any('补充术语' in str(row['messages']) for row in first)
+    assert len({(Path(row['workspace'])/'观测记录.txt').read_text(encoding='utf8') for row in first}) == 2
+    upgrade(home)
+    prepare_workspaces(tmp_path, home)
+    assert service.list_tasks(token='test') == first
+    assert source.read_text() == 'user data'
