@@ -1,6 +1,7 @@
 """Agent-owned persistent commands and queries for authenticated desktop clients."""
 import hmac
 import json
+import sqlite3
 import os
 import time
 import uuid
@@ -152,31 +153,25 @@ class AgentService:
             tasks = [json.loads(row[0]) for row in db.execute('SELECT result FROM agent_tasks ORDER BY rowid DESC')]
             for task in tasks:
                 task.setdefault('serious_mode', False)
+                self._project_todos(task)
             return tasks
 
-    def replace_plan(self, task_id, items, *, token):
-        self._authorize(token)
-        if not isinstance(items, list) or any(
-            not isinstance(item, dict) or set(item) != {'text', 'status'}
-            or not isinstance(item['text'], str) or not item['text'].strip()
-            or item['status'] not in ('pending', 'active', 'done') for item in items
-        ):
-            raise CommandError('invalid_plan', '待办事项无效')
-        return self._update_todos(task_id, items, None)
+    def _project_todos(self, task):
+        todos = self._session_todos(task)
+        if todos is not None:
+            task['todos'] = todos
+        return task
 
-    def set_review_todo(self, task_id, review_id, text, status, *, token):
-        self._authorize(token)
-        if not review_id or not text or status not in ('pending', 'active', 'done'):
-            raise CommandError('invalid_plan', '审核事项无效')
-        return self._update_todos(task_id, [{'review_id': review_id, 'text': text, 'status': status}], review_id)
-
-    def _update_todos(self, task_id, items, review_id):
-        with self._connect() as db:
-            db.execute('BEGIN IMMEDIATE')
-            task = self.read_task_in_transaction(db, task_id)
-            task['todos'] = [item for item in task.get('todos', []) if item.get('review_id') != review_id] + items
-            db.execute('UPDATE agent_tasks SET result=? WHERE task_id=?', (json.dumps(task), task_id))
-            return {'todos': task['todos']}
+    def _session_todos(self, task):
+        path = self.home / 'agent' / 'pi' / 'todos.sqlite'
+        if path.is_file():
+            from contextlib import closing
+            with closing(sqlite3.connect(path.as_uri() + '?mode=ro', uri=True)) as db:
+                if db.execute("SELECT 1 FROM sqlite_master WHERE name='plan'").fetchone():
+                    row = db.execute('SELECT items FROM plan WHERE session=?', (task['session_id'],)).fetchone()
+                    if row:
+                        return json.loads(row[0])
+        return task.get('todos')
 
     def set_archived(self, task_id, workspace, archived, *, stop=False, token):
         self._authorize(token)
@@ -188,7 +183,7 @@ class AgentService:
             turns = [json.loads(row[0]) for row in db.execute(
                 'SELECT result FROM agent_turns WHERE task_id=?', (task_id,))]
             active = [turn for turn in turns if turn['status'] == 'running']
-            reviewing = any(item.get('review_id') and item['status'] != 'done' for item in task.get('todos', []))
+            reviewing = any(item.get('review_id') and item['status'] != 'done' for item in (self._session_todos(task) or []))
             if archived and (active or reviewing) and not stop:
                 raise CommandError('archive_confirmation', '请确认停止并归档，或继续运行。')
             if archived:
@@ -241,7 +236,8 @@ class AgentService:
         """Read one committed task without exposing another task's messages."""
         self._authorize(token)
         with self._connect() as db:
-            return self.read_task_in_transaction(db, task_id)
+            task = self.read_task_in_transaction(db, task_id)
+            return self._project_todos(task)
 
     def read_turn(self, turn_id, *, token):
         """Read one committed turn; callers project only the fields they own."""

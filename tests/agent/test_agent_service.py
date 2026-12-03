@@ -475,14 +475,23 @@ def test_workspace_snapshot_excludes_other_conversations(tmp_path):
     assert [row['title'] for row in tasks] == ['first']
     assert selection == 0
 
-def test_conversation_plan_preserves_runtime_checks_and_survives_restart(tmp_path):
+def test_desktop_displays_only_the_owning_pi_session_plan_after_restart(tmp_path):
+    import sqlite3
     service = AgentService(tmp_path, token='s')
-    tid = service.create_task({'schema_version':1,'operation_id':'p','title':'plan'}, token='s')['task_id']
-    service.set_review_todo(tid, 'review-1', '审核稿件', 'active', token='s')
-    service.replace_plan(tid, [{'text':'检索','status':'done'}], token='s')
-    service.replace_plan(tid, [], token='s')
-    assert AgentService(tmp_path, token='s').list_tasks(token='s')[0]['todos'] == [
-        {'review_id':'review-1','text':'审核稿件','status':'active'}]
+    first, second = [service.create_task({'schema_version':1, 'operation_id':name, 'title':name}, token='s')
+                     for name in ('first', 'second')]
+    directory = tmp_path / 'agent' / 'pi'
+    directory.mkdir(parents=True, exist_ok=True)
+    items = [{'id':'collect', 'text':'Collect evidence', 'status':'pending'}]
+    import json
+    with sqlite3.connect(directory / 'todos.sqlite') as pi:
+        pi.execute('CREATE TABLE plan(session TEXT PRIMARY KEY, items TEXT NOT NULL)')
+        pi.execute('INSERT INTO plan VALUES (?,?)', (first['session_id'], json.dumps(items)))
+    restarted = AgentService(tmp_path, token='s')
+    assert restarted.read_task(first['task_id'], token='s')['todos'] == items
+    assert restarted.read_task(second['task_id'], token='s').get('todos', []) == []
+    assert {t['task_id']:t.get('todos', []) for t in restarted.list_tasks(token='s')} == {
+        first['task_id']:items, second['task_id']:[]}
 
 
 def test_workspace_archive_survives_restart_and_preserves_history(tmp_path):

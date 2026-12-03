@@ -130,13 +130,6 @@ def audit_submission(worker, child, envelope, output, instances):
     drafts = [row['value']['cache_ref'] for row in instances or [] if row['type'] == 'article-draft']
     if not drafts and (instances or not envelope.get('finalWork')):
         return output
-    task = worker.service.read_task(worker.task_id, token=worker.service_token)
-    review_id = review_identity(child, envelope, task.get('todos', []),
-                                worker.service.list_children(worker.task_id, token=worker.service_token))
-    def update(label, status):
-        worker.service.set_review_todo(worker.task_id, review_id, label, status, token=worker.service_token)
-        worker.events.put(('plan_changed', worker.task_id))
-    update('审核 Writer 作品的术语', 'active')
     try:
         library = KnowledgeCardService(worker.home, token=worker.service_token, locations=worker.library_locations)
         terms = [{k:card[k] for k in ('card_id','version','title','aliases','content') if k in card}
@@ -145,7 +138,7 @@ def audit_submission(worker, child, envelope, output, instances):
         cache = TaskCache(worker.home, task=worker.turn)
         def review(source, html):
             return supplement_article(source, html, terms, lambda request: _check(worker, request),
-                                      lambda n,total: update(f'审核 Writer 作品的术语（{n}/{total}）', 'active'),
+                                      lambda n,total: None,
                                       lambda item: _research(worker, item, cache),
                                       lambda item: _rewrite(worker, item))
         if drafts:
@@ -167,9 +160,7 @@ def audit_submission(worker, child, envelope, output, instances):
             output = review(output, False)
     except Exception as exc:
         error = exc if isinstance(exc, ReviewRequired) else ReviewRequired('术语审核未完成，请重试')
-        update(str(error), 'pending')
         raise error
-    update('Writer 作品术语审核通过', 'done')
     return output
 
 
