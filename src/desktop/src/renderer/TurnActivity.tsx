@@ -52,9 +52,9 @@ export function restoreActivity(turn:ConversationTurn|undefined, events:TraceEve
   return {turnId:turn.turn_id, text:live?.turnId===turn.turn_id?live.text:'', actions:[...actions.values()].slice(-3)};
 }
 
-export function TurnActivity({turn,live}:{turn:ConversationTurn;live?:LiveActivity|null}) {
+export function TurnActivity({turn,live,openTrace}:{turn:ConversationTurn;live?:LiveActivity|null;openTrace:(turnId:string)=>void}) {
   const status = live?.text.trim() || turn.status === 'completed' ? '已完成' :
     ['paused','cancelled'].includes(turn.status) ? '已停止' : turn.status === 'running' ? '' : '运行失败';
-  if (status) return <div className="turn-activity" data-turn-id={turn.turn_id}>{status}</div>;
+  if (status) return <button type="button" className="turn-activity" data-turn-id={turn.turn_id} onClick={()=>openTrace(turn.turn_id)}>{status}</button>;
   return <div aria-live="polite">{live?.actions.slice(-3).map((action,i)=><div className="turn-activity" key={i}>{action.label}</div>)}</div>;
 }

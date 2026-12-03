@@ -183,12 +183,11 @@ export function TracePanel({
       list.current.scrollTop = list.current.scrollHeight;
   }, [last?.id, last?.end, filtering]);
   useEffect(() => {
-    if (focusTurnId) {
-      follow.current = false;
-      list.current
-        ?.querySelector('[data-turn-id="' + CSS.escape(focusTurnId) + '"]')
-        ?.scrollIntoView({ block: 'start' });
-    }
+    if (!focusTurnId) return;
+    follow.current = false;
+    const target = list.current?.querySelector('[data-turn-id="' + CSS.escape(focusTurnId) + '"]');
+    target?.scrollIntoView({ block: 'start' });
+    target?.querySelector('button')?.focus({ preventScroll: true });
   }, [focusTurnId]);
   function timeAt(event: React.PointerEvent<HTMLDivElement>) {
     const box = event.currentTarget.getBoundingClientRect();
