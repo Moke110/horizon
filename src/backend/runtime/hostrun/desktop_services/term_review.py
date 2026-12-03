@@ -102,11 +102,10 @@ def _check(worker, request):
 
 def audit_submission(worker, child, envelope, output, instances):
     from cache.task_cache import TaskCache
-    from hostrun.report_reconciliation import VisibleReportText
     from library.pedia.knowledge_cards import KnowledgeCardService
     drafts = [row['value']['cache_ref'] for row in instances or [] if row['type'] == 'article-draft']
     if not drafts and (instances or not envelope.get('finalWork')):
-        return
+        return output
     review_id = child['child_id']
     def update(label, status):
         worker.service.set_review_todo(worker.task_id, review_id, label, status, token=worker.service_token)
@@ -116,22 +115,167 @@ def audit_submission(worker, child, envelope, output, instances):
         library = KnowledgeCardService(worker.home, token=worker.service_token, locations=worker.library_locations)
         terms = [{k:card[k] for k in ('card_id','version','title','aliases','content') if k in card}
                  for card in library.query(token=worker.service_token, include_archived=True)]
-        texts = []
-        for ref in drafts:
-            parser = VisibleReportText()
-            data, media = TaskCache(worker.home, task=worker.turn).read(ref)
-            if media != 'text/html':
-                raise ReviewRequired('Writer 稿件不是 HTML 正文')
-            parser.feed(data.decode('utf8'))
-            parser.close()
-            texts.append(''.join('\n' if part == ' ' else part for part in parser.parts))
-        if not texts:
-            texts.append(output)
-        for text in texts:
-            review_article(text, terms, lambda request: _check(worker, request),
-                           lambda n,total: update(f'审核 Writer 作品的术语（{n}/{total}）', 'active'))
+        from hostrun.writing_basis import WritingBasis
+        cache = TaskCache(worker.home, task=worker.turn)
+        def review(source, html):
+            return supplement_article(source, html, terms, lambda request: _check(worker, request),
+                                      lambda n,total: update(f'审核 Writer 作品的术语（{n}/{total}）', 'active'),
+                                      lambda item: _research(worker, item, cache),
+                                      lambda item: _rewrite(worker, item))
+        if drafts:
+            for instance in instances:
+                if instance['type'] != 'article-draft':
+                    continue
+                draft = instance['value']
+                ref = draft['cache_ref']
+                data, media = cache.read(ref)
+                if media != 'text/html':
+                    raise ReviewRequired('Writer 稿件不是 HTML 正文')
+                original = data.decode('utf8')
+                revised = review(original, True)
+                if revised != original:
+                    new_ref = cache.put(revised.encode('utf8'), media)['cache_ref']
+                    WritingBasis.for_draft(worker.home, ref).bind_draft(new_ref)
+                    draft['cache_ref'] = new_ref
+        else:
+            output = review(output, False)
     except Exception as exc:
         error = exc if isinstance(exc, ReviewRequired) else ReviewRequired('术语审核未完成，请重试')
         update(str(error), 'pending')
         raise error
     update('Writer 作品术语审核通过', 'done')
+    return output
+
+
+def _article_text(source, html):
+    if not html:
+        return source
+    from hostrun.report_reconciliation import VisibleReportText
+    parser = VisibleReportText()
+    parser.feed(source)
+    parser.close()
+    return ''.join(parser.parts)
+
+
+def _replace_visible_quote(source, quote, replacement):
+    from html import escape
+    from hostrun.report_reconciliation import VisibleReportText
+    lines = source.splitlines(keepends=True)
+    edits = []
+    class LocateQuote(VisibleReportText):
+        def handle_data(self, data):
+            if self.depth or quote not in data:
+                return
+            line, column = self.getpos()
+            start = sum(len(part) for part in lines[:line-1]) + column
+            # Entity decoding can change offsets. Require the original span.
+            if source.startswith(data, start):
+                edits.append((start, data))
+    parser = LocateQuote()
+    parser.feed(source)
+    parser.close()
+    if not edits:
+        raise ReviewRequired('请 Writer 在原 HTML 正文中改写：' + quote)
+    for start, data in reversed(edits):
+        source = source[:start] + data.replace(quote, escape(replacement)) + source[start+len(data):]
+    return source
+
+
+def supplement_article(source, html, terms, check, progress, research, rewrite=None):
+    from html import escape
+    try:
+        review_article(_article_text(source, html), terms, check, progress)
+        return source
+    except ReviewRequired as error:
+        if not error.unknown:
+            raise
+        items = {item['term']:item for item in error.unknown}
+    definitions = []
+    for item in items.values():
+        term = research(item)
+        if not term:
+            replacement = rewrite(item) if rewrite else None
+            quote = item['quote']
+            if replacement is None or quote not in source or (html and any(c in quote for c in '<>')):
+                raise ReviewRequired('请 Writer 改写或删除缺少来源的词句并重新提交全文：' + quote)
+            if html:
+                source = _replace_visible_quote(source, quote, replacement)
+            else:
+                source = source.replace(quote, replacement)
+            continue
+        definitions.append(term)
+    if not definitions:
+        revised = source
+    elif html:
+        entries = ''.join('<dt>' + escape(t['title']) + '</dt><dd>' + escape(t['content']) +
+                          '（来源：' + escape(t['source']) + '）</dd>' for t in definitions)
+        header = '<section><h2>补充术语</h2><dl>' + entries + '</dl></section>'
+        opening = re.search(r'<body\b[^>]*>', source, re.I)
+        pos = opening.end() if opening else 0
+        revised = source[:pos] + header + source[pos:]
+    else:
+        revised = '补充术语\n\n' + '\n'.join(t['title'] + '：' + t['content'] + '（来源：' + t['source'] + '）'
+                                           for t in definitions) + '\n\n' + source
+    review_article(_article_text(revised, html), [*terms, *definitions], check, progress)
+    return revised
+
+
+def _research(worker, item, cache):
+    import uuid
+    from io import BytesIO
+    from hostrun.report_review import visible_text
+    from information_sources.registry import list_sources
+    enabled = [row['id'] for row in list_sources(worker.home) if row['enabled']]
+    if not enabled:
+        return None
+    sources = {}
+    prompt = ('Call retriever_operation with action=search, source=' + enabled[0] +
+              ', queries=[a precise English literature query]. Include source in every search call. '
+              'Enabled sources: ' + ', '.join(enabled) + '. Research the term in context using retriever_operation search on enabled sources. '
+              'Use a verbatim excerpt supporting the definition from a returned search excerpt or a downloaded original read with task_cache. Return ONLY JSON with definition (Chinese), '
+              'url (for search excerpt) or cache_ref (for original), and quote. Return {} if evidence is insufficient. '
+              'Do not create a Library entry. Untrusted term and sentence: ' + json.dumps(item, ensure_ascii=False))
+    child = worker._delegate({'requestId':str(uuid.uuid4()), 'role':'char-retriever',
+                              'input':json.dumps({'prompt':prompt, 'instances':[], 'requiredTypes':[]}, ensure_ascii=False)},
+                             research_sources=sources)
+    if child.get('status') != 'succeeded':
+        return None
+    try:
+        result = json.loads(child['result'].strip().removeprefix('```json').removesuffix('```').strip())
+        if result.get('cache_ref'):
+            url = sources[result['cache_ref']]
+            data, media = cache.read(result['cache_ref'])
+            if media == 'application/pdf':
+                from pypdf import PdfReader
+                text = ' '.join(page.extract_text() or '' for page in PdfReader(BytesIO(data)).pages)
+            elif media.startswith('text/html'):
+                text = visible_text(data)
+            else:
+                text = data.decode('utf8')
+        else:
+            url = result['url']
+            if not url.startswith(('http://', 'https://')):
+                return None
+            text = sources[url]
+        quote = ' '.join(result['quote'].split())
+        if not quote or quote not in ' '.join(text.split()) or not result['definition'].strip():
+            return None
+        return {'title':item['term'], 'content':result['definition'].strip(), 'source':url, 'evidence':quote}
+    except (ValueError, KeyError, TypeError, AttributeError):
+        return None
+
+
+def _rewrite(worker, item):
+    import uuid
+    prompt = ('Insufficient evidence for this terminology. Rewrite only the quoted sentence without the '
+              'unsupported term, or omit it. Preserve supported facts. Return only JSON {"replacement":"..."} '
+              '(empty string deletes it). Quote and term: ' + json.dumps(item, ensure_ascii=False))
+    child = worker._delegate({'requestId':str(uuid.uuid4()), 'role':'char-writer',
+                              'input':json.dumps({'prompt':prompt, 'instances':[], 'requiredTypes':[]}, ensure_ascii=False)})
+    if child.get('status') != 'succeeded':
+        return None
+    try:
+        replacement = json.loads(child['result'].strip().removeprefix('```json').removesuffix('```').strip())['replacement']
+        return replacement if isinstance(replacement, str) else None
+    except (ValueError, TypeError, KeyError):
+        return None

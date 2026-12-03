@@ -36,3 +36,35 @@ def test_missing_report_or_cross_section_conflict_holds_delivery():
         return {'conflicts':[], 'unknown':[], 'uses':[{'term':'潮位','quote':q} for q in ('潮位上升','潮位下降')]}
     with pytest.raises(ReviewRequired, match='跨章节'):
         review_article('潮位上升。潮位下降。', [], check, lambda *args: None)
+
+
+def test_local_definition_is_inserted_before_body_and_entire_article_is_reviewed_again():
+    from hostrun.desktop_services.term_review import supplement_article
+    calls = []
+    def check(request):
+        calls.append(request)
+        unknown = [] if any(t['title']=='甲湾振荡' for t in request['terms']) else [
+            {'term':'甲湾振荡','quote':'甲湾振荡再现。'}]
+        return {'unknown':unknown,'conflicts':[],'uses':[]}
+    original = '<html><body><p>甲湾振荡再现。</p></body></html>'
+    terms = []
+    updated = supplement_article(original, True, terms, check, lambda *args:None,
+                                 lambda item:{'title':item['term'],'content':'一种往复变化。','source':'https://example.org/1'})
+    assert updated.index('<body>') < updated.index('补充术语') < updated.index('<p>甲湾振荡再现。')
+    assert '一种往复变化。' in calls[-1]['passage'] and '甲湾振荡再现。' in calls[-1]['passage']
+    assert terms == []
+
+
+def test_insufficient_evidence_returns_sentence_to_writer_then_reviews_new_text():
+    from hostrun.desktop_services.term_review import supplement_article
+    checked=[]
+    def check(request):
+        checked.append(request['passage'])
+        return {'uses':[], 'conflicts':[], 'unknown':[{'term':'测试词','quote':'观测存在测试词。'}] if '测试词' in request['passage'] else []}
+    rewrites=[]
+    def rewrite(item):
+        rewrites.append(item)
+        return '观测资料已记录。'
+    result=supplement_article('观测存在测试词。',False,[],check,lambda *args:None,lambda item:None,rewrite)
+    assert rewrites == [{'term':'测试词','quote':'观测存在测试词。'}]
+    assert checked[-1] == result == '观测资料已记录。'
