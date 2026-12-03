@@ -26,12 +26,16 @@ export function answerRows(messages:ChatMessage[], turns:ConversationTurn[]) {
   return rows;
 }
 
+function activityLabel(done:boolean, name?:string, isError?:boolean) {
+  return (done?'完成':'调用')+' · '+name+(isError?' · 失败':'');
+}
+
 export function applyActivity(previous:LiveActivity|null, event:{turn_id:string;type:string;text?:string;toolCallId?:string;name?:string;isError?:boolean}):LiveActivity {
   const current = previous?.turnId === event.turn_id ? previous : {turnId:event.turn_id,text:'',actions:[]};
   if (event.type === 'text') return {...current,text:current.text+(event.text || '')};
   const done = event.type === 'tool_result';
   const id = event.toolCallId || event.name || '';
-  const action = {id,label:(done?'完成':'调用')+' · '+event.name+(event.isError?' · 失败':''),done};
+  const action = {id,label:activityLabel(done,event.name,event.isError),done};
   const index = current.actions.findIndex(item => item.id === id && (event.toolCallId || !item.done));
   const actions = [...current.actions];
   if (index >= 0 && (done || event.toolCallId)) actions[index] = action;
@@ -46,7 +50,7 @@ export function restoreActivity(turn:ConversationTurn|undefined, events:TraceEve
     if (event.turn_id!==turn.turn_id || !['tool_call','tool_result'].includes(event.type)) continue;
     const done = event.type==='tool_result';
     const id = (event.parent || '')+'/'+(event.toolCallId || event.sequence);
-    actions.set(id,{id,done,label:(done?'完成':'调用')+' · '+event.name+(event.isError?' · 失败':'')});
+    actions.set(id,{id,done,label:activityLabel(done,event.name,event.isError)});
   }
   if (!actions.size) return live;
   return {turnId:turn.turn_id, text:live?.turnId===turn.turn_id?live.text:'', actions:[...actions.values()].slice(-3)};
