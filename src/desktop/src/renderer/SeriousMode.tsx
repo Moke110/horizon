@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 
-type Session = { task_id: string; serious_mode?: boolean };
-type ManualChange = { id: string | null; enabled: boolean; theme: string; dark: boolean };
+type Session = { task_id: string; operation_id?: string; serious_mode?: boolean };
+type ManualChange = { operation: string; id: string | null; enabled: boolean; theme: string; dark: boolean };
 
 export function useSeriousMode(
   chat: Session | undefined,
@@ -18,27 +18,30 @@ export function useSeriousMode(
     media.addEventListener('change', clear);
     return () => media.removeEventListener('change', clear);
   }, []);
+  useEffect(() => window.horizon.subscribe(event => {
+    if (event.kind==='command_error') {
+      setChange(previous=>previous?.operation===event.data.operation_id?null:previous);
+    }
+  }), []);
+  const matchesSession = !!change && (change.id === id ||
+    (change.id === null && chat?.operation_id === change.operation));
   useEffect(() => {
-    setChange((previous) =>
-      previous && previous.id !== null && previous.id !== id ? null : previous,
-    );
-  }, [id]);
-  const manual =
-    change &&
-    (change.id === id || change.id === null) &&
-    change.theme === theme &&
-    change.dark === dark;
-  const active = manual ? change.enabled : enabled;
+    if (!matchesSession) setChange(null);
+  }, [matchesSession, id]);
+  const manual = matchesSession && change.theme===theme && change.dark===dark;
+  const active = enabled;
   const toggle = () => {
-    setChange({ id, enabled: !active, theme, dark });
-    send({ action: 'set_serious_mode', task_id: id, enabled: !active });
+    const operation=crypto.randomUUID();
+    const target=!(manual ? change.enabled : enabled);
+    setChange({operation,id,enabled:target,theme,dark});
+    send({action:'set_serious_mode',operation_id:operation,task_id:id,enabled:target});
   };
   useEffect(() => {
-    if (!manual || active !== enabled) return;
+    if (!manual || change.enabled !== enabled) return;
     const timer = setTimeout(() => setChange(null), 230);
     return () => clearTimeout(timer);
   }, [change, enabled, manual, active]);
-  return { active, toggle, transition: manual ? (active ? 'enable' : 'disable') : undefined };
+  return { active, toggle, transition: manual && change.enabled===enabled ? (active ? 'enable' : 'disable') : undefined };
 }
 
 export function BrandMark({ active, transition }: { active: boolean; transition?: string }) {

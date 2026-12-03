@@ -78,6 +78,7 @@ const webCss = fs.readFileSync(path.join(__dirname, '../backend/publishing/write
 const webOriginal = '<style>' + webCss + 'article > p + p {color: #197142}</style><article><p>First</p><p>Second</p></article><header class="masthead"><div class="kicker">Writer</div></header>' +
   '<h1 style="color: #724ab3; background-color: #f5ebff">Original HTML snapshot</h1><script>bad()</script>';
 
+let modeRequest;
 const server = net.createServer(socket => socket.on('data', chunk => {
   for (const line of chunk.toString().trim().split('\n')) {
     if(line.includes('"action":"send"') && JSON.parse(line).text.includes('](#horizon-card/term/related-term)')){
@@ -94,6 +95,7 @@ const server = net.createServer(socket => socket.on('data', chunk => {
         socket.write(JSON.stringify({kind:'archive_document',data:{document:doc,available:true,original}})+'\n');
       }
     }
+    if (line.includes('"action":"set_serious_mode"')) modeRequest=JSON.parse(line);
     if (line.includes('"action":"retriever_sources"') || line.includes('"action":"retriever_toggle"')) {
       const cmd = JSON.parse(line);
       socket.write(JSON.stringify({kind:'retriever_sources',data:{added:[],cards:[
@@ -188,6 +190,28 @@ app.on('browser-window-created', (_, win) => win.webContents.once('did-finish-lo
     if (process.env.HORIZON_SMOKE_NARROW) {win.setSize(920,760);win.focus();}
     await require('./smoke-turn-activity.cjs').verifyTurnActivity(win, libraryState);
 
+    const setSessions = chats => win.webContents.send('event',{kind:'state',data:{...libraryState,chats,current:0}});
+    const checkMode = async (checked,transition) => {
+      const matches=await win.webContents.executeJavaScript("new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve(document.querySelector('.serious-switch')?.getAttribute('aria-checked')==="+JSON.stringify(String(checked))+" && (document.querySelector('.session-mark')?.dataset.transition||'')==="+JSON.stringify(transition)+"))))");
+      if(!matches)throw Error('Unexpected Serious Mode selection or animation');
+    };
+    setSessions([]);
+    await checkMode(false,'');
+    await win.webContents.executeJavaScript("document.querySelector('.serious-switch').click()");
+    for(let i=0;i<50&&!modeRequest;i++)await new Promise(resolve=>setTimeout(resolve,10));
+    if(!modeRequest?.operation_id)throw Error('Missing Serious Mode operation');
+    const created={...libraryState.chats[0],task_id:'created',operation_id:modeRequest.operation_id,serious_mode:true};
+    setSessions([created]);
+    await checkMode(true,'enable');
+    setSessions([{...created,task_id:'other',operation_id:'different',serious_mode:false}]);
+    await checkMode(false,'');
+    modeRequest=null;
+    await win.webContents.executeJavaScript("document.querySelector('.serious-switch').click()");
+    for(let i=0;i<50&&!modeRequest;i++)await new Promise(resolve=>setTimeout(resolve,10));
+    win.webContents.send('event',{kind:'command_error',data:{operation_id:modeRequest.operation_id,code:'session_changed',message:'Session changed'}});
+    await checkMode(false,'');
+    setSessions(libraryState.chats);
+    await win.webContents.executeJavaScript("document.querySelector('.notice button')?.click()");
     if (process.env.HORIZON_SMOKE_TURN_ONLY) return finish('PASS turn activity', 0);
     if (process.env.HORIZON_SMOKE_TRACE_ONLY) {
       await require('./smoke-trace.cjs').verifyTrace(win, libraryState);
