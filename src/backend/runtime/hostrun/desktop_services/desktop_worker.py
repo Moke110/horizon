@@ -384,6 +384,7 @@ class DesktopWorker:
         self._children_cancelled.clear()
         pool = ThreadPoolExecutor(max_workers=32)
         committed = False
+        compacted = False
         try:
             prompt_file = None
             if turn and len(task)>4000:
@@ -434,6 +435,8 @@ class DesktopWorker:
                     continue
                 if event.get('type') in ('retry','error'):
                     self.record_diagnostic(event['type'], **{k:v for k,v in event.items() if k != 'type'})
+                if compact and event.get('type') == 'compacted':
+                    compacted = True
                 if compact and event.get('type') in ('error', 'compacted'):
                     self.events.put(('notice', event.get('message') or '会话上下文已压缩'))
                 if event.get('type') == 'error':
@@ -444,6 +447,8 @@ class DesktopWorker:
                     completed_text = event.get('text', '')
                 self.events.put(('agent', event))
             code = self.process.wait()
+            if not code and compacted:
+                committed = True
             if not code and completed_text is not None and turn:
                 self._commit_result(turn, completed_text)
                 committed = True

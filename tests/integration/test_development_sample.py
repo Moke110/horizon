@@ -41,7 +41,22 @@ def test_workspace_upgrade_preserves_new_data_and_user_originals_on_retry(tmp_pa
     service.create_task(dict(schema_version=1, operation_id='old', title='Old'),token='test')
     source = tmp_path / 'my-source.txt'
     source.write_text('user data')
+    from automation.agent_scheduling import command
+    command(service, dict(schema_version=1, operation_id='old-plan', title='old plan', scope='test',
+                          interval_seconds=60, next_at=160), token='test')
+    from cache.task_cache import TaskCache
+    receipt = TaskCache(home).put(b'old cached copy', 'text/plain', file_backed=True)
+    locations = LibraryLocations(tmp_path)
+    for kind in ('archive', 'pedia', 'writer-reference'):
+        locations.current(kind)
+    owner = Librarian(KnowledgeCardService(home, token='test', locations=locations), token='test', locations=locations)
+    owner.request_document_file(source, {'operation_id':'retained','title':'User original','summary':'Keep'},
+                                token='test',origin='gui')
+    retained = owner.decide('retained','confirm',token='test',origin='gui')['results'][0]['source_id']
     upgrade(home)
+    assert service.list_schedules(token='test') == []
+    assert not Path(receipt['file_path']).exists()
+    assert Path(owner.view_source(retained,token='test')['file_path']).read_text() == 'user data'
     assert service.list_tasks(token='test') == []
     prepare_workspaces(tmp_path, home)
     first = service.list_tasks(token='test')

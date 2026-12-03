@@ -1,8 +1,20 @@
 # Desktop acceptance
 
+
+## 2026-12-03 workspace conversations and Writer terminology review
+
+On Windows the development upgrade cleared one legacy schedule, 16 conversations and two cached artifacts, then prepared east and west coastal sample directories under `test-workspace/`. The migration regression preserved a registered Library original and the user's source file after a retry. The prior application data home and Library locations were reused. A real CPython README download of 8,920 bytes survived Library registration and session-cache cleanup with SHA-256 `c13615d8d9d4e8f3ac29b4f15817677279d89f181aa80e42699329edcd7053f2`.
+
+The integrated Electron and Pi builds ran through `Horizon.cmd`. Windows UI Automation restored and re-archived a coastal session, opened the plan tab and switched to the west workspace. Selecting the local `观测记录.txt` from the grouped composer candidates attached the west file. The real model returned **1.8 米** on turn `afcd70de-2a7b-4edc-af32-4a9d9f88aed6`. The east file with the same name contains 2.4 metres. While west was selected, the timer completed east-workspace turn `92efd61d-81d6-52aa-a880-acd62d6df339`. The test timer was paused after its run.
+
+The embedded Pi declined to compact a short conversation. In session `bb1a47fd-e9c0-4171-8740-4c27dbf1445e`, real model turns processed two longer synthetic tide series. Typing `保留草稿 /cp` and confirming the candidate preserved the draft and produced Pi compaction entry `8e8c7fe6` with 46,500 tokens before compaction. Submitting the remaining draft with a follow-up question returned the original marker **BLUE25** on turn `fa3535ad-7cc5-4ed7-8ac8-1ad31f19cd0f`.
+
+An independent isolated run exercised the real DeepSeek Flash Writer, terminology reviewer and source retrieval with a synthetic glossary. It returned an article beginning with a sourced definition of 热木星 after full re-review. A separate insufficient-evidence run verified rewriting. These runs kept the production glossary outside the model input.
+
 ## 2026-12-03 strict Writer terminology review
 
 The Windows desktop worker ran the configured DeepSeek Flash model with a synthetic glossary. A Writer submitted “该观测目标是一颗热木星。” A fresh Retriever searched arXiv. The independent reviewer checked the revised article and compared the term across its definition and the body. The delivered article began with a definition of 热木星 as a gas giant with a short orbital period, citing the [public arXiv source](https://arxiv.org/abs/2611.28207v1). The stored Writer and Retriever children both succeeded. In a separate Europe PMC run, insufficient evidence sent the quoted sentence back to Writer, and the revised sentence passed full review. [Ticket 25-9](https://github.com/Moke110/horizon/issues/386)
+
 
 ## 2026-12-02 desktop GUI integration
 
