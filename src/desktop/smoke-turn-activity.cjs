@@ -26,5 +26,11 @@ exports.verifyTurnActivity = async function (win, base) {
   await expect(['已完成']);
   state(['completed','cancelled','recovery_required']);
   await expect(['已完成','已停止','运行失败']);
+  send('state',{...base, busy:false,turns:[{turn_id:'restored',status:'running',text:'old prompt'}],
+    trace:['a','b','c','d'].map((name,i)=>({sequence:i+1,at:i,turn_id:'restored',type:'tool_call',name,toolCallId:name})),
+    chats:[{...base.chats[0],messages:[{role:'You',turn_id:'restored',text:'old prompt'}]}]});
+  await expect(['调用 · b','调用 · c','调用 · d']);
+  state(['paused']);
+  await expect(['已停止']);
   send('state',base);
 };

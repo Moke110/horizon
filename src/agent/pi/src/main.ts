@@ -551,6 +551,8 @@ Use read_file and write_file for task JSON and artifacts. Do not claim delivery 
     pendingText = pendingText.slice(pendingText.length - keep);
     if (ready) emit({ type: "text", text: ready });
   }
+  // Tool-capable providers can send narration before disclosing tool calls.
+  const streamFinalDeltas = judgement || (!reading && allowedTools.length === 0);
   let modelStep = "";
   let nextModelInput = values.task || "";
   session.subscribe(event => {
@@ -564,8 +566,13 @@ Use read_file and write_file for task JSON and artifacts. Do not claim delivery 
       emit({type:"model_end", toolCallId:modelStep, name:event.message.model, output,
         isError:["error","aborted"].includes(event.message.stopReason)});
     }
-    if (event.type === "message_update" && event.assistantMessageEvent.type === "text_delta") streamText(event.assistantMessageEvent.delta);
-    if (event.type === "message_end" && event.message.role === "assistant") streamText("", true);
+    if (streamFinalDeltas && event.type === "message_update" && event.assistantMessageEvent.type === "text_delta") streamText(event.assistantMessageEvent.delta);
+    if (event.type === "message_end" && event.message.role === "assistant") {
+      if (streamFinalDeltas) streamText("", true);
+      else if (["stop","length"].includes(event.message.stopReason) && !event.message.content.some(part => part.type === "toolCall")) {
+        streamText(event.message.content.filter(part => part.type === "text").map(part => part.text).join(""), true);
+      }
+    }
     if (event.type === "tool_execution_start") emit({ type: "tool_call", toolCallId: event.toolCallId, name: event.toolName, input: event.args });
     if (event.type === "tool_execution_end") {
       const output = event.result?.content?.filter((part:any) => part.type === "text").map((part:any) => part.text).join("\n") || "";

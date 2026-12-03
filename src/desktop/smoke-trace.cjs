@@ -1,11 +1,12 @@
 exports.verifyTrace = async function(win, base) {
   const task = base.chats[0].task_id;
-  const turns = Array.from({length:20}, (_,i)=>({turn_id:'turn'+i,started_at:100+i*100,status:'completed',text:'prompt '+i,result:'answer '+i}));
+  const turns = Array.from({length:20}, (_,i)=>({turn_id:'turn'+i,started_at:100+i*100,status:i===19?'running':'completed',text:'prompt '+i,result:i===19?'':'answer '+i}));
   const trace = [
     {type:'tool_call',toolCallId:'parent',name:'delegate',input:'assignment',at:2101},
     {type:'tool_call',toolCallId:'child',parent:'parent',name:'search',input:'quartz',at:2105},
     {type:'tool_result',toolCallId:'child',parent:'parent',name:'search',output:'found',at:2120},
     {type:'tool_result',toolCallId:'parent',name:'delegate',output:'done',at:2123}
+    ,{type:'tool_call',toolCallId:'ongoing',name:'ongoing',at:2025}
   ].map((row,i)=>({...row,sequence:i+1,turn_id:'turn19'}));
   win.webContents.send('event',{kind:'state',data:{...base,turns,trace}});
   await win.webContents.executeJavaScript(`(async()=>{
@@ -34,11 +35,17 @@ exports.verifyTrace = async function(win, base) {
   const filtered=await win.webContents.executeJavaScript("document.querySelectorAll('.trace-list [data-turn-id]').length");
   if(filtered<1||filtered>=20)throw Error('Time selection did not narrow the event list: '+filtered);
   await win.webContents.executeJavaScript("[...document.querySelectorAll('.trajectory button')].find(b=>b.textContent==='清除时间范围').click()");
+  // This range starts after the running call and intersects its still-active interval.
+  for(const [type,part] of [['mouseDown',.96],['mouseMove',.99],['mouseUp',.99]])
+    win.webContents.sendInputEvent({type,button:'left',x:box.x+Math.round(part*box.w),y:box.y,clickCount:1});
+  await new Promise(r=>setTimeout(r,100));
+  if(!await win.webContents.executeJavaScript("!!document.querySelector('[data-step=\"5\"]') && document.querySelectorAll('.trace-list [data-turn-id]').length<20"))throw Error('Running activity excluded from selected interval');
+  await win.webContents.executeJavaScript("[...document.querySelectorAll('.trajectory button')].find(b=>b.textContent==='清除时间范围').click()");
   await win.webContents.executeJavaScript("document.querySelector('.trace-list').scrollTo(0,0)");
   await new Promise(r=>setTimeout(r,100));
-  win.webContents.send('event',{kind:'trace',data:{task_id:task,turn_id:'turn19',sequence:5,type:'tool_call',name:'live',toolCallId:'live',at:2400}});
+  win.webContents.send('event',{kind:'trace',data:{task_id:task,turn_id:'turn19',sequence:6,type:'tool_call',name:'live',toolCallId:'live',at:2400}});
   await new Promise(r=>setTimeout(r,100));
-  if(!await win.webContents.executeJavaScript("document.querySelector('.trace-list').scrollTop===0 && !!document.querySelector('[data-step=\"5\"]')"))throw Error('Live update moved reading position or lost record');
+  if(!await win.webContents.executeJavaScript("document.querySelector('.trace-list').scrollTop===0 && !!document.querySelector('[data-step=\"6\"]')"))throw Error('Live update moved reading position or lost record');
   await win.webContents.executeJavaScript("[...document.querySelectorAll('.tabs button')].find(b=>b.textContent==='对话').click()");
   win.webContents.send('event',{kind:'state',data:base});
 };
