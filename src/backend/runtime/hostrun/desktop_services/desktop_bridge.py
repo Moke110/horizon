@@ -857,6 +857,8 @@ def serve(resolved):
             if kind == 'children':
                 state()
             if kind == 'agent':
+                if getattr(app, 'turn', None):
+                    data = {**data, 'turn_id': app.turn['turn_id']}
                 if data['type'] == 'text': response += data['text']
                 elif data['type'] == 'error': response += '\n错误：' + data['message']
             elif kind == 'term_confirmation_changed':

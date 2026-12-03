@@ -29,7 +29,7 @@ def test_unfinished_turn_requires_continue_or_abandon_before_new_input(tmp_path,
         service.begin_turn({'schema_version':1,'operation_id':'new','task_id':task['task_id'],'expected_version':2,'text':'later'}, token='s')
     resumed = service.transition_turn({'schema_version':1,'operation_id':'resume','turn_id':'t','expected_version':turn['version'],'action':'resume'}, token='s')
     service.commit_turn({'schema_version':1,'operation_id':'complete','turn_id':'t','expected_version':resumed['version'],'status':'completed','result':'original answer'}, token='s')
-    assert service.list_tasks(token='s')[0]['messages'] == [{'role':'You','text':'original'},{'role':'Horizon','text':'original answer'}]
+    assert service.list_tasks(token='s')[0]['messages'] == [{'role':'You','text':'original','turn_id':'t'},{'role':'Horizon','text':'original answer','turn_id':'t'}]
 
 
 def test_desktop_home_is_stable_and_independent_of_install(monkeypatch, tmp_path):

@@ -554,8 +554,8 @@ Use read_file and write_file for task JSON and artifacts. Do not claim delivery 
   session.subscribe(event => {
     if (event.type === "message_update" && event.assistantMessageEvent.type === "text_delta") streamText(event.assistantMessageEvent.delta);
     if (event.type === "message_end" && event.message.role === "assistant") streamText("", true);
-    if (event.type === "tool_execution_start") emit({ type: "tool_call", name: event.toolName });
-    if (event.type === "tool_execution_end") emit({ type: "tool_result", name: event.toolName, isError: event.isError });
+    if (event.type === "tool_execution_start") emit({ type: "tool_call", toolCallId: event.toolCallId, name: event.toolName });
+    if (event.type === "tool_execution_end") emit({ type: "tool_result", toolCallId: event.toolCallId, name: event.toolName, isError: event.isError });
     if (event.type === "message_end" && event.message.role === "assistant" && ["error", "aborted"].includes(event.message.stopReason)) failure = event.message.errorMessage || event.message.stopReason;
   });
   try {

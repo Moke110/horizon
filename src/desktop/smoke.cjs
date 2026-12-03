@@ -186,6 +186,8 @@ app.on('browser-window-created', (_, win) => win.webContents.once('did-finish-lo
   try {
     win.webContents.setBackgroundThrottling(false);
     if (process.env.HORIZON_SMOKE_NARROW) {win.setSize(920,760);win.focus();}
+    await require('./smoke-turn-activity.cjs').verifyTurnActivity(win, libraryState);
+    if (process.env.HORIZON_SMOKE_TURN_ONLY) return finish('PASS turn activity', 0);
     const expectedAppearance = process.env.HORIZON_SMOKE_INITIAL_APPEARANCE || 'system';
     if (nativeTheme.themeSource !== expectedAppearance) throw Error('Unexpected initial appearance '+nativeTheme.themeSource);
     const expectedColor = nativeTheme.shouldUseDarkColors ? '#0a0a12' : '#ffffff';
