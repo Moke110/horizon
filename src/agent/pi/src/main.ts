@@ -274,7 +274,7 @@ Use read_file and write_file for task JSON and artifacts. Do not claim delivery 
         const assignmentKey = JSON.stringify([p.role, outbound, requiredTypes, declared ? null : p.input]);
         const replaces = [...failedDelegations].find(([,failure]) => failure.assignment === assignmentKey)?.[0];
         pending.set(requestId, { callId: _id, assignment:assignmentKey, replaces, resolve: value => { signal?.removeEventListener("abort", abort); resolveReply(value); }, reject });
-        emit({ type: "delegate_request", requestId, role: p.role, input: assignmentInput });
+        emit({ type: "delegate_request", requestId, toolCallId: _id, role: p.role, input: assignmentInput });
       });
     } });
   const requestLibrary = async (callId: string, event: Record<string,unknown>, signal?: AbortSignal) => {
@@ -551,11 +551,27 @@ Use read_file and write_file for task JSON and artifacts. Do not claim delivery 
     pendingText = pendingText.slice(pendingText.length - keep);
     if (ready) emit({ type: "text", text: ready });
   }
+  let modelStep = "";
+  let nextModelInput = values.task || "";
   session.subscribe(event => {
+    if (event.type === "message_start" && event.message.role === "assistant") {
+      modelStep = crypto.randomUUID();
+      emit({type:"model_start", toolCallId:modelStep, name:event.message.model, input:nextModelInput});
+      nextModelInput = "";
+    }
+    if (event.type === "message_end" && event.message.role === "assistant") {
+      const output = event.message.content.filter(part => part.type === "text").map(part => part.text).join("");
+      emit({type:"model_end", toolCallId:modelStep, name:event.message.model, output,
+        isError:["error","aborted"].includes(event.message.stopReason)});
+    }
     if (event.type === "message_update" && event.assistantMessageEvent.type === "text_delta") streamText(event.assistantMessageEvent.delta);
     if (event.type === "message_end" && event.message.role === "assistant") streamText("", true);
-    if (event.type === "tool_execution_start") emit({ type: "tool_call", toolCallId: event.toolCallId, name: event.toolName });
-    if (event.type === "tool_execution_end") emit({ type: "tool_result", toolCallId: event.toolCallId, name: event.toolName, isError: event.isError });
+    if (event.type === "tool_execution_start") emit({ type: "tool_call", toolCallId: event.toolCallId, name: event.toolName, input: event.args });
+    if (event.type === "tool_execution_end") {
+      const output = event.result?.content?.filter((part:any) => part.type === "text").map((part:any) => part.text).join("\n") || "";
+      nextModelInput += event.toolName + ": " + output + "\n";
+      emit({type:"tool_result", toolCallId:event.toolCallId, name:event.toolName, isError:event.isError, output});
+    }
     if (event.type === "message_end" && event.message.role === "assistant" && ["error", "aborted"].includes(event.message.stopReason)) failure = event.message.errorMessage || event.message.stopReason;
   });
   try {

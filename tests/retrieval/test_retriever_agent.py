@@ -152,6 +152,13 @@ def test_retriever_search_uses_selected_sources_and_keeps_provider_failures_loca
                     "expected_version": failed["version"], "action": "resume",
                 }, token="s")
                 worker.run_agent(scope, turn["session_id"])
+        trace = service.list_trace(service.list_turns(token="s")[0]["task_id"], token="s")
+        assert any(record["type"] == "model_end" for record in trace)
+        if choice != "empty":
+            delegate_ids = {record["toolCallId"] for record in trace
+                            if record["type"] == "tool_call" and record["name"] == "delegate"}
+            assert any(record["type"] == "tool_result" and record["parent"] in delegate_ids
+                       for record in trace)
         assert source_calls == expected
         assert len(exchanges) == len(steps) + 1
         main_tools = {tool["function"]["name"] for tool in exchanges[0]["tools"]}

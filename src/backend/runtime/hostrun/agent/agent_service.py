@@ -2,6 +2,7 @@
 import hmac
 import json
 import os
+import time
 import uuid
 from hostrun import role_communication
 from contextlib import contextmanager
@@ -44,6 +45,9 @@ class AgentService:
                 CREATE TABLE IF NOT EXISTS agent_tasks (
                     task_id TEXT PRIMARY KEY, result TEXT NOT NULL);
                 CREATE TABLE IF NOT EXISTS agent_turns (turn_id TEXT PRIMARY KEY, task_id TEXT NOT NULL, result TEXT NOT NULL);
+                CREATE TABLE IF NOT EXISTS agent_trace (
+                    sequence INTEGER PRIMARY KEY, turn_id TEXT NOT NULL, event TEXT NOT NULL);
+                CREATE INDEX IF NOT EXISTS agent_trace_turn ON agent_trace(turn_id);
                 CREATE TABLE IF NOT EXISTS agent_children (
                     child_id TEXT PRIMARY KEY, task_id TEXT NOT NULL, result TEXT NOT NULL);
                 CREATE TABLE IF NOT EXISTS agent_operations (
@@ -322,6 +326,23 @@ class AgentService:
             rows = db.execute('SELECT result FROM agent_turns ORDER BY rowid') if task_id is None else db.execute('SELECT result FROM agent_turns WHERE task_id=? ORDER BY rowid',(task_id,))
             return [json.loads(row[0]) for row in rows]
 
+    def append_trace(self, turn_id, event, *, parent=None, token):
+        self._authorize(token)
+        fields = ('type', 'toolCallId', 'name', 'input', 'output', 'isError')
+        record = {key: event[key] for key in fields if key in event}
+        record.update(turn_id=turn_id, parent=parent, at=time.time_ns() // 1_000_000)
+        with self._connect() as db:
+            row = db.execute('INSERT INTO agent_trace(turn_id,event) VALUES(?,?)',
+                             (turn_id, json.dumps(record, ensure_ascii=False)))
+            return {**record, 'sequence': row.lastrowid}
+
+    def list_trace(self, task_id, *, token):
+        self._authorize(token)
+        with self._connect() as db:
+            rows = db.execute('SELECT e.sequence,e.event FROM agent_trace e JOIN agent_turns t '
+                              'ON t.turn_id=e.turn_id WHERE t.task_id=? ORDER BY e.sequence', (task_id,))
+            return [{**json.loads(event), 'sequence': seq} for seq, event in rows]
+
     def recoverable_turns(self, *, token):
         return [turn for turn in self.list_turns(token=token) if turn['status'] == 'running']
 
@@ -417,7 +438,7 @@ class AgentService:
         if any(t['status'] not in ('completed','cancelled') for t in active): raise CommandError('unfinished_turn','Continue or abandon the unfinished turn before sending another message')
         if not task['messages']: task['title'] = text[:24]
         task['messages'].append({'role':'You','text':text,'turn_id':operation}); task['version'] += 1
-        turn = {'schema_version':1,'turn_id':operation,'operation_id':operation,'entity_id':operation,'task_id':task['task_id'],'session_id':task['session_id'],'input_version':task['version'],'version':1,'status':'running','text':text,'result':'','error':'','attempts':[]}
+        turn = {'schema_version':1,'turn_id':operation,'operation_id':operation,'entity_id':operation,'task_id':task['task_id'],'session_id':task['session_id'],'input_version':task['version'],'version':1,'status':'running','text':text,'started_at':time.time_ns() // 1_000_000,'result':'','error':'','attempts':[]}
         if command.get('attachments'):
             import re
             digest = command['attachments']

@@ -402,3 +402,17 @@ def test_historical_editor_stays_readable_but_cannot_deliver_as_current_editor(t
         reopened.finish_child({'schema_version': 1, 'operation_id': 'forge', 'child_id': 'old-editor',
                                'expected_version': 1, 'status': 'succeeded', 'result': 'review'}, token='s')
     assert reopened.list_children(task['task_id'], token='s') == [historical]
+
+
+def test_turn_trace_survives_restart_and_keeps_child_calls_scoped_to_task(tmp_path):
+    service = AgentService(tmp_path, token='s')
+    task = service.create_task({'schema_version':1,'operation_id':'p','title':'p'}, token='s')
+    service.begin_turn({'schema_version':1,'operation_id':'t','task_id':task['task_id'],'expected_version':1,'text':'what?'}, token='s')
+    event = {'type':'tool_call','toolCallId':'child','name':'search','input':{'query':'graph'}}
+    service.append_trace('t', event, parent='delegate', token='s')
+    service.append_trace('t', {**event,'type':'tool_result','output':'found'}, parent='delegate', token='s')
+    reopened = AgentService(tmp_path, token='s')
+    traces = reopened.list_trace(task['task_id'], token='s')
+    assert [row['type'] for row in traces] == ['tool_call', 'tool_result']
+    assert traces[0]['parent'] == 'delegate' and traces[1]['output'] == 'found'
+    assert reopened.list_trace('other', token='s') == []
