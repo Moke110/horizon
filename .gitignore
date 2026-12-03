@@ -26,3 +26,4 @@ node_modules/
 /horizon-archive/
 /horizon-library/
 /.venv/
+/test-workspace/
