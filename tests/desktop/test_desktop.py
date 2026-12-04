@@ -706,3 +706,57 @@ def test_identical_parallel_large_prompts_publish_one_complete_file(tmp_path):
     path = receipts[0][0]
     assert {candidate for candidate, _ in receipts} == {path}
     assert list(path.parent.iterdir()) == [path]
+
+
+def test_agent_pedia_scope_changes_while_same_worker_is_running(tmp_path, monkeypatch):
+    from library.locations import PediaLocations
+
+    app = worker(tmp_path / "data")
+    app.service_token = "s"
+    app.task_id = "test"
+    workspace = str(tmp_path / "workspace")
+    app.turn = {"workspace": workspace, "precision": "strict", "turn_id": "turn", "task_id": "test", "cache_directory": "test"}
+    locations = app.library_locations = PediaLocations(tmp_path / "project", app.home)
+    first = locations.create_pedia("First", str(tmp_path / "first"), "private")
+    second = locations.create_pedia("Second", str(tmp_path / "second"), "private")
+    from hostrun.librarian import Librarian
+    from library.pedia.knowledge_cards import KnowledgeCardService
+
+    locations.current("archive")
+    for pedia in (first, second):
+        with locations.read_pedia(pedia["identity"]):
+            owner = Librarian(KnowledgeCardService(app.home, token="s", locations=locations),
+                              token="s", locations=locations)
+            owner.request("create", {"schema_version": 1, "operation_id": pedia["identity"],
+                                     "title": pedia["name"], "content": "Definition"}, token="s", origin="gui")
+            owner.decide(pedia["identity"], "confirm", token="s", origin="gui")
+    lookup = {"type": "term_request", "action": "list"}
+    assert app._role_request("char-main", lookup) == []
+    locations.set_pedia_active(workspace, first["identity"], True)
+    assert [row["title"] for row in app._role_request("char-main", lookup)] == ["First"]
+    locations.set_pedia_active(workspace, first["identity"], False)
+    locations.set_pedia_active(workspace, second["identity"], True)
+    assert [row["title"] for row in app._role_request("char-main", lookup)] == ["Second"]
+
+    from hostrun.desktop_services import strict_delivery
+
+    reviewed = []
+    def review_scope(worker, request):
+        reviewed.extend(item["title"] for item in request["items"])
+        return {"findings": []}
+
+    monkeypatch.setattr(strict_delivery, "_check", review_scope)
+    delivery = strict_delivery.StrictDelivery(app, app.turn)
+    delivery.stage({"child_id": "candidate", "role": "char-executor", "status": "succeeded",
+                    "candidate": True, "input_text": '{"prompt":"Prepare"}', "result": "A passage"})
+    assert delivery.review("candidate")["term_review"]["decision"] == "approved"
+    assert reviewed == ["Second"]
+
+    locations.set_pedia_active(workspace, first["identity"], True)
+    assert delivery.review("candidate")["term_review"]["decision"] == "approved"
+    assert sorted(reviewed) == ["First", "Second", "Second"]
+
+    locations.set_pedia_active(workspace, first["identity"], False)
+    locations.set_pedia_active(workspace, second["identity"], False)
+    assert delivery.review("candidate")["term_review"]["decision"] == "approved"
+    assert len(reviewed) == 3

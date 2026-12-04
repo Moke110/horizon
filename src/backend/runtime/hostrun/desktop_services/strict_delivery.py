@@ -2,6 +2,8 @@
 import hashlib
 import json
 import os
+import sqlite3
+from contextlib import closing, contextmanager
 from pathlib import Path
 import tempfile
 import time
@@ -147,16 +149,43 @@ class StrictDelivery:
         db.execute("""CREATE TABLE IF NOT EXISTS strict_delivery_review_basis(
             child_id TEXT PRIMARY KEY, basis TEXT, refresh INTEGER NOT NULL DEFAULT 0)""")
 
-    @staticmethod
-    def _pedia_snapshot(db, library):
+    def _active_pedias(self, library):
+        workspace = self.turn.get("workspace")
+        if workspace and hasattr(library.locations, "active_pedias"):
+            return library.locations.active_pedias(workspace)
+        return None
+
+    def _pedia_snapshot(self, db, library):
+        from library.locations import DATABASE
         from library.pedia import hpedia
-        terms = library.query_all_in_transaction(db)
-        questions = hpedia.list_questions(db)
-        identity = library.locations.current("pedia")["identity"] if library.locations else None
-        versions = [[row["card_id"], row["version"]] for row in terms]
-        versions.extend([row["question_id"], row["version"]] for row in questions)
-        basis = _digest(json.dumps([identity, sorted(versions)]).encode("utf-8"))
-        return terms, questions, identity, basis
+
+        pedias = self._active_pedias(library)
+        if pedias is None:
+            terms = library.query_all_in_transaction(db)
+            questions = hpedia.list_questions(db)
+            identity = library.locations.current("pedia")["identity"] if library.locations else None
+            versions = [[row["card_id"], row["version"]] for row in terms]
+            versions.extend([row["question_id"], row["version"]] for row in questions)
+            basis = _digest(json.dumps([identity, sorted(versions)]).encode("utf-8"))
+            return terms, questions, identity, basis
+
+        terms, questions, snapshots = [], [], []
+        for pedia in pedias:
+            identity = pedia["identity"]
+            with library.locations.read_pedia(identity):
+                path = library.locations.path("pedia") / DATABASE
+                with closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True)) as source:
+                    source.execute("BEGIN")
+                    local_terms = library.query_all_in_transaction(source)
+                    local_questions = hpedia.list_questions(source)
+            terms.extend({**row, "pedia_identity": identity} for row in local_terms)
+            questions.extend({**row, "pedia_identity": identity} for row in local_questions)
+            versions = [[row["card_id"], row["version"]] for row in local_terms]
+            versions.extend([row["question_id"], row["version"]] for row in local_questions)
+            snapshots.append([identity, sorted(versions)])
+        basis = _digest(json.dumps(snapshots).encode("utf-8"))
+        return terms, questions, None, basis
+
 
     def _reset_review(self, db, child_id):
         db.execute("UPDATE strict_delivery_candidates SET status='pending', findings='[]' WHERE child_id=?", (child_id,))
@@ -281,6 +310,19 @@ class StrictDelivery:
         if row is None or row[2] == "superseded":
             raise ReviewRequired("找不到当前任务的候选版本。")
         data, digest, status, findings, media = row
+        if status in ("approved", "differences"):
+            library = self._pedia_library()
+            if self._active_pedias(library) is not None:
+                with library.connect() as db, db:
+                    db.execute("BEGIN IMMEDIATE")
+                    reviewed = db.execute("SELECT basis FROM strict_delivery_review_basis WHERE child_id=?",
+                                          (child_id,)).fetchone()
+                    audited = db.execute("SELECT result FROM strict_delivery_audits WHERE child_id=?",
+                                         (child_id,)).fetchone()
+                    executed = audited and audited[0] and json.loads(audited[0]).get("executed_updates")
+                    if reviewed and not executed and self._pedia_snapshot(db, library)[3] != reviewed[0]:
+                        self._reset_review(db, child_id)
+                        status = "pending"
         if status == "pending":
             worker = self.worker
             library = self._pedia_library()
@@ -293,7 +335,8 @@ class StrictDelivery:
                 review_data = visible_text(data).encode("utf-8")
             else:
                 review_data = data
-            findings = review_batches(review_data, terms, questions, lambda request: _check(worker, request))
+            findings = ([] if self._active_pedias(library) == []
+                        else review_batches(review_data, terms, questions, lambda request: _check(worker, request)))
             status = "differences" if findings else "approved"
             with library.connect() as db, db:
                 db.execute("BEGIN IMMEDIATE")
@@ -348,12 +391,12 @@ class StrictDelivery:
                 self._reset_review(db, child_id)
             terms = {entry["card_id"]: entry for entry in all_terms}
             for key in ids.intersection(terms):
-                entries[key] = _project(terms[key], ("card_id", "title", "content", "version", "certainty"))
+                entries[key] = _project(terms[key], ("card_id", "title", "content", "version", "certainty", "pedia_identity"))
             for row in questions:
                 if row["question_id"] in ids:
                     entries[row["question_id"]] = {
-                        **_project(row, ("question_id", "question", "answer", "version", "certainty", "term_ids")),
-                        "terms": [_project(terms[key], ("card_id", "title", "content", "version", "certainty"))
+                        **_project(row, ("question_id", "question", "answer", "version", "certainty", "term_ids", "pedia_identity")),
+                        "terms": [_project(terms[key], ("card_id", "title", "content", "version", "certainty", "pedia_identity"))
                                   for key in row.get("term_ids", ()) if key in terms],
                     }
         if changed:
@@ -440,17 +483,48 @@ class StrictDelivery:
         return ("\n\n".join(dict.fromkeys(change["proposed_content"] for change in changes)),
                 "\n".join(dict.fromkeys(change["reason"] for change in changes)))
 
-    @staticmethod
-    def _update_entry(db, library, entry_id, kind, context):
+    @contextmanager
+    def _entry_storage(self, db, library, identity):
+        from hostrun.agent_service import CommandError
+        from library.locations import DATABASE
+
+        if not identity or library.locations.current("pedia")["identity"] == identity:
+            yield
+            return
+        if not hasattr(library.locations, "read_pedia"):
+            raise CommandError("location_changed", "百科位置已切换")
+        with library.locations.read_pedia(identity):
+            pedia = library.locations.current("pedia")
+            if pedia["identity"] != identity:
+                raise CommandError("location_changed", "原百科条目不可用")
+            path = Path(pedia["path"]) / DATABASE
+        same_file = next((row[1] for row in db.execute("PRAGMA database_list") if row[2]
+                          and Path(row[2]).resolve() == path.resolve()), None)
+        schema = same_file or ("pedia_" + hashlib.sha256(identity.encode()).hexdigest())
+        if same_file is None:
+            db.execute(f"ATTACH DATABASE ? AS {schema}", (path.as_uri() + "?mode=rw",))
+            if db.execute(f"PRAGMA {schema}.journal_mode").fetchone() != ("delete",):
+                raise CommandError("invalid_library_location", "图书馆事务需要 SQLite 回滚日志")
+        old_schema = db.pedia_schema
+        db.pedia_schema = schema
+        try:
+            yield
+        finally:
+            db.pedia_schema = old_schema
+
+    def _update_entry(self, db, library, entry_id, kind, context):
         from hostrun.agent_service import CommandError
         from library.pedia import hpedia
 
-        if context.get("pedia_identity") and context["pedia_identity"] != library.locations.current("pedia")["identity"]:
+        owner = context.get("entries", {}).get(entry_id, {}).get("pedia_identity")
+        if not owner and context.get("pedia_identity") and context["pedia_identity"] != library.locations.current("pedia")["identity"]:
             raise CommandError("location_changed", "百科位置已切换")
-        entry = library.read_in_transaction(db, entry_id) if kind == "term" else hpedia.read(db, entry_id)
+        with self._entry_storage(db, library, owner):
+            entry = library.read_in_transaction(db, entry_id) if kind == "term" else hpedia.read(db, entry_id)
         if entry.get("status", "active") != "active":
             raise CommandError("entry_inactive", "条目已停用")
         return entry
+
 
     def _apply_updates(self, db, library, candidate_id, audit, context, cards=()):
         from hostrun.agent_service import CommandError
@@ -490,12 +564,14 @@ class StrictDelivery:
                 identity = record["entry_id"]
                 command = {"schema_version": 1, "expected_version": record["version"],
                            "operation_id": f"strict-update:{candidate_id}:{identity}"}
-                if record["kind"] == "term":
-                    library.apply(db, "update", {**command, "card_id": identity, "content": record["updated"]},
-                                  token=self.worker.service_token, origin="manual")
-                else:
-                    library.apply_question(db, "update", {**command, "question_id": identity, "answer": record["updated"]},
-                                           now=time.time())
+                owner = context.get("entries", {}).get(identity, {}).get("pedia_identity")
+                with self._entry_storage(db, library, owner):
+                    if record["kind"] == "term":
+                        library.apply(db, "update", {**command, "card_id": identity, "content": record["updated"]},
+                                      token=self.worker.service_token, origin="manual")
+                    else:
+                        library.apply_question(db, "update", {**command, "question_id": identity, "answer": record["updated"]},
+                                               now=time.time())
             audit.update(decision="approved", executed_updates=prepared)
         self._store_audit(db, candidate_id, audit)
         if audit["decision"] == "approved":

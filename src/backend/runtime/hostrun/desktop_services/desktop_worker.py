@@ -217,10 +217,64 @@ class DesktopWorker:
             return {"status":"returned", "error_code":"source_failed" if event["type"] == "retriever_operation_request"
                     else "tool_failed", "message":"业务工具暂时不可用"}
 
-    def _term_request(self, event):
+    def active_pedias(self):
+        locations = self.library_locations
+        workspace = (getattr(self, "turn", None) or {}).get("workspace")
+        if workspace and hasattr(locations, "active_pedias"):
+            return locations.active_pedias(workspace)
+        return None
+
+    @staticmethod
+    def pedia_status(pedias, *, changed=False):
+        if pedias is None:
+            return ""
+        scope = "、".join(item["name"] for item in pedias) or "没有已激活百科可供核对"
+        return ("工作区已激活百科发生变更：" if changed else "工作区已激活百科：") + scope + "。"
+
+    def notify_pedia_scope(self, workspace):
+        turn = getattr(self, "turn", None) or {}
+        if turn.get("workspace") != workspace or not getattr(self, "busy", True):
+            return
+        message = self.pedia_status(self.active_pedias(), changed=True)
+        self.events.put(("notice", message))
+        with self._reply_lock:
+            process = getattr(self, "process", None)
+            if process is not None and process.poll() is None:
+                try:
+                    process.stdin.write(json.dumps({"type": "pedia_scope", "message": message}) + "\n")
+                    process.stdin.flush()
+                except (BrokenPipeError, OSError, ValueError):
+                    pass
+
+    def _scoped_pedia_read(self, event, pedias):
+        from hostrun.agent_service import CommandError
+
+        results = []
+        listing = event["action"] == "list"
+        for pedia in pedias:
+            with self.library_locations.read_pedia(pedia["identity"]):
+                try:
+                    result = self._term_request(event, scoped=False)
+                except CommandError as error:
+                    if not listing and error.code == "not_found":
+                        continue
+                    raise
+                if not listing:
+                    return {**result, "pedia_identity": pedia["identity"]}
+                results.extend({**item, "pedia_identity": pedia["identity"]} for item in result)
+        if listing:
+            return results
+        raise CommandError("not_found", "已激活百科中没有这个条目")
+
+    def _term_request(self, event, *, scoped=True):
         from hostrun.agent_service import CommandError
         from library.pedia.knowledge_cards import KnowledgeCardService
         from hostrun.librarian import Librarian
+        if (scoped and event["type"] in ("term_request", "question_request", "tracking_request")
+                and event.get("action") in ("list", "view")):
+            pedias = self.active_pedias()
+            if pedias is not None:
+                return self._scoped_pedia_read(event, pedias)
         token = self.service_token
         librarian = Librarian(KnowledgeCardService(self.home, token=token, locations=self.library_locations), token=token, locations=self.library_locations)
         operation = event.get("action")
@@ -451,6 +505,9 @@ class DesktopWorker:
             env = _agent_environment()
             if turn:
                 env['HORIZON_TASK_PRECISION'] = turn.get('precision', 'serious')
+                scope = self.pedia_status(self.active_pedias())
+                if scope:
+                    env['HORIZON_PEDIA_SCOPE'] = scope
                 if turn.get('precision') == 'strict':
                     from hostrun.desktop_services.strict_delivery import StrictDelivery
                     delivery = StrictDelivery(self, turn)
@@ -468,6 +525,8 @@ class DesktopWorker:
                     for card in list_sources(self.home)
                 ], ensure_ascii=False)
             self.process = subprocess.Popen(argv, cwd=self.resolved['code'], env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding='utf-8', creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
+            if turn and self.pedia_status(self.active_pedias()) != env.get('HORIZON_PEDIA_SCOPE', ''):
+                self.notify_pedia_scope(turn.get('workspace'))
             self.record_diagnostic('task_started', pid=getattr(self.process, 'pid', None), parent_pid=os.getpid())
             # Drain stderr without exposing provider credentials in UI logs.
             threading.Thread(target=lambda p=self.process: p.stderr.read(), daemon=True).start()
@@ -662,6 +721,9 @@ class DesktopWorker:
             env = _agent_environment()
             if precision:
                 env['HORIZON_TASK_PRECISION'] = precision
+                scope = self.pedia_status(self.active_pedias())
+                if scope:
+                    env['HORIZON_PEDIA_SCOPE'] = scope
             child_process = subprocess.Popen(argv, cwd=self.resolved['code'],
                 env=env, stdin=subprocess.PIPE,
                 stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding='utf-8',
@@ -753,7 +815,7 @@ class DesktopWorker:
                 raise RuntimeError('Child failed or cancelled')
             article = any(item['type'] == 'article-draft' for item in instances or ())
             final_work = candidate is True or (candidate is None and (article or envelope.get('finalWork')))
-            if precision in ('serious', 'strict') and final_work and not pedia_read:
+            if precision in ('serious', 'strict') and final_work and not pedia_read and self.active_pedias() != []:
                 raise ReviewRequired('Executor 必须先检索并读取相关百科。若无匹配项，请报告检索情况。')
             if precision == 'strict' and final_work:
                 from hostrun.desktop_services.strict_delivery import StrictDelivery
