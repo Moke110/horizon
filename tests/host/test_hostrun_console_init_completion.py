@@ -564,7 +564,7 @@ def test_a_second_run_reports_completion_without_recreating_anything(tmp_path):
     # US23: re-entering a completed init requires the formal service paused.
     console.write_state(home, service="paused", paused=True)
 
-    result, rendered, fake = completion_run(home, [""], fake)
+    result, rendered, fake = completion_run(home, [], fake)
 
     assert result["ok"] is True
     assert result["reason"] == "already_complete"
