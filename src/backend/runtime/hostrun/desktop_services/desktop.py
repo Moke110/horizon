@@ -10,6 +10,7 @@ from common import checkout_root
 from hostrun.desktop_bridge import serve
 from hostrun.agent_service import desktop_home
 from hostrun.diagnostics import record_event
+from hostrun.legacy_feedback import retire_legacy_feedback
 
 def main():
     parser = argparse.ArgumentParser()
@@ -31,6 +32,7 @@ def _run(args, home):
         if not acquired:
             signal_activation(home)
             return
+        retire_legacy_feedback(home)
         record_event(home,'desktop_started',pid=os.getpid())
         try:
             if getattr(args, "sample", False):

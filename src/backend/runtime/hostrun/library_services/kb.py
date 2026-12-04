@@ -16,7 +16,6 @@ import re
 from pathlib import Path
 
 from common import now, read_json, write_json
-from hostrun import feedback as feedback_mod
 from hostrun.base import HostRunError, base_client, load_config, update_config
 
 KNOWLEDGE_TABLES = {
@@ -27,8 +26,7 @@ KNOWLEDGE_TABLES = {
     "logs": "变更日志",
 }
 LIBRARY_TABLES = {"sources": "原文", "pushes": "推送日志", "decisions": "决定", "config": "配置"}
-FEEDBACK_TABLES = feedback_mod.TABLE_NAMES
-REQUIRED = {**KNOWLEDGE_TABLES, **LIBRARY_TABLES, **FEEDBACK_TABLES}
+REQUIRED = {**KNOWLEDGE_TABLES, **LIBRARY_TABLES}
 
 REVIEW_FIELD = "待复核"
 # Optional columns: created with the table, back-filled into existing bases on
@@ -116,12 +114,6 @@ def required_fields() -> dict[str, list[str]]:
             "pushes": [field["name"] for field in library_setup.PUSH_FIELDS],
             "decisions": [field["name"] for field in library_setup.DECISION_FIELDS],
             "config": [field["name"] for field in library_setup.CONFIG_FIELDS],
-        }
-    )
-    fields.update(
-        {
-            key: [field["name"] for field in schema]
-            for key, schema in feedback_mod.FIELDS.items()
         }
     )
     return fields
@@ -373,7 +365,7 @@ def create_tables(
     drive=None,
     names: dict | None = None,
 ) -> dict:
-    """Create any missing knowledge/base/library/feedback tables in the Base."""
+    """Create any missing knowledge/base/library tables in the Base."""
     home = Path(home)
     config = read_json(home / "knowledge" / "base.json") or {}
     if not config.get("base_token"):
@@ -424,7 +416,6 @@ def create_tables(
 
     if dry_run:
         actions.append("plan library tables (原文/推送日志/决定/配置)")
-        actions.append("plan feedback tables (问题/反馈/更正)")
         return {
             "ok": True,
             "dry_run": True,
@@ -437,8 +428,6 @@ def create_tables(
 
     library_report = library_setup(home, client=client, drive=drive, names=names)
     actions.extend(library_report.get("actions") or [])
-    feedback_report = feedback_mod.setup(home, client=client, names=names)
-    actions.extend(feedback_report.get("actions") or [])
     return {
         "ok": True,
         "dry_run": False,
@@ -447,7 +436,6 @@ def create_tables(
         "base_token": config.get("base_token"),
         "columns": columns["added"],
         "library": library_report,
-        "feedback": feedback_report,
     }
 
 

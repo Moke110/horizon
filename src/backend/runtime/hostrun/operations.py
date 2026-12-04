@@ -362,9 +362,9 @@ def push_again(home: Path, params: dict, context: dict) -> dict:
     """Record one pending push; ``start_push`` is the dispatcher seam."""
     store = context.get("queue")
     if store is None:
-        from question_queue.store import QueueStore
+        from trigger.push_requests import PushRequests
 
-        store = QueueStore(Path(home))
+        store = PushRequests(Path(home))
         store.init()
     request = store.request_push("feishu")
     if isinstance(request, dict) and request.get("ok") is False:
@@ -405,26 +405,6 @@ def push_again(home: Path, params: dict, context: dict) -> dict:
         "text": "已请求再推一篇（推送请求已记录）。",
         "request": request,
     }
-
-
-def process_feedback(home: Path, params: dict, context: dict) -> dict:
-    """Run the bounded feedback intent and report the actions it performed."""
-    from hostrun import intents
-
-    run = context.get("run") or intents.run
-    kwargs = {}
-    host = context.get("host")
-    if host:
-        kwargs["host"] = host
-    result = run(Path(home), "feedback", **kwargs)
-    if not result.get("ok"):
-        reason = str(result.get("reason") or "failed")
-        if reason == "executor_busy":
-            return {"ok": False, "reason": reason, "text": "执行端正忙，本轮反馈处理未启动。"}
-        return {"ok": False, "reason": reason, "text": f"反馈处理失败（{reason}）。"}
-    actions = [str(action) for action in (result.get("actions") or []) if action]
-    detail = "，".join(actions) if actions else "无变化"
-    return {"ok": True, "reason": "", "text": f"反馈已处理（{detail}）。", "run": result}
 
 
 def pause(home: Path, params: dict, context: dict) -> dict:
@@ -541,7 +521,6 @@ def relocate_archive(home: Path, params: dict, context: dict) -> dict:
 EXECUTORS = {
     "status": status,
     "push_again": push_again,
-    "process_feedback": process_feedback,
     "pause": pause,
     "resume": resume,
     "test_message": test_message,

@@ -144,7 +144,7 @@ Ask Executor to prepare task artifacts and inspect the resulting evidence. Do no
   const result = (text: string) => ({ content: [{ type: "text" as const, text }], details: {} });
   const modules = new Set(["archive.cli", "editor.cli", "writer.cli", "horizon.cli", "hostrun.cli",
     "initial_build.cli", "knowledge.cli", "library.cli", "pdf_ingest.cli", "publisher.cli",
-    "question_queue.cli", "retriever.cli", "trigger.cli"]);
+    "retriever.cli", "trigger.cli"]);
   const inside = (root: string, path: string) => { const rel = relative(root, path); return rel === "" || (!rel.startsWith("..") && !isAbsolute(rel)); };
   async function filePath(input: string, writing: boolean) {
     const path = resolve(code, input);

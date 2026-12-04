@@ -50,7 +50,7 @@ def _resolved(tmp_path: Path) -> dict:
 def _status(**overrides) -> dict:
     base = {
         "executor": {"state": "free"},
-        "queue": {"items": 0, "unfinished": False, "failed": False},
+        "push_request": {},
         "install": {"steps": {"knowledge": "ok"}},
     }
     base.update(overrides)
@@ -121,7 +121,7 @@ def test_help_lists_every_console_command(tmp_path):
 
 
 # --------------------------------------------------------------- status query
-def test_horizon_status_reports_service_next_push_and_queue(tmp_path):
+def test_horizon_status_reports_service_next_push(tmp_path):
     home = _home(tmp_path)
     console.write_state(
         home,
@@ -131,7 +131,6 @@ def test_horizon_status_reports_service_next_push_and_queue(tmp_path):
 
     def status(repo):
         return _status(
-            queue={"items": 2, "unfinished": True, "failed": False},
             executor={"state": "free"},
         )
 
@@ -141,8 +140,6 @@ def test_horizon_status_reports_service_next_push_and_queue(tmp_path):
     assert "服务：运行中" in result["text"]
     assert "暂停：否" in result["text"]
     assert "下一次推送：2026-10-31T08:00:00+08:00" in result["text"]
-    assert "队列：2 项" in result["text"]
-    assert "未完成：是" in result["text"]
     assert "执行端：free" in result["text"]
 
 

@@ -28,7 +28,6 @@ CONTRACT_PATH = ROOT / "contracts" / "operations.md"
 V1_OPERATIONS = {
     "status",
     "push_again",
-    "process_feedback",
     "pause",
     "resume",
     "test_message",
@@ -37,7 +36,6 @@ V1_OPERATIONS = {
 }
 V1_INSTRUCTIONS = {
     "推一篇": "push_again",
-    "处理反馈": "process_feedback",
     "状态": "status",
     "暂停": "pause",
     "恢复": "resume",
@@ -150,8 +148,6 @@ def test_the_contract_instruction_table_matches_the_registry():
         ("\t状态\n", "status"),
         ("推一篇", "push_again"),
         (" 推一篇 ", "push_again"),
-        ("处理反馈", "process_feedback"),
-        ("\t处理反馈  ", "process_feedback"),
         ("暂停", "pause"),
         ("恢复", "resume"),
         ("测试飞书消息", "test_message"),
@@ -413,22 +409,6 @@ def test_push_again_records_one_push_request(tmp_path):
     assert result["ok"] is True
     assert "推送" in result["text"]
     assert requests == ["feishu"]
-
-
-def test_process_feedback_runs_the_bounded_feedback_intent(tmp_path):
-    calls: list[tuple[Path, str]] = []
-
-    def fake_run(home, intent, **kwargs):
-        calls.append((Path(home), intent))
-        return {"ok": True, "actions": ["feedback:1 processed"]}
-
-    result = operations.execute(
-        tmp_path, "process_feedback", {}, context={"run": fake_run}
-    )
-
-    assert result["ok"] is True
-    assert "反馈已处理" in result["text"]
-    assert calls == [(Path(tmp_path), "feedback")]
 
 
 def test_test_message_is_sent_to_the_verified_owner(tmp_path):

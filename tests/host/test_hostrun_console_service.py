@@ -28,7 +28,7 @@ import pytest
 
 from common import read_json, write_json
 from hostrun import cli, console, console_events, console_service, executor
-from question_queue.store import QueueStore
+from trigger.push_requests import PushRequests
 
 TZ = timezone(timedelta(hours=8))
 
@@ -97,7 +97,7 @@ class Daily:
 
     def __call__(self, home, intent, **kwargs):
         self.calls.append((intent, kwargs))
-        store = QueueStore(Path(home))
+        store = PushRequests(Path(home))
         store.init()
         store.request_push("scheduled")
         store.try_start(20)
@@ -322,7 +322,7 @@ def test_window_close_terminates_the_run_and_marks_the_request_unfinished(tmp_pa
     summary = service.shutdown()
 
     assert summary["ok"] is True
-    request = read_json(QueueStore(home).request_path)
+    request = read_json(PushRequests(home).request_path)
     assert request is not None, "the unfinished request must be preserved"
     assert request["attempts"] == 1
     assert request["last_error"] == "console_shutdown"
@@ -333,7 +333,7 @@ def test_window_close_terminates_the_run_and_marks_the_request_unfinished(tmp_pa
 
 
 def _failed_request(home: Path, reason: str) -> None:
-    store = QueueStore(home)
+    store = PushRequests(home)
     store.init()
     store.request_push("manual")
     store.try_start(20)
@@ -384,7 +384,7 @@ def test_a_push_requested_during_a_run_is_drained_after_it_finishes(tmp_path):
     assert len(daily.calls) == 1
     # The second request is recorded while the first run holds the lease, then
     # the successful finish preserves it as the next queued request.
-    store = QueueStore(home)
+    store = PushRequests(home)
     store.init()
     store.request_push("feishu")
     store.finish_start(True)

@@ -5,7 +5,7 @@ services, no OS scheduler entries, no PATH/registry writes, and every run is
 bounded. The only resident component is the user-started Console (ADR 0009):
 a foreground terminal program the user starts and stops by hand, not a service,
 with no autostart. This package is that layer and the only place allowed to
-compose the domain modules (``library``, ``question_queue``, ``publisher``,
+compose the domain modules (``library``, ``publisher``,
 ``archive``).
 
 Modules:
@@ -13,7 +13,7 @@ Modules:
   ``workspace``   code/archive layout, private uv + interpreter, horizon-run pointer
   ``lark``        Lark CLI discovery, login guidance and permission preflight
   ``console``     the Console shell: single instance, heartbeat, event stream, slash commands
-  ``console_events`` the Console's Feishu event surface: two subscriptions, owner gate, 5/10-minute ticks
+  ``console_events`` the Console's Feishu event surface: two subscriptions, owner gate, periodic knowledge sync
   ``operations``  the operation registry + exact instruction whitelist and their executors
   ``intent_judgement`` the read-only intent judgement run and its one-time confirmation card
   ``console_service`` the Console's service lifecycle: daily slot, catch-up, pause/resume, control file, shutdown
@@ -25,9 +25,8 @@ Modules:
   ``facilities``  create/attach Base, tables and Drive folders by confirmed names
   ``initialize``  formal knowledge cards from literature + user requirements
   ``executor``    single-executor lease and explicit hand-over
-  ``feedback``    Feishu-persisted questions / submissions / results
   ``kb``          knowledge-base create or attach, structure verification
-  ``intents``     bounded runs: daily / feedback / maintenance
+  ``intents``     bounded runs: daily / maintenance
   ``audit``       existing-data reconciliation against the migration baseline
 """
 
