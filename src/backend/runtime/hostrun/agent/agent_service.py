@@ -478,8 +478,8 @@ class AgentService:
                        (json.dumps(task), task_id))
             return result
 
-    def begin_turn(self, command, *, token):
-        return self._turn_command(command, token=token, action='begin')
+    def begin_turn(self, command, *, token, connection=None, on_begin=None):
+        return self._turn_command(command, token=token, action='begin', connection=connection, on_begin=on_begin)
 
     def commit_turn(self, command, *, token):
         return self._turn_command(command, token=token, action='commit')
@@ -490,7 +490,9 @@ class AgentService:
     def attempt_turn(self, command, *, token):
         return self._turn_command(command, token=token, action='attempt')
 
-    def _turn_command(self, command, *, token, action):
+    def _turn_command(self, command, *, token, action, connection=None, on_begin=None):
+        from contextlib import nullcontext
+
         self._authorize(token)
         if not isinstance(command, dict) or type(command.get('schema_version')) is not int or command['schema_version'] != 1:
             raise CommandError('invalid_command', 'Invalid command schema')
@@ -498,14 +500,17 @@ class AgentService:
         if not isinstance(operation, str) or not operation.strip():
             raise CommandError('invalid_command', 'operation_id is required')
         request = json.dumps({'action':action,'turn_command':command}, sort_keys=True)
-        with self._connect() as db:
-            db.execute('BEGIN IMMEDIATE')
+        with (self._connect() if connection is None else nullcontext(connection)) as db:
+            if connection is None:
+                db.execute('BEGIN IMMEDIATE')
             previous = db.execute('SELECT request,result FROM agent_operations WHERE operation_id=?',(operation,)).fetchone()
             if previous:
                 if previous[0] != request: raise CommandError('operation_conflict','operation_id conflicts')
                 return json.loads(previous[1])
             if action == 'begin':
                 turn = self._begin_turn(db, command, operation)
+                if on_begin is not None:
+                    on_begin(db, turn)
             else:
                 row = db.execute('SELECT result FROM agent_turns WHERE turn_id=?',(command.get('turn_id'),)).fetchone()
                 if not row: raise CommandError('not_found','Unknown turn')

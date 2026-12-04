@@ -1,0 +1,212 @@
+"""Preview and commit a conversation's Knowledge changes against stable entries."""
+from contextlib import contextmanager
+import json
+import sqlite3
+import time
+from uuid import NAMESPACE_URL, uuid5
+
+from hostrun.agent_service import CommandError
+from hostrun.conversation_questions import change_round
+from library.pedia import hpedia
+from library.pedia.database import attach_pedia, pedia_execute
+
+
+ENTRY_FIELDS = {
+    'term': ('t', 'card_id', {'title', 'content', 'aliases', 'sources', 'relations', 'validity', 'tracked', 'certainty'}),
+    'qna': ('q', 'question_id', {'question', 'answer', 'validity', 'tracked', 'certainty'}),
+    'frontier': ('f', 'frontier_id', {'question', 'description', 'relations', 'status'}),
+}
+CHOICES = ['同意修改', '不修改']
+CONFLICT_PROMPT = '知识库已变更，本轮没有写入。请勿跨会话或与手动编辑同时修改同一知识库。其他修改已经停止了吗？'
+
+
+def comparable(card):
+    return None if card is None else {key: value for key, value in card.items()
+                                     if key not in ('created_at', 'updated_at', 'resolved_at')}
+
+
+class KnowledgeQuestions:
+    def __init__(self, service, library, token):
+        self.service = service
+        self.library = library
+        self.token = token
+
+    @contextmanager
+    def _transaction(self, owners):
+        locations = self.library.locations
+        with self.library.connect() as db, db:
+            current_id = db.execute('SELECT identity FROM library_pedia.library_identity').fetchone()[0]
+            aliases = {current_id: 'library_pedia'}
+            for owner in sorted(set(owners) - aliases.keys()):
+                schema = f'knowledge_proposal_{len(aliases)}'
+                with locations.read_pedia(owner):
+                    attach_pedia(db, locations, schema)
+                aliases[owner] = schema
+            db.execute('BEGIN IMMEDIATE')
+            yield db, {owner:aliases[owner] for owner in owners}
+
+    @staticmethod
+    def _target(db, aliases, owner):
+        db.pedia_schema = aliases[owner]
+        db.bound_pedia_id = owner
+
+    def _read(self, db, kind, identity):
+        try:
+            if kind == 'term':
+                return self.library.read_in_transaction(db, identity)
+            if kind == 'qna':
+                return hpedia.read(db, identity)
+            entry = self.library.read_frontier_in_transaction(db, identity)
+            return None if entry['status'] == 'deleted' else entry
+        except CommandError as error:
+            if error.code != 'not_found':
+                raise
+            return None
+
+    def _apply(self, db, entry):
+        kind, action, identity = (entry[key] for key in ('kind', 'action', 'id'))
+        identity_field = ENTRY_FIELDS[kind][1]
+        command = {**entry['fields'], 'schema_version': 1, 'operation_id': entry['operation_id']}
+        imported = identity if action == 'create' else None
+        if imported is None:
+            command.update({identity_field: identity, 'expected_version': entry['before']['version']})
+        now = time.time()
+        if kind == 'term':
+            result, _ = self.library.apply(db, action, command, token=self.token, import_id=imported)
+        elif kind == 'qna':
+            result = self.library.apply_question(db, action, command, now=now, import_id=imported)
+        else:
+            result, _ = self.library.apply_frontier(db, action, command, token=self.token, now=now, import_id=imported)
+        return None if action == 'delete' else result
+
+    def _save(self, db, task):
+        db.execute('UPDATE agent_tasks SET result=? WHERE task_id=?', (json.dumps(task), task['task_id']))
+
+    def start(self, task_id, round_id, changes):
+        self.library.authorize(self.token)
+        if not isinstance(changes, list) or not changes or any(not isinstance(item, dict) for item in changes):
+            raise CommandError('invalid_questions', 'At least one Knowledge change is required')
+        task = self.service.read_task(task_id, token=self.token)
+        locations = self.library.locations
+        with locations.guard:
+            active = {item['identity']: item['name'] for item in locations.active_pedias(task.get('workspace'))}
+            owners = [entry.get('owner') for entry in changes]
+            if any(not isinstance(owner, str) or owner not in active for owner in owners):
+                raise CommandError('invalid_pedia_target', 'Select an active Knowledge collection')
+            with self._transaction(owners) as (db, aliases):
+                task = self.service.read_task_in_transaction(db, task_id)
+                if current := task.get('question_round'):
+                    if current['id'] == round_id and current.get('proposal_request') == changes:
+                        return current
+                    raise CommandError('invalid_questions', 'This conversation already has pending questions')
+                unconfirmed = task.get('knowledge_conflict')
+                if unconfirmed:
+                    raise CommandError('knowledge_conflict', 'Ask for confirmation that concurrent editing has stopped')
+                entries, questions = [], []
+                targets = set()
+                db.execute('SAVEPOINT proposal')
+                for index, change in enumerate(changes):
+                    owner, kind, action = (change.get(key) for key in ('owner', 'kind', 'action'))
+                    fields = change.get('fields', {})
+                    if (not isinstance(kind, str) or kind not in ENTRY_FIELDS or action not in ('create','update','delete')
+                            or not isinstance(fields, dict) or fields.keys() - ENTRY_FIELDS[kind][2]
+                            or (action == 'delete' and fields)):
+                        raise CommandError('invalid_questions', 'Invalid Knowledge change fields')
+                    self._target(db, aliases, owner)
+                    operation = uuid5(NAMESPACE_URL, f'horizon-knowledge/{round_id}/{index}')
+                    identity = f'{ENTRY_FIELDS[kind][0]}-{operation.hex}' if action == 'create' else change.get('id')
+                    if not isinstance(identity, str) or not identity or (owner, identity) in targets:
+                        raise CommandError('invalid_questions', 'Each Knowledge entry must appear once')
+                    targets.add((owner, identity))
+                    before = self._read(db, kind, identity)
+                    if (action == 'create') != (before is None):
+                        raise CommandError('knowledge_conflict', 'Read the current Knowledge entry before proposing changes')
+                    entry = dict(owner=owner, id=identity, kind=kind, action=action, fields=fields,
+                                 operation_id=str(operation), before=before)
+                    after = self._apply(db, entry)
+                    entry['after'] = after
+                    preview = before or after
+                    label = preview.get('title') or preview.get('question') or identity
+                    questions.append(dict(text=f'{active[owner]} · {label}', kind='single', options=CHOICES,
+                                          comparison={'before':before, 'after':after}))
+                    entries.append(entry)
+                db.execute('ROLLBACK TO proposal')
+                db.execute('RELEASE proposal')
+                result = change_round(task, 'start', dict(id=round_id, questions=questions))
+                result.update(knowledge_changes=entries, proposal_request=changes)
+                self._save(db, task)
+                return result
+
+    def submit(self, command):
+        task_id = command.get('task_id')
+        pending = self.service.question_round(task_id, token=self.token)
+        if not pending or 'knowledge_changes' not in pending:
+            if pending and pending.get('conflict_retry'):
+                return self.service.begin_turn(command, token=self.token, on_begin=self._confirm_conflict)
+            return self.service.begin_turn(command, token=self.token)
+        owners = [entry['owner'] for entry in pending['knowledge_changes']]
+        locations = self.library.locations
+        with locations.guard:
+            task = self.service.read_task(task_id, token=self.token)
+            active = {item['identity'] for item in locations.active_pedias(task.get('workspace'))}
+            current_owners = [owner for owner in owners if owner in active]
+            try:
+                with self._transaction(current_owners) as (db, aliases):
+                    return self.service.begin_turn(command, token=self.token, connection=db,
+                        on_begin=lambda db, turn: self._commit_changes(db, turn, aliases))
+            except (OSError, sqlite3.Error) as error:
+                raise CommandError('knowledge_write_failed', 'Knowledge transaction could not be completed') from error
+
+    def _commit_changes(self, db, turn, aliases):
+        task = self.service.read_task_in_transaction(db, turn['task_id'])
+        round_data = task['question_round_history'][-1]
+        if 'knowledge_changes' not in round_data:
+            raise CommandError('invalid_questions', 'Question round changed')
+        entries = round_data['knowledge_changes']
+        approved = [entry for entry, answer in zip(entries, round_data['answers'], strict=True)
+                    if answer.get('selected') == [0]]
+        applied = []
+        db.execute('SAVEPOINT authorization')
+        try:
+            for entry in approved:
+                owner, kind, identity = (entry[key] for key in ('owner','kind','id'))
+                if owner not in aliases:
+                    raise CommandError('knowledge_conflict', 'Knowledge collection is no longer active')
+                self._target(db, aliases, owner)
+                current = self._read(db, kind, identity)
+                if entry['before'] != current:
+                    raise CommandError('knowledge_conflict', f'Knowledge entry changed: {identity}')
+                if current is None and pedia_execute(db, 'SELECT 1 FROM {pedia}.hpedia_identities WHERE body=?',
+                                                      (identity[2:],)).fetchone():
+                    raise CommandError('knowledge_conflict', f'Knowledge entry identity was used: {identity}')
+            for entry in approved:
+                self._target(db, aliases, entry['owner'])
+                after = self._apply(db, entry)
+                if comparable(after) != comparable(entry['after']):
+                    raise CommandError('knowledge_conflict', 'The approved Knowledge preview changed')
+                applied.append({key:entry[key] for key in ('owner','kind','id','before')} | {'after':after})
+        except (CommandError, sqlite3.IntegrityError) as error:
+            db.execute('ROLLBACK TO authorization')
+            task['knowledge_conflict'] = True
+            followup = change_round(task, 'start', {'id':f"{round_data['id']}:conflict", 'questions':[
+                {'text':CONFLICT_PROMPT, 'kind':'single', 'options':['已停止', '仍在修改']}]})
+            followup['conflict_retry'] = True
+            turn['knowledge_resolution'] = {'status':'conflict','message':str(error)}
+        else:
+            round_data['applied_knowledge_changes'] = applied
+            feedback = [answer['custom'] for answer in round_data['answers'] if answer.get('custom')]
+            turn['knowledge_resolution'] = {'status':'answered', 'applied':len(applied), 'revise':bool(feedback)}
+        db.execute('RELEASE authorization')
+        self._save(db, task)
+
+    def _confirm_conflict(self, db, turn):
+        task = self.service.read_task_in_transaction(db, turn['task_id'])
+        result = task['question_round_history'][-1]
+        stopped = result['answers'][0].get('selected') == [0]
+        if stopped:
+            task.pop('knowledge_conflict', None)
+        else:
+            retry = change_round(task, 'start', {'id':f"{result['id']}:retry", 'questions':result['questions']})
+            retry['conflict_retry'] = True
+        self._save(db, task)
+        turn['knowledge_resolution'] = {'status':'ready_to_reread' if stopped else 'waiting_for_stop'}

@@ -16,7 +16,7 @@ def attach_confirmations(db, locations, *, archive=False):
                   if archive else "")
     pedia_id = db.execute("SELECT identity FROM library_pedia.library_identity").fetchone()[0]
     db.create_function("active_archive_identity", 0, lambda: archive_id)
-    db.create_function("active_pedia_identity", 0, lambda: pedia_id)
+    db.create_function("active_pedia_identity", 0, lambda: getattr(db, "bound_pedia_id", pedia_id))
 
     db.execute("""CREATE TABLE IF NOT EXISTS library_confirmations.bound_requests(
         id TEXT NOT NULL, origin TEXT NOT NULL, request TEXT NOT NULL,
