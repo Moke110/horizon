@@ -407,8 +407,10 @@ def serve(resolved):
                 for preview in StrictDelivery(app, turn).update_previews(librarian.library)]
 
     def state():
+        from hostrun.desktop_services.pedia_suggestions import list_suggestions
         with dispatch_lock:
             task_id = chats[current]['task_id'] if chats and current >= 0 else None
+            turns = service.list_turns(task_id, token=token) if task_id else []
             facts = embedded_agent.runtime(app.home, code=code)
             grouped = {path: [] for path in registry['views']}
             for row in sorted(service.list_tasks(token=token), key=lambda task: task.get('last_activity', 0), reverse=True):
@@ -420,6 +422,7 @@ def serve(resolved):
                             'term_confirmations':librarian.confirmations(token=token,origin='agent:'+task_id) if task_id else [],
                             'migration_reviews':librarian.migration_reviews(token=token),
                             'pedia_updates':pedia_updates(task_id) if task_id else [],
+                            'pedia_suggestions':list_suggestions(librarian.library, turns),
                             'hpedia_deleted':librarian.deleted_entries(token=token),
                            'archive_sources':librarian.list_sources(token=token),
                            'archive_reports':librarian.list_reports(token=token),
@@ -427,7 +430,7 @@ def serve(resolved):
                            'gui_term_confirmations':[card for origin in ('gui', 'gui:hpedia')
                                 for card in librarian.confirmations(token=token,origin=origin)
                                 if card['status']=='pending'],
-                           'deliveries':deliveries.list(task_id,token=token) if task_id else [], 'delivery_enabled':deliveries.channel is not None, 'schedules':service.list_schedules(token=token), 'configuring': configuring.is_set(), 'model': facts['model'], 'provider': facts['provider'], 'configured': facts['configured'], 'models': facts.get('models', []), 'providers': providers(), 'trace': service.list_trace(task_id, token=token) if task_id else [], 'turns': service.list_turns(task_id, token=token) if task_id else [], 'children': service.list_children(task_id, token=token) if task_id else []})
+                           'deliveries':deliveries.list(task_id,token=token) if task_id else [], 'delivery_enabled':deliveries.channel is not None, 'schedules':service.list_schedules(token=token), 'configuring': configuring.is_set(), 'model': facts['model'], 'provider': facts['provider'], 'configured': facts['configured'], 'models': facts.get('models', []), 'providers': providers(), 'trace': service.list_trace(task_id, token=token) if task_id else [], 'turns': turns, 'children': service.list_children(task_id, token=token) if task_id else []})
     def start_turn(turn):
         nonlocal current, response
         refresh_chats()
@@ -826,6 +829,15 @@ def serve(resolved):
                             schedule_request = {**schedule_request, 'workspace': schedule_request.get('workspace') or registry['active']}
                         service.schedule_command(schedule_request,token=token)
                         emit('schedule_saved', {'operation_id': schedule_request['operation_id']})
+                    elif action == 'pedia_suggestion_decide':
+                        from hostrun.desktop_services.pedia_suggestions import decide_suggestion
+                        task_id = chats[current]['task_id'] if current >= 0 else None
+                        turns = service.list_turns(task_id, token=token) if task_id else []
+                        target = next((turn for turn in turns if turn['turn_id'] == cmd.get('turn_id')), None)
+                        if target is None:
+                            raise CommandError('session_changed', '术语建议所在的会话已切换。')
+                        if decide_suggestion(librarian.library, target, cmd, cmd.get('choice'), token=token) == 'refreshed':
+                            emit('notice', '条目已变化，请核对更新后的新增预览。')
                     elif action == 'pedia_update_decide':
                         from hostrun.desktop_services.strict_delivery import StrictDelivery
                         task_id = chats[current]['task_id'] if current >= 0 else None
