@@ -641,3 +641,28 @@ def test_archive_material_identity_survives_reopen(tmp_path):
     identity = material["horizon_id"]
     assert identity.startswith("m-")
     assert librarian(tmp_path).view_source(identity, token=TOKEN) == material
+
+
+@pytest.mark.parametrize("precision", ["casual", "serious", "strict"])
+def test_report_registration_uses_submission_precision(tmp_path, precision):
+    from hostrun.agent_service import AgentService
+
+    agent = AgentService(tmp_path, token=TOKEN)
+    turn = agent.begin_turn({"schema_version":1, "operation_id":"turn", "draft":True,
+                             "precision":precision, "expected_version":1, "text":"Report"}, token=TOKEN)
+    agent.set_precision(turn["task_id"], "strict" if precision != "strict" else "casual", token=TOKEN)
+    origin = "agent:" + turn["task_id"]
+    service = librarian(tmp_path)
+    covered = document(service)
+    draft = service.stage_report(HTML, token=TOKEN, origin=origin)
+    submission = {"operation_id":"publish","draft_id":draft["draft_id"],"title":"Report","summary":"Summary",
+                  "covered_docs":[covered], "precision_turn_id":turn["turn_id"]}
+    if precision == "strict":
+        with pytest.raises(CommandError) as denied:
+            service.request_report("create", submission, token=TOKEN, origin=origin)
+        assert denied.value.code == "review_required"
+    else:
+        card = service.request_report("create", submission, token=TOKEN, origin=origin)
+        assert card["status"] == "pending"
+        result = service.decide("publish", "confirm", token=TOKEN, origin=origin)
+        assert service.open_report(result["results"][0]["report_id"], token=TOKEN)["html"] == HTML

@@ -172,7 +172,10 @@ def test_retriever_search_uses_selected_sources_and_keeps_provider_failures_loca
         if choice != "empty":
             child_request = exchanges[steps.index("child_done")]
             child_tools = {tool["function"]["name"] for tool in child_request["tools"]}
-            assert "retriever_operation" in child_tools and "delegate" not in child_tools
+            assert {"retriever_operation", "dictionary", "hpedia_question"} <= child_tools
+            assert "delegate" not in child_tools
+            assert any("independently search and read relevant encyclopedia entries" in message.get("content", "")
+                       for message in child_request["messages"] if message["role"] == "system")
             results = [message["content"] for message in child_request["messages"] if message["role"] == "tool"]
             assert any("downloaded" in value and "cache:" in value for value in results)
             if choice == "default":

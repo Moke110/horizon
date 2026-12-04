@@ -76,12 +76,8 @@
 .compose-footer > button:first-child {
   margin-inline-end: 0 !important;
 }
-.composer .compose-footer > button.serious-switch {
-  margin-inline-end: auto !important;
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  white-space: nowrap;
+.compose-footer > .precision-select {
+  margin-inline-end: auto;
 }
 .serious-pill {
   display: inline-flex;
