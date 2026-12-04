@@ -34,7 +34,7 @@ import {FrontierTracking} from './encyclopedia/FrontierTracking';
 import {BulletinBoard,type BulletinLink} from './encyclopedia/BulletinBoard';
 import {convergenceLabel,type Convergence} from './encyclopedia/ConvergenceSelect';
 import type {PediaEntries} from './encyclopedia/HpediaPanel';
-import {HpediaPanel,QuestionContents,TermContents,type Question} from './encyclopedia/HpediaPanel';
+import {type PediaEntryType,HpediaPanel,QuestionContents,TermContents,type Question} from './encyclopedia/HpediaPanel';
 import {PediaUpdates,PediaSuggestionLinks,markSuggestedTerms,pediaUpdateKey,type PediaSuggestion,type PediaUpdate} from './encyclopedia/PediaUpdates';
 import {KnowledgeWorkbench} from './encyclopedia/KnowledgeWorkbench';
 import {EditorReportView,type ReportVersion} from './library/EditorReports';
@@ -170,6 +170,13 @@ const libraryRows = [['archive', '资料库']] as const;
 const [libraryDirectories,setLibraryDirectories]=useState<Record<string,string>>({});
 const [libraryLocationError,setLibraryLocationError]=useState('');
 const [pediaViewKey,setPediaViewKey]=useState(0);
+const [pediaScope,setPediaScope]=useState('');
+const [pediaCreation,setPediaCreation]=useState<{kind:PediaEntryType;owner:string}|null>(null);
+const requestPediaCreation=(request:{kind:PediaEntryType;owner:string})=>{
+  closeDetail();
+  setPediaCreation(request);
+  if(request.owner!==state.pedia_identity)send({action:'pedia_browse',identity:request.owner});
+};
 useEffect(()=>window.horizon.subscribe(event=>{
   if(event.kind==='library_locations'){
     setLibraryDirectories(Object.fromEntries(libraryRows.map(([kind])=>[kind,event.data[kind].path])));
@@ -186,6 +193,7 @@ useEffect(()=>window.horizon.subscribe(event=>{
   }
   if(event.kind==='library_directory_selected')setLibraryDirectories(current=>({...current,[event.data.kind]:event.data.path}));
   if(event.kind==='library_location_error')setLibraryLocationError(event.data);
+  if(event.kind==='pedia_catalog_error')setPediaCreation(null);
 }),[]);
 const openLibrarySettings=()=>{
   setLibraryDirectories({});
@@ -440,7 +448,7 @@ return <div className={'shell'+(navCollapsed?' navigation-collapsed':'')}>
 })} decide={(card,choice)=>send({
   action:'pedia_update_decide', turn_id:card.turn_id, candidate_id:card.candidate_id, digest:card.digest,
   entry_id:card.entry_id, version:card.version, choice,
-})}/>:tab==='hpedia'?<HpediaPanel key={pediaViewKey} catalog={<PediaCatalog send={send}/>} pedias={state.pedias} pediaIdentity={state.pedia_identity} otherPediaEntries={state.other_pedia_entries} openOwnedEntry={(kind,id,owner)=>requestOwnedEntry(kind,id,owner,'hpedia')} canAdd={Boolean(state.pedias?.some(pedia=>pedia.identity===state.pedia_identity))} deleted={state.hpedia_deleted} renderFrontiers={renderFrontiers} frontierRows={state.frontiers} questions={state.questions||[]} terms={state.cards||[]} send={send} closeDetail={closeDetail} cardEditor={{materials:state.materials||[],selected:cardView,viewEvent:cardViewEvent,commandError:cardError}}
+})}/>:tab==='hpedia'?<HpediaPanel key={pediaViewKey} catalog={<PediaCatalog send={send}/>} pedias={state.pedias} pediaIdentity={state.pedia_identity} otherPediaEntries={state.other_pedia_entries} openOwnedEntry={(kind,id,owner)=>requestOwnedEntry(kind,id,owner,'hpedia')} scope={pediaScope} setScope={setPediaScope} requestCreation={requestPediaCreation} creation={pediaCreation} consumeCreation={()=>setPediaCreation(null)} deleted={state.hpedia_deleted} renderFrontiers={renderFrontiers} frontierRows={state.frontiers} questions={state.questions||[]} terms={state.cards||[]} send={send} closeDetail={closeDetail} cardEditor={{materials:state.materials||[],selected:cardView,viewEvent:cardViewEvent,commandError:cardError}}
   detailHost={detail==='hpedia'?detailHost:null} openDetail={()=>{closeDetail();setDetail('hpedia');}}/>:tab==='feishu'?<FeishuSetup send={send} close={()=>setTab('chat')}/>:tab==='retriever'?<RetrieverPanel send={send}/>:['knowledge','themes'].includes(tab)?<KnowledgeWorkbench key="knowledge" initialType={tab==='themes'?'theme':'all'} frontiers={state.frontiers||[]} cards={state.cards||[]} themes={state.themes||[]} materials={state.materials||[]} cardSelected={cardView} cardViewEvent={cardViewEvent} cardError={cardError} frontierSelected={frontierView} frontierViewEvent={frontierViewEvent} frontierError={frontierError} themeSelected={themeView} themeViewEvent={themeViewEvent} themeError={themeError}  onCommand={send}/>:tab==='materials'?null:tab==='schedules'?<SchedulePanel workspace={state.workspace} workspaces={state.workspaces} schedules={state.schedules||[]} onCommand={send}/>:<><div className="messages">{currentTodo&&<Button onClick={()=>navigate('todos')}>当前事项 · {currentTodo.text}</Button>}
 {!chat?.messages.length&&!state.busy?<ConversationHome key={JSON.stringify([state.workspace,chat?.task_id,homeLinks.map(card=>JSON.stringify([card.owner,card.kind,card.id])).sort()])} links={homeLinks} add={card=>insertCard.current?.(card)}/>:answerRows(chat?.messages || [],state.turns || []).map(({message:m,turn},i)=>{
   const suggestions = turn ? (state.pedia_suggestions||[]).filter(card=>card.turn_id===turn.turn_id) : [];

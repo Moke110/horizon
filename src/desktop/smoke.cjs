@@ -69,9 +69,10 @@ libraryState.frontiers=['following','paused'].map(status=>({frontier_id:status,v
 for(const [prompt,validity] of [['q2','valid'],['q3','questionable']]) {
   libraryState.questions.push({question_id:prompt,prompt,answer:'',term_ids:[],validity,tracked:true});
 }
+libraryState.pedia_identity='local';
+libraryState.pedias=[{identity:'local',name:'First Pedia'}];
 if(process.env.HORIZON_SMOKE_PEDIA_SCOPE_ONLY) {
-  libraryState.pedia_identity='local';
-  libraryState.pedias=[{identity:'local',name:'First Pedia'},{identity:'other',name:'Second Pedia'}];
+  libraryState.pedias.push({identity:'other',name:'Second Pedia'});
   libraryState.other_pedia_entries={other:{
     terms:[{card_id:'t-other',version:1,title:'Shared marker term',aliases:[],content:'Second term detail',status:'active'}],
     questions:[{question_id:'q-other',version:1,prompt:'Shared marker question',answer:'Second question detail',term_ids:[]}],
@@ -308,6 +309,16 @@ app.on('browser-window-created', (_, win) => win.webContents.once('did-finish-lo
           scope.dispatchEvent(new Event('change',{bubbles:true}));
           await new Promise(resolve=>setTimeout(resolve,0));
         };
+        const menu=()=>document.querySelector('.hpedia-panel button[aria-label="新增条目"]')
+          || [...document.querySelectorAll('.hpedia-panel button')].find(button=>button.textContent==='新增条目');
+        menu().click();
+        (await wait(()=>[...document.querySelectorAll('.header-action-popup:popover-open button')].find(button=>button.textContent==='新增术语'))).click();
+        const picker=await wait(()=>document.querySelector('dialog[aria-label="选择目标百科"]'));
+        [...picker.querySelectorAll('button')].find(button=>button.textContent==='取消').click();
+        await wait(()=>!picker.isConnected);
+        if(document.querySelector('.workspace-detail'))throw Error('Canceled Pedia selection opened a draft');
+        await choose('other');
+        if(!menu())throw Error('Selected second Pedia removed the Add entry menu');
         for(const [kind,detail] of [['term','Second term detail'],['question','Second question detail'],['frontier','Second frontier detail']]){
           search.querySelector('[aria-label="类型"] input[value='+kind+']').click();
           await choose('');
@@ -658,6 +669,7 @@ app.on('browser-window-created', (_, win) => win.webContents.once('did-finish-lo
       await wait(() => picker.getAttribute('aria-expanded') === 'true');
       picker.dispatchEvent(new KeyboardEvent('keydown', {key:'Escape', bubbles:true}));
       await wait(() => picker.getAttribute('aria-expanded') === 'false');
+      await choose(pediaScope,'local');
       (await wait(() => document.querySelector('.hpedia-panel .header-menu-trigger'))).click();
       (await wait(() => document.querySelector('.header-action-popup:popover-open [value=question]'))).click();
       await wait(() => document.querySelector('[aria-label="工作区详情"] form'));
