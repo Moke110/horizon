@@ -56,7 +56,7 @@ def record_review(db, envelope, instances, child_id):
     writer_rows = db.execute("""
         SELECT instance.value FROM agent_children AS child,
                json_each(child.result, '$.instances') AS instance
-        WHERE json_extract(child.result, '$.role') = 'char-executor'
+        WHERE json_extract(child.result, '$.role') IN ('char-executor', 'char-writer')
           AND json_extract(child.result, '$.status') = 'succeeded'
           AND json_extract(instance.value, '$.type') = 'article-draft'
           AND json_extract(instance.value, '$.value.cache_ref') = ?

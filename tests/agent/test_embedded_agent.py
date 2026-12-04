@@ -457,7 +457,7 @@ def test_real_pi_failed_model_turn_can_continue_after_restart(tmp_path):
 @pytest.mark.skipif(not shutil.which('node') or not (ROOT / 'src/agent/pi/dist/main.js').exists(), reason='build Pi first')
 def test_role_tool_delivers_original_instances_and_nested_values(tmp_path):
     import os, sys, uuid
-    instances = [{'type':'material-list','value':{'ids':['B','A']}},
+    instances = [{'type':'article-draft','value':{'topic':'Draft','cache_ref':'cache:draft','covered_materials':['B','A']}},
                  {'type':'evidence-gap','value':{'question':'Missing?'}}]
     received = []
 
@@ -471,7 +471,7 @@ def test_role_tool_delivers_original_instances_and_nested_values(tmp_path):
             self.send_header('Content-Type', 'text/event-stream')
             self.end_headers()
             if len(received) == 1:
-                selection = [{'type':'material-ids','fromIndex':0,'path':['ids']},
+                selection = [{'type':'material-ids','fromIndex':0,'path':['covered_materials']},
                              {'type':'evidence-gap','fromIndex':1,'path':[]}]
                 function = {'name':'deliver','arguments':json.dumps({'instances':selection})}
                 delta = {'role':'assistant','tool_calls':[{'index':0,'id':'d','type':'function','function':function}]}

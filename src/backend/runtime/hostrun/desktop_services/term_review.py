@@ -128,8 +128,8 @@ def audit_submission(worker, child, envelope, output, instances, *, draft_turn=N
     from cache.task_cache import TaskCache
     from library.pedia.knowledge_cards import KnowledgeCardService
     drafts = [row['value']['cache_ref'] for row in instances or [] if row['type'] == 'article-draft']
-    if not drafts and (instances or not envelope.get('finalWork')):
-        raise ReviewRequired('未找到可审核的 Writer 正文')
+    if not drafts and (instances or not child.get('candidate', envelope.get('finalWork'))):
+        raise ReviewRequired('未找到可审核的 Executor 正文')
     evidence = []
     try:
         library = KnowledgeCardService(worker.home, token=worker.service_token, locations=worker.library_locations)
