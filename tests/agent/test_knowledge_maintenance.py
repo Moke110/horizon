@@ -29,7 +29,7 @@ def test_maintenance_reviews_bound_collection_after_activation_changes(tmp_path,
     from types import SimpleNamespace
 
     from hostrun.agent_service import AgentService
-    from hostrun.desktop_services.knowledge_maintenance import maintain_terms, maintenance_context
+    from hostrun.desktop_services.knowledge_maintenance import maintain_knowledge, maintenance_context
     from hostrun.desktop_services.knowledge_questions import KnowledgeQuestions
     from hostrun.librarian import Librarian
     from library.locations import PediaLocations
@@ -38,7 +38,7 @@ def test_maintenance_reviews_bound_collection_after_activation_changes(tmp_path,
     home, workspace = tmp_path / 'data', tmp_path / 'workspace'
     workspace.mkdir()
     (workspace / 'input').mkdir()
-    (workspace / 'input' / 'source.txt').write_text('Alpha must use the revised definition.', encoding='utf8')
+    (workspace / 'input' / 'source.txt').write_text('Alpha must use the revised definition. Independent and Dependent are sourced terms.', encoding='utf8')
     locations = PediaLocations(workspace, home)
     locations.current('archive')
     service = AgentService(home, token='test')
@@ -55,17 +55,19 @@ def test_maintenance_reviews_bound_collection_after_activation_changes(tmp_path,
                                                content='Original'), token='test')
     worker = SimpleNamespace(home=home, service=service, service_token='test',
                              task_id=turn['task_id'], library_locations=locations, events=Queue())
-    maintain_terms(worker, {'action': 'bind', 'owner': owners['Alpha']})
+    maintain_knowledge(worker, {'action': 'bind', 'owner': owners['Alpha']})
     locations.set_pedia_active(str(workspace), owners['Alpha'], False)
     seen = []
 
     def review(_worker, request):
         seen.append(request)
         return {'findings': [{'item_id': entries['Alpha']['card_id'], 'quote': 'revised definition',
-                              'reason': 'Source differs from the committed term.'}]}
+                              'reason': 'Source differs from the committed term.'}] + (
+            [{'item_id': None, 'quote': title, 'term': title, 'reason': 'New sourced term'}
+             for title in ('Independent', 'Dependent')] if command == 'initiate-term' else [])}
 
     monkeypatch.setattr('hostrun.desktop_services.term_review._check', review)
-    result = maintain_terms(worker, {'action': 'review', 'owner': owners['Alpha'], 'directory': 'input', 'requestId': 'materials'})
+    result = maintain_knowledge(worker, {'action': 'review', 'owner': owners['Alpha'], 'directory': 'input', 'requestId': 'materials'})
     assert result['status'] == 'reviewed'
     assert result['files'] == ['input/source.txt']
     assert {item['title'] for request in seen for item in request['items']} == {'Alpha'}
@@ -81,9 +83,9 @@ def test_maintenance_reviews_bound_collection_after_activation_changes(tmp_path,
     changes = [proposal]
     if command == 'initiate-term':
         changes += [
-            dict(owner=owners['Alpha'], kind='term', action='create',
+            dict(owner=owners['Alpha'], kind='term', action='create', evidence_id=1,
                  fields={'title': 'Independent', 'content': 'Stands alone'}),
-            dict(owner=owners['Alpha'], kind='term', action='create', depends_on=[0],
+            dict(owner=owners['Alpha'], kind='term', action='create', depends_on=[0], evidence_id=2,
                  fields={'title': 'Dependent', 'content': 'Requires the new Alpha definition'}),
         ]
     preview = questions.start(worker.task_id, 'review', changes, maintenance=maintenance_context(task))
@@ -103,7 +105,7 @@ def test_maintenance_reviews_bound_collection_after_activation_changes(tmp_path,
 
 def test_update_commands_open_the_scoped_review_workflow(tmp_path):
     from types import SimpleNamespace
-    from hostrun.desktop_services.knowledge_maintenance import maintain_terms
+    from hostrun.desktop_services.knowledge_maintenance import maintain_knowledge
 
     for command, kinds in (
         ("update-qna", ["qna"]),
@@ -118,7 +120,7 @@ def test_update_commands_open_the_scoped_review_workflow(tmp_path):
         locations = SimpleNamespace(active_pedias=lambda _: [{"identity": "a", "name": "Alpha"}])
         worker = SimpleNamespace(service=SimpleNamespace(read_task=lambda *_args, **_kw: task),
                                  task_id="task", service_token="test", library_locations=locations)
-        result = maintain_terms(worker, {"action": "scope"})
+        result = maintain_knowledge(worker, {"action": "scope"})
         assert result["command"] == command
         assert result["kinds"] == kinds
 
@@ -128,7 +130,7 @@ def test_shortage_approval_precedes_initialization(tmp_path, monkeypatch):
     from types import SimpleNamespace
 
     from hostrun.agent_service import AgentService, CommandError
-    from hostrun.desktop_services.knowledge_maintenance import maintain_terms, maintenance_context
+    from hostrun.desktop_services.knowledge_maintenance import maintain_knowledge, maintenance_context
     from hostrun.desktop_services.knowledge_questions import KnowledgeQuestions
     from hostrun.librarian import Librarian
     from library.locations import PediaLocations
@@ -152,18 +154,24 @@ def test_shortage_approval_precedes_initialization(tmp_path, monkeypatch):
     task_id = turn['task_id']
     worker = SimpleNamespace(home=home, service=service, service_token='test',
                              task_id=task_id, library_locations=locations, events=Queue())
-    monkeypatch.setattr('hostrun.desktop_services.term_review._check', lambda *_: {'findings': []})
+    monkeypatch.setattr('hostrun.desktop_services.term_review._check', lambda *_: {
+        'findings': [{'item_id': None, 'quote': 'Gamma', 'reason': 'Question about Gamma'}],
+    })
     review = {'action': 'review', 'owner': owner, 'directory': 'materials', 'requestId': 'source'}
     with pytest.raises(CommandError, match='正整数'):
-        maintain_terms(worker, review)
-    maintain_terms(worker, {**review, 'quantity': 2})
+        maintain_knowledge(worker, review)
+    maintain_knowledge(worker, {**review, 'quantity': 2})
     service.commit_turn(dict(schema_version=1, operation_id='finish', turn_id=turn['turn_id'],
                              expected_version=1, status='completed'), token='test')
     library = Librarian(cards, token='test', locations=locations).library
     questions = KnowledgeQuestions(service, library, 'test')
-    changes = [dict(owner=owner, kind='qna', action='create',
+    changes = [dict(owner=owner, kind='qna', action='create', evidence_id=0,
                     fields={'question': 'What is Gamma?', 'answer': f"[[term:{term['card_id']}]] stands alone."})]
     task = service.read_task(task_id, token='test')
+    with pytest.raises(CommandError, match='审核依据'):
+        questions.start(task_id, 'unsupported', [{**changes[0], 'evidence_id': 99}],
+                        maintenance=maintenance_context(task))
+    changes += [dict(changes[0])]
     preview = questions.start(task_id, 'shortage', changes, maintenance=maintenance_context(task))
     assert '缺少 1 条' in preview['questions'][0]['text']
     with locations.read_pedia(owner):
@@ -174,7 +182,24 @@ def test_shortage_approval_precedes_initialization(tmp_path, monkeypatch):
     questions.submit(dict(schema_version=1, operation_id='accept', task_id=task_id,
                                      expected_version=task['version'], question_round_id='shortage'))
     context = maintenance_context(service.read_task(task_id, token='test'))
-    assert maintain_terms(worker, {'action': 'scope'})['accepted_changes'] == changes
+    assert maintain_knowledge(worker, {'action': 'scope'})['accepted_changes'] == changes
     assert questions.start(task_id, 'accepted', changes, maintenance=context)['automatic_applied'] == 1
     with locations.read_pedia(owner):
         assert [entry['question'] for entry in library.list_questions(token='test')] == ['What is Gamma?']
+
+
+def test_scoped_review_accepts_collection_evidence_without_source_text():
+    from hostrun.desktop_services.strict_delivery import review_batches
+
+    calls = []
+    term = dict(card_id='t-alpha', version=1, title='Alpha', content='Original definition')
+
+    def reviewer(request):
+        calls.append(request)
+        return {'findings': [dict(item_id='t-alpha', quote='Original definition', reason='Ambiguous scope')]}
+
+    findings = review_batches(b'', [term], [], reviewer, kinds=('term',))
+    assert len(calls) == 1
+    assert calls[0]['passage'] == ''
+    assert calls[0]['items'] == [term]
+    assert findings[0]['item_id'] == 't-alpha'

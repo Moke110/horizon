@@ -158,8 +158,8 @@ class DesktopWorker:
         if kind == "knowledge_maintenance_request":
             if role != "char-main":
                 raise CommandError("role_forbidden", "只有主代理可以运行知识维护。")
-            from hostrun.desktop_services.knowledge_maintenance import maintain_terms
-            return maintain_terms(self, event)
+            from hostrun.desktop_services.knowledge_maintenance import maintain_knowledge
+            return maintain_knowledge(self, event)
         if kind == "conversation_question_request":
             if role != "char-main" or action not in ("start", "withdraw", "propose_knowledge", "clarify"):
                 raise CommandError("role_forbidden", "Only the main agent can ask or withdraw questions")

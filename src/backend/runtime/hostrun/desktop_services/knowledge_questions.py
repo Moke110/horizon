@@ -145,6 +145,8 @@ class KnowledgeQuestions:
                 automatic_entries, dependent_entries = [], []
                 question_indices = {}
                 targets = set()
+                new_titles = set()
+                used_evidence = set()
                 frontier_baselines = {}
                 db.execute('SAVEPOINT proposal')
                 for index, change in enumerate(changes):
@@ -165,6 +167,20 @@ class KnowledgeQuestions:
                             or any(type(dep) is not int or not 0 <= dep < len(changes)
                                    or changes[dep].get('action') != 'update' for dep in dependencies))):
                         raise CommandError('invalid_questions', 'Dependent additions must name existing-entry updates')
+                    if initiating and action == 'create' and kind != 'progress':
+                        evidence_id = change.get('evidence_id')
+                        finding = (maintenance.get('creation_evidence', {}).get(str(evidence_id))
+                                   if type(evidence_id) is int else None)
+                        title = fields.get('title' if kind == 'term' else 'question')
+                        if (not finding or finding['direction'] != kind or not isinstance(title, str)
+                                or (kind == 'term' and title.strip().casefold() != finding['term'].strip().casefold())):
+                            raise CommandError('invalid_maintenance_evidence', '新增条目必须引用本轮对应类型的审核依据。')
+                        distinct_title = (kind, ' '.join(title.casefold().split()))
+                        evidence_key = (kind, finding['path'], finding['quote'], finding.get('term'))
+                        if distinct_title in new_titles or evidence_key in used_evidence:
+                            continue
+                        new_titles.add(distinct_title)
+                        used_evidence.add(evidence_key)
                     self._target(db, aliases, owner)
                     operation = uuid5(NAMESPACE_URL, f'horizon-knowledge/{round_id}/{index}')
                     identity = change.get('id')
