@@ -351,6 +351,23 @@ def serve(resolved):
                 continue
         return references
 
+    def other_pedia_entries(pedias):
+        entries = {}
+        for pedia in pedias:
+            identity = pedia['identity']
+            if identity == selected_locations['pedia']['identity']:
+                continue
+            try:
+                with locations.read_pedia(identity):
+                    entries[identity] = {
+                        'terms': librarian.list(token=token),
+                        'questions': librarian.list_questions(token=token),
+                        'frontiers': librarian.list_frontiers(token=token),
+                    }
+            except CommandError:
+                continue
+        return entries
+
     def remember_view():
         active = registry['active']
         registry['views'][active] = chats[current]['task_id'] if current >= 0 else None
@@ -450,8 +467,9 @@ def serve(resolved):
                 if row.get('workspace') in grouped:
                     grouped[row['workspace']].append({'task_id': row['task_id'], 'title': row['title'], 'archived': bool(row.get('archived'))})
             active_pedias = locations.active_pedias(registry['active'])
+            pedias = locations.catalog()
             emit('state', {'workspace': registry['active'], 'workspaces': list(grouped), 'workspace_sessions': grouped,
-                           'archived_chats': [row for row in grouped.get(registry['active'], []) if row['archived']], 'chats': chats, 'current': current, 'draft_precision': draft_precision, 'busy': app.busy, 'busy_task_id': getattr(app, 'task_id', None) if app.busy else None,'materials':materials.list_summaries(token=token,include_version=True),'frontiers':librarian.list_frontiers(token=token),'cards':librarian.list(token=token),'questions':librarian.list_questions(token=token),'pedia_identity':selected_locations['pedia']['identity'], 'pedias':locations.catalog(), 'active_pedia_ids':[item['identity'] for item in active_pedias],
+                           'archived_chats': [row for row in grouped.get(registry['active'], []) if row['archived']], 'chats': chats, 'current': current, 'draft_precision': draft_precision, 'busy': app.busy, 'busy_task_id': getattr(app, 'task_id', None) if app.busy else None,'materials':materials.list_summaries(token=token,include_version=True),'frontiers':librarian.list_frontiers(token=token),'cards':librarian.list(token=token),'questions':librarian.list_questions(token=token),'pedia_identity':selected_locations['pedia']['identity'], 'pedias':pedias, 'other_pedia_entries':other_pedia_entries(pedias), 'active_pedia_ids':[item['identity'] for item in active_pedias],
                            'pedia_references':pedia_references(active_pedias), 'archive_identity':selected_locations['archive']['identity'],
                            'bulletin_links':bulletin_board_command(librarian, {'action': 'bulletin_list'}, token=token, locations=locations)[1],'themes':knowledge_themes.list(token=token),
                             'term_confirmations':librarian.confirmations(token=token,origin='agent:'+task_id) if task_id else [],

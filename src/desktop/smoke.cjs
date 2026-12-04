@@ -69,6 +69,18 @@ libraryState.frontiers=['following','paused'].map(status=>({frontier_id:status,v
 for(const [prompt,validity] of [['q2','valid'],['q3','questionable']]) {
   libraryState.questions.push({question_id:prompt,prompt,answer:'',term_ids:[],validity,tracked:true});
 }
+if(process.env.HORIZON_SMOKE_PEDIA_SCOPE_ONLY) {
+  libraryState.pedia_identity='local';
+  libraryState.pedias=[{identity:'local',name:'First Pedia'},{identity:'other',name:'Second Pedia'}];
+  libraryState.other_pedia_entries={other:{
+    terms:[{card_id:'t-other',version:1,title:'Shared marker term',aliases:[],content:'Second term detail',status:'active'}],
+    questions:[{question_id:'q-other',version:1,prompt:'Shared marker question',answer:'Second question detail',term_ids:[]}],
+    frontiers:[{frontier_id:'f-other',version:1,question:'Shared marker frontier',description:'Second frontier detail',status:'following'}],
+  }};
+  libraryState.cards[0]={...libraryState.cards[0],title:'Shared marker local term'};
+  libraryState.questions[0]={...libraryState.questions[0],prompt:'Shared marker local question'};
+  libraryState.frontiers[0]={...libraryState.frontiers[0],question:'Shared marker local frontier'};
+}
 let unexpectedDraftPlans = 0;
 
 const reportCss = fs.readFileSync(path.join(__dirname, '../backend/publishing/writer/templates/push.css'), 'utf8');
@@ -96,6 +108,12 @@ const server = net.createServer(socket => socket.on('data', chunk => {
         if(doc.source_id==='d-pdf')socket.write(JSON.stringify({kind:'private_pdf',data:{id:doc.source_id,data:original}})+'\n');
         socket.write(JSON.stringify({kind:'archive_document',data:{document:doc,available:true,original}})+'\n');
       }
+    }
+    if(line.includes('"action":"pedia_link_open"')){
+      const {owner,kind,id,request}=JSON.parse(line);
+      const {terms,questions,frontiers}=libraryState.other_pedia_entries[owner];
+      const entry={term:terms[0],question:questions[0],frontier:frontiers[0]}[kind];
+      socket.write(JSON.stringify({kind:'pedia_link',data:{owner,kind,id,request,entry,terms,progress:[]}})+'\n');
     }
     if (line.includes('"action":"set_precision"')) modeRequest=JSON.parse(line);
     if (line.includes('"action":"retriever_sources"') || line.includes('"action":"retriever_toggle"')) {
@@ -265,6 +283,45 @@ app.on('browser-window-created', (_, win) => win.webContents.once('did-finish-lo
     await checkMode('casual', '', 'mark-outline');
     setSessions(libraryState.chats);
     await win.webContents.executeJavaScript("document.querySelector('.notice button')?.click()");
+    if (process.env.HORIZON_SMOKE_PEDIA_SCOPE_ONLY) {
+      await win.webContents.executeJavaScript(`(async()=>{
+        const wait=async find=>{
+          for(let attempt=0;attempt<50;attempt++){
+            const found=find();
+            if(found)return found;
+            await new Promise(resolve=>setTimeout(resolve,30));
+          }
+          throw Error('Timed out waiting for '+find);
+        };
+        (await wait(()=>document.querySelector('button[aria-label="百科"]'))).click();
+        const search=await wait(()=>document.querySelector('.hpedia-panel [role=search]'));
+        const scope=search.querySelector('select[aria-label="百科"]');
+        if(scope?.selectedOptions[0].textContent!=='全部百科')throw Error('Missing default all scope');
+        const query=search.querySelector('input[type=search]');
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(query,'Shared marker');
+        query.dispatchEvent(new Event('input',{bubbles:true}));
+        await new Promise(resolve=>setTimeout(resolve,0));
+        search.requestSubmit();
+        const cards=()=>[...document.querySelectorAll('.hpedia-panel [data-result]')].filter(card=>card.checkVisibility());
+        const choose=async value=>{
+          scope.value=value;
+          scope.dispatchEvent(new Event('change',{bubbles:true}));
+          await new Promise(resolve=>setTimeout(resolve,0));
+        };
+        for(const [kind,detail] of [['term','Second term detail'],['question','Second question detail'],['frontier','Second frontier detail']]){
+          search.querySelector('[aria-label="类型"] input[value='+kind+']').click();
+          await choose('');
+          if(cards().length!==2||!cards().some(card=>card.textContent.includes('First Pedia'))||
+              !cards().some(card=>card.textContent.includes('Second Pedia')))throw Error('Wrong all-scope results for '+kind);
+          await choose('other');
+          if(cards().length!==1||cards()[0].textContent.includes('local'))throw Error('Wrong single-Pedia results for '+kind);
+          cards()[0].click();
+          await wait(()=>document.querySelector('.workspace-detail')?.textContent.includes(detail));
+          if(!document.querySelector('.workspace-detail').textContent.includes('Second Pedia'))throw Error('Detail lost Pedia ownership');
+        }
+      })()`);
+      return finish('PASS Pedia search scopes and owned details',0);
+    }
     if (process.env.HORIZON_SMOKE_TURN_ONLY) return finish('PASS turn activity', 0);
     if (process.env.HORIZON_SMOKE_TRACE_ONLY) {
       await require('./smoke-trace.cjs').verifyTrace(win, libraryState);
@@ -503,6 +560,13 @@ app.on('browser-window-created', (_, win) => win.webContents.once('did-finish-lo
       };
       const search = await wait(() => document.querySelector('form[aria-label="搜索导航栏"]'));
       const query = search.querySelector('input[type="search"]');
+      const pediaScope = search.querySelector('select[aria-label="百科"]');
+      if (pediaScope?.selectedOptions[0].textContent !== '全部百科') throw Error('Expected all encyclopedias on entry');
+      if (entryType.parentElement !== pediaScope.closest('label').parentElement ||
+          entryType.nextElementSibling !== pediaScope.closest('label') ||
+          pediaScope.closest('label').nextElementSibling !== query.closest('.query-field')) {
+        throw Error('Expected type, encyclopedia, and search in that order');
+      }
       const searchFor = async value => {
         Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(query,value);
         query.dispatchEvent(new Event('input',{bubbles:true}));
