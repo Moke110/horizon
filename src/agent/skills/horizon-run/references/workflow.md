@@ -83,7 +83,6 @@ python -m hostrun.cli --code <code> --archive <archive> status
 
 - ≤2000 字，固定四节：**结论 / 支持证据 / 反证与边界 / 待验证**；每节 1–3 段。
 - 基于当前全部 evidence，不引入 evidence 之外的新事实。
-- 每采纳 10 条证据更新自动重写一次；被拒后保留计数，下一条证据被采纳时重试。
 
 ### 变更日志 changelog
 
