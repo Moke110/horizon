@@ -4,9 +4,7 @@ import {FixedSelect} from '../common/elements/ChoiceElements';
 
 export type PediaRecord = {identity:string; name:string; path:string};
 
-export function PediaCatalog({pedias, identity, send}:{
-  pedias:PediaRecord[];
-  identity?:string;
+export function PediaCatalog({send}:{
   send:(command:unknown)=>void;
 }) {
   const [open, setOpen] = useState(false);
@@ -34,13 +32,6 @@ export function PediaCatalog({pedias, identity, send}:{
   }
 
   return <>
-    {!!pedias.length&&<FixedSelect aria-label="浏览百科" value={pedias.some(pedia=>pedia.identity===identity)?identity:''} onChange={event=>{
-      setError('');
-      send({action:'pedia_browse',identity:event.target.value});
-    }}>
-      <option value="" disabled>请选择可用的百科</option>
-      {pedias.map(pedia=><option key={pedia.identity} value={pedia.identity}>{pedia.name}</option>)}
-    </FixedSelect>}
     <Button onClick={showForm}>新建百科</Button>
     {!open&&error&&<span role="alert">{error}</span>}
     {open&&<dialog className="modal" aria-label="新建百科" ref={node=>{if(node&&!node.open)node.showModal();}}
