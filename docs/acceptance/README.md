@@ -1,5 +1,17 @@
 # Desktop acceptance
 
+## 2026-12-04 multiple Pedias
+
+Isolated Windows source sessions exercised Electron, the Python desktop bridge and the embedded Pi. Where a model response was needed, the sessions used a deterministic loopback provider.
+
+- Created two private local Pedias with the native folder chooser and reopened them after restart. Historical links opened existing original entries and showed an unavailable message for retired entries. [Ticket 28-1](https://github.com/Moke110/horizon/issues/405)
+- Verified the activation picker, shared selection across sessions, workspace isolation, persistence across restart and active-only composer reference candidates. [Ticket 28-2](https://github.com/Moke110/horizon/issues/406)
+- Switched active Pedias during a real Pi call and verified that the next context included the change and retrieval used the new scope. Strict reviewers checked the active Pedia, and Serious and Strict completed with a notice when there were no active Pedias. [Ticket 28-3](https://github.com/Moke110/horizon/issues/407)
+- The global board displayed followed entries across three Pedias. Two workspaces showed distinct sets of four stable, unique cards, and an empty scope hid the home section. [Ticket 28-4](https://github.com/Moke110/horizon/issues/408)
+- The Pedia Changes tab displayed its empty state and pending cards. Zero active Pedias disabled approval, one preselected the target, and multiple required a choice. Confirmations wrote new entries to the chosen targets and revised an existing entry in its owning Pedia. [Ticket 28-5](https://github.com/Moke110/horizon/issues/409)
+- Verified the visible logo across all three precision levels and when switching sessions. [Ticket 28-6](https://github.com/Moke110/horizon/issues/410)
+- Verified that an original archived report opened and the Writing Reference panel was absent. A Windows Pi writing task read fixture materials and delivered a validated draft through the production bridge. Review, archiving and reopening also passed. [Ticket 28-7](https://github.com/Moke110/horizon/issues/411)
+
 ## 2026-12-04 precision and encyclopedia delivery
 
 At `b0a8049`, isolated Windows sessions used the sandboxed Electron renderer, authenticated Python desktop bridge and embedded Pi. A deterministic loopback provider supplied model responses. The checks exercised the real process, tool, storage and file boundaries with a repeatable model transcript.
