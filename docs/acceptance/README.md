@@ -1117,7 +1117,7 @@ The Add Entry menu exposed all three types in both scopes. Cancelling target sel
 
 ## Spec 30 — Questions, Knowledge, task plans and Strict review
 
-Windows Electron, the Python desktop bridge and embedded Pi ran the integrated `ff10e56` build against disposable workspaces and a local OpenAI-compatible model fixture. Evidence is under `tmp/acceptance/spec30-428-fixtures/`.
+Windows Electron, the Python desktop bridge and embedded Pi ran the integrated `96fa873` build against disposable workspaces and a local OpenAI-compatible model fixture. The final reruns are under `tmp/acceptance/spec30-428-96fa873/`. Evidence from the preceding integration build `ff10e56` is under `tmp/acceptance/spec30-428-fixtures/`.
 
 - A model-created question accepted preset and custom answers, guarded empty submission and restored the pending question and draft after an Electron restart. Collapsing the question exposed ordinary chat. Returning to the question allowed one combined submission. A separate round was withdrawn. Normal and narrow windows verified that the shared `@` and slash popovers restored the in-progress question and draft after dismissal or selection.
 - Knowledge displayed its English and Simplified Chinese headings and opened an older card reference. A conflict in a two-card approval applied zero changes. The refreshed round applied only the selected change once and preserved the other card's manual edit. The review history showed net differences, linked back to the submitted answer and excluded unrelated changes. Reverting to the original baseline produced no net difference.
@@ -1126,4 +1126,6 @@ Windows Electron, the Python desktop bridge and embedded Pi ran the integrated `
 
 Two earlier isolated Windows startups at `d703ba2` each removed the eight retired question and rating artifacts and kept the active collection and its card. The integrated checkout additionally retired the standalone Console feedback route and the desktop's legacy review entry. [Retirement verification](https://github.com/Moke110/horizon/issues/422#issuecomment-7418771388)
 
-The standard Windows profile and its existing workspace were checked read-only. The running desktop still used an earlier renderer bundle, so final acceptance through `Horizon.cmd` with that profile, workspace and configured provider remains open. [Integration acceptance](https://github.com/Moke110/horizon/issues/428)
+After the previous desktop exited gracefully, `Horizon.cmd` opened the rebuilt Horizon window at 01:54 on December 5, 2026. The normal launcher used the integrated source, the existing `%LOCALAPPDATA%/Horizon/data` profile and the selected `test-workspace/甲湾东岸` workspace. The reopened Electron window and the startup log confirmed the launch. The workflow exercises above used disposable data and the loopback model. No new prompt was sent from the existing profile.
+
+The Pi build, desktop type check and desktop build passed. Both Node recovery tests passed. Full Python verification reported 1,170 passed and five skipped, with one failure in `test_identical_parallel_large_prompts_publish_one_complete_file`. The same Windows prompt-staging race was reproduced on the baseline. [Integration acceptance](https://github.com/Moke110/horizon/issues/428)
