@@ -21,6 +21,7 @@ MAINTENANCE_KINDS = {
     'initiate-frontier': ('frontier',),
 }
 QUANTITY_COMMANDS = {'initiate-qna', 'initiate-frontier'}
+CREDENTIAL_DIRECTORIES = {'.aws', '.azure', '.codex', '.gnupg', '.kube', '.ssh'}
 TEXT_SUFFIXES = {'.txt', '.md', '.csv', '.json', '.yaml', '.yml', '.html', '.htm', '.rst'}
 
 
@@ -30,15 +31,16 @@ def maintenance_commands(text):
 
 def _read_material(path):
     if path.suffix.lower() == '.pdf':
-        import pymupdf
+        from library.archive.library_materials import MaterialsService
 
-        with pymupdf.open(path) as document:
-            if document.needs_pass:
-                raise ValueError('encrypted PDF')
-            pages = [page.get_text() for page in document]
-        if not pages or any(not page.strip() for page in pages):
+        with path.open('rb') as source:
+            data = source.read(10 * 1024 * 1024 + 1)
+        if len(data) > 10 * 1024 * 1024:
+            raise ValueError('PDF material is too large')
+        extracted = MaterialsService.extract_pdf(data)
+        if not extracted['text'].strip() or extracted['pdf']['reason'] != 'extraction_quality_unverified':
             raise ValueError('missing page text')
-        return '\n\n'.join(pages)
+        return extracted['text']
     if path.suffix.lower() not in TEXT_SUFFIXES:
         raise ValueError('unsupported material')
     return path.read_text(encoding='utf-8-sig')
@@ -49,6 +51,7 @@ def scan_materials(workspace, directory, *, formal=False, private_roots=()):
     directory = (workspace / directory).resolve()
     private_roots = {Path(root).resolve() for root in private_roots}
     if (not directory.is_relative_to(workspace) or not directory.is_dir()
+            or any(part.casefold() in CREDENTIAL_DIRECTORIES for part in directory.relative_to(workspace).parts)
             or any(directory.is_relative_to(root) for root in private_roots)):
         raise CommandError('invalid_location', '请选择工作区内可读取的目录。')
     materials = []
@@ -61,7 +64,7 @@ def scan_materials(workspace, directory, *, formal=False, private_roots=()):
         root = Path(root)
         for name in sorted(dirs):
             path = root / name
-            if path in private_roots or (formal and name.casefold() in {'.horizon', '.horizon-agent', 'horizon-library', 'tmp'}):
+            if (name.casefold() in CREDENTIAL_DIRECTORIES or path in private_roots or (formal and name.casefold() in {'.horizon', '.horizon-agent', 'horizon-library', 'tmp'})):
                 dirs.remove(name)
             elif path.resolve() != path:
                 omitted.append(path.relative_to(workspace).as_posix())
@@ -104,7 +107,7 @@ def _save_context(worker, context, *, question=None):
                    (json.dumps(task), worker.task_id))
 
 
-def maintain_terms(worker, event):
+def maintain_knowledge(worker, event):
     from hostrun.desktop_services.strict_delivery import review_batches
     from hostrun.desktop_services.term_review import ReviewRequired, _check
     from hostrun.librarian import Librarian
@@ -212,7 +215,8 @@ def maintain_terms(worker, event):
             for entry in library.query_frontiers_in_transaction(db) if entry['status'] != 'deleted'
         ] if 'frontier' in kinds else []
     try:
-        findings = [dict(finding, path=record['path']) for record in materials if record['text'].strip()
+        review_sources = [record for record in materials if record['text'].strip()] or [{'path': None, 'text': ''}]
+        findings = [dict(finding, path=record['path']) for record in review_sources
                     for finding in review_batches(record['text'].encode('utf8'), terms, questions,
                                                   lambda request: _check(worker, request),
                                                   kinds=kinds, frontiers=frontiers)]
@@ -223,7 +227,10 @@ def maintain_terms(worker, event):
     versions = {entry[key]: entry['version'] for collection, key in records.values() for entry in collection}
     progress_versions = {item['progress_id']: [entry['frontier_id'], item['version']]
                          for entry in frontiers for item in entry['progress']}
-    _save_context(worker, {**context, 'reviewed': True, 'versions': versions,
+    findings = [dict(finding, evidence_id=index) for index, finding in enumerate(findings)]
+    evidence = {str(finding['evidence_id']): finding for finding in findings
+                if finding['item_id'] is None and finding['path'] is not None}
+    _save_context(worker, {**context, 'reviewed': True, 'versions': versions, 'creation_evidence': evidence,
                            'kinds': list(kinds), 'progress_versions': progress_versions})
     found_ids = {finding['item_id'] for finding in findings}
     if command == 'initiate-qna':

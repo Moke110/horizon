@@ -76,9 +76,20 @@ def _review_fragments(row, budget):
     raise ReviewRequired("百科条目超过审核上下文预算。")
 
 
+def _review_text_values(value):
+    if isinstance(value, str):
+        yield value
+    elif isinstance(value, dict):
+        for item in value.values():
+            yield from _review_text_values(item)
+    elif isinstance(value, list):
+        for item in value:
+            yield from _review_text_values(item)
+
+
 def review_batches(data, terms, questions, check, *, term_only=False, kinds=None, frontiers=()):
     text = data.decode("utf-8")
-    if not text.strip():
+    if not text.strip() and kinds is None:
         raise ReviewRequired("候选交付物没有可审核正文。")
     term_fields = ("card_id", "version", "title", "aliases", "content", "certainty")
     terms = [_project(row, term_fields) for row in terms]
@@ -89,7 +100,7 @@ def review_batches(data, terms, questions, check, *, term_only=False, kinds=None
                    if term_id in by_id]}
         for row in questions
     ]
-    passages = [text[start:start + 1000] for start in range(0, len(text), 1000)]
+    passages = [text[start:start + 1000] for start in range(0, len(text), 1000)] or [""]
     known_terms = {name.casefold() for term in terms for name in (term["title"], *term.get("aliases", ()))}
     findings = {}
     records_by_kind = {"term": (terms, "card_id"), "qna": (questions, "question_id"),
@@ -113,7 +124,9 @@ def review_batches(data, terms, questions, check, *, term_only=False, kinds=None
                     if not isinstance(item, dict):
                         raise ReviewRequired("审核结果缺少依据。")
                     identity, quote, reason = (item.get(field) for field in ("item_id", "quote", "reason"))
-                    if (not isinstance(quote, str) or not quote.strip() or quote not in passage
+                    if (not isinstance(quote, str) or not quote.strip() or not (quote in passage or (scoped and isinstance(identity, str) and identity in identities
+                                      and any(quote in value for row in block if row[key] == identity
+                                              for value in _review_text_values(row))))
                             or not isinstance(reason, str) or not reason.strip()
                             or not ((isinstance(identity, str) and identity in identities)
                                     or (identity is None and (direction == "term" or scoped)))):
