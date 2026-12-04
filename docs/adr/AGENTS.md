@@ -13,6 +13,7 @@
 | [0009-library-storage.md](0009-library-storage.md) | 三库独立存储与切换 |
 | [0010-materials-and-conversation-input.md](0010-materials-and-conversation-input.md) | 资料身份与会话输入 |
 | [0011-workspaces-and-writer-review.md](0011-workspaces-and-writer-review.md) | 会话工作区、待办与术语审核 |
+| [0012-precision-and-pedia-review.md](0012-precision-and-pedia-review.md) | 精准度、交付审核与百科更新 |
 
 ## Verification
 
