@@ -123,7 +123,7 @@ class DesktopWorker:
             raise CommandError("role_forbidden", "此角色不能访问业务工具")
         kind, action = event.get("type"), event.get("action")
         turn = getattr(self, 'turn', None) or {}
-        maintenance = getattr(self, '_maintenance_turn', None) == turn.get('turn_id') and bool(turn)
+        maintenance = bool(turn.get('turn_id')) and getattr(self, '_maintenance_turn', None) == turn['turn_id']
         if maintenance and kind not in ('knowledge_maintenance_request', 'conversation_question_request'):
             raise CommandError("role_forbidden", "知识维护只允许在固定范围内审核和提问。")
         strict = turn.get('precision') == 'strict' and not maintenance
@@ -597,7 +597,10 @@ class DesktopWorker:
             if turn:
                 env['HORIZON_TASK_PRECISION'] = turn.get('precision', 'serious')
                 from hostrun.desktop_services.knowledge_maintenance import maintenance_context
-                if maintenance_context(self.service.read_task(self.task_id, token=self.service_token)):
+                read_task = getattr(getattr(self, 'service', None), 'read_task', None)
+                task_id = getattr(self, 'task_id', None)
+                task = read_task(task_id, token=self.service_token) if callable(read_task) and task_id else None
+                if turn.get('turn_id') and task and maintenance_context(task):
                     env['HORIZON_KNOWLEDGE_MAINTENANCE'] = 'update-term'
                     self._maintenance_turn = turn['turn_id']
                 else:
