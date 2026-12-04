@@ -1,4 +1,5 @@
 import {ConversationTodos,todoLabel,type Todo} from './ConversationTodos';
+import {ConversationQuestions,type QuestionRound} from './ConversationQuestions';
 import {createPortal} from 'react-dom';
 import {WorkspacePedias} from "./encyclopedia/WorkspacePedias";
 import {PediaCatalog, type PediaRecord} from "./encyclopedia/PediaCatalog";
@@ -93,7 +94,7 @@ function TermConfirmationCard({card,decide,terms=[],sources=[]}:{card:TermConfir
     </div>:<p>{({confirmed:'已确认',rejected:'已取消',expired:'已过期',returned:'已退回',revising:'正在复审',cancelled:'已取消'} as Record<string,string>)[status]}</p>}
   </article>;
 }
-type Chat={todos?:Todo[];task_id:string;precision?:Precision;version:number;title:string;messages:ChatMessage[]};
+type Chat={question_round?:QuestionRound;todos?:Todo[];task_id:string;precision?:Precision;version:number;title:string;messages:ChatMessage[]};
 declare global {interface Window {horizon:{send:(c:unknown)=>void;subscribe:(f:(e:any)=>void)=>()=>void}}}
 const childRoleLabel=(role:string)=>role;
 function App(){
@@ -453,7 +454,12 @@ return <div className={'shell'+(navCollapsed?' navigation-collapsed':'')}>
   decide={choice=>send({action:'agent_term_confirm',task_id:chat.task_id,operation_id:card.operation_id,choice})}/>)}{chat&&state.pedia_updates?.map(card=><article className="child-result" key={pediaUpdateKey(card)}>
   <p>{card.title} · {card.approved?'已同意百科更新':'需要确认百科更新'}</p>
   <Button onClick={()=>navigate('pedia-updates')}>查看百科变更</Button>
-</article>)}<div ref={bottom}/></div><div className="compose-wrap">{draftFiles.length>0&&<div className="chat-files">{draftFiles.map(file=><div key={file.id}>
+</article>)}<div ref={bottom}/></div><div className="compose-wrap">{chat?.question_round && <ConversationQuestions
+  key={chat.task_id + chat.question_round.id} round={chat.question_round} busy={state.busy}
+  update={progress=>send({action:'question_draft',task_id:chat.task_id,progress})}
+  submit={()=>send({action:'question_submit',task_id:chat.task_id,round_id:chat.question_round?.id,
+    operation_id:crypto.randomUUID(),expected_version:chat.version})}/>}
+  {draftFiles.length>0&&<div className="chat-files">{draftFiles.map(file=><div key={file.id}>
   {file.preview?<img src={file.preview} alt={file.name}/>:<span>{file.name}</span>}
   <button aria-label={'移除 '+file.name} disabled={!!fileSubmission} onClick={()=>removeFile(file)}>×</button></div>)}</div>}
   <div className="composer"><RichComposer chooseFile={(start,end)=>{fileRange.current={value:text,start,end};chooseFiles();}} references={references} workspace={state.workspace} compact={chat && !state.busy && state.configured ? ()=>send({action:'compact',task_id:chat.task_id}):undefined} pending={!!fileSubmission} insertCard={insertCard} openCard={openCard} message={composerMessage} value={text} change={updateComposerText} submit={submit}/><div className="compose-footer"><Button aria-label="添加附件" disabled={!!fileSubmission} onClick={()=>{fileRange.current=null;chooseFiles();}}><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d="M12 4v16M4 12h16"/></svg></Button><WorkspacePedias key={state.workspace} workspace={state.workspace} pedias={state.pedias||[]} activeIds={state.active_pedia_ids||[]} send={send}/><PrecisionSelect precision={precision.precision} onChange={precision.choose}/>{state.configured?<FixedSelect aria-label="选择模型" value={state.model} disabled={state.busy||state.configuring||configuring} onChange={e=>send({action:'select_model',model:e.target.value})}>{Array.from(new Set([state.model,...(state.models||[])])).filter(Boolean).map(m=><option key={m} value={m}>{m}</option>)}</FixedSelect>:<Button onClick={()=>openSettings()}>配置模型 <span aria-hidden="true" className="disclosure-indicator"/></Button>}{state.busy?<Button className="send" aria-label="停止" disabled={!chat||state.busy_task_id!==chat.task_id} onClick={()=>send({action:'stop',task_id:chat?.task_id})}>■</Button>:<Button className="send" aria-label="发送" disabled={(!text.trim()&&!draftFiles.length)||state.configuring||!!fileSubmission} onClick={submit}><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 20V4m-7 7 7-7 7 7"/></svg></Button>}</div></div><footer>{state.busy?'智能体正在运行':'就绪'} · Enter 发送 · Shift + Enter 换行</footer></div></>}

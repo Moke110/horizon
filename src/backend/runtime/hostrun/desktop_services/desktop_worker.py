@@ -18,7 +18,7 @@ LIBRARY_READS = {
     "question_request": {"list", "view"},
     "test_cleanup_request": {"preview"},
 }
-MODULE_TOOL_EVENTS = {"assignment_context_request", "assignment_validate_request", "schedule_request", *LIBRARY_READS, "task_cache_request", "workspace_view_request", "retriever_operation_request"}
+MODULE_TOOL_EVENTS = {"assignment_context_request", "assignment_validate_request", "schedule_request", "conversation_question_request", *LIBRARY_READS, "task_cache_request", "workspace_view_request", "retriever_operation_request"}
 
 
 def _stage_prompt(home, task):
@@ -129,6 +129,14 @@ class DesktopWorker:
         if role not in contract()["roles"]:
             raise CommandError("role_forbidden", "此角色不能访问业务工具")
         kind, action = event.get("type"), event.get("action")
+        if kind == "conversation_question_request":
+            if role != "char-main" or action not in ("start", "withdraw"):
+                raise CommandError("role_forbidden", "Only the main agent can ask or withdraw questions")
+            fields = {"id": event.get("requestId") if action == "start" else event.get("id"),
+                      "questions": event.get("questions")}
+            result = self.service.change_questions(self.task_id, action, fields, token=self.service_token)
+            self.events.put(("plan_changed", self.task_id))
+            return result
         if kind == "schedule_request":
             if role != "char-main":
                 raise CommandError("role_forbidden", "只有主代理可以维护定时任务")
