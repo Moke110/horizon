@@ -11,11 +11,12 @@ from hostrun.managed_database import database_connection
 COMMAND_PATTERN = re.compile(
     r'(?<!\S)/(update-(?:knowledge|term|qna|frontier)|initiate-(?:term|qna|frontier))(?!\S)'
 )
-UPDATE_KINDS = {
+MAINTENANCE_KINDS = {
     'update-term': ('term',),
     'update-qna': ('qna',),
     'update-frontier': ('frontier',),
     'update-knowledge': ('term', 'qna', 'frontier'),
+    'initiate-term': ('term',),
 }
 TEXT_SUFFIXES = {'.txt', '.md', '.csv', '.json', '.yaml', '.yml', '.html', '.htm', '.rst'}
 
@@ -131,9 +132,10 @@ def maintain_terms(worker, event):
             worker.events.put(('plan_changed', worker.task_id))
             return {'status': 'waiting_for_command'}
         command = commands[selection[0]]
-    kinds = UPDATE_KINDS.get(command)
+    kinds = MAINTENANCE_KINDS.get(command)
     if not kinds:
         raise CommandError('invalid_maintenance', '该知识维护指令暂不可运行。')
+    context = {**context, 'command': command}
     if event['action'] == 'scope':
         active = locations.active_pedias(workspace)
         return {'active': [{key: entry[key] for key in ('identity', 'name')} for entry in active],

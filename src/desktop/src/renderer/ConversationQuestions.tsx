@@ -1,7 +1,7 @@
 import {useState} from 'react';
 import {KnowledgeQuestionComparison,type KnowledgeComparison} from './KnowledgeQuestionComparison';
 
-type Question = {text: string; kind: 'single' | 'multi' | 'text'; options?: string[]; comparison?:KnowledgeComparison};
+type Question = {text: string; kind: 'single' | 'multi' | 'text'; options?: string[]; comparison?:KnowledgeComparison; related_comparisons?:KnowledgeComparison[]};
 type Answer = {selected?: number[]; custom?: string};
 type Progress = {id: string; index: number; collapsed: boolean; answers: Answer[]};
 export type QuestionRound = Progress & {questions: Question[]};
@@ -46,6 +46,7 @@ export function ConversationQuestions({round, busy, update, submit}: {
     <fieldset>
       <legend>{question.text}</legend>
       {question.comparison && <KnowledgeQuestionComparison comparison={question.comparison}/>}
+      {question.related_comparisons?.map((comparison, index) => <KnowledgeQuestionComparison key={index} comparison={comparison}/>)}
       {question.options?.map((option, i) => <label key={option}>
         <input type={question.kind === 'single' ? 'radio' : 'checkbox'}
           name={round.id} checked={selected.includes(i)} onChange={() => {
