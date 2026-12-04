@@ -143,11 +143,11 @@ class Library:
         return self._frontiers.apply_in_transaction(
             db, action, command, token=token, lock_clock=now, origin=origin, import_id=import_id)
 
-    def apply_progress(self, db, action, command, *, now):
+    def apply_progress(self, db, action, command, *, now, import_id=None):
         frontier = self._frontiers.read_in_transaction(db, command.get("frontier_id"))
         self._frontiers.check_write_lock(db, frontier["frontier_id"], now=now)
         return frontier_progress.apply(
-            db, action, command, frontier=frontier, now=now,
+            db, action, command, frontier=frontier, now=now, import_id=import_id,
             check_reference=lambda identity, retained: self._check_progress_reference(db, identity, retained),
             archive_identity=self._archive_identity(db) if self.locations is not None else None,
         )

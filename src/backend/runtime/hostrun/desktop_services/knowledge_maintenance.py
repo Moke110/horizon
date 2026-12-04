@@ -1,0 +1,246 @@
+"""Recognize conversation maintenance and read its fixed material scope."""
+import json
+import os
+import re
+from pathlib import Path
+
+from hostrun.agent_service import CommandError
+from hostrun.managed_database import database_connection
+
+
+COMMAND_PATTERN = re.compile(
+    r'(?<!\S)/(update-(?:knowledge|term|qna|frontier)|initiate-(?:term|qna|frontier))(?!\S)'
+)
+MAINTENANCE_KINDS = {
+    'update-term': ('term',),
+    'update-qna': ('qna',),
+    'update-frontier': ('frontier',),
+    'update-knowledge': ('term', 'qna', 'frontier'),
+    'initiate-term': ('term',),
+    'initiate-qna': ('qna',),
+    'initiate-frontier': ('frontier',),
+}
+QUANTITY_COMMANDS = {'initiate-qna', 'initiate-frontier'}
+CREDENTIAL_DIRECTORIES = {'.aws', '.azure', '.codex', '.gnupg', '.kube', '.ssh'}
+TEXT_SUFFIXES = {'.txt', '.md', '.csv', '.json', '.yaml', '.yml', '.html', '.htm', '.rst'}
+
+
+def maintenance_commands(text):
+    return list(dict.fromkeys(COMMAND_PATTERN.findall(text)))
+
+
+def _read_material(path):
+    if path.suffix.lower() == '.pdf':
+        from library.archive.library_materials import MaterialsService
+
+        with path.open('rb') as source:
+            data = source.read(10 * 1024 * 1024 + 1)
+        if len(data) > 10 * 1024 * 1024:
+            raise ValueError('PDF material is too large')
+        extracted = MaterialsService.extract_pdf(data)
+        if not extracted['text'].strip() or extracted['pdf']['reason'] != 'extraction_quality_unverified':
+            raise ValueError('missing page text')
+        return extracted['text']
+    if path.suffix.lower() not in TEXT_SUFFIXES:
+        raise ValueError('unsupported material')
+    return path.read_text(encoding='utf-8-sig')
+
+
+def scan_materials(workspace, directory, *, formal=False, private_roots=()):
+    workspace = Path(workspace).resolve()
+    directory = (workspace / directory).resolve()
+    private_roots = {Path(root).resolve() for root in private_roots}
+    if (not directory.is_relative_to(workspace) or not directory.is_dir()
+            or any(part.casefold() in CREDENTIAL_DIRECTORIES for part in directory.relative_to(workspace).parts)
+            or any(directory.is_relative_to(root) for root in private_roots)):
+        raise CommandError('invalid_location', '请选择工作区内可读取的目录。')
+    materials = []
+    omitted = []
+
+    def walk_error(error):
+        omitted.append(Path(error.filename).relative_to(workspace).as_posix())
+
+    for root, dirs, files in os.walk(directory, onerror=walk_error):
+        root = Path(root)
+        for name in sorted(dirs):
+            path = root / name
+            if (name.casefold() in CREDENTIAL_DIRECTORIES or path in private_roots or (formal and name.casefold() in {'.horizon', '.horizon-agent', 'horizon-library', 'tmp'})):
+                dirs.remove(name)
+            elif path.resolve() != path:
+                omitted.append(path.relative_to(workspace).as_posix())
+                dirs.remove(name)
+        dirs.sort()
+        for name in sorted(files):
+            path = root / name
+            relative = path.relative_to(workspace).as_posix()
+            try:
+                if path.resolve() != path:
+                    raise ValueError('linked material')
+                materials.append({'path': relative, 'text': _read_material(path)})
+            except (OSError, RuntimeError, ValueError):
+                omitted.append(relative)
+    return materials, sorted(omitted)
+
+def maintenance_context(task):
+    """Keep the command across answers, until a new ordinary user message."""
+    origin = next((message for message in reversed(task['messages'])
+                   if message['role'] == 'You' and 'question_round_id' not in message), None)
+    commands = maintenance_commands(origin['text']) if origin else []
+    if not commands:
+        return None
+    return {'origin': origin['turn_id'], 'commands': commands, **(task.get('knowledge_maintenance', {})
+            if task.get('knowledge_maintenance', {}).get('origin') == origin['turn_id'] else {})}
+
+
+def _save_context(worker, context, *, question=None):
+    with database_connection(worker.home) as db, db:
+        db.execute('BEGIN IMMEDIATE')
+        task = worker.service.read_task_in_transaction(db, worker.task_id)
+        current = maintenance_context(task)
+        if not current or current['origin'] != context['origin']:
+            raise CommandError('session_changed', '知识维护轮次已切换。')
+        if question is not None:
+            from hostrun.conversation_questions import change_round
+            change_round(task, 'start', question)
+        task['knowledge_maintenance'] = context
+        db.execute('UPDATE agent_tasks SET result=? WHERE task_id=?',
+                   (json.dumps(task), worker.task_id))
+
+
+def maintain_knowledge(worker, event):
+    from hostrun.desktop_services.strict_delivery import review_batches
+    from hostrun.desktop_services.term_review import ReviewRequired, _check
+    from hostrun.librarian import Librarian
+    from library.pedia import frontier_progress, hpedia
+    from library.pedia.knowledge_cards import KnowledgeCardService
+
+    task = worker.service.read_task(worker.task_id, token=worker.service_token)
+    context = maintenance_context(task)
+    workspace = task.get('workspace')
+    if context is None or not workspace:
+        raise CommandError('invalid_maintenance', '请从工作区会话发送知识维护指令。')
+    locations = worker.library_locations
+    if context.get('cancelled'):
+        return {'status': 'cancelled'}
+    commands = context['commands']
+    command = commands[0] if len(commands) == 1 else None
+    if command is None:
+        round_id = context.get('command_round')
+        result = next((item for item in reversed(task.get('question_round_history', []))
+                       if item['id'] == round_id and item['status'] == 'answered'), None)
+        selection = result['answers'][0].get('selected', []) if result else []
+        if len(selection) != 1:
+            identity = event['requestId']
+            _save_context(worker, {**context, 'command_round': identity}, question={
+                'id': identity, 'questions': [{'kind': 'single', 'text': '请选择本轮要运行的一条指令。',
+                                             'options': ['/' + name for name in commands]}],
+            })
+            worker.events.put(('plan_changed', worker.task_id))
+            return {'status': 'waiting_for_command'}
+        command = commands[selection[0]]
+    kinds = MAINTENANCE_KINDS.get(command)
+    if not kinds:
+        raise CommandError('invalid_maintenance', '该知识维护指令暂不可运行。')
+    context = {**context, 'command': command}
+    if event['action'] == 'scope':
+        active = locations.active_pedias(workspace)
+        shortage = context.get('shortage', {})
+        response = next((item for item in reversed(task.get('question_round_history', []))
+                         if item['id'] == shortage.get('id') and item['status'] == 'answered'), None)
+        selection = response['answers'][0].get('selected') if response else None
+        return {'active': [{key: entry[key] for key in ('identity', 'name')} for entry in active],
+                'bound_owner': context.get('owner'), 'directory': context.get('directory'),
+                'command': command, 'kinds': list(kinds),
+                'quantity_required': command in QUANTITY_COMMANDS, 'quantity': context.get('quantity'),
+                **({'accepted_changes': shortage['changes']} if selection == [0] else {})}
+    if event['action'] == 'cancel':
+        _save_context(worker, {**context, 'cancelled': True})
+        return {'status': 'cancelled'}
+    if event['action'] not in ('bind', 'review') or context.get('cancelled'):
+        raise CommandError('invalid_maintenance', '知识维护已经取消或指令不可用。')
+    owner = event.get('owner')
+    if event['action'] == 'bind':
+        active = {entry['identity'] for entry in locations.active_pedias(workspace)}
+        if context.get('owner', owner) != owner or (not context.get('owner') and owner not in active):
+            raise CommandError('invalid_pedia_target', '请选择一本已激活的知识库。')
+        _save_context(worker, {**context, 'owner': owner})
+        return {'status': 'bound', 'owner': owner}
+    if command in QUANTITY_COMMANDS:
+        quantity = event.get('quantity', context.get('quantity'))
+        if type(quantity) is not int or quantity <= 0:
+            raise CommandError('invalid_maintenance_quantity', '请指定要初建的正整数条目数。')
+        if context.get('quantity', quantity) != quantity:
+            raise CommandError('invalid_maintenance_quantity', '本轮初建数量已经固定。')
+        context = {**context, 'quantity': quantity}
+    directory = event.get('directory')
+    formal = event.get('formal') is True
+    if not isinstance(directory, str) or not directory.strip():
+        raise CommandError('invalid_location', '请明确选择资料目录或确认扫描工作区正式目录。')
+    if context.get('owner'):
+        if (context['owner'] != owner or
+                ('directory' in context and (context['directory'], context['formal']) != (directory, formal))):
+            raise CommandError('invalid_maintenance', '知识维护目标和资料目录已经固定。')
+    elif owner not in {entry['identity'] for entry in locations.active_pedias(workspace)}:
+        raise CommandError('invalid_pedia_target', '请选择一本已激活的知识库。')
+    if owner not in {entry['identity'] for entry in locations.catalog()}:
+        raise CommandError('invalid_pedia_target', '已固定的知识库不可用。')
+    context = {**context, 'owner': owner, 'directory': directory, 'formal': formal, 'reviewed': False}
+    context.pop('shortage', None)
+    _save_context(worker, context)
+    last = next((item for item in reversed(task.get('question_round_history', []))
+                 if item['id'] == context.get('omission_round')), None)
+    answer = last['answers'][0].get('selected') if last else None
+    if answer == [2]:
+        _save_context(worker, {**context, 'cancelled': True})
+        return {'status': 'cancelled'}
+    private_roots = [worker.home, *(item['path'] for item in locations.catalog())]
+    materials, omitted = scan_materials(workspace, directory, formal=formal, private_roots=private_roots)
+    if omitted and (answer != [1] or context.get('omitted') != omitted):
+        identity = event['requestId']
+        _save_context(worker, {**context, 'omitted': omitted, 'omission_round': identity}, question={
+            'id': identity,
+            'questions': [{'kind': 'single', 'text': '以下资料无法读取：\n' + '\n'.join(omitted),
+                           'options': ['补齐后重试', '基于已读资料继续', '取消']}],
+        })
+        worker.events.put(('plan_changed', worker.task_id))
+        return {'status': 'waiting_for_material_answer', 'omitted': omitted}
+    cards = KnowledgeCardService(worker.home, token=worker.service_token, locations=locations)
+    library = Librarian(cards, token=worker.service_token, locations=locations).library
+    with locations.read_pedia(owner), library.connect() as db:
+        db.execute('BEGIN')
+        terms = library.query_all_in_transaction(db) if 'term' in kinds or 'qna' in kinds else []
+        questions = hpedia.list_questions(db) if 'qna' in kinds else []
+        frontiers = [
+            dict(entry, progress=frontier_progress.list_for_frontier(db, entry['frontier_id']))
+            for entry in library.query_frontiers_in_transaction(db) if entry['status'] != 'deleted'
+        ] if 'frontier' in kinds else []
+    try:
+        review_sources = [record for record in materials if record['text'].strip()] or [{'path': None, 'text': ''}]
+        findings = [dict(finding, path=record['path']) for record in review_sources
+                    for finding in review_batches(record['text'].encode('utf8'), terms, questions,
+                                                  lambda request: _check(worker, request),
+                                                  kinds=kinds, frontiers=frontiers)]
+    except ReviewRequired as error:
+        raise CommandError('review_returned', str(error)) from error
+    records = {'terms': (terms, 'card_id'), 'questions': (questions, 'question_id'),
+               'frontiers': (frontiers, 'frontier_id')}
+    versions = {entry[key]: entry['version'] for collection, key in records.values() for entry in collection}
+    progress_versions = {item['progress_id']: [entry['frontier_id'], item['version']]
+                         for entry in frontiers for item in entry['progress']}
+    findings = [dict(finding, evidence_id=index) for index, finding in enumerate(findings)]
+    evidence = {str(finding['evidence_id']): finding for finding in findings
+                if finding['item_id'] is None and finding['path'] is not None}
+    _save_context(worker, {**context, 'reviewed': True, 'versions': versions, 'creation_evidence': evidence,
+                           'kinds': list(kinds), 'progress_versions': progress_versions})
+    found_ids = {finding['item_id'] for finding in findings}
+    if command == 'initiate-qna':
+        found_ids.update(term_id for question in questions if question['question_id'] in found_ids
+                         for term_id in question.get('term_ids', []))
+        passages = '\n'.join(record['text'] for record in materials).casefold()
+        found_ids.update(term['card_id'] for term in terms
+                         if any(name.casefold() in passages for name in (term['title'], *term.get('aliases', []))))
+    return {'status': 'reviewed', 'owner': owner,
+            **{name: [entry for entry in collection if entry[key] in found_ids]
+               for name, (collection, key) in records.items()},
+            'findings': findings,
+            'files': [record['path'] for record in materials], 'omitted': omitted}

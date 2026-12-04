@@ -7,6 +7,7 @@ from uuid import NAMESPACE_URL, uuid5
 
 from hostrun.agent_service import CommandError
 from hostrun.conversation_questions import change_round
+from hostrun.desktop_services.knowledge_maintenance import QUANTITY_COMMANDS, maintenance_context
 from library.pedia import hpedia
 from library.pedia.database import attach_pedia, pedia_execute
 
@@ -14,8 +15,10 @@ from library.pedia.database import attach_pedia, pedia_execute
 ENTRY_FIELDS = {
     'term': ('t', 'card_id', {'title', 'content', 'aliases', 'sources', 'relations', 'validity', 'tracked', 'certainty'}),
     'qna': ('q', 'question_id', {'question', 'answer', 'validity', 'tracked', 'certainty'}),
-    'frontier': ('f', 'frontier_id', {'question', 'description', 'relations', 'status'}),
+    'frontier': ('f', 'frontier_id', {'question', 'description', 'relations', 'status', 'tracked'}),
+    'progress': ('', 'progress_id', {'content', 'source_ids'}),
 }
+FRONTIER_STATUS_LABEL = {'following': '关注中', 'paused': '已暂停', 'resolved': '已解决'}
 CHOICES = ['同意修改', '不修改']
 CONFLICT_PROMPT = '知识库已变更，本轮没有写入。请勿跨会话或与手动编辑同时修改同一知识库。其他修改已经停止了吗？'
 
@@ -61,6 +64,11 @@ class KnowledgeQuestions:
                 return self.library.read_in_transaction(db, identity)
             if kind == 'qna':
                 return hpedia.read(db, identity)
+            if kind == 'progress':
+                row = pedia_execute(db, "SELECT result FROM {pedia}.frontier_progress WHERE progress_id=?",
+                                    (identity,)).fetchone()
+                progress = json.loads(row[0]) if row else None
+                return progress if progress and progress['status'] == 'active' else None
             entry = self.library.read_frontier_in_transaction(db, identity)
             return None if entry['status'] == 'deleted' else entry
         except CommandError as error:
@@ -80,6 +88,9 @@ class KnowledgeQuestions:
             result, _ = self.library.apply(db, action, command, token=self.token, import_id=imported)
         elif kind == 'qna':
             result = self.library.apply_question(db, action, command, now=now, import_id=imported)
+        elif kind == 'progress':
+            command['frontier_id'] = entry['frontier_id']
+            result = self.library.apply_progress(db, action, command, now=now, import_id=imported)
         else:
             result, _ = self.library.apply_frontier(db, action, command, token=self.token, now=now, import_id=imported)
         return None if action == 'delete' else result
@@ -87,15 +98,29 @@ class KnowledgeQuestions:
     def _save(self, db, task):
         db.execute('UPDATE agent_tasks SET result=? WHERE task_id=?', (json.dumps(task), task['task_id']))
 
-    def start(self, task_id, round_id, changes, *, review=None):
+    def start(self, task_id, round_id, changes, *, review=None, maintenance=None):
         self.library.authorize(self.token)
-        if not isinstance(changes, list) or not changes or any(not isinstance(item, dict) for item in changes):
+        initiating = maintenance is not None and maintenance.get('command', '').startswith('initiate-')
+        quantified = initiating and maintenance['command'] in QUANTITY_COMMANDS
+        if (not isinstance(changes, list) or (not changes and not quantified)
+                or any(not isinstance(item, dict) for item in changes)):
             raise CommandError('invalid_questions', 'At least one Knowledge change is required')
         task = self.service.read_task(task_id, token=self.token)
         locations = self.library.locations
         with locations.guard:
             active = {item['identity']: item['name'] for item in locations.active_pedias(task.get('workspace'))}
-            owners = [entry.get('owner') for entry in changes]
+            owners = [entry.get('owner') for entry in changes] or [maintenance['owner']]
+            if maintenance is not None:
+                owner = maintenance.get('owner')
+                target = next((item for item in locations.catalog() if item['identity'] == owner), None)
+                allowed_kinds = list(maintenance.get('kinds', ['term']))
+                if 'frontier' in allowed_kinds:
+                    allowed_kinds.append('progress')
+                if (not target or not maintenance.get('reviewed') or maintenance.get('cancelled')
+                        or any(entry.get('owner') != owner or entry.get('kind') not in allowed_kinds
+                               for entry in changes)):
+                    raise CommandError('invalid_maintenance', '只可为已完成审核的固定知识库提交已审查类型的变更。')
+                active = {owner: target['name']}
             if any(not isinstance(owner, str) or owner not in active for owner in owners):
                 raise CommandError('invalid_pedia_target', 'Select an active Knowledge collection')
             with self._transaction(owners) as (db, aliases):
@@ -108,8 +133,21 @@ class KnowledgeQuestions:
                     followup = self._ask_conflict(task, f'{round_id}:conflict')
                     self._save(db, task)
                     return followup
+                if quantified:
+                    current_scope = maintenance_context(task)
+                    if not current_scope or current_scope['origin'] != maintenance['origin']:
+                        raise CommandError('session_changed', '知识维护轮次已切换。')
+                if automatic := task.get('automatic_knowledge_rounds', {}).get(round_id):
+                    if automatic['proposal_request'] != changes:
+                        raise CommandError('invalid_questions', 'Knowledge proposal identity already used')
+                    return automatic['result']
                 entries, questions = [], []
+                automatic_entries, dependent_entries = [], []
+                question_indices = {}
                 targets = set()
+                new_titles = set()
+                used_evidence = set()
+                frontier_baselines = {}
                 db.execute('SAVEPOINT proposal')
                 for index, change in enumerate(changes):
                     owner, kind, action = (change.get(key) for key in ('owner', 'kind', 'action'))
@@ -118,41 +156,162 @@ class KnowledgeQuestions:
                             or not isinstance(fields, dict) or fields.keys() - ENTRY_FIELDS[kind][2]
                             or (action == 'delete' and fields)):
                         raise CommandError('invalid_questions', 'Invalid Knowledge change fields')
+                    if kind == 'progress' and maintenance is None:
+                        raise CommandError('invalid_questions', '前沿进展需要经过固定范围审查。')
+                    if (maintenance is not None and kind == 'frontier' and action == 'update'
+                            and fields.keys() & {'status', 'tracked'} and len(fields) != 1):
+                        raise CommandError('invalid_questions', '请将前沿状态或追踪变更单独提交审批。')
+                    dependencies = change.get('depends_on', [])
+                    if ('depends_on' in change and (not initiating or action != 'create' or kind == 'progress'
+                            or not isinstance(dependencies, list) or not dependencies
+                            or any(type(dep) is not int or not 0 <= dep < len(changes)
+                                   or changes[dep].get('action') != 'update' for dep in dependencies))):
+                        raise CommandError('invalid_questions', 'Dependent additions must name existing-entry updates')
+                    if initiating and action == 'create' and kind != 'progress':
+                        evidence_id = change.get('evidence_id')
+                        finding = (maintenance.get('creation_evidence', {}).get(str(evidence_id))
+                                   if type(evidence_id) is int else None)
+                        title = fields.get('title' if kind == 'term' else 'question')
+                        if (not finding or finding['direction'] != kind or not isinstance(title, str)
+                                or (kind == 'term' and title.strip().casefold() != finding['term'].strip().casefold())):
+                            raise CommandError('invalid_maintenance_evidence', '新增条目必须引用本轮对应类型的审核依据。')
+                        distinct_title = (kind, ' '.join(title.casefold().split()))
+                        evidence_key = (kind, finding['path'], finding['quote'], finding.get('term'))
+                        if distinct_title in new_titles or evidence_key in used_evidence:
+                            continue
+                        new_titles.add(distinct_title)
+                        used_evidence.add(evidence_key)
                     self._target(db, aliases, owner)
                     operation = uuid5(NAMESPACE_URL, f'horizon-knowledge/{round_id}/{index}')
-                    identity = f'{ENTRY_FIELDS[kind][0]}-{operation.hex}' if action == 'create' else change.get('id')
+                    identity = change.get('id')
+                    if action == 'create':
+                        identity = str(operation) if kind == 'progress' else f'{ENTRY_FIELDS[kind][0]}-{operation.hex}'
                     if not isinstance(identity, str) or not identity or (owner, identity) in targets:
                         raise CommandError('invalid_questions', 'Each Knowledge entry must appear once')
                     targets.add((owner, identity))
                     before = self._read(db, kind, identity)
+                    if (maintenance is not None and kind != 'progress' and action != 'create' and
+                            (before is None or before.get('version') != maintenance['versions'].get(identity))):
+                        raise CommandError('knowledge_conflict', '审核后条目已变更，请重新审核。')
                     if (action == 'create') != (before is None):
                         raise CommandError('knowledge_conflict', 'Read the current Knowledge entry before proposing changes')
                     entry = dict(owner=owner, id=identity, kind=kind, action=action, fields=fields,
                                  operation_id=str(operation), before=before)
+                    if kind == 'frontier':
+                        frontier_baselines.setdefault((owner, identity), before)
+                    if kind == 'progress':
+                        frontier_id = change.get('frontier_id')
+                        if not isinstance(frontier_id, str):
+                            raise CommandError('invalid_questions', '前沿进展需要一个前沿标识。')
+                        key = (owner, frontier_id)
+                        if key not in frontier_baselines:
+                            frontier_baselines[key] = self._read(db, 'frontier', frontier_id)
+                        frontier = frontier_baselines[key]
+                        if (not frontier or frontier['version'] != maintenance['versions'].get(frontier_id)
+                                or (action != 'create' and (before is None or
+                                    maintenance['progress_versions'].get(identity) != [frontier_id, before['version']]))):
+                            raise CommandError('knowledge_conflict', '审核后前沿或进展已变更，请重新审核。')
+                        entry.update(frontier_id=frontier_id, frontier_before=frontier)
                     after = self._apply(db, entry)
                     entry['after'] = after
                     preview = before or after
                     label = preview.get('title') or preview.get('question') or identity
-                    questions.append(dict(text=f'{active[owner]} · {label}', kind='single', options=CHOICES,
-                                          comparison={'before':before, 'after':after}))
+                    if kind == 'progress':
+                        label = f"{entry['frontier_before']['question']} · 进展"
+                    if kind == 'frontier' and action == 'update' and before['status'] != after['status']:
+                        before_status = FRONTIER_STATUS_LABEL[before['status']]
+                        after_status = FRONTIER_STATUS_LABEL[after['status']]
+                        label += f' · {before_status} → {after_status}'
+                    comparison = {'before': before, 'after': after}
+                    if initiating and action == 'create' and kind != 'progress':
+                        if dependencies:
+                            dependent_entries.append((entry, dependencies))
+                        else:
+                            automatic_entries.append(entry)
+                    else:
+                        question_indices[index] = len(questions)
+                        questions.append(dict(text=f'{active[owner]} · {label}', kind='single', options=CHOICES,
+                                              comparison=comparison))
+                        entries.append(entry)
+                for entry, dependencies in dependent_entries:
+                    indices = sorted({question_indices[dep] for dep in dependencies})
+                    entry['requires_approval'] = indices
+                    for index in indices:
+                        questions[index].setdefault('related_comparisons', []).append(
+                            {'before': None, 'after': entry['after']})
                     entries.append(entry)
                 db.execute('ROLLBACK TO proposal')
                 db.execute('RELEASE proposal')
+                if quantified:
+                    quantity = maintenance.get('quantity')
+                    if type(quantity) is not int or quantity <= 0:
+                        raise CommandError('invalid_maintenance_quantity', '请指定要初建的正整数条目数。')
+                    count = len(automatic_entries) + len(dependent_entries)
+                    if current_scope.get('quantity_completed') and count:
+                        raise CommandError('invalid_maintenance', '本轮新增已提交；可以继续修订已有条目的提案。')
+                    if count > quantity:
+                        raise CommandError('invalid_maintenance_quantity', f'本轮最多初建 {quantity} 条。')
+                    shortage = current_scope.get('shortage', {})
+                    response = next((item for item in reversed(task.get('question_round_history', []))
+                                     if item['id'] == shortage.get('id') and item['status'] == 'answered'), None)
+                    selection = response['answers'][0].get('selected') if response else None
+                    if selection == [2]:
+                        current_scope['cancelled'] = True
+                        task['knowledge_maintenance'] = current_scope
+                        self._save(db, task)
+                        return {'status': 'cancelled'}
+                    if not current_scope.get('quantity_completed') and (
+                            selection == [1] or (selection == [0] and shortage.get('changes') != changes)):
+                        return {'status': 'retry_materials'}
+                    if count < quantity and not current_scope.get('quantity_completed') and selection != [0]:
+                        result = change_round(task, 'start', dict(
+                            id=round_id, questions=[dict(kind='single',
+                                text=f'计划初建 {quantity} 条，现有资料支持 {count} 条，缺少 {quantity - count} 条。',
+                                options=['接受较少条目', '补资料后再审查', '取消'])]))
+                        result.update(proposal_request=changes, status='waiting_for_quantity_answer')
+                        current_scope['shortage'] = {'id': round_id, 'changes': changes}
+                        task['knowledge_maintenance'] = current_scope
+                        self._save(db, task)
+                        return result
         receipt = review(questions) if review is not None else None
         with self._transaction(owners) as (db, aliases):
             task = self.service.read_task_in_transaction(db, task_id)
             if task.get('knowledge_conflict'):
                 raise CommandError('knowledge_conflict', 'The Knowledge situation changed during review')
-            for entry in entries:
+            for entry in [*entries, *automatic_entries]:
                 self._target(db, aliases, entry['owner'])
-                if self._read(db, entry['kind'], entry['id']) != entry['before']:
+                if (self._read(db, entry['kind'], entry['id']) != entry['before'] or
+                        not self._progress_parent_matches(db, entry)):
                     raise CommandError('knowledge_conflict', 'The Knowledge proposal changed during review')
-            result = change_round(task, 'start', dict(id=round_id, questions=questions))
-            result.update(knowledge_changes=entries, proposal_request=changes)
+            applied = self._apply_validated(db, automatic_entries, aliases)
+            if questions:
+                result = change_round(task, 'start', dict(id=round_id, questions=questions))
+                result.update(knowledge_changes=entries, proposal_request=changes)
+            else:
+                result = {'status': 'applied', 'id': round_id}
+            if quantified:
+                scope = maintenance_context(task)
+                if (not scope or scope['origin'] != maintenance['origin'] or
+                        scope.get('quantity_completed') != current_scope.get('quantity_completed')):
+                    raise CommandError('session_changed', '知识维护轮次已切换。')
+                task['knowledge_maintenance'] = {**scope, 'quantity_completed': True}
+            if applied:
+                result['automatic_applied'] = len(applied)
+            if applied or quantified:
+                task.setdefault('automatic_knowledge_rounds', {})[round_id] = {
+                    'id': round_id, 'proposal_request': changes, 'result': result,
+                    'applied_knowledge_changes': applied,
+                }
+            if maintenance is not None:
+                result['maintenance_owner'] = maintenance['owner']
             if receipt is not None:
                 result['strict_review'] = receipt
             self._save(db, task)
             return result
+
+    def _progress_parent_matches(self, db, entry):
+        return (entry['kind'] != 'progress' or
+                self._read(db, 'frontier', entry['frontier_id']) == entry['frontier_before'])
 
     def submit(self, command):
         task_id = command.get('task_id')
@@ -166,6 +325,9 @@ class KnowledgeQuestions:
         with locations.guard:
             task = self.service.read_task(task_id, token=self.token)
             active = {item['identity'] for item in locations.active_pedias(task.get('workspace'))}
+            if pending.get('maintenance_owner'):
+                active = {item['identity'] for item in locations.catalog()
+                          if item['identity'] == pending['maintenance_owner']}
             current_owners = [owner for owner in owners if owner in active]
             try:
                 with self._transaction(current_owners, permit_unavailable=True) as (db, aliases):
@@ -187,28 +349,13 @@ class KnowledgeQuestions:
         if 'knowledge_changes' not in round_data:
             raise CommandError('invalid_questions', 'Question round changed')
         entries = round_data['knowledge_changes']
-        approved = [entry for entry, answer in zip(entries, round_data['answers'], strict=True)
-                    if answer.get('selected') == [0]]
-        applied = []
+        approval = {index for index, answer in enumerate(round_data['answers'])
+                    if answer.get('selected') == [0]}
+        approved = [entry for index, entry in enumerate(entries)
+                    if approval.issuperset(entry.get('requires_approval', [index]))]
         db.execute('SAVEPOINT authorization')
         try:
-            for entry in approved:
-                owner, kind, identity = (entry[key] for key in ('owner','kind','id'))
-                if owner not in aliases:
-                    raise CommandError('knowledge_conflict', 'Knowledge collection is no longer active')
-                self._target(db, aliases, owner)
-                current = self._read(db, kind, identity)
-                if entry['before'] != current:
-                    raise CommandError('knowledge_conflict', f'Knowledge entry changed: {identity}')
-                if current is None and pedia_execute(db, 'SELECT 1 FROM {pedia}.hpedia_identities WHERE body=?',
-                                                      (identity[2:],)).fetchone():
-                    raise CommandError('knowledge_conflict', f'Knowledge entry identity was used: {identity}')
-            for entry in approved:
-                self._target(db, aliases, entry['owner'])
-                after = self._apply(db, entry)
-                if comparable(after) != comparable(entry['after']):
-                    raise CommandError('knowledge_conflict', 'The approved Knowledge preview changed')
-                applied.append({key:entry[key] for key in ('owner','kind','id','before')} | {'after':after})
+            applied = self._apply_validated(db, approved, aliases)
         except (CommandError, sqlite3.IntegrityError) as error:
             db.execute('ROLLBACK TO authorization')
             task['knowledge_conflict'] = True
@@ -220,6 +367,27 @@ class KnowledgeQuestions:
             turn['knowledge_resolution'] = {'status':'answered', 'applied':len(applied), 'revise':bool(feedback)}
         db.execute('RELEASE authorization')
         self._save(db, task)
+
+    def _apply_validated(self, db, approved, aliases):
+        applied = []
+        for entry in approved:
+            owner, kind, identity = (entry[key] for key in ('owner','kind','id'))
+            if owner not in aliases:
+                raise CommandError('knowledge_conflict', 'Knowledge collection is no longer active')
+            self._target(db, aliases, owner)
+            current = self._read(db, kind, identity)
+            if entry['before'] != current or not self._progress_parent_matches(db, entry):
+                raise CommandError('knowledge_conflict', f'Knowledge entry changed: {identity}')
+            if kind != 'progress' and current is None and pedia_execute(db, 'SELECT 1 FROM {pedia}.hpedia_identities WHERE body=?',
+                                                  (identity[2:],)).fetchone():
+                raise CommandError('knowledge_conflict', f'Knowledge entry identity was used: {identity}')
+        for entry in approved:
+            self._target(db, aliases, entry['owner'])
+            after = self._apply(db, entry)
+            if comparable(after) != comparable(entry['after']):
+                raise CommandError('knowledge_conflict', 'The approved Knowledge preview changed')
+            applied.append({key:entry[key] for key in ('owner','kind','id','before')} | {'after':after})
+        return applied
 
     def _confirm_conflict(self, db, turn):
         task = self.service.read_task_in_transaction(db, turn['task_id'])
