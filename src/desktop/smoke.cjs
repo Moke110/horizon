@@ -232,7 +232,7 @@ app.on('browser-window-created', (_, win) => win.webContents.once('did-finish-lo
 
     const setSessions = chats => win.webContents.send('event',{kind:'state',data:{...libraryState,chats,current:0}});
     const selector = 'select[aria-label="Precision"], select[aria-label="精准度"]';
-    const checkMode = async (value, transition) => {
+    const checkMode = async (value, transition, variant) => {
       const matches = await render(`new Promise(resolve => requestAnimationFrame(() => {
         const field = document.querySelector(${JSON.stringify(selector)});
         resolve(field?.value === ${JSON.stringify(value)} &&
@@ -240,6 +240,8 @@ app.on('browser-window-created', (_, win) => win.webContents.once('did-finish-lo
           (document.querySelector('.session-mark')?.dataset.transition || '') === ${JSON.stringify(transition)});
       }))`);
       if (!matches) throw Error('Unexpected precision selection or animation');
+    if (variant && !await render(`getComputedStyle(document.querySelector('.session-mark .${variant}')).visibility === 'visible'`))
+      throw Error('Unexpected Horizon Logo for ' + value);
     };
     const selectMode = value => render(`(() => {
       const field = document.querySelector(${JSON.stringify(selector)});
@@ -247,7 +249,7 @@ app.on('browser-window-created', (_, win) => win.webContents.once('did-finish-lo
       field.dispatchEvent(new Event('change', {bubbles:true}));
     })()`);
     setSessions([]);
-    await checkMode('serious', '');
+    await checkMode('serious', '', 'mark-active');
     await selectMode('strict');
     for (let i=0; i<50 && !modeRequest; i++) await tick();
     if (modeRequest?.precision !== 'strict' || modeRequest.task_id !== null) throw Error('Missing draft precision operation');
@@ -255,13 +257,13 @@ app.on('browser-window-created', (_, win) => win.webContents.once('did-finish-lo
     setSessions([created]);
     await checkMode('strict', 'enable');
     setSessions([{...created,task_id:'other',operation_id:'different',precision:'casual'}]);
-    await checkMode('casual', '');
+    await checkMode('casual', '', 'mark-outline');
     modeRequest = null;
     await selectMode('serious');
     for (let i=0; i<50 && !modeRequest; i++) await tick();
     if (modeRequest?.precision !== 'serious' || modeRequest.task_id !== 'other') throw Error('Missing session precision operation');
     win.webContents.send('event',{kind:'command_error',data:{operation_id:modeRequest.operation_id,code:'session_changed',message:'Session changed'}});
-    await checkMode('casual', '');
+    await checkMode('casual', '', 'mark-outline');
     setSessions(libraryState.chats);
     await win.webContents.executeJavaScript("document.querySelector('.notice button')?.click()");
     if (process.env.HORIZON_SMOKE_TURN_ONLY) return finish('PASS turn activity', 0);
