@@ -32,18 +32,23 @@ class KnowledgeQuestions:
         self.token = token
 
     @contextmanager
-    def _transaction(self, owners):
+    def _transaction(self, owners, *, permit_unavailable=False):
         locations = self.library.locations
         with self.library.connect() as db, db:
             current_id = db.execute('SELECT identity FROM library_pedia.library_identity').fetchone()[0]
             aliases = {current_id: 'library_pedia'}
             for owner in sorted(set(owners) - aliases.keys()):
                 schema = f'knowledge_proposal_{len(aliases)}'
-                with locations.read_pedia(owner):
-                    attach_pedia(db, locations, schema)
-                aliases[owner] = schema
+                try:
+                    with locations.read_pedia(owner):
+                        attach_pedia(db, locations, schema)
+                except CommandError:
+                    if not permit_unavailable:
+                        raise
+                else:
+                    aliases[owner] = schema
             db.execute('BEGIN IMMEDIATE')
-            yield db, {owner:aliases[owner] for owner in owners}
+            yield db, {owner:aliases[owner] for owner in owners if owner in aliases}
 
     @staticmethod
     def _target(db, aliases, owner):
@@ -99,9 +104,10 @@ class KnowledgeQuestions:
                     if current['id'] == round_id and current.get('proposal_request') == changes:
                         return current
                     raise CommandError('invalid_questions', 'This conversation already has pending questions')
-                unconfirmed = task.get('knowledge_conflict')
-                if unconfirmed:
-                    raise CommandError('knowledge_conflict', 'Ask for confirmation that concurrent editing has stopped')
+                if task.get('knowledge_conflict'):
+                    followup = self._ask_conflict(task, f'{round_id}:conflict')
+                    self._save(db, task)
+                    return followup
                 entries, questions = [], []
                 targets = set()
                 db.execute('SAVEPOINT proposal')
@@ -151,11 +157,18 @@ class KnowledgeQuestions:
             active = {item['identity'] for item in locations.active_pedias(task.get('workspace'))}
             current_owners = [owner for owner in owners if owner in active]
             try:
-                with self._transaction(current_owners) as (db, aliases):
+                with self._transaction(current_owners, permit_unavailable=True) as (db, aliases):
                     return self.service.begin_turn(command, token=self.token, connection=db,
                         on_begin=lambda db, turn: self._commit_changes(db, turn, aliases))
             except (OSError, sqlite3.Error) as error:
                 raise CommandError('knowledge_write_failed', 'Knowledge transaction could not be completed') from error
+
+    @staticmethod
+    def _ask_conflict(task, identity):
+        result = change_round(task, 'start', {'id':identity,'questions':[
+            {'text':CONFLICT_PROMPT, 'kind':'single', 'options':['已停止', '仍在修改']}]})
+        result['conflict_retry'] = True
+        return result
 
     def _commit_changes(self, db, turn, aliases):
         task = self.service.read_task_in_transaction(db, turn['task_id'])
@@ -188,9 +201,7 @@ class KnowledgeQuestions:
         except (CommandError, sqlite3.IntegrityError) as error:
             db.execute('ROLLBACK TO authorization')
             task['knowledge_conflict'] = True
-            followup = change_round(task, 'start', {'id':f"{round_data['id']}:conflict", 'questions':[
-                {'text':CONFLICT_PROMPT, 'kind':'single', 'options':['已停止', '仍在修改']}]})
-            followup['conflict_retry'] = True
+            self._ask_conflict(task, f"{round_data['id']}:conflict")
             turn['knowledge_resolution'] = {'status':'conflict','message':str(error)}
         else:
             round_data['applied_knowledge_changes'] = applied
@@ -206,7 +217,6 @@ class KnowledgeQuestions:
         if stopped:
             task.pop('knowledge_conflict', None)
         else:
-            retry = change_round(task, 'start', {'id':f"{result['id']}:retry", 'questions':result['questions']})
-            retry['conflict_retry'] = True
+            self._ask_conflict(task, f"{result['id']}:retry")
         self._save(db, task)
         turn['knowledge_resolution'] = {'status':'ready_to_reread' if stopped else 'waiting_for_stop'}
