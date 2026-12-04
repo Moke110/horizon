@@ -5,7 +5,6 @@ from hostrun.agent_service import AgentService
 from hostrun.librarian import Librarian
 from library.locations import LibraryLocations
 from library.pedia.knowledge_cards import KnowledgeCardService
-from library.writer_reference.writer_reference import list_codes
 from automation.agent_scheduling import list_schedules
 
 
@@ -26,7 +25,6 @@ def test_preparing_sample_twice_preserves_ids_and_daily_library(tmp_path):
     assert len(owner.bulletin_links(token="test")) >= 5
     frontier, = owner.list_frontiers(token="test")
     assert owner.list_progress(frontier["frontier_id"], token="test")
-    assert list_codes(home, locations=locations)
     service = AgentService(home, token="test")
     assert list_schedules(service, token="test")[0]["status"] == "paused"
     assert any(task["messages"] for task in service.list_tasks(token="test"))
@@ -47,7 +45,7 @@ def test_workspace_upgrade_preserves_new_data_and_user_originals_on_retry(tmp_pa
     from cache.task_cache import TaskCache
     receipt = TaskCache(home).put(b'old cached copy', 'text/plain', file_backed=True)
     locations = LibraryLocations(tmp_path)
-    for kind in ('archive', 'pedia', 'writer-reference'):
+    for kind in ('archive', 'pedia'):
         locations.current(kind)
     owner = Librarian(KnowledgeCardService(home, token='test', locations=locations), token='test', locations=locations)
     owner.request_document_file(source, {'operation_id':'retained','title':'User original','summary':'Keep'},
@@ -73,7 +71,6 @@ def test_workspace_upgrade_preserves_new_data_and_user_originals_on_retry(tmp_pa
 def test_writer_snapshot_upgrade_preserves_live_workspaces_and_retries(tmp_path):
     import sqlite3
     from hostrun.desktop_services.workspace_upgrade import upgrade
-    from hostrun.writing_basis import initialize
 
     home = tmp_path / 'profile'
     service = AgentService(home, token='test')
@@ -88,7 +85,11 @@ def test_writer_snapshot_upgrade_preserves_live_workspaces_and_retries(tmp_path)
                 for table in ('writing_versions', 'writing_draft_versions', 'writing_choices')]
     legacy = service.create_task(dict(schema_version=1,operation_id='old',title='old'),token='test')
     with sqlite3.connect(home/'horizon.sqlite3') as db:
-        initialize(db)
+        db.executescript("""
+            CREATE TABLE writing_versions(version_id, selection, task_id, frontier_id, examples, codes);
+            CREATE TABLE writing_draft_versions(draft_ref, version_id);
+            CREATE TABLE writing_choices(version_id, code_ids, question, asked_turn, selected_id, answered_by, answered_turn);
+        """)
         seed(db,'first-upgrade',legacy['task_id'])
     upgrade(home)
     with sqlite3.connect(home/'horizon.sqlite3') as db:

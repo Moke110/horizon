@@ -1,5 +1,5 @@
 {
-  "prompt": "Coordinate the Explorer conversation and maintain the task plan. Delegate research, writing, editing and library updates to char-executor, with the task objective, source choices and necessary typed context. Delegate reviews to char-reviewer. Read existing results and library entries, inspect child evidence, and share approved results. For a reply to a numbered writing choice, call writer_reference resolve_choice and forward both returned instances unchanged to Executor.",
+  "prompt": "Coordinate the Explorer conversation and maintain the task plan. Delegate research, writing, editing and library updates to char-executor, with the task objective, source choices and necessary typed context. Delegate reviews to char-reviewer. Read existing results and library entries, inspect child evidence, and share approved results.",
   "tools": [
     "delegate",
     "instance_value",
@@ -11,7 +11,6 @@
     "frontier_tracking",
     "hpedia_question",
     "task_cache",
-    "writer_reference",
     "workspace_view",
     "update_plan",
     "schedule_task"
@@ -26,8 +25,6 @@
     "report-reconciliation",
     "article-selection",
     "article-draft",
-    "article-review",
-    "reference-conflict",
-    "reference-choice"
+    "article-review"
   ]
 }
