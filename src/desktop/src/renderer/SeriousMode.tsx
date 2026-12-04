@@ -33,7 +33,7 @@ export function usePrecision(
     if (!matchesSession) setChange(null);
   }, [matchesSession, id]);
   const manual = matchesSession && change.theme===theme && change.dark===dark;
-  const active = precision === "strict";
+  const active = precision !== "casual";
   const choose = (target: Precision) => {
     const operation=crypto.randomUUID();
     setChange({operation,id,precision:target,theme,dark});
