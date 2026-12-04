@@ -143,7 +143,7 @@ python -m writer.cli figures --selection selection.json --out outbox
 - `body_html` 是正文片段，图片用 `<figure data-asset="fig-1"></figure>` 占位；
 - `assets` 用 `figures.json` 的结果；原文图标 `paper`，生成图标 `generated`；
 - `why` 必须引用 `context`（卡片摘要、命题、归档篇数至少其一）；
-- proposals 一律 `status: draft`，绝不直接写知识库。
+- 推送只交付文章、引用和素材。
 
 Phase 3 起渲染为**自包含 HTML**（不再是 PDF）：
 
@@ -164,105 +164,19 @@ python -m publisher.cli send --push outbox/pushes/<push_id>.json --html outbox/<
 
 发送时遵循已确认的收件人、文件和条数范围。用 `--dry-run` 验证本地投递记录。待推请求仍按运行租约串行执行。
 
-## 4. 更新契约
+## 4. 会话中的知识库修订
 
-### 4.1 名额
+知识库新增、修改及删除由主智能体通过 `conversation_questions` 提议。逐卡展示前后版本，只有获准版本可以写入。严格档先审核引用、改动及影响，再让用户决定。版本冲突时整轮不写入，用户确认其他编辑已停止后重新读取。
 
-- 每篇推送最多 **2 个实体目标**，知识卡片 + 命题合计，**新建也占名额**。
-- 同一目标的多个操作合并成一题，不重复占名额。
-- 超额时按 `proposals` 数组顺序全局取前 2；`writer check` 直接拒绝 >2。
-- 综述题独立，不占名额。
+## 5. 历史兼容
 
-### 4.2 操作表
-
-| `op` | 目标 | `diff.path` / `value` |
-|---|---|---|
-| `add_card_ontology` | 已有卡片 | `ontology` / 新词或词列表 |
-| `update_card_annotation` | 已有卡片 | `annotation` / 新文本 |
-| `create_card` | 无 | `card` / `{id?, label, ontology, annotation}` |
-| `create_proposition` | 无 | `proposition` / `{id?, title, review, related_knowledge, evidence[≥2]}` |
-| `update_proposition_title` | 已有命题 | `title` / 新标题 |
-| `update_proposition_related_knowledge` | 已有命题 | `related_knowledge` / ≥2 卡 id |
-| `add_proposition_evidence` | 已有命题 | `evidence` / 新条目 `{conclusion, stance, papers[]}` |
-| `merge_proposition_evidence` | 已有命题 | `evidence` / `{target_evidence_id, papers[], conclusion?}` |
-| `update_proposition_review` | 已有命题 | `review` / 新综述（仅综述题使用） |
-
-硬规则：
-
-1. `before` 必须等于写入时的当前值（防陈旧 diff）；`after` 必须等于 `diff.value` 或按操作表推导。
-2. `evidence.paper_id` 必须是本次 `push.paper_ids` 之一；`page` 为 ≥1 整数或 `null`（摘要）；`quote` 8–500 字且可在原文定位。
-3. `create_proposition.related_knowledge` ≥2 张已存在卡片；本次新建的卡片不能立刻被新命题引用。
-4. `create_proposition` 必须带 ≥2 条 evidence；每条 evidence 的 `conclusion` ≤200 字。
-5. `proposal_id` 形如 `p_<push_id>_<NN>`；`status` 只能 `draft`。
-6. writer 永不直接写 archive / Bitable。
-
-### 4.3 证据规则
-
-- 每条 evidence 只放**方向一致**的报道；反证单独成条。
-- 同立场且结论同向 → `merge_proposition_evidence`；否则 `add_proposition_evidence`。
-- 一条 evidence 至少对应一篇报道；同一结论可以归并多篇。
-- 计数：每采纳一条 add/merge 提议 +1（不是按报道篇数）；满 10 触发综述。
-
-### 4.4 综述规则
-
-- 四节固定，≤2000 字；只基于 evidence。
-- diff 按段落/句子对齐，内联红/绿，颜色降饱和（背景 `#fdecec` / `#e8f5e9`，文字保持正文色）。
-- 证据按 `supports` / `contradicts` 分组；引文放在 `<details>` 里折叠。
-- 被拒后保留计数，下一条证据被采纳时重新生成，不立即连问。
-
-## 5. 三类飞书卡
-
-顶栏标题 = 类型 + 进度，**无副标题**：
-
-- `知识卡片更新 · 第 N / M 题`
-- `命题证据更新 · 第 N / M 题`
-- `命题综述更新 · 第 N / M 题`
-
-正文第一行必须是实体 id/title：
-
-- 卡片：`**`card_hmbs`** · HMBS`；
-- 命题：`**`prop_xxx`** · 标题`；
-- 新建：`**新建知识卡片** · label` / `**新建命题** · title`。
-
-卡片更新正文：来源论文 → 变更项（ontology / annotation 行级 diff）→ 依据 → 理由 + 置信度。
-证据更新正文：来源论文 → 立场徽标 → 新结论 → 报道/页码/引文 → 归并目标。
-综述更新正文：证据计数（支持 X / 反证 Y）→ diff 行数 → Base 记录链接。
-
-按钮：
-
-- 卡片/证据：`同意全部`（左，蓝）/ `拒绝全部`（右，红）；
-- 综述：`采纳此版`（左，蓝）/ `保持上一版`（右，红）。
-
-页脚统一说明：同意后立即写入；拒绝保持原样；答完才发下一题。评分与采纳按钮由控制台的事件面直接接收，不经过意图判定与确认卡片。
-
-## 6. 落盘
-
-**Phase 3a（当前，双读期）**：
-
-- 本地 `archive/` 仍是读与写的权威；Bitable 是镜像。
-- 每次同意更新后，spawn `python -m knowledge.cli sync`：按业务 id 幂等 upsert 卡片 / 命题 / 证据 / 报道 / 变更日志，并重建关联。
-- 控制台**每 10 分钟**执行：`knowledge.cli pull`（把 Bitable 文本列的手工编辑与「待复核」勾选拉回本地）→ `sync` → `compare`（只记差异，不让轮询失败）。不再有 `horizon-sync.timer`。
-- 首次 `pull` 只建立 `knowledge/state.json` 基线；之后只接受 title / review / annotation / conclusion 的文本改动与 `under_review` 的布尔改动。
-- 非法编辑不落本地：在 Base 的「待修正」列写原因。
-
-**Bitable 适配路径的读写协议**：
-
-- 在 Bitable 适配路径中，本地 JSON 用作只读快照；此协议不指定 Horizon 自建知识库的存储方案。
-- 读：`KnowledgeStore` 实时读 Bitable；测试与 `--offline` 用 `FixtureStore`。
-- 写：本地 WAL（pending + proposals + before 快照）→ 逐条写 Bitable；按 `group_id` 幂等，失败断点续跑。
-- 写前校验：id 唯一、≥2 关联卡、conclusion ≤200、review ≤2000、quote 可定位、paper_id ∈ push、before 不陈旧。
-
-## 7. 手工编辑与同步（Phase 3）
-
-- 只动文本列：`title / review / conclusion / annotation` 与「待复核」勾选框；结构列（id、关联、日期、计数）只读。
-- 编辑视图隐藏结构列；这是约定，不是强制权限。
-- 控制台的 10 分钟 pull 扫描 Bitable 与本地「上次已见」台账：文本变化补一条 changelog，`under_review` 变化只更新记录；校验失败写「待修正」，不静默接受。取消「待复核」后最多 10 分钟生效，不需要重启控制台。
+推送评分、飞书采纳卡片、自动拉取及旧问题队列已退役。归档推送可以保留原有兼容字段，当前写作和发送流程不处理旧提议。遗留记录迁移见文件契约。
 
 ## 8. 探索者偏好与硬规则
 
 - 中文、克制、具体；不写空话套话。
 - **不编造**：论文只来自 candidates；证据、别名、命题必须可追溯。
-- 知识库只写提议；同意后才落盘。
+- 知识库修订使用会话中的逐卡授权。
 - 先 `check` 再入库；校验失败就修，不改校验器。
 - 发送遵循已确认的收件人、文件与条数范围；预览使用 `--dry-run`。
 - 结论 ≤200 字、综述 ≤2000 字是硬上限。
@@ -272,13 +186,10 @@ python -m publisher.cli send --push outbox/pushes/<push_id>.json --html outbox/<
 
 | 现象 | 处理 |
 |---|---|
-| 评分未推进 | 检查持久反馈是否提交，再看控制台是否在前台运行（`hostrun.cli console control status`）；控制台不在时启动它，或等下一次有界运行 |
-| 飞书命令没反应 | 控制台窗口关闭时不消费任何消息；重新启动控制台后已提交反馈会继续处理 |
+| 飞书命令没反应 | 控制台窗口关闭时不消费任何消息；重新启动控制台后可接收新指令 |
 | 发卡报 `missing scope` | 按 `missing_scope` 重新授权 |
 | 卡片只显示 header | 客户端 < 7.20，升级飞书 |
 | `lark-cli --file` 报 `unsafe file path` | 只传当前工作目录下的相对路径 |
-| Bitable 写入部分成功（Phase 3） | 查 group journal，`retry` 从断点继续，不重复写 |
-| 取消「待复核」后检索仍不包含该卡片 | 等下一次 10 分钟 pull，或让控制台立即执行一次 `knowledge.cli pull` |
 | agent 运行没有产出 | 看 `/horizon-logs` 与 `<code>/.horizon/logs/agent-<run_id>.log`；确认内置 Pi 运行时与模型配置可用 |
 
 ## 10. 参考

@@ -143,16 +143,16 @@ python -m writer.cli figures --selection selection.json --out outbox
 
 然后为每个 item 写一个 push 文件，文件名 = `push_id`：
 
-- `format: "pdf"`；
+- `format: "html"`；
 - `push_id = "<date>_<checkpoint_id>_<NN>"`（值是卡片 id，如 `2026-10-21_card_hmbs_01`），NN 从 01 递增（可用 task 里的 `suggested_push_id`）；
 - `paper_ids` 必须包含该 item 的 `paper_id`，`paper` 里保留作者/期刊/日期/URL；
 - `sections` 七个键 `takeaway / background / methods / results / why / limits / sources` 都非空；
 - `body_html` 是正文 HTML 片段（不是整页），图片用 `<figure data-asset="fig-1"></figure>` 占位；
 - `assets` 至少一项，来自 `figures.json`，`caption` 非空且 `source` 为 `paper | generated`；
 - `why` 必须引用 `context`（知识卡片、命题、history、归档篇数至少其一）；
-- `proposals` 只允许 §2.2 的 8 种 `op`，`status` 必须是 `draft`。
+- 新写作包只交付推送文件。
 
-### 2.2 更新提议契约（v2）
+### 2.2 归档更新提议的兼容契约（v2）
 
 每条 proposal 的公共字段：
 

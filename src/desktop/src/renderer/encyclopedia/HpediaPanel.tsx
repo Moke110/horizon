@@ -1,4 +1,4 @@
-import {knowledgeLabel} from './knowledgeLabel';
+import {knowledgeLabel,knowledgeText} from './knowledgeLabel';
 import {HeaderMenu} from '../common/elements/HeaderMenu';
 import {SegmentedChoice} from '../common/elements/SegmentedChoice';
 import './encyclopedia.css';
@@ -314,7 +314,7 @@ export function HpediaPanel({questions,terms,deleted={},detailHost,openDetail,cl
     </div>
     <button type="submit" disabled={waiting}>提交审核</button>
     {question&&<button type="button" disabled={waiting} onClick={()=>setEditing(false)}>返回详情</button>}
-  </form>:question?<article aria-label="百科问题">
+  </form>:question?<article aria-label={knowledgeText('知识库问题','Knowledge question')}>
     <QuestionContents question={question} terms={terms} openTerm={openTerm} deleted={deleted}/>
     <button type="button" disabled={waiting} onClick={()=>start(question)}>编辑问答</button>
     <button type="button" disabled={waiting} onClick={()=>sendChange('question_delete')}>删除问答</button>
@@ -339,7 +339,7 @@ export function HpediaPanel({questions,terms,deleted={},detailHost,openDetail,cl
         <Button value="frontier" disabled={waiting||!!creation||!pedias.length} onClick={()=>requestEntry('frontier')}>新增前沿</Button>
       </HeaderMenu>
     </ModuleHeading>
-    {creationKind&&<dialog className="modal" aria-label="选择目标百科"
+    {creationKind&&<dialog className="modal" aria-label={knowledgeText('选择目标知识库','Select destination Knowledge collection')}
       ref={node=>{if(node&&!node.open)node.showModal();}}
       onCancel={event=>{event.preventDefault();setCreationKind(null);}}>
       <form onSubmit={event=>{
@@ -348,8 +348,8 @@ export function HpediaPanel({questions,terms,deleted={},detailHost,openDetail,cl
         requestCreation?.({kind:creationKind,owner:creationOwner});
         setCreationKind(null);
       }}>
-        <h2>选择目标百科</h2>
-        <label>目标百科<FixedSelect autoFocus required value={creationOwner} onChange={event=>setCreationOwner(event.target.value)}>
+        <h2>{knowledgeText('选择目标知识库','Select destination Knowledge collection')}</h2>
+        <label>{knowledgeText('目标知识库','Destination Knowledge collection')}<FixedSelect autoFocus required value={creationOwner} onChange={event=>setCreationOwner(event.target.value)}>
           <option value="" disabled>请选择</option>
           {pedias.map(pedia=><option key={pedia.identity} value={pedia.identity}>{pedia.name}</option>)}
         </FixedSelect></label>
@@ -364,16 +364,16 @@ export function HpediaPanel({questions,terms,deleted={},detailHost,openDetail,cl
       <label>追踪中<FixedSelect aria-label="追踪中" value={tracking} onChange={event=>setTracking(event.target.value)}>
         <option value="all">全部</option><option value="yes">是</option><option value="no">否</option></FixedSelect></label>,
       <><SegmentedChoice label="类型" value={entryType} options={[['term','术语'],['question','问答'],['frontier','前沿']]} onChange={value=>{setEntryType(value);closeDetail();}}/>
-      <label>百科<FixedSelect aria-label="百科" value={scope} onChange={event=>{
+      <label>{knowledgeLabel()}<FixedSelect aria-label={knowledgeLabel()} value={scope} onChange={event=>{
         setScope?.(event.target.value);
         setDeletedLookup('');
         closeDetail();
       }}>
-        <option value="">全部百科</option>
+        <option value="">{knowledgeText('全部知识库','All Knowledge collections')}</option>
         {pedias.map(pedia=><option key={pedia.identity} value={pedia.identity}>{pedia.name}</option>)}
       </FixedSelect></label></>,entryType==='frontier')}
     <div hidden={entryType!=='frontier'}>{renderFrontiers((text,status,ids,tracked)=>matchesTracking(tracked)&&filter.matches(text,status,ids,true),frontierCreate,frontierLookup,showLocal,localOwner)}</div>
-    {entryType==='frontier'?otherPedias.length>0&&<ResultCards label="其他百科前沿结果">
+    {entryType==='frontier'?otherPedias.length>0&&<ResultCards label={knowledgeText('其他知识库前沿结果','Frontiers in other Knowledge collections')}>
       {otherPedias.flatMap(pedia=>{
         const {terms,frontiers}=otherPediaEntries[pedia.identity];
         return frontiers.filter(row=>row.status!=='deleted'&&matchesTracking(row.tracked??(row.status==='following'))&&
@@ -382,13 +382,13 @@ export function HpediaPanel({questions,terms,deleted={},detailHost,openDetail,cl
             ownerName={scope?undefined:pedia.name} selected={false}
             onOpen={()=>openOwnedEntry?.('frontier',row.frontier_id,pedia.identity)}/>);
       })}
-    </ResultCards>:entryType==='term'?<ResultCards label="百科术语结果">{showLocal&&visibleTerms.map(term=><ResultCard key={term.card_id} status={localOwner}
+    </ResultCards>:entryType==='term'?<ResultCards label={knowledgeText('知识库术语结果','Knowledge term results')}>{showLocal&&visibleTerms.map(term=><ResultCard key={term.card_id} status={localOwner}
       entry={filterState(term)} title={term.title} summary={[term.content,term.aliases?.join('、')].filter(Boolean).join('\n')} selected={!!detailHost && termRequest?.kind==='open' && termRequest.id===term.card_id}
       onOpen={()=>editTerm(term)}/>)}{otherPedias.flatMap(pedia=>otherPediaEntries[pedia.identity].terms
         .filter(matchesTerm)
         .map(term=><ResultCard key={pedia.identity+term.card_id} status={scope?undefined:pedia.name}
           entry={filterState(term)} title={term.title} summary={[term.content,term.aliases?.join('、')].filter(Boolean).join('\n')}
-          selected={false} onOpen={()=>openOwnedEntry?.('term',term.card_id,pedia.identity)}/>))}</ResultCards>:<ResultCards label="百科问题结果">{showLocal&&visibleQuestions.map(row=><ResultCard key={row.question_id} status={localOwner}
+          selected={false} onOpen={()=>openOwnedEntry?.('term',term.card_id,pedia.identity)}/>))}</ResultCards>:<ResultCards label={knowledgeText('知识库问题结果','Knowledge question results')}>{showLocal&&visibleQuestions.map(row=><ResultCard key={row.question_id} status={localOwner}
       entry={filterState(row)} title={<>{termLinkLabels(row.prompt,terms,deleted)} <TestTag tags={row.tags}/></>}
       summary={termLinkLabels(row.answer,terms,deleted)} selected={!!detailHost && row.question_id===question?.question_id}
       onOpen={()=>start(row)}/>)}{otherPedias.flatMap(pedia=>{

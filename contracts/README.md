@@ -211,7 +211,7 @@ checkpoints:
 
 ## 5.1 长文推送 `format: html`
 
-正式流程使用长文 PDF；`format` 缺省或为 `card` 时仍按 §5 的四段卡片处理（离线 fallback）。
+当前长文推送使用自包含 HTML。现有 PDF 数据保留兼容读写，离线四段卡片仍使用 §5 的字段。
 
 ```json
 {

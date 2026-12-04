@@ -99,7 +99,6 @@ def main(argv: list[str] | None = None) -> int:
                         {
                             "push_id": p["push_id"],
                             "title": p["title"],
-                            "proposals": len(p.get("proposals", [])),
                             "path": str(Path(result["out_dir"]) / "pushes" / f"{p['push_id']}.json"),
                         }
                         for p in result["pushes"]

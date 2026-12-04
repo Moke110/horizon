@@ -1,7 +1,7 @@
 """Agent-facing writer tasks: build a writing packet, validate the pushes.
 
-The agent writes the push and the knowledge updates. This module never calls a
-model. Proposal contract: `contracts/agent-tasks.md` §2.2.
+New tasks produce push files. The validator still accepts legacy task packets
+for archived proposal-bearing data, whose schema is in contracts/README.md §9.
 """
 
 from __future__ import annotations
@@ -13,7 +13,7 @@ from common import now, read_json
 from archive.store import Archive, is_under_review
 from horizon.model import is_temporary_card
 from writer.model import _context
-from writer.render import inspect as inspect_pdf
+from writer.render import inspect as inspect_long_form
 
 INSTRUCTIONS = """你是知识循环的写作者。对每个 item 写一篇长文推送（push JSON，format=html）：
 1) 先运行 figures 命令取图：python -m writer.cli figures --selection <selection.json> --out <outbox>；
@@ -27,17 +27,7 @@ INSTRUCTIONS = """你是知识循环的写作者。对每个 item 写一篇长�
 5) assets 直接使用 figures 命令的输出；source=paper|generated，caption 必须写清来源；
    generated 图不能伪装成原文图；
 6) sections.sources 必须包含原文 URL；paper 元数据（authors / journal / published / url）要保留；
-7) 如果原文足以更新知识卡或命题，在 proposals 里提出，op 只能是：
-   add_card_ontology / update_card_annotation / create_card /
-   create_proposition / update_proposition_title / update_proposition_review /
-   add_proposition_evidence / merge_proposition_evidence /
-   update_proposition_related_knowledge；
-   每条都要有 diff / before / after / rationale / confidence / evidence；
-   证据条目：conclusion ≤200 字、stance=supports|contradicts、papers[] 每篇带 paper_id/page/quote；
-   同立场且结论同向用 merge_proposition_evidence，否则 add_proposition_evidence；
-   新建命题必须带 ≥2 条证据；review ≤2000 字；
-8) 每篇推送最多 2 个实体目标（知识卡片 + 命题合计；新建也占名额；同一目标的多个操作合并成一个更新题）；
-9) proposals 一律 status=draft，绝不直接改 archive。
+7) 推送只包含文章、引用与素材。知识库修订由会话提问单独处理。
 输出目录 outbox/pushes，一个 push 一个文件，文件名 = push_id。
 渲染：python -m writer.cli render --push outbox/pushes/<push_id>.json --out <pdf>。"""
 
@@ -124,7 +114,7 @@ def build_task(home: Path, selection: dict, date: str) -> dict:
             }
         )
     return {
-        "schema_version": 2,
+        "schema_version": 3,
         "kind": "writer-task",
         "format": "html",
         "date": date,
@@ -133,21 +123,11 @@ def build_task(home: Path, selection: dict, date: str) -> dict:
         "archive_cli": "python -m archive.cli",
         "figure_command": "python -m writer.cli figures --selection <selection.json> --out <outbox>",
         "render_command": "python -m writer.cli render --push outbox/pushes/<push_id>.json --out <pdf>",
-        "proposal_kinds": PROPOSAL_KINDS,
-        "limits": {
-            "targets": MAX_TARGETS,
-            "per_entity": 1,
-        },
-        "evidence_rules": {
-            "paper_id": "must be one of push.paper_ids",
-            "page": "integer >= 1, or null when the quote is from the abstract",
-            "quote": "verbatim substring of the paper text/abstract, 8..500 chars",
-        },
         "items": items,
         "output": {
             "dir": "outbox/pushes",
             "filename": "<push_id>.json",
-            "schema": "contracts/README.md §5.1 + §9",
+            "schema": "contracts/README.md §5.1",
         },
     }
 
@@ -471,7 +451,8 @@ def validate(task: dict, outbox: Path) -> dict:
     expected = {
         item["paper"]["paper_id"]: item for item in task.get("items", []) if item.get("paper")
     }
-    props, cards = _target_sets(task)
+    legacy = task.get("schema_version", 1) in (1, 2)
+    props, cards = _target_sets(task) if legacy else ({}, {})
     seen_papers: dict[str, str] = {}
     proposal_ids: set[str] = set()
     date = task.get("date")
@@ -480,7 +461,7 @@ def validate(task: dict, outbox: Path) -> dict:
         push = read_json(path) or {}
         name = f"{path.name}"
         where = f"push[{name}]"
-        for key in ("push_id", "date", "checkpoint_id", "paper_ids", "sections", "proposals"):
+        for key in ("push_id", "date", "checkpoint_id", "paper_ids", "sections"):
             if key not in push:
                 errors.append(f"{where}: missing {key}")
         if "push_id" in push and path.stem != push["push_id"]:
@@ -501,8 +482,8 @@ def validate(task: dict, outbox: Path) -> dict:
             else:
                 seen_papers[pid] = name
 
-        if push.get("format") == "pdf":
-            errors.extend(f"{where}: {error}" for error in inspect_pdf(push, path.parent))
+        if push.get("format") == "pdf" or (push.get("format") == "html" and "body_html" in push):
+            errors.extend(f"{where}: {error}" for error in inspect_long_form(push, path.parent))
         else:
             sections = push.get("sections") or {}
             for key in ("did", "found", "why", "keep"):
@@ -512,9 +493,12 @@ def validate(task: dict, outbox: Path) -> dict:
             if not isinstance(push.get("body_md"), str) or not push["body_md"].strip():
                 errors.append(f"{where}: body_md must be non-empty")
 
-        errors.extend(_validate_proposals(push, props, cards))
-        for proposal in push.get("proposals") or []:
-            proposal_ids.add(proposal.get("proposal_id"))
+        if legacy:
+            errors.extend(_validate_proposals(push, props, cards))
+            proposal_ids.update(proposal.get("proposal_id") for proposal in push.get("proposals") or []
+                                if isinstance(proposal, dict))
+        elif push.get("proposals"):
+            errors.append(f"{where}: new pushes cannot contain retired Knowledge proposals")
 
     missing = set(expected) - set(seen_papers)
     for pid in sorted(missing):

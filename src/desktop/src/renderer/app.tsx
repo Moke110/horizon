@@ -10,7 +10,7 @@ import {answerRows,applyActivity,restoreActivity,AppliedPediaUpdates,TurnActivit
 import {ConversationHome} from './ConversationHome';
 import {RetrieverPanel} from './settings/RetrieverPanel';
 import {MigrationReviewCard,type MigrationReview} from './common/MigrationReviewCard';
-import {knowledgeLabel} from './encyclopedia/knowledgeLabel';
+import {knowledgeLabel,knowledgeText} from './encyclopedia/knowledgeLabel';
 import {ModuleHeading} from './common/ModuleHeading';
 import {PanelIcon, type PanelName} from './common/PanelIcon';
 
@@ -70,7 +70,7 @@ function TermConfirmationCard({card,decide,terms=[],sources=[]}:{card:TermConfir
   };
   const previewText=(value:unknown)=>typeof value==='string'?value.replace(
     /\[\[term:([^\[\]\s]+)\]\]/g,(_,id:string)=>terms.find(term=>term.card_id===id)?.title??'术语'):'';
-  return <article className="assistant" aria-label={card.entity==='question'?'百科问题变更确认':card.entity==='source'?'来源变更确认':card.entity==='report'?(card.changes[0]?.[0]==='assess'?'报道重评确认':'报道入库确认'):card.entity==='frontier'?'前沿变更确认':card.entity==='progress'?'进展变更确认':card.entity==='test_cleanup'?'测试内容清理确认':'术语变更确认'}>
+  return <article className="assistant" aria-label={card.entity==='question'?knowledgeText('知识库问题变更确认','Knowledge question change confirmation'):card.entity==='source'?'来源变更确认':card.entity==='report'?(card.changes[0]?.[0]==='assess'?'报道重评确认':'报道入库确认'):card.entity==='frontier'?'前沿变更确认':card.entity==='progress'?'进展变更确认':card.entity==='test_cleanup'?'测试内容清理确认':'术语变更确认'}>
     <div className="author">图书管理员</div>
     {card.cleanup&&<CleanupEntries plan={card.cleanup}/>}
     {card.changes.map(([action,change],index)=>{
@@ -311,7 +311,7 @@ const requestOwnedEntry=(kind:string,id:string,owner:string,panel:'bulletin'|'hp
 const openCard=(target:string)=>{
   const [,kind,id,owner]=target.split('/');
   if(owner && owner!==state.pedia_identity){
-    if(!state.pedias?.some(pedia=>pedia.identity===owner)){setNotice('原百科条目不可用。');return;}
+    if(!state.pedias?.some(pedia=>pedia.identity===owner)){setNotice(knowledgeText('原知识库条目不可用。','The original Knowledge entry is unavailable.'));return;}
     requestOwnedEntry(kind,id,owner,'bulletin');
     return;
   }
@@ -332,7 +332,7 @@ useEffect(()=>window.horizon.subscribe(event=>{
   if(event.kind!=='pedia_link' || !pendingPediaLink.current || event.data.request!==pendingPediaLink.current.request)return;
   const {panel}=pendingPediaLink.current;
   pendingPediaLink.current=null;
-  if(event.data.unavailable){setNotice('原百科条目不可用。');return;}
+  if(event.data.unavailable){setNotice(knowledgeText('原知识库条目不可用。','The original Knowledge entry is unavailable.'));return;}
   setTab(panel);
   setOwnedPediaLink(event.data);
   setDetail('owned-pedia');
@@ -357,7 +357,7 @@ const refRow=(group:string,kind:string,id:string,title:string,owner:string|undef
   return {group,id,title,target:'#horizon-'+family+'/'+kind+'/'+id+'/'+owner};
 };
 const references=[
-  ...(state.pedia_references||[]).map(c=>refRow('百科',c.kind,c.id,c.title,c.identity)),
+  ...(state.pedia_references||[]).map(c=>refRow('knowledge',c.kind,c.id,c.title,c.identity)),
   ...(state.archive_sources||[]).map(c=>refRow('资料库','document',c.horizon_id||c.source_id,c.title,state.archive_identity)),
   ...(state.archive_reports||[]).map(c=>refRow('资料库','report',c.horizon_id||c.report_id,c.title,state.archive_identity)),
 ];

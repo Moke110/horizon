@@ -1,3 +1,4 @@
+import {knowledgeText} from './encyclopedia/knowledgeLabel';
 import {useState} from 'react';
 export type TraceEvent = {
   sequence: number;
@@ -25,7 +26,7 @@ export type ChatMessage = {role:string; text:string; turn_id?:string; question_r
 
 export function AppliedPediaUpdates({records}: {records: AppliedPediaUpdate[]}) {
   return <details className="child-result">
-    <summary>已执行的百科更新（{records.length} 项）</summary>
+    <summary>{knowledgeText('已执行的知识库变更（' + records.length + ' 项）','Applied Knowledge changes (' + records.length + ')')}</summary>
     {records.map(record=><section key={record.candidate_id+':'+record.entry_id}>
       <h3>{record.title} · {record.action==='automatic'?'自动更新':'确认后更新'}</h3>
       <dl>

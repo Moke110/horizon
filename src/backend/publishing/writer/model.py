@@ -1,9 +1,4 @@
-"""writer: selection -> push + knowledge-update proposals.
-
-Deterministic extractive prototype. The only "intelligence" is sentence
-selection + simple keyword matching against knowledge cards. Replace
-`_summarise` / `_propose` with an LLM later; the output contract stays.
-"""
+"""Deterministic extractive writer for archived push files."""
 
 from __future__ import annotations
 
@@ -121,167 +116,6 @@ def _why(context: dict) -> str:
     return clip("；".join(parts) or "暂无知识卡片脉络，本篇作为该卡片的新线索。", 400)
 
 
-def _propose(push: dict, paper: dict, context: dict, card_id: str) -> list[dict]:
-    """Heuristic proposals in the v2 contract. Every one is a *proposal*."""
-    proposals: list[dict] = []
-    abstract = paper.get("abstract", "")
-    low = abstract.lower()
-    counter = 0
-
-    def add(
-        op: str,
-        target_type: str,
-        target_id: str | None,
-        path: str,
-        value,
-        before,
-        after,
-        why: str,
-        quote: str,
-        conf: float,
-    ) -> None:
-        nonlocal counter
-        quote = clip(quote, 400)
-        if len(quote.strip()) < 8:
-            return
-        counter += 1
-        evidence = {
-            "paper_id": paper.get("paper_id"),
-            "page": None,
-            "quote": quote,
-            "section": "abstract",
-        }
-        proposals.append(
-            {
-                "schema_version": 2,
-                "proposal_id": f"p_{push['push_id']}_{counter:02d}",
-                "push_id": push["push_id"],
-                "op": op,
-                "target_type": target_type,
-                "target_id": target_id,
-                "diff": {"op": "add", "path": path, "value": value},
-                "before": before,
-                "after": after,
-                "rationale": why,
-                "confidence": conf,
-                "evidence": evidence,
-                "status": "draft",
-            }
-        )
-
-    # 1) add evidence to the most relevant existing proposition
-    best, best_hits, best_sentence = None, 0, ""
-    for prop in context["props"]:
-        hits = 0
-        for related in prop.get("related_knowledge", []):
-            other = next((c for c in context["cards"] if c.get("id") == related), None)
-            if not other:
-                continue
-            terms = [other.get("label", "")] + list(other.get("ontology", []))
-            hits += sum(1 for term in terms if term and term.lower() in low)
-        if hits > best_hits:
-            best, best_hits = prop, hits
-            for sentence in _sentences(abstract):
-                if any(
-                    term and term.lower() in sentence.lower()
-                    for term in [other.get("label", "") for other in context["cards"]]
-                    if term
-                ):
-                    best_sentence = sentence
-                    break
-    if best and best_hits:
-        current_paper = paper.get("paper_id")
-        already = [
-            row
-            for entry in best.get("evidence", [])
-            for row in entry.get("papers", [])
-            if row.get("paper_id") == current_paper
-        ]
-        if not already and best_sentence:
-            count = len(best.get("evidence", []))
-            add(
-                "add_proposition_evidence",
-                "proposition",
-                best["id"],
-                "evidence",
-                {
-                    "conclusion": clip(best_sentence, 200),
-                    "stance": "supports",
-                    "papers": [
-                        {
-                            "paper_id": paper.get("paper_id"),
-                            "page": None,
-                            "quote": clip(best_sentence, 400),
-                        }
-                    ],
-                },
-                count,
-                count + 1,
-                f"摘要中出现 {best_hits} 个与该命题关联卡片相关的术语，可作为新证据。",
-                best_sentence,
-                0.7,
-            )
-
-    # 2) propose a new proposition when two existing cards co-occur in >=2 sentences
-    support = []
-    hit_ids: list[str] = []
-    for sentence in _sentences(abstract):
-        low_sentence = sentence.lower()
-        hit_cards = []
-        for candidate in context["cards"]:
-            terms = [candidate.get("label", "")] + list(candidate.get("ontology", []))
-            if any(term and term.lower() in low_sentence for term in terms):
-                hit_cards.append(candidate)
-        if len(hit_cards) < 2:
-            continue
-        ids = [c["id"] for c in hit_cards[:2]]
-        if ids[0] == ids[1]:
-            continue
-        linked = any(
-            set(ids).issubset(set(p.get("related_knowledge", [])))
-            for p in context["props"]
-        )
-        if linked:
-            continue
-        hit_ids = ids
-        support.append(sentence)
-    if len(support) >= 2:
-        title = clip(support[0], 60)
-        review = clip(" ".join(support[:2]), 2000)
-        entries = [
-            {
-                "stance": "supports",
-                "conclusion": clip(sentence, 200),
-                "papers": [
-                    {
-                        "paper_id": paper.get("paper_id"),
-                        "page": None,
-                        "quote": clip(sentence, 400),
-                    }
-                ],
-            }
-            for sentence in support[:2]
-        ]
-        add(
-            "create_proposition",
-            "none",
-            None,
-            "proposition",
-            {
-                "title": title,
-                "review": review,
-                "related_knowledge": hit_ids,
-                "evidence": entries,
-            },
-            None,
-            {"title": title, "review": review, "related_knowledge": hit_ids},
-            "至少两句话同时提到两张知识卡片，且现有命题未连接它们。",
-            support[0],
-            0.5,
-        )
-    return proposals
-
-
 def write(selection: dict, home: Path, out_dir: Path, day: str | None = None) -> dict:
     home = Path(home)
     day = day or selection.get("date")
@@ -316,7 +150,6 @@ def write(selection: dict, home: Path, out_dir: Path, day: str | None = None) ->
             "status": "written",
             "created_at": now(),
         }
-        push["proposals"] = _propose(push, paper, context, cp_id)
         push["body_md"] = _render(push, paper)
         pushes.append(push)
 
