@@ -13,7 +13,7 @@ import React, {useEffect, useRef, useState} from 'react';
 import {createPortal} from 'react-dom';
 import {KnowledgeCardPanel,type CardSummary,type KnowledgeCard} from './KnowledgeCardPanel';
 
-import {ConvergenceSelect,entryState,stateFields,convergenceLabel,type Convergence} from './ConvergenceSelect';
+import {ConvergenceSelect,entryState,entryStateLabel,type Certainty,type Convergence,type EntryState} from './ConvergenceSelect';
 
 export type Question = {
   tags?:string[];
@@ -23,7 +23,7 @@ export type Question = {
   answer:string;
   term_ids:string[];
   status?:'deleted';
-  validity?:"valid"|"questionable";tracked?:boolean;convergence?:Convergence;
+  certainty?:Certainty;validity?:"valid"|"questionable";tracked?:boolean;convergence?:Convergence;
 };
 
 function referencedText(text:string, terms:CardSummary[], openTerm:(id:string)=>void, deleted:Record<string,string>) {
@@ -42,12 +42,17 @@ export function termLinkLabels(text:string,terms:CardSummary[],deleted:Record<st
     (_,id:string)=>terms.find(term=>term.card_id===id)?.title??(id+(deleted[id]?'（条目已删除）':'（待确认）')));
 }
 
+function filterState(item: Parameters<typeof entryState>[0]) {
+  const {certainty,tracked}=entryState(item);
+  return {validity:certainty==='open'?'questionable' as const:'valid' as const,tracked};
+}
+
 export function QuestionContents({question,terms,openTerm,deleted}:{deleted:Record<string,string>;question:Question;terms:CardSummary[];openTerm:(id:string)=>void}) {
   return <>
     <h2 className="hpedia-text">{referencedText(question.prompt,terms,openTerm,deleted)} <TestTag tags={question.tags}/></h2>
     <CopyEntryId id={question.question_id}/>
     <p className="hpedia-text">{referencedText(question.answer,terms,openTerm,deleted)}</p>
-    <p>{convergenceLabel(entryState(question),'question')}</p>
+    <p>{entryStateLabel(entryState(question))}</p>
   </>;
 }
 
@@ -56,7 +61,7 @@ export function TermContents({term}:{term:KnowledgeCard}) {
     <h2>{term.title} <TestTag tags={term.tags}/></h2>
     <CopyEntryId id={term.card_id}/>
     <p className="hpedia-text">{term.content}</p>
-    <p>{convergenceLabel(entryState(term),'term')}</p>
+    <p>{entryStateLabel(entryState(term))}</p>
     {!!term.aliases.length&&<p>别名 {term.aliases.join('、')}</p>}
   </>;
 }
@@ -83,7 +88,7 @@ export function HpediaPanel({questions,terms,deleted={},detailHost,openDetail,cl
   const [editing,setEditing]=useState(false);
   const [prompt,setPrompt]=useState('');
   const [answer,setAnswer]=useState('');
-  const [convergence,setConvergence]=useState<Convergence>('resolved');
+  const [convergence,setConvergence]=useState<EntryState>(()=>entryState());
   const [termChoice,setTermChoice]=useState('');
   const [selectedTerm,setSelectedTerm]=useState<KnowledgeCard|null>(null);
   const [waiting,setWaiting]=useState(false);
@@ -167,7 +172,7 @@ export function HpediaPanel({questions,terms,deleted={},detailHost,openDetail,cl
     setError('');
     send({action,schema_version:1,operation_id:operation.current,
       ...(question?{question_id:question.question_id,expected_version:question.version}:{}),
-      ...(action!=='question_delete'?{prompt,answer,...stateFields(convergence)}:{})});
+      ...(action!=='question_delete'?{question:prompt,answer,...convergence}:{})});
   };
 
   const insertReference=(field:'prompt'|'answer')=>{
@@ -209,7 +214,7 @@ export function HpediaPanel({questions,terms,deleted={},detailHost,openDetail,cl
   const [tracking,setTracking]=useState('all');
   const matchesTracking=(tracked:boolean)=>tracking==='all'||(tracking==='yes')===tracked;
   const matchesEntry=(text:string, item:Question|CardSummary, ids:string[])=>{
-    const {validity,tracked}=stateFields(entryState(item));
+    const {validity,tracked}=filterState(item);
     return matchesTracking(tracked)&&filter.matches(text,validity,ids);
   };
   const visibleQuestions=questions.filter(item=>item.status!=='deleted' && matchesEntry(termLinkLabels(item.prompt+' '+item.answer,terms,deleted),item,item.term_ids||[]));
@@ -230,7 +235,7 @@ export function HpediaPanel({questions,terms,deleted={},detailHost,openDetail,cl
     event.preventDefault();
     sendChange(question?'question_update':'question_create');
   }}>
-    <h2>{question?'编辑问题':'新增问题'}</h2>
+    <h2>{question?'编辑问答':'新增问答'}</h2>
     <label>题干<MultilineInput ref={promptInput} value={prompt} required onChange={event=>setPrompt(event.target.value)}/></label>
     <label>解答<MultilineInput ref={answerInput} value={answer} required onChange={event=>setAnswer(event.target.value)}/></label>
     <ConvergenceSelect value={convergence} onChange={setConvergence}/>
@@ -246,8 +251,8 @@ export function HpediaPanel({questions,terms,deleted={},detailHost,openDetail,cl
     {question&&<button type="button" disabled={waiting} onClick={()=>setEditing(false)}>返回详情</button>}
   </form>:question?<article aria-label="百科问题">
     <QuestionContents question={question} terms={terms} openTerm={openTerm} deleted={deleted}/>
-    <button type="button" disabled={waiting} onClick={()=>start(question)}>编辑问题</button>
-    <button type="button" disabled={waiting} onClick={()=>sendChange('question_delete')}>删除问题</button>
+    <button type="button" disabled={waiting} onClick={()=>start(question)}>编辑问答</button>
+    <button type="button" disabled={waiting} onClick={()=>sendChange('question_delete')}>删除问答</button>
   </article>:null;
 
   useEffect(()=>{
@@ -264,7 +269,7 @@ export function HpediaPanel({questions,terms,deleted={},detailHost,openDetail,cl
     <ModuleHeading icon="hpedia" title="百科">
       <HeaderMenu label="新增条目">
         <Button value="term" disabled={waiting} onClick={()=>editTerm(null)}>新增术语</Button>
-        <Button value="question" disabled={waiting} onClick={()=>start(null)}>新增问题</Button>
+        <Button value="question" disabled={waiting} onClick={()=>start(null)}>新增问答</Button>
         <Button value="frontier" disabled={waiting} onClick={()=>setFrontierCreate(value=>value+1)}>新增前沿</Button>
       </HeaderMenu>
     </ModuleHeading>
@@ -272,12 +277,12 @@ export function HpediaPanel({questions,terms,deleted={},detailHost,openDetail,cl
     {filter.controls(terms,{valid:'有效',questionable:'存疑'},entryType==='frontier'?'搜索前沿题目和范围':entryType==='term'?'搜索名称、别名和释义':'搜索题干和解答',
       <label>追踪中<FixedSelect aria-label="追踪中" value={tracking} onChange={event=>setTracking(event.target.value)}>
         <option value="all">全部</option><option value="yes">是</option><option value="no">否</option></FixedSelect></label>,
-      <SegmentedChoice label="类型" value={entryType} options={[['term','术语'],['question','问题'],['frontier','前沿']]} onChange={value=>{setEntryType(value);closeDetail();}}/>,entryType==='frontier')}
+      <SegmentedChoice label="类型" value={entryType} options={[['term','术语'],['question','问答'],['frontier','前沿']]} onChange={value=>{setEntryType(value);closeDetail();}}/>,entryType==='frontier')}
     <div hidden={entryType!=='frontier'}>{renderFrontiers((text,status,ids,tracked)=>matchesTracking(tracked)&&filter.matches(text,status,ids,true),frontierCreate,frontierLookup)}</div>
     {entryType==='frontier'?null:entryType==='term'?<ResultCards label="百科术语结果">{visibleTerms.map(term=><ResultCard key={term.card_id}
-      entry={stateFields(entryState(term))} title={term.title} summary={[term.content,term.aliases?.join('、')].filter(Boolean).join('\n')} selected={!!detailHost && termRequest?.kind==='open' && termRequest.id===term.card_id}
+      entry={filterState(term)} title={term.title} summary={[term.content,term.aliases?.join('、')].filter(Boolean).join('\n')} selected={!!detailHost && termRequest?.kind==='open' && termRequest.id===term.card_id}
       onOpen={()=>editTerm(term)}/>)}</ResultCards>:<ResultCards label="百科问题结果">{visibleQuestions.map(row=><ResultCard key={row.question_id}
-      entry={stateFields(entryState(row))} title={<>{termLinkLabels(row.prompt,terms,deleted)} <TestTag tags={row.tags}/></>}
+      entry={filterState(row)} title={<>{termLinkLabels(row.prompt,terms,deleted)} <TestTag tags={row.tags}/></>}
       summary={termLinkLabels(row.answer,terms,deleted)} selected={!!detailHost && row.question_id===question?.question_id}
       onOpen={()=>start(row)}/>)}</ResultCards>}
     {detailHost&&createPortal(<>{detail}{error&&<p role="alert">{error}</p>}</>,detailHost)}

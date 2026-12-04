@@ -6,17 +6,17 @@ import {MultilineInput, TextInput} from '../common/elements/FormElements';
 import {TermLists, type SourceInput} from './TermLists';
 import {TestTag} from '../library/TestCleanupPanel';
 
-import {ConvergenceSelect,entryState,stateFields,convergenceLabel,type Convergence} from './ConvergenceSelect';
+import {ConvergenceSelect,entryState,entryStateLabel,type Certainty,type Convergence,type EntryState} from './ConvergenceSelect';
 
-export type CardSummary={content?:string;aliases?:string[];tags?:string[];card_id:string;version:number;title:string;status:string;provenance?:string;source_pending?:boolean;source_removed?:boolean;questionable?:boolean;validity?:"valid"|"questionable";tracked?:boolean;convergence?:Convergence;updated_at:number};
+export type CardSummary={content?:string;aliases?:string[];tags?:string[];card_id:string;version:number;title:string;status:string;provenance?:string;source_pending?:boolean;source_removed?:boolean;questionable?:boolean;certainty?:Certainty;validity?:"valid"|"questionable";tracked?:boolean;convergence?:Convergence;updated_at:number};
 type SavedSource=SourceInput&{title:string;material_version:number;content_hash:string;status?:'removed'};
 type MaterialSummary={material_id:string;title:string};
-export type KnowledgeCard={tags?:string[];schema_version:number;operation_id:string;read_operation_id?:string;card_id:string;version:number;title:string;content:string;aliases:string[];sources:SavedSource[];relations:string[];provenance:string;source_pending:boolean;questionable:boolean;validity?:"valid"|"questionable";tracked?:boolean;convergence?:Convergence;known:boolean;status:string;created_at:number;updated_at:number};
+export type KnowledgeCard={tags?:string[];schema_version:number;operation_id:string;read_operation_id?:string;card_id:string;version:number;title:string;content:string;aliases:string[];sources:SavedSource[];relations:string[];provenance:string;source_pending:boolean;questionable:boolean;certainty?:Certainty;validity?:"valid"|"questionable";tracked?:boolean;convergence?:Convergence;known:boolean;status:string;created_at:number;updated_at:number};
 export type CardConflictDetails={expected_version?:number;current_version?:number;current?:KnowledgeCard;submitted?:Record<string,unknown>;changed?:string[]};
 export type CardViewEvent={source:'view';operation_id?:string;nonce:string};
 export type CardCommandError={operation_id?:string;code?:string;message?:string;details?:CardConflictDetails};
 
-type CardDraft={title:string;content:string;aliases:string;sources:SourceInput[];relations:string[];convergence:Convergence};
+type CardDraft={title:string;content:string;aliases:string;sources:SourceInput[];relations:string[];convergence:EntryState};
 export type CardDiffRow={field:string;label:string;mine:string;theirs:string};
 
 const statusLabel:Record<string,string>={active:'有效',archived:'已归档'};
@@ -33,7 +33,7 @@ const draftFields=(draft:CardDraft,materialName:(id:string)=>string,cardName:(id
   {field:'aliases',label:'别名',mine:lines(draft.aliases).join('\n'),raw:lines(draft.aliases)},
   {field:'sources',label:'来源',mine:draft.sources.map(s=>[materialName(s.material_id),s.locator,s.excerpt].join(' · ')).join('、'),raw:draft.sources},
   {field:'relations',label:'关系',mine:draft.relations.map(cardName).join('、'),raw:draft.relations},
-  {field:'convergence',label:'状态与追踪',mine:convergenceLabel(draft.convergence,'term'),raw:draft.convergence},
+  {field:'convergence',label:'状态与追踪',mine:entryStateLabel(draft.convergence),raw:draft.convergence},
 ];
 const sameValue=(a:unknown,b:unknown)=>JSON.stringify(a)===JSON.stringify(b);
 /** Field-by-field difference between a local draft and the latest committed card. */
@@ -52,7 +52,7 @@ type OpenRequest={kind:'create';nonce:string}|{kind:'open';nonce:string;id:strin
 
 export function KnowledgeCardPanel({cards,materials,selected,viewEvent,commandError,onCommand,embedded=false,showList=true,openRequest=null,onCommitted,termMode=false}:{cards:CardSummary[];materials:MaterialSummary[];selected:KnowledgeCard|null;viewEvent:CardViewEvent|null;commandError:CardCommandError|null;onCommand:(c:unknown)=>void;embedded?:boolean;showList?:boolean;openRequest?:OpenRequest|null;termMode?:boolean;onCommitted?:(card_id:string,version:number)=>void}){
   const [title,setTitle]=useState(''),[content,setContent]=useState(''),[aliases,setAliases]=useState('');
-  const [sources,setSources]=useState<SourceInput[]>([]),[relations,setRelations]=useState<string[]>([]),[convergence,setConvergence]=useState<Convergence>('resolved');
+  const [sources,setSources]=useState<SourceInput[]>([]),[relations,setRelations]=useState<string[]>([]),[convergence,setConvergence]=useState<EntryState>(()=>entryState());
   const [editing,setEditing]=useState<{card_id:string;version:number}|null>(null);
   const [latest,setLatest]=useState<KnowledgeCard|null>(null);
   const [loading,setLoading]=useState(false),[saving,setSaving]=useState(false),[message,setMessage]=useState('');
@@ -62,7 +62,7 @@ export function KnowledgeCardPanel({cards,materials,selected,viewEvent,commandEr
   committed.current=onCommitted;
   const send=(operation_id:string,action:string,extra:object={})=>onCommand({action,schema_version:1,operation_id,...extra});
   const draft=():CardDraft=>({title,content,aliases,sources,relations,convergence});
-  const clearDraft=()=>{setEditing(null);setLatest(null);setTitle('');setContent('');setAliases('');setSources([]);setRelations([]);setConvergence('resolved');setReason('');};
+  const clearDraft=()=>{setEditing(null);setLatest(null);setTitle('');setContent('');setAliases('');setSources([]);setRelations([]);setConvergence(entryState());setReason('');};
   const populate=(card:KnowledgeCard)=>{const next=draftFrom(card);setEditing({card_id:card.card_id,version:card.version});setTitle(next.title);setContent(next.content);setAliases(next.aliases);setSources(next.sources);setRelations(next.relations);setConvergence(next.convergence);setLatest(null);};
   const load=(card:Pick<CardSummary,'card_id'>)=>{
     const operation_id=crypto.randomUUID();
@@ -86,7 +86,7 @@ export function KnowledgeCardPanel({cards,materials,selected,viewEvent,commandEr
     if(loading||saving||latest)return;
     if(staleDraft){setMessage('当前草稿属于另一条知识卡片；请重新载入本记录后再保存。');return;}
     if(termMode&&sources.some(source=>!source.locator.trim()||!source.excerpt.trim())){setMessage('请为每项来源填写定位和原文摘录。');return;}
-    const payload={title,content,aliases:lines(aliases),sources,relations,...stateFields(convergence),...(reason.trim()?{reason:reason.trim()}:{})};
+    const payload={title,content,aliases:lines(aliases),sources,relations,...convergence,...(reason.trim()?{reason:reason.trim()}:{})};
     const operation_id=crypto.randomUUID();
     pending.current={kind:'save',operation_id,card_id:editing?.card_id};
     setSaving(true);setLatest(null);
@@ -208,12 +208,12 @@ export function KnowledgeCardPanel({cards,materials,selected,viewEvent,commandEr
   <CopyEntryId id={selected.card_id}/>
   <p>{selected.title} <TestTag tags={selected.tags}/> · {statusLabel[selected.status]} · 版本 {selected.version}</p><p>{selected.content}</p>
   <p>别名：{selected.aliases.join('、')||'无'} · 关联：{selected.relations.map(cardName).join('、')||'无'}</p>
-  <p>{provenanceLabel(selected)}{' · '+convergenceLabel(entryState(selected),'term')} · {selected.known?'已知':'未计入已知'}</p>
+  <p>{provenanceLabel(selected)}{' · '+entryStateLabel(entryState(selected))} · {selected.known?'已知':'未计入已知'}</p>
   {selected.sources.map(source=><p key={JSON.stringify(source)}>{source.title} · 资料版本 {source.material_version} · {source.locator}{source.status==='removed'?' · 原资料已永久移除':''}<br/>{source.excerpt}</p>)}
   {termMode&&selected.status!=='deleted'&&<Button disabled={loading||saving} onClick={()=>send(crypto.randomUUID(),'card_delete',{card_id:selected.card_id,expected_version:selected.version})}>删除术语</Button>}
   </section>}
   {showList&&<><h3>知识卡片列表</h3><p>列表摘要不用于编辑；编辑会读取完整已提交版本。</p>{cards.length===0&&<p>尚无知识卡片。填写上方表单创建第一张卡片。</p>}
-  {cards.map(card=><section className="child-result" key={card.card_id}><h3>{card.title}</h3><p>{provenanceLabel(card)}{card.source_removed?' · 引用的资料已移除':''}{' · '+convergenceLabel(entryState(card),'term')} · {statusLabel[card.status]||card.status} · 版本 {card.version}</p>
+  {cards.map(card=><section className="child-result" key={card.card_id}><h3>{card.title}</h3><p>{provenanceLabel(card)}{card.source_removed?' · 引用的资料已移除':''}{' · '+entryStateLabel(entryState(card))} · {statusLabel[card.status]||card.status} · 版本 {card.version}</p>
   <Button disabled={loading||saving} onClick={()=>load(card)}>{card.status==='archived'?'查看完整版本（只读）':'编辑（读取完整版本）'}</Button>
   </section>)}</>}
   </div>;
