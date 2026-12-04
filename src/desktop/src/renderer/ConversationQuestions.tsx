@@ -38,7 +38,7 @@ export function ConversationQuestions({round, busy, update, submit}: {
 
   if (collapsed) return <button onClick={() => change({collapsed: false})}>继续回答问题</button>;
 
-  return <section className="composer conversation-questions" aria-label="会话问题">
+  return <section className="conversation-questions" aria-label="会话问题">
     <div className="compose-footer">
       <span>问题 {index + 1} / {round.questions.length}</span>
       <button onClick={() => change({collapsed: true})}>收起</button>

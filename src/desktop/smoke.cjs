@@ -84,6 +84,16 @@ if(process.env.HORIZON_SMOKE_PEDIA_SCOPE_ONLY) {
 }
 let unexpectedDraftPlans = 0;
 
+if (process.env.HORIZON_SMOKE_COMPOSER_PANEL_ONLY) {
+  libraryState.configured = true;
+  libraryState.pedia_references = [{kind:'term',identity:'first',id:'related-term',title:'Related term'}];
+  libraryState.chats[0].question_round = {
+    id:'question-panel-smoke',index:1,collapsed:false,
+    questions:[{text:'First fixture question',kind:'single',options:['First']},{text:'Second fixture question',kind:'text'}],
+    answers:[{selected:[0]},{custom:'Persisted fixture draft'}],
+  };
+}
+
 const reportCss = fs.readFileSync(path.join(__dirname, '../backend/publishing/writer/templates/push.css'), 'utf8');
 const reportHtml = fs.readFileSync(path.join(__dirname, '../backend/publishing/writer/templates/push.html'), 'utf8')
   .replace('{{CSS}}', reportCss).replaceAll('{{TITLE}}', 'Published report original')
@@ -245,6 +255,75 @@ app.on('browser-window-created', (_, win) => win.webContents.once('did-finish-lo
     showWorkspace('A'); await tick();
     if(!(await render("!!document.querySelector('.chat-files')")))throw Error('Original workspace lost its draft file');
     win.webContents.send('event',{kind:'state',data:libraryState}); await tick();
+    if (process.env.HORIZON_SMOKE_COMPOSER_PANEL_ONLY) {
+      await win.webContents.executeJavaScript(`(async()=>{
+        const wait = async find => {
+          for (let attempt=0;attempt<80;attempt++) {
+            const result=find();
+            if (result) return result;
+            await new Promise(resolve=>setTimeout(resolve,20));
+          }
+          throw Error('Timed out: '+find);
+        };
+        const editor=await wait(()=>document.querySelector('.rich-composer'));
+        const panel=await wait(()=>document.querySelector('.composer-panel'));
+        const question=panel.querySelector('.conversation-questions');
+        const visible=element=>element?.checkVisibility();
+        const questionIsRestored=()=>visible(question) &&
+          question.textContent.includes('2 / 2') &&
+          question.querySelector('textarea').value==='Persisted fixture draft';
+        const menu=()=>panel.querySelector('[aria-label="引用候选"]');
+        const command=()=>Array.from(panel.querySelectorAll('button')).find(button=>button.textContent==='/compact');
+        const fill=text=>{
+          editor.focus();
+          const range=document.createRange();
+          range.selectNodeContents(editor);
+          window.getSelection().removeAllRanges();
+          window.getSelection().addRange(range);
+          document.execCommand('insertText',false,text);
+        };
+        const escape=()=>editor.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true}));
+        const checkStyle=()=>{
+          const box=editor.closest('.composer');
+          if(panel.getBoundingClientRect().width!==box.getBoundingClientRect().width ||
+            panel.getBoundingClientRect().bottom>box.getBoundingClientRect().top)
+            throw Error('Question and completion frame must align above the composer');
+          for (const key of ['borderRadius','backgroundColor','borderColor'])
+            if(getComputedStyle(panel)[key]!==getComputedStyle(box)[key])throw Error('Frame styling differs: '+key);
+        };
+        await wait(questionIsRestored);
+        checkStyle();
+        fill('/cpt');
+        await wait(command);
+        if(visible(question))throw Error('Question remained visible during slash completion');
+        checkStyle();
+        escape();
+        await wait(questionIsRestored);
+        fill('/cmp');
+        (await wait(command)).click();
+        await wait(questionIsRestored);
+        fill('@rltd');
+        await wait(()=>Array.from(menu()?.querySelectorAll('button')||[]).find(button=>button.textContent.includes('Related term')));
+        if(visible(question))throw Error('Question remained visible during reference completion');
+        checkStyle();
+        escape();
+        await wait(questionIsRestored);
+        fill('@rel');
+        (await wait(()=>Array.from(menu()?.querySelectorAll('button')||[]).find(button=>button.textContent.includes('Related term')))).click();
+        await wait(questionIsRestored);
+        Array.from(question.querySelectorAll('button')).find(button=>button.textContent==='收起').click();
+        const resume=()=>Array.from(panel.querySelectorAll('button')).find(button=>button.textContent==='继续回答问题' && visible(button));
+        await wait(resume);
+        fill('@rel');
+        await wait(menu);
+        if(resume())throw Error('Collapsed question control appeared behind the menu');
+        escape();
+        (await wait(resume)).click();
+        await wait(()=>visible(panel.querySelector('.conversation-questions')) &&
+          panel.querySelector('textarea').value==='Persisted fixture draft');
+      })()`);
+      return finish('PASS shared composer panel, both completion menus and restored questions',0);
+    }
     if(process.env.HORIZON_SMOKE_DRAFT_ONLY)return finish('PASS workspace attachment isolation',0);
     await require('./smoke-turn-activity.cjs').verifyTurnActivity(win, libraryState);
 
