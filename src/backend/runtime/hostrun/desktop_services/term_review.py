@@ -328,7 +328,9 @@ def writer_receipt(child, *, strict):
     if strict and child.get('role') == 'char-executor' and child.get('status') == 'succeeded':
         article = any(i['type'] == 'article-draft' for i in child.get('instances', []))
         if child.get('candidate', article or assignment(child['input_text']).get('finalWork')):
-            return {'child_id': child['child_id'], 'status':'succeeded', 'term_review_required':True}
+            acceptance = {key:child[key] for key in ('task_acceptance', 'context_percent') if key in child}
+            return {'child_id': child['child_id'], 'status':'succeeded', 'term_review_required':True,
+                    **acceptance}
     return child
 
 

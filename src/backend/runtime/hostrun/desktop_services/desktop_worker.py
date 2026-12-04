@@ -713,6 +713,8 @@ class DesktopWorker:
         child_process = None
         instances = None
         candidate = None
+        task_acceptance = None
+        context_percent = None
         replies = None
         from hostrun.desktop_services.term_review import ReviewRequired
         try:
@@ -722,6 +724,8 @@ class DesktopWorker:
             bound_context = bind_context(self.home, self.service_token, child['role'], envelope, child=child, task=getattr(self, "turn", None),
                                          library_locations=self.library_locations)
             auditing = bool(envelope.get('verifies'))
+            acceptance = envelope.get('taskAcceptance') or {}
+            acceptance_only = acceptance.get('mode') == 'independent'
             verified_sources = {}
             pedia_read = False
             if precision == 'strict' and envelope.get('finalWork'):
@@ -777,7 +781,10 @@ class DesktopWorker:
                                       item.get('cacheRef') in (research_sources or {})))
                     audit_read = (research_read or item.get('action') in LIBRARY_READS.get(item['type'], ())
                                   or (item['type'] == 'task_cache_request' and item.get('action') == 'read'))
-                    if auditing and not audit_read:
+                    if acceptance_only and not audit_read:
+                        reply = {'status':'returned', 'error_code':'role_forbidden',
+                                 'message':'Independent task acceptance may only inspect evidence.'}
+                    elif auditing and not audit_read:
                         reply = {'status': 'returned', 'error_code': 'role_forbidden', 'message': '差异核查为只读任务。'}
                     elif research_sources is not None and not research_read:
                         reply = {'status':'returned', 'error_code':'role_forbidden',
@@ -813,6 +820,14 @@ class DesktopWorker:
                     child_failure = {key:item.get(key) for key in ('category','retryable','attempts','message')}
                 if item.get('type') == 'final':
                     candidate = item.get('candidate')
+                    if acceptance and child['role'] == 'char-executor':
+                        value = item.get('task_acceptance')
+                        if (isinstance(value, dict) and value.get('status') in ('completed','failed')
+                                and isinstance(value.get('evidence'), str) and 0 < len(value['evidence'].strip()) <= 4000):
+                            task_acceptance = {'status':value['status'], 'evidence':value['evidence'].strip()}
+                        value = item.get('context_percent')
+                        if type(value) in (int, float) and 0 <= value <= 100:
+                            context_percent = value
                     output = str(item.get('text', ''))
                     if len(output) > 100000 and child['role'] == 'char-executor' and (candidate or envelope.get('finalWork')):
                         raise ReviewRequired('最终作品超过回执长度，请通过完整稿件缓存引用重新提交')
@@ -836,6 +851,8 @@ class DesktopWorker:
             exit_code = child_process.wait()
             if exit_code or self.cancelled.is_set() or self._children_cancelled.is_set() or not (output.strip() or instances):
                 raise RuntimeError('Child failed or cancelled')
+            if acceptance_only and (candidate is not False or instances):
+                raise ValueError('Independent acceptance cannot submit a delivery')
             article = any(item['type'] == 'article-draft' for item in instances or ())
             final_work = candidate is True or (candidate is None and (article or envelope.get('finalWork')))
             if precision in ('serious', 'strict') and final_work and not pedia_read and self.active_pedias() != []:
@@ -866,9 +883,14 @@ class DesktopWorker:
                 self._children.discard(child_process)
             if replies is not None:
                 replies.shutdown(wait=True, cancel_futures=True)
+        acceptance_fields = {}
+        if status == 'succeeded' and task_acceptance is not None:
+            acceptance_fields['task_acceptance'] = task_acceptance
+        if status == 'succeeded' and context_percent is not None:
+            acceptance_fields['context_percent'] = context_percent
         completed = self.service.finish_child({'schema_version': 1,
             'operation_id': str(uuid.uuid5(uuid.UUID(operation), 'finish:'+str(child['version']))),
-            'child_id': child['child_id'], 'expected_version': child['version'], 'status': status, 'result': output, **({'instances': instances} if instances is not None else {}), 'error': error, 'failure': child_failure, **({'candidate': candidate} if status == 'succeeded' and type(candidate) is bool else {})}, token=self.service_token)
+            'child_id': child['child_id'], 'expected_version': child['version'], 'status': status, 'result': output, **({'instances': instances} if instances is not None else {}), 'error': error, 'failure': child_failure, **acceptance_fields, **({'candidate': candidate} if status == 'succeeded' and type(candidate) is bool else {})}, token=self.service_token)
         self.record_diagnostic('child_finished', child_id=child['child_id'], status=status)
         self.events.put(('children', None))
         return completed

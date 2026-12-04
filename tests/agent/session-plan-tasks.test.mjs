@@ -31,10 +31,12 @@ test('open tasks retain change reasons and terminal tasks reject new work', asyn
   const subtask = {id:'subtask', text:'Write', executor:'Writer', acceptance:'Readable'};
   await store.apply('legacy', {action:'create', id:'legacy', text:'Old plan', acceptance:'Verified'});
   await store.apply('create', {action:'create_task', goal, subtasks:[subtask]});
-  await assert.rejects(store.apply('premature', {action:'finish_task', id:'task', status:'completed', evidence:'Reported'}), /terminal/i);
+  await assert.rejects(store.apply('premature', {action:'dispatch_acceptance', id:'task', executor:'char-executor',executorName:'Independent'}), /terminal/i);
   await store.apply('edit', {action:'edit_item', id:'subtask', executor:'Another writer', evidence:'Availability'});
   await store.apply('remove', {action:'remove_subtask', id:'subtask', evidence:'Scope changed'});
-  await store.apply('finish', {action:'finish_task', id:'task', status:'completed', evidence:'Already delivered'});
+  await store.apply('check', {action:'dispatch_acceptance', id:'task', executor:'char-executor',executorName:'Independent'});
+  await store.apply('finish', {action:'report_acceptance', id:'task',dispatchId:'check',childId:'check-child',
+    decision:{status:'completed',evidence:'Already delivered'}});
   await assert.rejects(store.apply('append', {action:'append_subtask', taskId:'task', subtasks:[{...subtask,id:'next'}]}), /locked/i);
   const items = store.read();
   assert.equal(items.find(item=>item.id==='legacy').text, 'Old plan');
