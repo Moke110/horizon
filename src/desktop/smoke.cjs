@@ -302,6 +302,11 @@ app.on('browser-window-created', (_, win) => win.webContents.once('did-finish-lo
         fill('/cmp');
         (await wait(command)).click();
         await wait(questionIsRestored);
+        fill('Audit Library /upt');
+        const updateTerm=await wait(()=>Array.from(panel.querySelectorAll('button')).find(button=>button.textContent==='/update-term'));
+        updateTerm.click();
+        await wait(questionIsRestored);
+        if(editor.textContent!=='Audit Library /update-term ') throw Error('Selecting a maintenance command should only fill it');
         fill('@rltd');
         await wait(()=>Array.from(menu()?.querySelectorAll('button')||[]).find(button=>button.textContent.includes('Related term')));
         if(visible(question))throw Error('Question remained visible during reference completion');

@@ -244,13 +244,20 @@ export function RichComposer({value,change,submit,message,insertCard,openCard,pe
     const label=row.title.replace(/[\\\[\]]/g,'\\$&');
     replace(trigger.start,trigger.end,'['+label+']('+row.target+')');
   };
-  const command = compact && trigger?.marker==='/' && matchesQuery('compact',trigger.query) ? trigger : null;
-  const confirmCommand=()=>{
-    if (!command || !compact) return;
-    replace(command.start,command.end,'');
-    compact();
+  const commands = trigger?.marker==='/' ? [
+    ...(compact ? ['compact'] : []),
+    'update-term',
+  ].filter(name=>matchesQuery(name,trigger.query)) : [];
+  const confirmCommand=(name:string)=>{
+    if (!trigger) return;
+    if (name==='compact') {
+      replace(trigger.start,trigger.end,'');
+      compact?.();
+    } else {
+      replace(trigger.start,trigger.end,'/'+name+' ');
+    }
   };
-  const completing=query!==null || command!==null;
+  const completing=query!==null || commands.length>0;
   const dismissCompletion=()=>{
     if (!trigger) return;
     dismissed.current={value:current.current,caret:trigger.end};
@@ -276,8 +283,9 @@ export function RichComposer({value,change,submit,message,insertCard,openCard,pe
           chooseFile(trigger.start,trigger.end);
         }}>选择其他文件…</button>
       </div>}
-      {command && <div className="composer-candidate" role="group" aria-label="指令候选">
-        <button onMouseDown={event=>event.preventDefault()} onClick={confirmCommand}>/compact</button>
+      {commands.length>0 && <div className="composer-candidate" role="group" aria-label="指令候选">
+        {commands.map(name=><button key={name} onMouseDown={event=>event.preventDefault()}
+          onClick={()=>confirmCommand(name)}>/{name}</button>)}
       </div>}
     </div>}
     <div className="composer"><div ref={editor} role="textbox" aria-label="发送消息" aria-multiline="true" data-empty={!value}
@@ -317,7 +325,9 @@ export function RichComposer({value,change,submit,message,insertCard,openCard,pe
         else replace(lineStart,lineStart,'  ');
         redraw(current.current,Math.max(lineStart,start+(event.shiftKey?-Math.min(2,list[1].length):2)));
       }
-      if(event.key==='Enter' && !event.shiftKey && command){event.preventDefault();confirmCommand();return;}
+      if(event.key==='Enter' && !event.shiftKey && commands.length && (commands[0]==='compact' || trigger?.query!==commands[0])){
+        event.preventDefault();confirmCommand(commands[0]);return;
+      }
       if(event.key==='Enter') {
         event.preventDefault();
         if(list) {
