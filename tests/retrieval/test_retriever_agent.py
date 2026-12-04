@@ -54,7 +54,7 @@ def test_retriever_search_uses_selected_sources_and_keeps_provider_failures_loca
         steps.append(None)
     if choice != "empty":
         steps.append(("update_plan", {"action":"create","id":"search","text":"Search graphs","acceptance":"Return search results"}))
-        steps.append(("delegate", {"itemId":"search","role":"char-retriever", "input":"Search graphs for the selected sources."}))
+        steps.append(("delegate", {"itemId":"search","role":"char-executor", "input":"Search graphs for the selected sources."}))
         if choice == "removed":
             steps.append(("retriever_operation", {"action":"search", "source":"beta","queries":["graphs"]}))
         for source, query in expected:
@@ -70,7 +70,7 @@ def test_retriever_search_uses_selected_sources_and_keeps_provider_failures_loca
             step = len(exchanges)
             exchanges.append(request)
             if step < len(steps) and steps[step] == "child_done":
-                delta, finish = {"role":"assistant","content":"Child search complete."}, "stop"
+                delta, finish = {"role":"assistant","content":json.dumps([False, "Child search complete."])}, "stop"
             elif step < len(steps):
                 if steps[step] is None:
                     self.send_response(401)
@@ -163,7 +163,7 @@ def test_retriever_search_uses_selected_sources_and_keeps_provider_failures_loca
         assert source_calls == expected
         assert len(exchanges) == len(steps) + 1
         main_tools = {tool["function"]["name"] for tool in exchanges[0]["tools"]}
-        assert {"retriever_operation", "delegate"} <= main_tools
+        assert "delegate" in main_tools and "retriever_operation" not in main_tools
         assert not any(name.endswith("_search") for name in main_tools)
         assert "synthetic-source-secret" not in json.dumps(exchanges)
         secret_files = [file for file in tmp_path.rglob("*")

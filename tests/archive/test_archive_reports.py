@@ -563,7 +563,7 @@ def test_scoped_conflict_resumes_original_version_only_after_explorer_reply(tmp_
     selection = {"type":"article-selection", "value":{"topic":"Distances","materials":[]}}
     scope = {"type":"writing-frontier", "value":{"frontier_id":frontier}}
     def writer(instances, version, child):
-        return bind_context(tmp_path, TOKEN, "char-writer", {"instances":[selection,*instances]},
+        return bind_context(tmp_path, TOKEN, "char-executor", {"instances":[selection,*instances]},
                             child={"task_id":task["task_id"],"input_version":version,"child_id":child})
     original = writer([scope], 1, "first")
     basis = original.context({"action":"writing_references"})
@@ -574,7 +574,7 @@ def test_scoped_conflict_resumes_original_version_only_after_explorer_reply(tmp_
     question = original.context({"action":"request_choice","codeIds":ids[:2]})["instances"]
     original.validate(question)
     from hostrun.role_communication import validate_child_delivery
-    validate_child_delivery("char-writer", {"instances":[selection,scope],"requiredTypes":["article-draft"]}, question)
+    validate_child_delivery("char-executor", {"instances":[selection,scope],"requiredTypes":["article-draft"]}, question)
     with pytest.raises(CommandError):
         writer([scope], 1, "bypass")
     recovered = writer([scope], 1, "first")
@@ -615,7 +615,7 @@ def test_parallel_articles_require_unambiguous_explorer_choice(tmp_path, reply, 
         ids = [change_reference(db,"save_code",text,{"text":text})["reference_id"] for text in ("Only SI","Only imperial")]
     def bind(topic, child_id, version, extra=()):
         article = {"type":"article-selection","value":{"topic":topic,"materials":[]}}
-        return bind_context(tmp_path,TOKEN,"char-writer",{"instances":[article,*extra]},
+        return bind_context(tmp_path,TOKEN,"char-executor",{"instances":[article,*extra]},
                             child={"task_id":task["task_id"],"child_id":child_id,"input_version":version})
     for topic, child in (("A","first"),("B","second")):
         bind(topic, child, 1).context({"action":"request_choice","codeIds":ids})

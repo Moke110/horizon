@@ -86,3 +86,10 @@ export function validateChildDelivery(role, assignment, instances) {
     }
   }
 }
+
+export function parseChildResult(role, text) {
+  const result = JSON.parse(text);
+  if (!Array.isArray(result) || result.length !== 2 || typeof result[0] !== "boolean" ||
+      (role === "char-reviewer" && result[0])) throw Error("Invalid child result");
+  return result;
+}

@@ -241,7 +241,7 @@ def test_child_role_exposes_only_bounded_tools(tmp_path):
         def do_POST(self):
             requests.append(json.loads(self.rfile.read(int(self.headers['Content-Length']))))
             self.send_response(200); self.send_header('Content-Type', 'text/event-stream'); self.end_headers()
-            event = {'id':'test','object':'chat.completion.chunk','created':1,'model':'test-model','choices':[{'index':0,'delta':{'role':'assistant','content':'bounded result'},'finish_reason':'stop'}]}
+            event = {'id':'test','object':'chat.completion.chunk','created':1,'model':'test-model','choices':[{'index':0,'delta':{'role':'assistant','content':json.dumps([False, 'bounded result'])},'finish_reason':'stop'}]}
             self.wfile.write(('data: '+json.dumps(event)+'\n\ndata: [DONE]\n\n').encode())
     server=local_model_server(Handler)
     worker=threading.Thread(target=server.serve_forever,daemon=True);worker.start()
@@ -256,13 +256,13 @@ def test_child_role_exposes_only_bounded_tools(tmp_path):
         for required, expect_success in [([], True), (['evidence-gap'], False)]:
             assignment = json.dumps({'prompt':'Return a result', 'instances':[], 'requiredTypes':required})
             args = embedded_agent.argv(tmp_path, assignment, kind='agent', code=ROOT, session_id=str(uuid.uuid4()))
-            proc = subprocess.run([*args, '--child-role', 'char-retriever'], cwd=ROOT,
+            proc = subprocess.run([*args, '--child-role', 'char-executor'], cwd=ROOT,
                                   env={**os.environ, 'HORIZON_PYTHON':sys.executable}, capture_output=True,
                                   text=True, encoding='utf-8', timeout=45)
             assert (proc.returncode == 0) == expect_success
             names = {tool['function']['name'] for tool in requests[-1]['tools']}
             assert names == {'instance_value', 'deliver', 'communication_types', 'dictionary', 'archive_source',
-                             'archive_report', 'frontier_tracking', 'hpedia_question', 'writer_reference', 'task_cache', 'workspace_view', 'retriever_operation'}
+                             'archive_report', 'frontier_tracking', 'hpedia_question', 'writer_reference', 'task_cache', 'workspace_view', 'retriever_operation', 'read_file'}
             if not expect_success:
                 assert 'Required structured delivery missing' in proc.stdout
 
@@ -280,7 +280,7 @@ def seed_pending_plan(home, session_id, ids, *, writer_review=False):
         items = [dict(id=id, text='Read source', status='pending', acceptance='Return evidence') for id in ids]
         if writer_review:
             receipt = json.dumps({'term_review_required':True, 'child_id':'writer-child'})
-            items.append(dict(id='draft',text='Write draft',status='done',executor='char-writer',
+            items.append(dict(id='draft',text='Write draft',status='done',executor='char-executor',
                               report=json.dumps({'content':[{'text':receipt}]})))
             next(item for item in items if item['id']=='next')['dependencies']=['draft']
         db.execute('INSERT INTO plan VALUES (?,?)', (session_id, json.dumps(items)))
@@ -297,10 +297,10 @@ def test_recovered_turn_replays_stable_distinct_delegations_without_duplicate_co
             requests.append(json.loads(self.rfile.read(int(self.headers['Content-Length']))))
             self.send_response(200); self.send_header('Content-Type','text/event-stream'); self.end_headers()
             if len(requests)%3 == 1:
-                calls=[{'index':i,'id':f'call_{i}','type':'function','function':{'name':'delegate','arguments':json.dumps({'role':'char-retriever','itemId':f'read{i}','input':'same bounded input'})}} for i in range(2)]
+                calls=[{'index':i,'id':f'call_{i}','type':'function','function':{'name':'delegate','arguments':json.dumps({'role':'char-executor','itemId':f'read{i}','input':'same bounded input'})}} for i in range(2)]
                 chunks=[({'role':'assistant','tool_calls':calls},None),({},'tool_calls')]
             elif len(requests)%3 == 2:
-                chunks=[({'role':'assistant','tool_calls':[{'index':0,'id':'call_0','type':'function','function':{'name':'delegate','arguments':json.dumps({'itemId':'next','input':'different next response input', **({'role':'char-reviewer','reviewOf':'draft','requiredTypes':['article-review']} if history_pipe else {'role':'char-retriever'})})}}]},None),({},'tool_calls')]
+                chunks=[({'role':'assistant','tool_calls':[{'index':0,'id':'call_0','type':'function','function':{'name':'delegate','arguments':json.dumps({'itemId':'next','input':'different next response input', **({'role':'char-reviewer','reviewOf':'draft','requiredTypes':['article-review']} if history_pipe else {'role':'char-executor'})})}}]},None),({},'tool_calls')]
             else: chunks=[({'role':'assistant','content':'Both child artifacts received'},None),({},'stop')]
             for delta,finish in chunks:
                 event={'id':'test','object':'chat.completion.chunk','created':1,'model':'test-model','choices':[{'index':0,'delta':delta,'finish_reason':finish}]}
@@ -362,7 +362,7 @@ def test_failed_delegate_resumes_original_call_after_process_restart(tmp_path, s
             requests.append(json.loads(self.rfile.read(int(self.headers['Content-Length']))))
             self.send_response(200); self.send_header('Content-Type', 'text/event-stream'); self.end_headers()
             if len(requests) == 1 or (same_turn_retry and len(requests) == 2):
-                delta = {'role':'assistant','tool_calls':[{'index':0,'id':'call-'+str(len(requests)),'type':'function','function':{'name':'delegate','arguments':json.dumps({'role':'char-retriever','itemId':f'read{len(requests)}','input':'bounded read'})}}]}
+                delta = {'role':'assistant','tool_calls':[{'index':0,'id':'call-'+str(len(requests)),'type':'function','function':{'name':'delegate','arguments':json.dumps({'role':'char-executor','itemId':f'read{len(requests)}','input':'bounded read'})}}]}
                 finish = 'tool_calls'
             else:
                 delta = {'role':'assistant','content':'Result received'}; finish = 'stop'
@@ -395,10 +395,7 @@ def test_failed_delegate_resumes_original_call_after_process_restart(tmp_path, s
         assert len(requests)==3
         assert json.dumps(requests[-1]['messages']).count('one question') == 1
         schemas = {tool["function"]["name"]: tool["function"]["parameters"] for tool in requests[0]["tools"]}
-        selection_pair = schemas["library_test_cleanup"]["properties"]["selection"]["items"]
-        assert selection_pair == {
-            "type": "array", "items": {"type": "string"}, "minItems": 2, "maxItems": 2,
-        }
+        assert "library_test_cleanup" not in schemas
     finally:
         server.shutdown();server.server_close();thread.join()
 
@@ -452,10 +449,7 @@ def test_real_pi_failed_model_turn_can_continue_after_restart(tmp_path):
         assert len(requests)==2
         assert json.dumps(requests[-1]['messages']).count('one question') == 1
         schemas = {tool["function"]["name"]: tool["function"]["parameters"] for tool in requests[0]["tools"]}
-        selection_pair = schemas["library_test_cleanup"]["properties"]["selection"]["items"]
-        assert selection_pair == {
-            "type": "array", "items": {"type": "string"}, "minItems": 2, "maxItems": 2,
-        }
+        assert "library_test_cleanup" not in schemas
         assert 'Recovered result' in second.stdout
     finally:
         server.shutdown();server.server_close();thread.join()
@@ -483,7 +477,7 @@ def test_role_tool_delivers_original_instances_and_nested_values(tmp_path):
                 delta = {'role':'assistant','tool_calls':[{'index':0,'id':'d','type':'function','function':function}]}
                 finish = 'tool_calls'
             else:
-                delta, finish = {'role':'assistant','content':'Delivered.'}, 'stop'
+                delta, finish = {'role':'assistant','content':json.dumps([False, 'Delivered.'])}, 'stop'
             for fragment, reason in [(delta, None), ({}, finish)]:
                 event = {'id':'test','object':'chat.completion.chunk','created':1,'model':'test-model',
                          'choices':[{'index':0,'delta':fragment,'finish_reason':reason}]}
@@ -499,7 +493,7 @@ def test_role_tool_delivers_original_instances_and_nested_values(tmp_path):
         assignment = {'prompt':'Return both original values','instances':instances,
                       'requiredTypes':['material-ids','evidence-gap']}
         args = embedded_agent.argv(tmp_path, json.dumps(assignment), kind='agent', code=ROOT, session_id=str(uuid.uuid4()))
-        proc = subprocess.run([*args,'--child-role','char-writer'], cwd=ROOT,
+        proc = subprocess.run([*args,'--child-role','char-executor'], cwd=ROOT,
                               env={**os.environ,'HORIZON_PYTHON':sys.executable}, capture_output=True,
                               text=True, encoding='utf-8', timeout=45)
         assert proc.returncode == 0, proc.stdout

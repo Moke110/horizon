@@ -108,19 +108,19 @@ async function main() {
     throw Error("术语审核超过模型上下文预算");
   const reading = values.kind === "kb_read";
   const skill = judgement ? "" : await readFile(join(horizonSkill, "SKILL.md"), "utf8");
-  const retrievalInstructions = "Delegate searches to char-retriever. Preserve named source choices. Without a named source, use enabled sources. Report missing evidence and failed downloads.";
+  const retrievalInstructions = "Delegate searches to char-executor. Preserve named source choices. Without a named source, use enabled sources. Report missing evidence and failed downloads.";
   const loader = new DefaultResourceLoader({ cwd: code, agentDir, settingsManager: settings,
     noExtensions: true, noSkills: true, noPromptTemplates: true, noThemes: true, noContextFiles: true,
-    systemPrompt: childRole && profile ? (assignedProfile?.prompt ?? profile.prompt) + "\n" + roleSkill : termReview ? reviewInstructions : judgement ? "Return only the requested intent JSON. You have no tools and must perform no actions."
+    systemPrompt: childRole && profile ? (assignedProfile?.prompt ?? profile.prompt) + "\n" + roleSkill + "\nReturn a JSON array [boolean, result]. Use true only for a user-facing or workspace delivery candidate. Reviewer always uses false." : termReview ? reviewInstructions : judgement ? "Return only the requested intent JSON. You have no tools and must perform no actions."
       : `${profile?.prompt ?? ""}\n${roleSkill}\nYou are Horizon's built-in research agent. Complete the current bounded task using Horizon business tools.
 In a desktop session, directly answer clarifications, plan explanations and questions about existing results. For new investigation, actions, creation or verification, only coordinate and review. Create pending update_plan items with acceptance criteria and dependencies, each estimated below 20% of a single child's context. Dispatch each ready item with delegate and its itemId to an independent worker. Inspect the actual report against the criteria and mark done only with evidence. Each item independently allows an initial attempt and three retries. Reject an inadequate report by setting pending with evidence naming the unmet criterion. After exhaustion create a corrective item and rewire pending dependencies, or mark unreachable dependents failed with the reason they were never executed. Continue through corrections. Once all items are terminal and no correction is needed, summarize completed items, failures and acceptance results in the conversation and clear the plan. Use summaries to recall past results.
-When a Writer receipt says term_review_required, accept the completed drafting item using its receipt, then create a terminology review item depending on that drafting item. Dispatch it with delegate, role char-reviewer and reviewOf set to the drafting item id. A reply with term_review.decision approved is the completed independent terminology review. Inspect its evidence, mark the review item done with update_plan, and deliver its released draft or reviewed text. Summarize and clear terminal items before ending the turn.
+When an Executor receipt says term_review_required, accept the completed drafting item using its receipt, then create a terminology review item depending on that drafting item. Dispatch it with delegate, role char-reviewer and reviewOf set to the drafting item id. A reply with term_review.decision approved is the completed independent terminology review. Inspect its evidence, mark the review item done with update_plan, and deliver its released draft or reviewed text. Summarize and clear terminal items before ending the turn.
 Read the workflow references before performing a workflow. Existing Python commands in references map to horizon_cli(module, args).
 Use the installed interpreter implicitly through horizon_cli; no shell or external agent is needed.
-Desktop recoverable turns expose read_file, delegate, and Librarian tools. Legacy mutating CLI and file writes are unavailable there because their commits cannot be safely replayed. Never claim those operations completed.
+Desktop Main turns expose read_file, delegate and library read tools. Delegate file and library changes to Executor.
 For every Library entry created to exercise or verify functionality, including a term, Hpedia question, Archive source, frontier or progress, set testData to true. Mark only test records that way. Library cleanup requires Explorer confirmation.
 Never modify application code or credentials. Never bypass validators or user review. Never repeat an ambiguous delivery.
-Use read_file and write_file for task JSON and artifacts. Do not claim delivery without tool evidence.\n${retrievalInstructions}\n${skill}` });
+Ask Executor to prepare task artifacts and inspect the resulting evidence. Do not claim delivery without tool evidence.\n${retrievalInstructions}\n${skill}` });
   await loader.reload();
   const result = (text: string) => ({ content: [{ type: "text" as const, text }], details: {} });
   const modules = new Set(["archive.cli", "editor.cli", "writer.cli", "horizon.cli", "hostrun.cli",
@@ -129,7 +129,7 @@ Use read_file and write_file for task JSON and artifacts. Do not claim delivery 
   const inside = (root: string, path: string) => { const rel = relative(root, path); return rel === "" || (!rel.startsWith("..") && !isAbsolute(rel)); };
   async function filePath(input: string, writing: boolean) {
     const path = resolve(code, input);
-    if (childRole && (writing || !(inside(join(code, "contracts"), path) || inside(skillsRoot, path)))) throw new Error("Child role cannot access this path");
+    if (childRole && childRole !== "char-executor" && (writing || !(inside(join(code, "contracts"), path) || inside(skillsRoot, path)))) throw new Error("Child role cannot access this path");
     // Resolve existing ancestors too, so junctions/symlinks cannot escape these roots.
     let ancestor = path;
     while (true) {
@@ -255,7 +255,7 @@ Use read_file and write_file for task JSON and artifacts. Do not claim delivery 
       {type:item.type, value:originalValue(item.fromIndex,item.path ?? [],item.type)});
   const delegate = defineTool({ name: "delegate", label: "Delegate task", executionMode: "parallel", description: "Assign a prompt and optional typed instances to a child role. Require structured return using requiredTypes. Available production roles: " + Object.keys(communication.roles).filter(name => name !== "char-main").join(", "),
     parameters: Type.Object({ reviewOf: Type.Optional(Type.String()), itemId: Type.Optional(Type.String()), role: Type.String(), input: Type.String({ maxLength: 12000 }),
-      finalWork: Type.Optional(Type.Boolean({description:"Set true when Writer is producing a final user-facing work."})),
+      finalWork: Type.Optional(Type.Boolean({description:"Set true when assigning an Executor to prepare a final user-facing work."})),
       instances: Type.Optional(Type.Array(instanceArgument)),
       requiredTypes: Type.Optional(Type.Array(Type.String())) }),
     execute: async (_id, p, signal) => {
@@ -277,7 +277,7 @@ Use read_file and write_file for task JSON and artifacts. Do not claim delivery 
         const items = plan?.read() ?? [];
         const writer = items.find(item => item.id === p.reviewOf);
         const review = items.find(item => item.id === p.itemId);
-        if (p.role !== "char-reviewer" || !review?.dependencies?.includes(p.reviewOf) || writer?.executor !== "char-writer" || !writer.report)
+        if (p.role !== "char-reviewer" || !review?.dependencies?.includes(p.reviewOf) || writer?.executor !== "char-executor" || !writer.report)
           throw Error("Review requires a dependency on the completed Writer item");
         if (p.instances?.length || p.requiredTypes?.some(type => type !== "article-review"))
           throw Error("Strict review takes its draft from the Writer receipt and returns its reviewed result");
@@ -671,7 +671,7 @@ Use read_file and write_file for task JSON and artifacts. Do not claim delivery 
               output = result(JSON.stringify({error_code:"plan_upgrade",message:"Read the migrated plan and create or select a pending item before dispatching."}));
             } else if (!tool && (call.name === "retriever_select_sources" || call.name.endsWith("_search"))) {
               // Older saved turns may contain a pending call to a retired main-agent search tool.
-              output = result(JSON.stringify({error_code:"tool_retired",message:"Delegate retrieval to char-retriever."}));
+              output = result(JSON.stringify({error_code:"tool_retired",message:"Delegate retrieval to char-executor."}));
             } else {
               if (!tool || !["read_file", "schedule_task", "update_plan", "communication_types", "instance_value", "delegate", "retriever_operation", "workspace_view", "task_cache", "writer_reference", "dictionary", "archive_source", "archive_report", "frontier_tracking", "hpedia_question", "library_test_cleanup"].includes(call.name)) throw new Error("Unsafe pending tool cannot be recovered");
               output = await tool.execute(call.id, call.arguments, undefined);
@@ -704,7 +704,10 @@ Use read_file and write_file for task JSON and artifacts. Do not claim delivery 
     }
     if (failure) throw new Error(failure);
     if ((assignedProfile || assignment?.requiredTypes?.length) && !delivered) throw Error("Required structured delivery missing");
-    emit({ type: "final", ...(delivered ? {instances:delivered} : {}), text: session.getLastAssistantText() || "" });
+    const lastText = session.getLastAssistantText() || "";
+    const delivery = childRole ? communication.parseChildResult(role, lastText) : undefined;
+    emit({ type: "final", ...(delivered ? {instances:delivered} : {}), ...(delivery ? {candidate:delivery[0]} : {}),
+      text: delivery ? (typeof delivery[1] === "string" ? delivery[1] : JSON.stringify(delivery[1])) : lastText });
     emit({ type: "status", phase: "turn_end", reason: "completed" });
   } finally { streamText("", true); session.dispose(); inputReader?.close(); }
 }
