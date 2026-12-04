@@ -215,6 +215,9 @@ class StrictDelivery:
                     (self.turn["turn_id"], destination, previous)).fetchone()
                 if prior is None:
                     raise ReviewRequired("重新构建必须对应当前候选版本。")
+                applied = db.execute("SELECT result FROM strict_delivery_audits WHERE child_id=?", (previous,)).fetchone()
+                if applied and applied[0] and json.loads(applied[0]).get("executed_updates"):
+                    raise ReviewRequired("此版本的百科更新已执行，必须交付同一版本。")
                 original = prior[0]
                 db.execute("UPDATE strict_delivery_candidates SET status='superseded' WHERE child_id=?", (previous,))
                 db.execute("INSERT INTO strict_delivery_rebuilds VALUES(?,?)", (child["child_id"], previous))
@@ -338,50 +341,133 @@ class StrictDelivery:
                      verifier_id=child["child_id"], attempts=len(context["previous"]) + 1,
                      previous_rejections=[change["reason"] for prior in context["previous"]
                                           for change in prior["changes"] if change["action"] == "rebuild"])
-        with self._connect() as db, db:
+        library = self._pedia_library() if audit["decision"] == "automatic" else None
+        connection = library.connect() if library is not None else self._connect()
+        with connection as db, db:
             db.execute("BEGIN IMMEDIATE")
             prior = db.execute("SELECT result FROM strict_delivery_audits WHERE child_id=?", (candidate_id,)).fetchone()[0]
             if prior:
                 return json.loads(prior)
-            changed = db.execute("""UPDATE strict_delivery_candidates SET status=?
+            active = db.execute("""SELECT 1 FROM strict_delivery_candidates
                 WHERE child_id=? AND turn_id=? AND digest=? AND status='differences'""",
-                (audit["decision"], candidate_id, self.turn["turn_id"], context["digest"])).rowcount
-            if not changed:
+                (candidate_id, self.turn["turn_id"], context["digest"])).fetchone()
+            if not active:
                 raise ReviewRequired("候选版本已变更，请重新核查。")
-            db.execute("UPDATE strict_delivery_audits SET result=? WHERE child_id=?",
-                       (json.dumps(audit, ensure_ascii=False), candidate_id))
+            if library is None:
+                self._store_audit(db, candidate_id, audit)
+            else:
+                self._apply_updates(db, library, candidate_id, audit, context)
         return audit
 
-    def _update_rows(self, db, library):
+    def _pedia_library(self):
+        from hostrun.librarian import Librarian
+        worker = self.worker
+        cards = KnowledgeCardService(worker.home, token=worker.service_token, locations=worker.library_locations)
+        return Librarian(cards, token=worker.service_token, locations=worker.library_locations).library
+
+    @staticmethod
+    def _store_audit(db, candidate_id, audit):
+        db.execute("UPDATE strict_delivery_audits SET result=? WHERE child_id=?",
+                   (json.dumps(audit, ensure_ascii=False), candidate_id))
+        db.execute("UPDATE strict_delivery_candidates SET status=? WHERE child_id=?",
+                   (audit["decision"], candidate_id))
+
+    @staticmethod
+    def _update_groups(audit):
+        groups = {}
+        for change in audit["changes"]:
+            if change["action"] in ("requires_confirmation", "automatic"):
+                entry = change["entry"]
+                groups.setdefault(entry.get("card_id") or entry["question_id"], []).append(change)
+        return groups
+
+    @staticmethod
+    def _update_details(changes):
+        return ("\n\n".join(dict.fromkeys(change["proposed_content"] for change in changes)),
+                "\n".join(dict.fromkeys(change["reason"] for change in changes)))
+
+    @staticmethod
+    def _update_entry(db, library, entry_id, kind, context):
         from hostrun.agent_service import CommandError
         from library.pedia import hpedia
 
+        if context.get("pedia_identity") and context["pedia_identity"] != library.locations.current("pedia")["identity"]:
+            raise CommandError("location_changed", "百科位置已切换")
+        entry = library.read_in_transaction(db, entry_id) if kind == "term" else hpedia.read(db, entry_id)
+        if entry.get("status", "active") != "active":
+            raise CommandError("entry_inactive", "条目已停用")
+        return entry
+
+    def _apply_updates(self, db, library, candidate_id, audit, context, cards=()):
+        from hostrun.agent_service import CommandError
+
+        digest, destination, original = db.execute(
+            "SELECT digest,destination,original FROM strict_delivery_candidates WHERE child_id=?",
+            (candidate_id,)).fetchone()
+        if destination and target_snapshot(Path(destination)) not in (original, digest):
+            raise CommandError("delivery_target_changed", "目标文件已变更，已暂停交付。")
+        confirmed = {card["entry_id"]: card for card in cards}
+        prepared, stale = [], []
+        for entry_id, changes in self._update_groups(audit).items():
+            entry = changes[0]["entry"]
+            kind = "term" if "card_id" in entry else "qna"
+            field = "content" if kind == "term" else "answer"
+            confirmation = confirmed.get(entry_id)
+            action = "requires_confirmation" if confirmation else "automatic"
+            proposed, reason = self._update_details(changes)
+            expected = confirmation["version"] if confirmation else entry["version"]
+            try:
+                current = self._update_entry(db, library, entry_id, kind, context)
+            except CommandError as error:
+                if error.code not in ("not_found", "location_changed", "entry_inactive"):
+                    raise
+                current = None
+            if current is None or current["version"] != expected:
+                stale.append(entry_id)
+                continue
+            prepared.append({"entry_id": entry_id, "kind": kind,
+                             "title": current.get("title", current.get("question")), "action": action,
+                             "original": current[field], "updated": proposed, "reason": reason,
+                             "version": current["version"], "candidate_id": candidate_id})
+        if stale:
+            audit.update(decision="rebuild", invalidated_entries=stale)
+        else:
+            for record in prepared:
+                identity = record["entry_id"]
+                command = {"schema_version": 1, "expected_version": record["version"],
+                           "operation_id": f"strict-update:{candidate_id}:{identity}"}
+                if record["kind"] == "term":
+                    library.apply(db, "update", {**command, "card_id": identity, "content": record["updated"]},
+                                  token=self.worker.service_token, origin="manual")
+                else:
+                    library.apply_question(db, "update", {**command, "question_id": identity, "answer": record["updated"]},
+                                           now=time.time())
+            audit.update(decision="approved", executed_updates=prepared)
+        self._store_audit(db, candidate_id, audit)
+        return audit["decision"]
+
+    def _update_rows(self, db, library):
+        from hostrun.agent_service import CommandError
         rows = db.execute("""SELECT child_id,digest,content,destination,result,context
             FROM strict_delivery_candidates JOIN strict_delivery_audits USING(child_id)
             WHERE turn_id=? AND status='requires_confirmation' ORDER BY strict_delivery_candidates.rowid""",
             (self.turn["turn_id"],)).fetchall()
         for candidate_id, digest, content, destination, audit, context in rows:
             audit, context = json.loads(audit), json.loads(context)
-            groups = {}
-            for change in audit["changes"]:
-                if change["action"] == "requires_confirmation":
-                    entry = change["entry"]
-                    groups.setdefault(entry.get("card_id") or entry["question_id"], []).append(change)
             decisions = {entry_id: (version, decision) for entry_id, version, decision in db.execute(
                 "SELECT entry_id,version,decision FROM strict_delivery_update_decisions WHERE child_id=?",
                 (candidate_id,))}
-            for entry_id, changes in groups.items():
+            for entry_id, changes in self._update_groups(audit).items():
+                if not any(change["action"] == "requires_confirmation" for change in changes):
+                    continue
                 entry = changes[0]["entry"]
                 kind = "term" if "card_id" in entry else "qna"
                 field = "content" if kind == "term" else "answer"
                 try:
-                    if context.get("pedia_identity") and context["pedia_identity"] != library.locations.current("pedia")["identity"]:
-                        raise CommandError("location_changed", "百科位置已切换")
-                    current = library.read_in_transaction(db, entry_id) if kind == "term" else hpedia.read(db, entry_id)
-                    if current.get("status", "active") != "active":
-                        raise CommandError("entry_inactive", "条目已停用")
+                    current = self._update_entry(db, library, entry_id, kind, context)
                 except CommandError:
                     current = None
+                proposed, reason = self._update_details(changes)
                 version = current["version"] if current else None
                 approval = decisions.get(entry_id)
                 yield {
@@ -389,8 +475,8 @@ class StrictDelivery:
                     "turn_id": self.turn["turn_id"], "kind": kind, "version": version,
                     "title": entry.get("title", entry.get("question")),
                     "original": current[field] if current else None,
-                    "proposed_content": "\n\n".join(dict.fromkeys(change["proposed_content"] for change in changes)),
-                    "reason": "\n".join(dict.fromkeys(change["reason"] for change in changes)),
+                    "proposed_content": proposed,
+                    "reason": reason,
                     "deliverable": destination or content.decode("utf-8"),
                     "approved": version is not None and approval == (version, "approve"),
                     "refreshed": version is not None and version != entry["version"],
@@ -413,16 +499,23 @@ class StrictDelivery:
             cards = [card for card in self._update_rows(db, library) if card["candidate_id"] == candidate_id]
             card = next((item for item in cards if item["entry_id"] == preview.get("entry_id")), None)
             if card is None or card["digest"] != preview.get("digest"):
+                repeated = db.execute("""SELECT strict_delivery_candidates.status,digest,version,decision
+                    FROM strict_delivery_candidates JOIN strict_delivery_update_decisions USING(child_id)
+                    WHERE child_id=? AND turn_id=? AND entry_id=?""",
+                    (candidate_id, self.turn["turn_id"], preview.get("entry_id"))).fetchone()
+                if choice == "approve" and repeated == ("approved", preview.get("digest"), preview.get("version"), "approve"):
+                    return "approved"
                 raise CommandError("preview_changed", "候选已变更，请重新打开百科更新。")
             if card["version"] != preview.get("version") or (choice == "approve" and card["version"] is None):
                 return "requires_confirmation"
-            audit = json.loads(db.execute("SELECT result FROM strict_delivery_audits WHERE child_id=?", (candidate_id,)).fetchone()[0])
+            result, context = db.execute("SELECT result,context FROM strict_delivery_audits WHERE child_id=?",
+                                         (candidate_id,)).fetchone()
+            audit, context = json.loads(result), json.loads(context)
             if choice == "decline":
                 audit["decision"] = "rebuild"
                 audit["user_declined"] = card["entry_id"]
-                db.execute("UPDATE strict_delivery_audits SET result=? WHERE child_id=?", (json.dumps(audit, ensure_ascii=False), candidate_id))
                 db.execute("DELETE FROM strict_delivery_update_decisions WHERE child_id=?", (candidate_id,))
-                db.execute("UPDATE strict_delivery_candidates SET status='rebuild' WHERE child_id=?", (candidate_id,))
+                self._store_audit(db, candidate_id, audit)
                 return "rebuild"
             db.execute("""INSERT INTO strict_delivery_update_decisions VALUES(?,?,?,'approve')
                 ON CONFLICT(child_id,entry_id) DO UPDATE SET version=excluded.version,decision=excluded.decision""",
@@ -430,25 +523,19 @@ class StrictDelivery:
             cards = [item for item in self._update_rows(db, library) if item["candidate_id"] == candidate_id]
             if not all(item["approved"] for item in cards):
                 return "requires_confirmation"
-            if any(change["action"] == "automatic" for change in audit["changes"]):
-                return "requires_confirmation"
-            target = db.execute("SELECT destination,original FROM strict_delivery_candidates WHERE child_id=?",
-                                (candidate_id,)).fetchone()
-            if target[0] and target_snapshot(Path(target[0])) not in (target[1], card["digest"]):
-                raise CommandError("delivery_target_changed", "目标文件已变更，已暂停交付。")
-            for item in cards:
-                command = {"schema_version": 1, "expected_version": item["version"],
-                           "operation_id": f"strict-update:{candidate_id}:{item['entry_id']}"}
-                if item["kind"] == "term":
-                    library.apply(db, "update", {**command, "card_id": item["entry_id"], "content": item["proposed_content"]},
-                                  token=self.worker.service_token, origin="manual")
-                else:
-                    library.apply_question(db, "update", {**command, "question_id": item["entry_id"], "answer": item["proposed_content"]},
-                                           now=time.time())
-            audit["decision"] = "approved"
-            db.execute("UPDATE strict_delivery_audits SET result=? WHERE child_id=?", (json.dumps(audit, ensure_ascii=False), candidate_id))
-            db.execute("UPDATE strict_delivery_candidates SET status='approved' WHERE child_id=?", (candidate_id,))
-            return "approved"
+            return self._apply_updates(db, library, candidate_id, audit, context, cards)
+
+    def executed_updates(self):
+        with self._connect() as db, db:
+            self._initialize(db)
+            return [
+                record
+                for result, in db.execute("""SELECT result
+                    FROM strict_delivery_candidates JOIN strict_delivery_audits USING(child_id)
+                    WHERE turn_id=? AND status IN ('approved','released') AND result IS NOT NULL
+                    ORDER BY strict_delivery_candidates.rowid""", (self.turn["turn_id"],))
+                for record in json.loads(result).get("executed_updates", ())
+            ]
 
     def declined_candidates(self):
         with self._connect() as db, db:
@@ -478,7 +565,10 @@ class StrictDelivery:
         audit = json.loads(prior[1]) if prior[1] else None
         if audit and audit["decision"] not in ("rebuild", "approved"):
             raise ReviewRequired("该候选版本不能重新构建。")
-        return {"goal": self.turn["text"], "changes": audit["changes"] if audit else []}
+        if audit and audit.get("executed_updates"):
+            raise ReviewRequired("此版本的百科更新已执行，必须交付同一版本。")
+        return {"goal": self.turn["text"], "changes": audit["changes"] if audit else [],
+                "invalidated_entries": audit.get("invalidated_entries", []) if audit else []}
 
     def _report_receipt(self, child_id, receipt):
         from hostrun.report_review import initialize, record_review

@@ -37,5 +37,19 @@ exports.verifyTurnActivity = async function (win, base) {
   await expect(['调用 · b','调用 · c','调用 · d']);
   state(['paused']);
   await expect(['已停止']);
+  const pediaUpdate = {candidate_id:'draft',entry_id:'term',title:'Example term',original:'Previous definition',
+    updated:'Expanded definition',reason:'Additional case',action:'automatic'};
+  send('state',{...base, busy:false,turns:[{turn_id:'records',status:'completed',text:'prompt'}],
+    chats:[{...base.chats[0],messages:[{role:'You',turn_id:'records',text:'prompt'},
+      {role:'Horizon',turn_id:'records',text:'Same-version result',pedia_updates:[pediaUpdate]}]}]});
+  await expect(['已完成']);
+  const verified = await win.webContents.executeJavaScript(`(() => {
+    const answer = document.querySelector('.assistant');
+    const details = answer?.querySelector('details.child-result');
+    details?.querySelector('summary').click();
+    return details?.open && Array.from(answer.querySelectorAll('p')).some(p => p.textContent === 'Same-version result') &&
+      ['自动更新', 'Previous definition', 'Expanded definition', 'Additional case'].every(text => details.innerText.includes(text));
+  })()`);
+  if (!verified) throw Error('Executed Pedia update was not shown with its original delivery');
   send('state',base);
 };

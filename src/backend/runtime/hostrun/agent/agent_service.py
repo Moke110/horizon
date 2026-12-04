@@ -535,7 +535,15 @@ class AgentService:
                     if status == 'completed':
                         task = json.loads(db.execute('SELECT result FROM agent_tasks WHERE task_id=?',(turn['task_id'],)).fetchone()[0])
                         task['last_activity'] = time.time_ns() // 1_000_000
-                        task['messages'].append({'role':'Horizon','text':result,'turn_id':turn['turn_id']}); task['version'] += 1
+                        message = {'role':'Horizon','text':result,'turn_id':turn['turn_id']}
+                        if 'pedia_updates' in command:
+                            updates = command['pedia_updates']
+                            if (turn.get('precision') != 'strict' or not isinstance(updates, list)
+                                    or any(not isinstance(record, dict) for record in updates)):
+                                raise CommandError('invalid_command', 'Invalid Pedia delivery records')
+                            message['pedia_updates'] = updates
+                        task['messages'].append(message)
+                        task['version'] += 1
                         db.execute('UPDATE agent_tasks SET result=? WHERE task_id=?',(json.dumps(task),task['task_id']))
             self._persist_turn(db, turn, operation, request, action=action)
             self._transaction_observer('before_commit')

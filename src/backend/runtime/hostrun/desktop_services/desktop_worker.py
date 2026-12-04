@@ -498,9 +498,12 @@ class DesktopWorker:
             if not code and completed_text is not None and turn:
                 if turn.get('precision') == 'strict':
                     from hostrun.desktop_services.strict_delivery import StrictDelivery
-                    completed_text = StrictDelivery(self, turn).result(completed_text)
+                    delivery = StrictDelivery(self, turn)
+                    completed_text = delivery.result(completed_text)
+                    self._commit_result(turn, completed_text, pedia_updates=delivery.executed_updates())
                     self.events.put(('agent', {'type': 'final', 'text': completed_text}))
-                self._commit_result(turn, completed_text)
+                else:
+                    self._commit_result(turn, completed_text)
                 committed = True
             if code:
                 self.events.put(('agent', {'type': 'error', 'message': f'Agent 退出 ({code})'}))
@@ -552,11 +555,12 @@ class DesktopWorker:
             'snapshots': self.current_snapshots,
         }, token=self.service_token)
 
-    def _commit_result(self, turn, result):
+    def _commit_result(self, turn, result, *, pedia_updates=None):
         self.service.commit_turn({
             'schema_version': 1, 'operation_id': str(uuid.uuid5(uuid.UUID(self.task_id), turn['turn_id'] + ':complete')),
             'turn_id': turn['turn_id'], 'expected_version': turn['version'],
             'status': 'completed', 'result': result, 'error': '',
+            **({'pedia_updates': pedia_updates} if pedia_updates else {}),
         }, token=self.service_token)
 
     def delegate(self, event):
