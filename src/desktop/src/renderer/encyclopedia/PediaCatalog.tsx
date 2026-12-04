@@ -1,3 +1,4 @@
+import {knowledgeText} from './knowledgeLabel';
 import {useEffect, useState} from 'react';
 import {Button} from '../common/elements/Button';
 import {FixedSelect} from '../common/elements/ChoiceElements';
@@ -31,10 +32,11 @@ export function PediaCatalog({send}:{
     setOpen(true);
   }
 
+  const createLabel = knowledgeText('新建知识库', 'New Knowledge collection');
   return <>
-    <Button onClick={showForm}>新建百科</Button>
+    <Button onClick={showForm}>{createLabel}</Button>
     {!open&&error&&<span role="alert">{error}</span>}
-    {open&&<dialog className="modal" aria-label="新建百科" ref={node=>{if(node&&!node.open)node.showModal();}}
+    {open&&<dialog className="modal" aria-label={createLabel} ref={node=>{if(node&&!node.open)node.showModal();}}
       onCancel={event=>{event.preventDefault();if(!saving)setOpen(false);}}>
       <form onSubmit={event=>{
         event.preventDefault();
@@ -42,10 +44,10 @@ export function PediaCatalog({send}:{
         setError('');
         send({action:'pedia_create',name,path,visibility:'private'});
       }}>
-        <h2>新建百科</h2>
-        <label>名称<input autoFocus required value={name} onChange={event=>setName(event.target.value)}/></label>
+        <h2>{createLabel}</h2>
+        <label>{knowledgeText('名称','Name')}<input autoFocus required value={name} onChange={event=>setName(event.target.value)}/></label>
         <label>存储<FixedSelect value="local" aria-label="存储"><option value="local">本地</option></FixedSelect></label>
-        <Button type="button" onClick={()=>send({action:'choose_library_directory',kind:'pedia-create'})}>选择文件夹</Button>
+        <Button type="button" onClick={()=>send({action:'choose_library_directory',kind:'pedia-create'})}>{knowledgeText('选择文件夹','Choose folder')}</Button>
         {path&&<p>{path}</p>}
         <label>私密性<FixedSelect value="private" aria-label="私密性">
           <option value="public" disabled>公开</option>

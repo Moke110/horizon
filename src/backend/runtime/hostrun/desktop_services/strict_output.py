@@ -1,12 +1,14 @@
 """Release reviewed Strict chat, proposals and content-addressed workspace artifacts."""
-from contextlib import nullcontext
+from contextlib import contextmanager, nullcontext
+from dataclasses import dataclass
 import hashlib
 import json
 from pathlib import Path
 import re
 
 from cache.task_cache import MAX_ARTIFACT_BYTES, TaskCache, strict_staging_root
-from hostrun.desktop_services.strict_delivery import StrictDelivery, target_snapshot, write_reviewed
+from hostrun.agent_service import CommandError
+from hostrun.desktop_services.strict_delivery import StrictDelivery, _review_fragments, target_snapshot, write_reviewed
 from hostrun.desktop_services.term_review import ReviewRequired, _blocks, _check
 
 
@@ -25,6 +27,16 @@ def public_trace(event):
     """Strict traces expose stage names and outcomes without leaking unreviewed content."""
     return {key:value for key,value in event.items()
             if key in ('type','toolCallId','parent','name','isError','at','turn_id','sequence')}
+
+
+@dataclass(frozen=True)
+class StagedArtifact:
+    target: Path
+    stage: Path
+    digest: str
+    baseline: str | None
+    original: bytes | None
+    readable: str
 
 
 class StrictOutput:
@@ -58,7 +70,6 @@ class StrictOutput:
         basis = digest(_encoded(knowledge))
         excerpted = ({'name':piece['name'], 'text':piece['text'][i:i+1100]}
                     for piece in pieces for i in range(0, len(piece['text']), 1000))
-        from hostrun.desktop_services.strict_delivery import _review_fragments
         fragments = (
             {'id':item['id'], 'owner':item['owner'], 'record':fragment}
             for item in knowledge
@@ -156,7 +167,7 @@ class StrictOutput:
         original = target.read_bytes() if before is not None else None
         if original is not None and digest(original) != before:
             raise ReviewRequired('正式文件在读取时已被修改。')
-        return target, self.stage(data), digest(data), before, original, readable
+        return StagedArtifact(target, self.stage(data), digest(data), before, original, readable)
 
     @staticmethod
     def _readable(data):
@@ -189,42 +200,72 @@ class StrictOutput:
             raise ReviewRequired('当前 Reviewer 无法检查此二进制格式，未交付该版本。')
         return text
 
+    @contextmanager
+    def _publication_guard(self):
+        if self.worker is None:
+            yield
+            return
+        try:
+            with self.worker.service.while_turn_running(
+                self.turn['turn_id'], self.turn['version'], token=self.worker.service_token,
+            ):
+                self._check_stopped()
+                yield
+        except CommandError as error:
+            if error.code != 'turn_stopped':
+                raise
+            raise ReviewRequired(str(error)) from error
+
+    def _check_stopped(self):
+        if self.worker is not None and self.worker.cancelled.is_set():
+            raise ReviewRequired('审核后交付已停止。')
+
     def release(self, candidates):
         if not isinstance(candidates,list) or not candidates:
             raise ReviewRequired('提交至少一个需要审核的文件。')
         workspace, _ = self._workspace()
-        files = [self._file(workspace, item) for item in candidates]
-        targets = [str(row[0]).casefold() for row in files]
+        artifacts = [self._file(workspace, item) for item in candidates]
+        targets = [str(artifact.target).casefold() for artifact in artifacts]
         if len(targets) != len(set(targets)):
             raise ReviewRequired('同一审核组不能重复指定正式目标。')
-        approval = self.review('files',[{'name':str(row[0].relative_to(workspace)), 'text':row[5]} for row in files])
-        if self.worker is not None and self.worker.cancelled.is_set():
-            raise ReviewRequired('审核后交付已停止。')
-        for target, stage, version, before, _, _ in files:
-            if target_snapshot(target) != before or target_snapshot(stage) != version:
+        approval = self.review('files', [
+            {'name':str(artifact.target.relative_to(workspace)), 'text':artifact.readable}
+            for artifact in artifacts
+        ])
+        with self._publication_guard():
+            self._publish(artifacts)
+        return {**approval, 'status':'released', 'files':[
+            {'target':str(artifact.target),'digest':artifact.digest} for artifact in artifacts
+        ]}
+
+    def _publish(self, artifacts):
+        for artifact in artifacts:
+            if (target_snapshot(artifact.target) != artifact.baseline
+                    or target_snapshot(artifact.stage) != artifact.digest):
                 raise ReviewRequired('审核期间文件已变更，请重新审核此版本。')
         published = []
         try:
-            for target, stage, version, before, original, _ in files:
-                data = stage.read_bytes()
-                if digest(data) != version:
+            for artifact in artifacts:
+                self._check_stopped()
+                data = artifact.stage.read_bytes()
+                if digest(data) != artifact.digest:
                     raise ReviewRequired('暂存版本已变化，无法交付。')
-                if before != version:
-                    write_reviewed(target,before,data)
-                    published.append((target,version,original))
+                if artifact.baseline != artifact.digest:
+                    write_reviewed(artifact.target,artifact.baseline,data)
+                    published.append(artifact)
+            self._check_stopped()
         except (OSError, ReviewRequired) as error:
             failed = []
-            for target, version, original in reversed(published):
+            for artifact in reversed(published):
                 try:
-                    if target_snapshot(target) != version:
-                        failed.append(str(target))
-                    elif original is None:
-                        target.unlink()
+                    if target_snapshot(artifact.target) != artifact.digest:
+                        failed.append(str(artifact.target))
+                    elif artifact.original is None:
+                        artifact.target.unlink()
                     else:
-                        write_reviewed(target,version,original)
+                        write_reviewed(artifact.target,artifact.digest,artifact.original)
                 except (OSError,ReviewRequired):
-                    failed.append(str(target))
+                    failed.append(str(artifact.target))
             if failed:
                 raise ReviewRequired('文件组没有完整交付，以下目标已变更或无法恢复：' + '、'.join(failed)) from error
             raise
-        return {**approval,'status':'released','files':[{'target':str(row[0]),'digest':row[2]} for row in files]}

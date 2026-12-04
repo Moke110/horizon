@@ -1,3 +1,4 @@
+import {knowledgeLabel} from './encyclopedia/knowledgeLabel';
 import {cardLinks,cardMarkup,cardTarget} from './cardReference';
 import type {BulletinLink} from './encyclopedia/BulletinBoard';
 import {useEffect, useLayoutEffect, useRef, useState, type ReactNode} from 'react';
@@ -235,7 +236,8 @@ export function RichComposer({value,change,submit,message,insertCard,openCard,pe
   const matches=query===null?[]:[...references.filter(row=>matchesQuery(row.title,query)||matchesQuery(row.id,query)),...localFiles];
   const [choiceIndex,setChoiceIndex]=useState(0);
   useEffect(()=>setChoiceIndex(0),[query]);
-  const visibleMatches=['百科','资料库','本地文件'].flatMap(group=>matches.filter(row=>row.group===group).slice(0,40));
+  const referenceGroups=['knowledge','资料库','本地文件'];
+  const visibleMatches=referenceGroups.flatMap(group=>matches.filter(row=>row.group===group).slice(0,40));
   const insertReference=(row:ComposerReference)=>{
     if(!trigger)return;
     editor.current?.focus();
@@ -264,7 +266,7 @@ export function RichComposer({value,change,submit,message,insertCard,openCard,pe
     {(questionPanel || completing) && <div className="composer composer-panel">
       <div hidden={completing}>{questionPanel}</div>
       {query!==null && <div className="composer-candidate reference-choices" role="group" aria-label="引用候选">
-        {['百科','资料库','本地文件'].map(group=><section key={group}><strong>{group}</strong>
+        {referenceGroups.map(group=><section key={group}><strong>{group==='knowledge'?knowledgeLabel():group}</strong>
           {matches.filter(row=>row.group===group).slice(0,40).map(row=><button key={row.target} aria-current={visibleMatches[choiceIndex]?.target===row.target||undefined}
             onMouseDown={event=>event.preventDefault()} onClick={()=>insertReference(row)}>{row.title} · {row.id}</button>)}
         </section>)}

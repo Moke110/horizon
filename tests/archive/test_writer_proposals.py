@@ -9,13 +9,15 @@ from writer import model as writer_model
 from writer import tasks as writer_tasks
 
 
-def _pipeline(kl_home, fixtures_dir, tmp_path):
+def _pipeline(kl_home, fixtures_dir, tmp_path, *, legacy=True):
     plan = horizon_model.plan(kl_home, day="2026-10-20", days=7)
     rows = retriever_cli.run(plan, "fixture", fixtures_dir, check_window=True)
     selection = editor_model.rank(kl_home, rows, day="2026-10-20", limit=4, per_checkpoint=2)
     outbox = tmp_path / "outbox"
     writer_model.write(selection, kl_home, outbox, "2026-10-20")
     task = writer_tasks.build_task(kl_home, selection, "2026-10-20")
+    if legacy:
+        task['schema_version'] = 2
     return task, outbox
 
 
@@ -51,27 +53,24 @@ def _proposal(push: dict, pid: str, op: str, target_type: str, target_id, **kw) 
     return payload
 
 
-def test_writer_emits_v2_proposals_that_pass_check(kl_home, fixtures_dir, tmp_path):
-    task, outbox = _pipeline(kl_home, fixtures_dir, tmp_path)
+def test_writer_emits_push_without_legacy_proposals_and_validator_rejects_new_proposals(kl_home, fixtures_dir, tmp_path):
+    task, outbox = _pipeline(kl_home, fixtures_dir, tmp_path, legacy=False)
     result = writer_tasks.validate(task, outbox)
     assert result["ok"] is True, result["errors"]
-    _, push = _push(outbox)
-    assert push["proposals"]
-    for proposal in push["proposals"]:
-        assert proposal["schema_version"] == 2
-        assert proposal["op"] in writer_tasks.PROPOSAL_KINDS
-        assert proposal["evidence"]["paper_id"] in push["paper_ids"]
-        assert proposal["status"] == "draft"
+    path, push = _push(outbox)
+    assert "proposals" not in push
+    push["proposals"] = [{"status": "draft"}]
+    path.write_text(json.dumps(push, ensure_ascii=False), encoding="utf-8")
+    assert any("retired Knowledge proposals" in error for error in writer_tasks.validate(task, outbox)["errors"])
 
 
-def test_task_carries_history_limits_and_evidence_rules(kl_home, fixtures_dir, tmp_path):
-    task, _ = _pipeline(kl_home, fixtures_dir, tmp_path)
-    hmbs = next(i for i in task["items"] if i["checkpoint_id"] == "card_hmbs")
-    prop = next(p for p in hmbs["context"]["propositions"] if p["id"] == "prop_hmbs_aip")
+def test_current_task_keeps_writing_context_without_exposing_proposal_rules(kl_home, fixtures_dir, tmp_path):
+    task, _ = _pipeline(kl_home, fixtures_dir, tmp_path, legacy=False)
+    hmbs = next(item for item in task["items"] if item["checkpoint_id"] == "card_hmbs")
+    prop = next(prop for prop in hmbs["context"]["propositions"] if prop["id"] == "prop_hmbs_aip")
     assert prop["changelog"]
-    assert task["limits"] == {"targets": 2, "per_entity": 1}
-    assert task["evidence_rules"]["page"].startswith("integer")
-    assert set(task["proposal_kinds"]) == set(writer_tasks.PROPOSAL_KINDS)
+    assert task["schema_version"] == 3
+    assert {"proposal_kinds","limits","evidence_rules"}.isdisjoint(task)
 
 
 def test_enforces_two_entity_targets_across_cards_and_propositions(kl_home, fixtures_dir, tmp_path):
@@ -134,10 +133,16 @@ def test_enforces_two_entity_targets_across_cards_and_propositions(kl_home, fixt
 def test_evidence_must_come_from_the_pushed_paper(kl_home, fixtures_dir, tmp_path):
     task, outbox = _pipeline(kl_home, fixtures_dir, tmp_path)
     path, push = _push(outbox)
-    proposal = next(
-        p for p in push["proposals"] if p["op"] == "add_proposition_evidence"
-    )
-    proposal["diff"]["value"]["papers"][0]["paper_id"] = "made_up_paper"
+    current = next(prop for item in task["items"] for prop in item["context"]["propositions"]
+                   if prop["id"] == "prop_hmbs_aip")
+    push["proposals"] = [_proposal(
+        push, f"p_{push['push_id']}_bad", "add_proposition_evidence", "proposition", current["id"],
+        diff={"op":"add","path":"evidence","value":{
+            "conclusion":"A traceable conclusion", "stance":"supports",
+            "papers":[{**_evidence(push),"paper_id":"made_up_paper"}],
+        }},
+        before=len(current["evidence"]), after=len(current["evidence"]) + 1,
+    )]
     path.write_text(json.dumps(push, ensure_ascii=False), encoding="utf-8")
     result = writer_tasks.validate(task, outbox)
     assert result["ok"] is False

@@ -201,3 +201,21 @@ def test_render_labels_original_and_generated_figures(tmp_path):
     assert "生成图" in generated_html
     assert "原文图" not in generated_html
     assert "source-pill generated" in generated_html
+
+
+def test_current_html_push_without_proposals_passes_writer_check_and_archive_ingest(tmp_path):
+    from archive.store import Archive
+    outbox = tmp_path/'outbox'
+    push_dir = outbox/'pushes'
+    path = _push(push_dir)
+    push = json.loads(path.read_text(encoding='utf8'))
+    push["format"] = "html"
+    del push["proposals"]
+    path.write_text(json.dumps(push, ensure_ascii=False),encoding='utf8')
+    task = {"schema_version":3,"kind":"writer-task","format":"html","date":"2026-10-20",
+            "items":[{"paper":{"paper_id":"europepmc_1"}}]}
+    result = validate_outbox(task,outbox)
+    assert result['ok'], result['errors']
+    archive = Archive(tmp_path/'runtime')
+    archive.add_push(push,source_dir=push_dir)
+    assert archive.get_push(push['push_id'])['body_html'] == push['body_html']

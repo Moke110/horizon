@@ -90,6 +90,7 @@ def test_writer_task_and_validation_roundtrip(kl_home, fixtures_dir, tmp_path):
 def test_writer_rejects_unknown_proposal_target(kl_home, fixtures_dir, tmp_path):
     _, selection = _pipeline(kl_home, fixtures_dir)
     task = writer_tasks.build_task(kl_home, selection, "2026-10-20")
+    task["schema_version"] = 2
     outbox = tmp_path / "outbox"
     writer_model.write(selection, kl_home, outbox, "2026-10-20")
     target = sorted((outbox / "pushes").glob("*.json"))[0]

@@ -1,3 +1,4 @@
+import {knowledgeText} from '../encyclopedia/knowledgeLabel';
 import {ModuleHeading} from '../common/ModuleHeading';
 import {Button} from '../common/elements/Button';
 import React,{useEffect,useState} from 'react';
@@ -13,7 +14,7 @@ type CleanupEntry={
 };
 export type CleanupPlan={entries:CleanupEntry[]};
 
-const labels:Record<string,string>={term:'术语',question:'百科问题',source:'资料库来源',
+const labels:Record<string,string>={term:'术语',question:knowledgeText('知识库问题','Knowledge question'),source:'资料库来源',
   frontier:'前沿',progress:'进展',original:'原文',retrieval:'检索记录',bulletin:'白板'};
 const effects:Record<CleanupReference['effect'],string>={removed:'移除',retained:'保留',blocked:'引用仍在使用'};
 

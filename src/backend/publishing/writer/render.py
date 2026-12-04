@@ -111,7 +111,7 @@ def _resolve_asset(path: str, base_dir: Path) -> Path | None:
 
 
 def inspect(push: dict, base_dir: Path) -> list[str]:
-    """PDF-specific structural checks. Proposals are validated by writer.tasks."""
+    """Structural checks for a long-form HTML or legacy PDF push packet."""
     errors: list[str] = []
     base_dir = Path(base_dir)
 

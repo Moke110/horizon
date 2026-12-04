@@ -1,3 +1,4 @@
+import {knowledgeText} from './knowledgeLabel';
 import {useId, useRef} from 'react';
 import {Button} from '../common/elements/Button';
 import type {PediaRecord} from './PediaCatalog';
@@ -20,9 +21,9 @@ export function WorkspacePedias({workspace, pedias, activeIds, send}: Props) {
         popup.current.style.bottom = (innerHeight - box.top + 4) + 'px';
         popup.current.style.left = box.left + 'px';
       }
-    }}>{activeIds.length} 百科</Button>
-    <div id={id} ref={popup} popover="auto" className="workspace-pedias" aria-label="工作区百科">
-      {pedias.length === 0 && <p>暂无百科</p>}
+    }}>{knowledgeText(activeIds.length + ' 个知识库', 'Knowledge (' + activeIds.length + ')')}</Button>
+    <div id={id} ref={popup} popover="auto" className="workspace-pedias" aria-label={knowledgeText('工作区知识库', 'Workspace Knowledge')}>
+      {pedias.length === 0 && <p>{knowledgeText('暂无知识库', 'No Knowledge collections')}</p>}
       {pedias.map(pedia => {
         const active = activeIds.includes(pedia.identity);
         return <label key={pedia.identity} className="workspace-pedia-row">

@@ -15,7 +15,7 @@
 | [lark-storage.md](lark-storage.md) | 飞书存储适配：原文库 / 推送库 / 配额 |
 | [operations.json](operations.json) | Stores operations fields including schema_version, version, description, operations. |
 | [operations.md](operations.md) | 操作白名单与指令白名单（v1） |
-| [question-queue.md](question-queue.md) | 统一问题队列：状态机与闸门 |
+| [question-queue.md](question-queue.md) | 已退役的反馈及问题队列迁移边界 |
 | [README.md](README.md) | horizon 原型 · 文件契约 |
 
 ## Verification
