@@ -168,6 +168,7 @@ def audit_submission(worker, child, envelope, output, instances, *, draft_turn=N
                 evidence[-1]['released_draft_ref'] = draft['cache_ref']
         else:
             output = review(output, False)
+            evidence[-1]['released_draft_ref'] = cache.put(output.encode('utf8'), 'text/plain')['cache_ref']
     except Exception as exc:
         error = exc if isinstance(exc, ReviewRequired) else ReviewRequired('术语审核未完成，请重试')
         raise error
@@ -341,6 +342,8 @@ def review_writer_receipt(worker, child_id):
         if turn is None:
             break
         output, evidence = audit_submission(worker, child, assignment(child['input_text']), child['result'], instances, draft_turn=turn)
-        return {'status':'succeeded','writer_child_id':child_id,'result':output,'instances':instances,
+        reviews = [{'type':'article-review','value':{'draft_ref':entry['released_draft_ref'],
+                    'issues':[], 'explained_terms':[], 'definition_conflicts':[]}} for entry in evidence]
+        return {'status':'succeeded','writer_child_id':child_id,'result':output,'instances':[*instances, *reviews],
                 'term_review':{'decision':'approved','reviewer':'char-reviewer','evidence':evidence}}
     raise ReviewRequired('需要当前会话已完成的 Writer 稿件')
