@@ -41,7 +41,8 @@ def test_same_approved_content_is_written_once(tmp_path):
     assert target.read_bytes() == b"same version"
 
 
-def test_receipts_withhold_candidate_until_both_reviews_and_release_original(tmp_path, monkeypatch):
+@pytest.mark.parametrize("repeat", [False, True])
+def test_receipts_withhold_candidate_until_both_reviews_and_release_original(tmp_path, monkeypatch, repeat):
     from types import SimpleNamespace
     from hostrun.agent_service import AgentService
     from hostrun.desktop_services import strict_delivery
@@ -55,17 +56,19 @@ def test_receipts_withhold_candidate_until_both_reviews_and_release_original(tmp
     worker = SimpleNamespace(service=service, service_token="token", home=home, task_id=turn["task_id"],
                              library_locations=None)
 
-    def candidate(text, suffix, previous=None):
+    def candidate(text, suffix, previous=None, verifies=None):
         import json
         envelope = {"prompt": "Prepare the original requested result"}
         if previous:
             envelope["supersedes"] = previous
+        if verifies:
+            envelope["verifies"] = verifies
         child = service.start_child({"schema_version": 1, "operation_id": "start-" + suffix,
                                      "task_id": turn["task_id"], "input_version": turn["input_version"],
                                      "role": "char-executor", "input_text": json.dumps(envelope)}, token="token")
         return service.finish_child({"schema_version": 1, "operation_id": "finish-" + suffix,
                                     "expected_version": child["version"], "child_id": child["child_id"],
-                                    "status": "succeeded", "candidate": True, "result": text}, token="token")
+                                    "status": "succeeded", "candidate": verifies is None, "result": text}, token="token")
 
     seen = []
 
@@ -84,14 +87,35 @@ def test_receipts_withhold_candidate_until_both_reviews_and_release_original(tmp
     assert delivery.review(initial["child_id"])["term_review"]["decision"] == "differences"
     with pytest.raises(ReviewRequired):
         delivery.result("Main's rewritten text")
-    rebuilt = candidate("Exact approved answer.", "second", previous=initial["child_id"])
+    from cache.task_cache import TaskCache
+    import json
+    ref = TaskCache(home, task=turn).put(b"Source establishes a substantive error", "text/plain")["cache_ref"]
+    report = {"checks": [{"index": 0, "classification": "no_difference", "hard_error": True,
+                          "reason": "Source proves the draft wrong", "reason_key": "source-error",
+                          "evidence": {"kind": "original", "cache_ref": ref, "source": "https://example.test",
+                                       "quote": "Source establishes a substantive error"}}]}
+    verified = candidate(json.dumps(report), "audit", verifies=initial["child_id"])
+    audit = delivery.record_audit(initial["child_id"], verified)
+    assert audit["decision"] == "rebuild"
+    assert delivery.record_audit(initial["child_id"], verified) == audit
+    assert delivery.rebuild_context(initial["child_id"])["goal"] == "Show result"
+    rebuilt = candidate("Undefined jargon." if repeat else "Exact approved answer.",
+                        "second", previous=initial["child_id"])
     delivery.stage(rebuilt)
     with pytest.raises(ReviewRequired):
         delivery.result("Main's rewritten text")
     result = delivery.review(rebuilt["child_id"])
-    assert result["term_review"]["decision"] == "approved"
     resumed = strict_delivery.StrictDelivery(worker, turn)
     assert resumed.review(rebuilt["child_id"]) == result
+    if repeat:
+        assert result["term_review"]["decision"] == "differences"
+        verified_again = candidate(json.dumps(report), "audit-second", verifies=rebuilt["child_id"])
+        assert resumed.record_audit(rebuilt["child_id"], verified_again)["decision"] == "user_action"
+        message = resumed.result("Main's rewritten text")
+        assert "Show result" in message and "Source proves the draft wrong" in message and "2" in message
+        assert "Main's rewritten text" not in message and "Undefined jargon." not in message
+        return
+    assert result["term_review"]["decision"] == "approved"
     assert resumed.result("Main's rewritten text") == "Exact approved answer."
     assert seen == [("term", "Undefined jargon."), ("qna", "Undefined jargon."),
                     ("term", "Exact approved answer."), ("qna", "Exact approved answer.")]

@@ -134,6 +134,10 @@ class StrictDelivery:
             child_id TEXT PRIMARY KEY, turn_id TEXT NOT NULL, destination TEXT NOT NULL,
             original TEXT, content BLOB NOT NULL, media TEXT NOT NULL, digest TEXT NOT NULL,
             status TEXT NOT NULL, findings TEXT NOT NULL DEFAULT '[]')""")
+        db.execute("""CREATE TABLE IF NOT EXISTS strict_delivery_audits(
+            child_id TEXT PRIMARY KEY, context TEXT NOT NULL, result TEXT)""")
+        db.execute("""CREATE TABLE IF NOT EXISTS strict_delivery_rebuilds(
+            child_id TEXT PRIMARY KEY, previous_id TEXT NOT NULL)""")
 
     def _candidate(self, child):
         result = child["result"]
@@ -202,12 +206,13 @@ class StrictDelivery:
             previous = assignment(child["input_text"]).get("supersedes")
             if previous:
                 prior = db.execute("""SELECT original FROM strict_delivery_candidates
-                    WHERE turn_id=? AND destination=? AND child_id=? AND status<>'superseded'""",
+                    WHERE turn_id=? AND destination=? AND child_id=? AND status IN ('approved','rebuild')""",
                     (self.turn["turn_id"], destination, previous)).fetchone()
                 if prior is None:
                     raise ReviewRequired("重新构建必须对应当前候选版本。")
                 original = prior[0]
                 db.execute("UPDATE strict_delivery_candidates SET status='superseded' WHERE child_id=?", (previous,))
+                db.execute("INSERT INTO strict_delivery_rebuilds VALUES(?,?)", (child["child_id"], previous))
             elif destination and db.execute("""SELECT 1 FROM strict_delivery_candidates
                     WHERE turn_id=? AND destination=? AND status<>'superseded'""",
                     (self.turn["turn_id"], destination)).fetchone():
@@ -259,6 +264,107 @@ class StrictDelivery:
             self._report_receipt(child_id, receipt)
         return receipt
 
+    def audit_context(self, child_id):
+        """Freeze the original goal, findings and encyclopedia versions for a fresh Executor."""
+        with self._connect() as db, db:
+            self._initialize(db)
+            candidate = db.execute("""SELECT digest,findings,status,content,media FROM strict_delivery_candidates
+                WHERE child_id=? AND turn_id=?""", (child_id, self.turn["turn_id"])).fetchone()
+            if not candidate or candidate[2] == "superseded":
+                raise ReviewRequired("核查需要当前任务的候选版本。")
+            prior = db.execute("SELECT context,result FROM strict_delivery_audits WHERE child_id=?", (child_id,)).fetchone()
+            if prior:
+                return json.loads(prior[0]), json.loads(prior[1]) if prior[1] else None
+            if candidate[2] != "differences":
+                raise ReviewRequired("只有待核查差异的候选版本可派发核查。")
+            history = [json.loads(result) for result, in db.execute("""WITH RECURSIVE chain(id) AS (
+                SELECT previous_id FROM strict_delivery_rebuilds WHERE child_id=?
+                UNION ALL SELECT previous_id FROM strict_delivery_rebuilds JOIN chain ON child_id=chain.id
+                ) SELECT result FROM strict_delivery_audits JOIN chain ON child_id=chain.id WHERE result IS NOT NULL""",
+                (child_id,))]
+        from hostrun.librarian import Librarian
+        from library.pedia import hpedia
+        worker = self.worker
+        library = KnowledgeCardService(worker.home, token=worker.service_token, locations=worker.library_locations)
+        librarian = Librarian(library, token=worker.service_token, locations=worker.library_locations)
+        findings = json.loads(candidate[1])
+        ids = {item["item_id"] for item in findings if item.get("item_id")}
+        entries = {}
+        with librarian.library.connect() as db, db:
+            db.execute("BEGIN")
+            terms = {entry["card_id"]: entry for entry in library.query_all_in_transaction(db)}
+            for key in ids.intersection(terms):
+                entries[key] = _project(terms[key], ("card_id", "title", "content", "version", "certainty"))
+            for row in hpedia.list_questions(db):
+                if row["question_id"] in ids:
+                    entries[row["question_id"]] = {
+                        **_project(row, ("question_id", "question", "answer", "version", "certainty", "term_ids")),
+                        "terms": [_project(terms[key], ("card_id", "title", "content", "version", "certainty"))
+                                  for key in row.get("term_ids", ()) if key in terms],
+                    }
+        cache = TaskCache(self.worker.home, task=self.turn)
+        reference = cache.put(candidate[3], candidate[4], operation_id=child_id + ':audit-candidate')["cache_ref"]
+        context = {"candidate_id": child_id, "digest": candidate[0], "goal": self.turn["text"],
+                   "candidate_ref": reference, "findings": findings, "entries": entries, "previous": history}
+        with self._connect() as db, db:
+            db.execute("BEGIN IMMEDIATE")
+            db.execute("INSERT OR IGNORE INTO strict_delivery_audits VALUES(?,?,NULL)",
+                       (child_id, json.dumps(context, ensure_ascii=False)))
+            prior = db.execute("SELECT context,result FROM strict_delivery_audits WHERE child_id=?", (child_id,)).fetchone()
+            return json.loads(prior[0]), json.loads(prior[1]) if prior[1] else None
+
+    def record_audit(self, candidate_id, child):
+        from hostrun.desktop_services.delivery_audit import audit_differences
+        context, prior = self.audit_context(candidate_id)
+        if prior:
+            return prior
+        if (child.get("status") != "succeeded" or child.get("candidate") is not False
+                or assignment(child["input_text"]).get("verifies") != candidate_id):
+            raise ReviewRequired("需要独立 Executor 的完整核查中间结果。")
+        try:
+            verification = json.loads(child["result"])
+        except ValueError as error:
+            raise ReviewRequired("核查结果必须为结构化 JSON。") from error
+        cache = TaskCache(self.worker.home, task=self.turn)
+        audit = audit_differences(context["findings"], context["entries"], verification,
+                                  lambda ref: cache.read(ref)[0], context["previous"])
+        audit.update(candidate_id=candidate_id, candidate_digest=context["digest"], goal=context["goal"],
+                     verifier_id=child["child_id"], attempts=len(context["previous"]) + 1,
+                     previous_rejections=[change["reason"] for prior in context["previous"]
+                                          for change in prior["changes"] if change["action"] == "rebuild"])
+        with self._connect() as db, db:
+            db.execute("BEGIN IMMEDIATE")
+            prior = db.execute("SELECT result FROM strict_delivery_audits WHERE child_id=?", (candidate_id,)).fetchone()[0]
+            if prior:
+                return json.loads(prior)
+            changed = db.execute("""UPDATE strict_delivery_candidates SET status=?
+                WHERE child_id=? AND turn_id=? AND digest=? AND status='differences'""",
+                (audit["decision"], candidate_id, self.turn["turn_id"], context["digest"])).rowcount
+            if not changed:
+                raise ReviewRequired("候选版本已变更，请重新核查。")
+            db.execute("UPDATE strict_delivery_audits SET result=? WHERE child_id=?",
+                       (json.dumps(audit, ensure_ascii=False), candidate_id))
+        return audit
+
+    def audit_receipt(self, audit):
+        receipt = {"status": "succeeded", "delivery_audit": audit}
+        if audit["decision"] == "approved":
+            self._report_receipt(audit["candidate_id"], receipt)
+        return receipt
+
+    def rebuild_context(self, child_id):
+        with self._connect() as db, db:
+            self._initialize(db)
+            prior = db.execute("""SELECT status,result FROM strict_delivery_candidates
+                LEFT JOIN strict_delivery_audits USING(child_id) WHERE child_id=? AND turn_id=?""",
+                (child_id, self.turn["turn_id"])).fetchone()
+        if prior is None or prior[0] not in ("rebuild", "approved", "superseded"):
+            raise ReviewRequired("需完成差异核查，才能重新构建该版本。")
+        audit = json.loads(prior[1]) if prior[1] else None
+        if audit and audit["decision"] not in ("rebuild", "approved"):
+            raise ReviewRequired("该候选版本不能重新构建。")
+        return {"goal": self.turn["text"], "changes": audit["changes"] if audit else []}
+
     def _report_receipt(self, child_id, receipt):
         from hostrun.report_review import initialize, record_review
         worker = self.worker
@@ -302,6 +408,17 @@ class StrictDelivery:
                 raise ReviewRequired("交付候选尚未登记审核。")
         if not rows:
             return fallback
+        stopped = [row[4] for row in rows if row[3] == "user_action"]
+        if stopped:
+            summaries = []
+            for child_id in stopped:
+                _, audit = self.audit_context(child_id)
+                conflict = "；".join(change["reason"] for change in audit["repeated"])
+                attempts = "；".join(audit["previous_rejections"])
+                summaries.append(f"原目标：{audit['goal']}\n重复冲突：{conflict}\n"
+                                 f"尝试次数：{audit['attempts']}。此前退回原因：{attempts}。\n"
+                                 "请调整目标或停止任务。")
+            return "\n\n".join(summaries)
         if any(row[3] not in ("approved", "released") for row in rows):
             raise ReviewRequired("候选交付物仍在等待双审核或差异处理。")
         for destination, original, data, _, _ in rows:
