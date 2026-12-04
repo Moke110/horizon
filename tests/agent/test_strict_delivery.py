@@ -132,28 +132,34 @@ def test_required_pedia_updates_refresh_and_commit_together(tmp_path, decline):
     library = Librarian(service, token="test").library
     terms = [service.create({"schema_version": 1, "operation_id": name, "title": name, "content": "Original"},
                             token="test") for name in ("First", "Second")]
+    automatic = service.create({"schema_version": 1, "operation_id": "Third", "title": "Third",
+                                "content": "Original", "certainty": "open"}, token="test")
     worker = SimpleNamespace(home=tmp_path, service_token="test")
     delivery = StrictDelivery(worker, {"turn_id": "turn", "text": "Create result"})
     changes = [{"entry": term, "action": "requires_confirmation", "reason": "Additional context",
                 "proposed_content": term["title"] + " revised"} for term in terms]
+    auto_change = {"entry": automatic, "action": "automatic", "reason": "Broader context",
+                   "proposed_content": "Third revised"}
     with delivery._connect() as db, db:
         delivery._initialize(db)
         db.execute("INSERT INTO strict_delivery_candidates VALUES(?,?,?,?,?,?,?,?,?)",
                    ("candidate", "turn", "", None, b"Deliverable", "text/plain", "digest", "requires_confirmation", "[]"))
         db.execute("INSERT INTO strict_delivery_audits VALUES(?,?,?)",
-                   ("candidate", "{}", json.dumps({"decision": "requires_confirmation", "changes": [*changes, changes[0]]})))
+                   ("candidate", "{}", json.dumps({"decision": "requires_confirmation", "changes": [*changes, changes[0], auto_change]})))
 
     first, second = delivery.update_previews(library)
     assert first["proposed_content"] == "First revised"
     assert first["deliverable"] == "Deliverable"
     assert delivery.decide_update(library, first, "approve") == "requires_confirmation"
     assert library.view(terms[0]["card_id"], token="test")["content"] == "Original"
+    assert library.view(automatic["card_id"], token="test")["content"] == "Original"
     if decline:
         assert delivery.decide_update(library, second, "decline") == "rebuild"
         assert delivery.rebuild_context("candidate")["goal"] == "Create result"
         assert delivery.declined_candidates() == [{"candidate_id": "candidate", "entry_id": second["entry_id"]}]
         assert not delivery.update_previews(library)
-        assert all(library.view(term["card_id"], token="test")["content"] == "Original" for term in terms)
+        assert all(library.view(term["card_id"], token="test")["content"] == "Original" for term in [*terms, automatic])
+        assert delivery.executed_updates() == []
         return
     service.update({"schema_version": 1, "operation_id": "external", "card_id": terms[1]["card_id"],
                     "expected_version": 1, "content": "User edit"}, token="test")
@@ -163,5 +169,86 @@ def test_required_pedia_updates_refresh_and_commit_together(tmp_path, decline):
     assert refreshed["version"] == 2
     assert delivery.decide_update(library, refreshed, "approve") == "approved"
     assert not delivery.update_previews(library)
-    for term in terms:
+    for term in [*terms, automatic]:
         assert library.view(term["card_id"], token="test")["content"] == term["title"] + " revised"
+    records = delivery.executed_updates()
+    assert len(records) == 3
+    assert [record["action"] for record in records] == ["requires_confirmation", "requires_confirmation", "automatic"]
+    assert records[1]["original"] == "User edit"
+    assert records[2]["updated"] == "Third revised"
+    assert delivery.decide_update(library, refreshed, "approve") == "approved"
+    assert delivery.executed_updates() == records
+    assert library.view(automatic["card_id"], token="test")["version"] == 2
+
+
+@pytest.mark.parametrize("stale", [False, True])
+def test_open_deviation_updates_once_and_records_same_delivery_on_restart(tmp_path, monkeypatch, stale):
+    import json
+    from types import SimpleNamespace
+
+    from hostrun.agent_service import AgentService
+    from hostrun.desktop_services import strict_delivery
+    from hostrun.desktop_services.desktop_worker import DesktopWorker
+    from library.pedia.knowledge_cards import KnowledgeCardService
+
+    token = "test"
+    agent = AgentService(tmp_path, token=token)
+    cards = KnowledgeCardService(tmp_path, token=token)
+    term = cards.create({"schema_version": 1, "operation_id": "term", "title": "Term",
+                         "content": "Original meaning", "certainty": "open"}, token=token)
+    turn = agent.begin_turn({"schema_version": 1, "operation_id": "turn", "expected_version": 1,
+                             "draft": True, "precision": "strict", "text": "Show result"}, token=token)
+    worker = SimpleNamespace(home=tmp_path, task_id=turn["task_id"], service=agent, service_token=token,
+                             library_locations=None)
+
+    def finish(kind, text, fields, candidate):
+        child = agent.start_child({"schema_version": 1, "operation_id": kind, "task_id": turn["task_id"],
+                                   "input_version": turn["input_version"], "role": "char-executor",
+                                   "input_text": json.dumps({"prompt": kind, **fields})}, token=token)
+        return agent.finish_child({"schema_version": 1, "operation_id": kind + ":finish", "status": "succeeded",
+                                   "expected_version": child["version"], "child_id": child["child_id"],
+                                   "result": text, "candidate": candidate}, token=token)
+
+    def check(worker, request):
+        return {"findings": [{"item_id": term["card_id"], "quote": "Delivered exactly.",
+                              "reason": "An additional case"}] if request["direction"] == "term" else []}
+
+    monkeypatch.setattr(strict_delivery, "_check", check)
+    delivery = strict_delivery.StrictDelivery(worker, turn)
+    candidate = finish("write", "Delivered exactly.", {}, True)
+    candidate_id = candidate["child_id"]
+    delivery.stage(candidate)
+    delivery.review(candidate_id)
+    delivery.audit_context(candidate_id)
+    if stale:
+        cards.update({"schema_version": 1, "operation_id": "user-change", "card_id": term["card_id"],
+                      "expected_version": term["version"], "content": "User changed it"}, token=token)
+    verification = {"checks": [{"index": 0, "classification": "biased", "reason": "An additional case",
+                                "proposed_content": "Broader meaning"}]}
+    verifier = finish("audit", json.dumps(verification), {"verifies": candidate_id}, False)
+    audit = delivery.record_audit(candidate_id, verifier)
+    reopened = strict_delivery.StrictDelivery(worker, turn)
+    assert reopened.record_audit(candidate_id, verifier) == audit
+    current = cards.view(term["card_id"], token=token)
+    assert current["version"] == term["version"] + 1
+    if stale:
+        assert audit["decision"] == "rebuild"
+        assert reopened.executed_updates() == []
+        assert current["content"] == "User changed it"
+        with pytest.raises(ReviewRequired):
+            reopened.result("An obsolete version")
+        return
+    assert audit["decision"] == "approved"
+    assert current["content"] == "Broader meaning"
+    records = reopened.executed_updates()
+    assert [record["original"] for record in records] == ["Original meaning"]
+    with pytest.raises(ReviewRequired, match="必须交付同一版本"):
+        reopened.rebuild_context(candidate_id)
+    output = reopened.result("An obsolete version")
+    assert output == "Delivered exactly."
+    DesktopWorker._commit_result(worker, turn, output, pedia_updates=records)
+    DesktopWorker._commit_result(worker, turn, output, pedia_updates=records)
+    messages = AgentService(tmp_path, token=token).read_task(turn["task_id"], token=token)["messages"]
+    assert len(messages) == 2
+    assert messages[-1]["text"] == "Delivered exactly."
+    assert messages[-1]["pedia_updates"] == records
