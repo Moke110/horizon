@@ -1495,8 +1495,11 @@ def run(
     # i.e. after initialization completed.  A fresh install has a resident
     # console whose service already reads "running" but nothing initialized
     # yet; that first /horizon-init must be allowed (B1, US14/US15).
-    pending_knowledge = is_complete(home) and not console_gate.knowledge_gate(home).get("ready")
-    if console_state.get("service") == "running" and is_complete(home) and not pending_knowledge:
+    initialized = is_complete(home)
+    pending_knowledge = (
+        initialized and update_kb is not None and not console_gate.knowledge_gate(home).get("ready")
+    )
+    if console_state.get("service") == "running" and initialized and not pending_knowledge:
         return {
             **base,
             "ok": False,
