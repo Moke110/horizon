@@ -74,9 +74,9 @@ libraryState.pedias=[{identity:'local',name:'First Pedia'}];
 if(process.env.HORIZON_SMOKE_PEDIA_SCOPE_ONLY) {
   libraryState.pedias.push({identity:'other',name:'Second Pedia'});
   libraryState.other_pedia_entries={other:{
-    terms:[{card_id:'t-other',version:1,title:'Shared marker term',aliases:[],content:'Second term detail',status:'active'}],
+    terms:[{card_id:'12345678-1234-4234-8234-123456789abc',version:1,title:'Shared marker term',aliases:[],content:'Second term detail',status:'active'}],
     questions:[{question_id:'q-other',version:1,prompt:'Shared marker question',answer:'Second question detail',term_ids:[]}],
-    frontiers:[{frontier_id:'f-other',version:1,question:'Shared marker frontier',description:'Second frontier detail',status:'following'}],
+    frontiers:[{frontier_id:'f-other',version:1,question:'Shared marker frontier',description:'Second frontier detail',status:'following',tags:['测试']}],
   }};
   libraryState.cards[0]={...libraryState.cards[0],title:'Shared marker local term'};
   libraryState.questions[0]={...libraryState.questions[0],prompt:'Shared marker local question'};
@@ -326,10 +326,17 @@ app.on('browser-window-created', (_, win) => win.webContents.once('did-finish-lo
               !cards().some(card=>card.textContent.includes('Second Pedia')))throw Error('Wrong all-scope results for '+kind);
           await choose('other');
           if(cards().length!==1||cards()[0].textContent.includes('local'))throw Error('Wrong single-Pedia results for '+kind);
+          if(kind==='frontier'&&(!cards()[0].textContent.includes('关注中')||!cards()[0].querySelector('.library-test-tag')))
+            throw Error('Foreign frontier lost its status or test tag');
           cards()[0].click();
           await wait(()=>document.querySelector('.workspace-detail')?.textContent.includes(detail));
           if(!document.querySelector('.workspace-detail').textContent.includes('Second Pedia'))throw Error('Detail lost Pedia ownership');
         }
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(query,'12345678-1234-4234-8234-123456789abc');
+        query.dispatchEvent(new Event('input',{bubbles:true}));
+        await new Promise(resolve=>setTimeout(resolve,0));
+        search.requestSubmit();
+        await wait(()=>document.querySelector('.workspace-detail')?.textContent.includes('Second term detail'));
       })()`);
       return finish('PASS Pedia search scopes and owned details',0);
     }
