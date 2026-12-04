@@ -1,3 +1,4 @@
+import {ConversationTodos,todoLabel,type Todo} from './ConversationTodos';
 import {ConversationQuestions,type QuestionRound} from './ConversationQuestions';
 import {createPortal} from 'react-dom';
 import {WorkspacePedias} from "./encyclopedia/WorkspacePedias";
@@ -93,7 +94,6 @@ function TermConfirmationCard({card,decide,terms=[],sources=[]}:{card:TermConfir
     </div>:<p>{({confirmed:'已确认',rejected:'已取消',expired:'已过期',returned:'已退回',revising:'正在复审',cancelled:'已取消'} as Record<string,string>)[status]}</p>}
   </article>;
 }
-type Todo={id?:string;text:string;status:"pending"|"active"|"done"|"failed";review_id?:string;acceptance?:string;executor?:string;dependencies?:string[];evidence?:string;attempts?:number};
 type Chat={question_round?:QuestionRound;todos?:Todo[];task_id:string;precision?:Precision;version:number;title:string;messages:ChatMessage[]};
 declare global {interface Window {horizon:{send:(c:unknown)=>void;subscribe:(f:(e:any)=>void)=>()=>void}}}
 const childRoleLabel=(role:string)=>role;
@@ -217,8 +217,9 @@ function chooseOption(action: () => void) {
 const chat=state.chats[state.current];
 const precision=usePrecision(chat,appearance,send,state.draft_precision);
 const currentActivity=React.useMemo(()=>restoreActivity(state.turns?.find(turn=>turn.status==='running'),state.trace||[],live),[state.turns,state.trace,live]);
+const [todoExpanded,setTodoExpanded] = useState<Record<string,boolean>>({});
 const todos = chat?.todos || [];
-const currentTodo = todos.find(item=>item.status==='active') || todos.find(item=>item.status==='pending');
+const currentTodo = todos.find(item=>!item.goal && (item.status==='active' || item.status==='in-progress')) || todos.find(item=>!item.goal && item.status==='pending');
 const conversationOpen=['chat','todos','pedia-updates'].includes(tab);
 const insertCard=useRef<((card:BulletinLink)=>void)|null>(null);
 type DraftFile={id:string;name:string;preview:string|null};
@@ -423,7 +424,7 @@ return <div className={'shell'+(navCollapsed?' navigation-collapsed':'')}>
   else document.querySelector<HTMLButtonElement>('button.settings')?.focus();
 }}><label>外观模式 <select aria-label="外观模式" value={appearance} onChange={e=>send({action:'appearance_set',mode:e.target.value})}>
   <option value="system">跟随系统</option><option value="light">浅色</option><option value="dark">深色</option>
-</select></label></div></aside><div className="workzone" data-workspace={tab} ref={workzone}><main>{conversationOpen && <><ModuleHeading icon="chat" title={chat?.title||'新会话'}/><div className="tabs"><Button className={tab==='chat'?'active':''} onClick={()=>navigate('chat')}><span>对话</span></Button><Button className={tab==='todos'?'active':''} onClick={()=>navigate('todos')}>待办</Button><Button className={tab==='pedia-updates'?'active':''} onClick={()=>navigate('pedia-updates')}>百科变更</Button></div></>}{notice&&<div className="notice" role="alert">{notice}<Button onClick={()=>setNotice('')}>×</Button></div>}
+</select></label></div></aside><div className="workzone" data-workspace={tab} ref={workzone}><main>{conversationOpen && <><ModuleHeading icon="chat" title={chat?.title||'新会话'}/><div className="tabs"><Button className={tab==='chat'?'active':''} onClick={()=>navigate('chat')}><span>对话</span></Button><Button className={tab==='todos'?'active':''} onClick={()=>navigate('todos')}>{todoLabel()}</Button><Button className={tab==='pedia-updates'?'active':''} onClick={()=>navigate('pedia-updates')}>百科变更</Button></div></>}{notice&&<div className="notice" role="alert">{notice}<Button onClick={()=>setNotice('')}>×</Button></div>}
 {state.migration_reviews?.map(review=><MigrationReviewCard key={review.id} review={review} decide={target=>send({action:'hpedia_migration_decide',review_id:review.id,target})}/>)}
 {state.gui_term_confirmations?.map(card=><TermConfirmationCard key={card.operation_id} card={card} terms={state.cards||[]} sources={state.archive_sources||[]}
   decide={choice=>send({action:card.entity==='question'?'question_confirm':card.entity==='source'?'source_confirm':card.entity==='frontier'?'frontier_confirm':card.entity==='progress'?'progress_confirm':card.entity==='test_cleanup'?'test_cleanup_confirm':'card_confirm',operation_id:card.operation_id,choice})}/>)}
@@ -435,13 +436,8 @@ return <div className={'shell'+(navCollapsed?' navigation-collapsed':'')}>
       {ownedPediaLink.progress.map(update=><p key={update.progress_id}>{update.title} {update.content || update.summary}</p>)}</>}</>,
     detailHost
   ) : null}
-{tab==='todos'?<section aria-label="待办清单">{todos.length?<ol>{todos.map((item,index)=><li key={item.id || item.review_id || index}>
-<strong>{({active:'进行中',pending:'待处理',done:'已完成',failed:'失败'})[item.status]} · {item.text}</strong>
-{item.acceptance && <div>验收条件：{item.acceptance}</div>}
-{item.executor && <div>执行者：{item.executor}（第 {item.attempts || 1} 次执行）</div>}
-{item.dependencies?.map(id => { const prerequisite=todos.find(other=>other.id===id); return <div key={id}>{prerequisite?.status==='done'?'已满足依赖':'等待前置任务'}：{prerequisite?.text || id}</div>; })}
-{item.evidence && <div>验收记录：{item.evidence}</div>}
-</li>)}</ol>:<p>暂无待办事项</p>}</section>:tab==='test-cleanup'?<TestCleanupPanel send={send} pending={Boolean(state.gui_term_confirmations?.some(card=>card.entity==='test_cleanup'))}/>:tab==='bulletin'?<><BulletinBoard deleted={state.hpedia_deleted} links={state.bulletin_links||[]} terms={state.cards||[]}
+{tab==='todos'?<ConversationTodos items={todos} session={chat?.task_id ?? ''} expanded={todoExpanded}
+  setExpanded={(key,value)=>setTodoExpanded(previous=>({...previous,[key]:value}))}/>:tab==='test-cleanup'?<TestCleanupPanel send={send} pending={Boolean(state.gui_term_confirmations?.some(card=>card.entity==='test_cleanup'))}/>:tab==='bulletin'?<><BulletinBoard deleted={state.hpedia_deleted} links={state.bulletin_links||[]} terms={state.cards||[]}
   selected={boardLink} onOpen={link=>openCard(cardTarget(link.kind,link.id,link.owner))}/>
   {boardLink?.kind==='frontier'?<div key={boardLink.id}>{renderFrontiers(()=>false,0,undefined,true,undefined,state.frontiers?.find(item=>item.frontier_id===boardLink.id))}</div>:null}
   {boardLink&&boardLink.kind!=='frontier'?<HpediaPanel deleted={state.hpedia_deleted} key={boardLink.kind+boardLink.id} boardLink={boardLink} renderFrontiers={renderFrontiers} frontierRows={state.frontiers} questions={state.questions||[]} terms={state.cards||[]} send={send} closeDetail={closeDetail} cardEditor={{materials:state.materials||[],selected:cardView,viewEvent:cardViewEvent,commandError:cardError}}

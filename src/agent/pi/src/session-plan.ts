@@ -2,8 +2,9 @@ import { DatabaseSync } from "node:sqlite";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 
-type Item = { attempts?:number; id:string; text:string; status:string; acceptance?:string; dependencies?:string[]; executor?:string; dispatchId?:string; report?:string; unsuccessful?:boolean; evidence?:string };
-type Command = { action:string; id?:string; text?:string; status?:string; sessionId?:string; acceptance?:string; dependencies?:string[]; executor?:string; dispatchId?:string; report?:string; unsuccessful?:boolean; evidence?:string };
+type TaskFields = {id:string; text:string; executor:string; acceptance:string; dependencies?:string[]};
+type Item = { taskId?:string; goal?:true; changes?:string[]; executorRole?:string; attempts?:number; id:string; text:string; status:string; acceptance?:string; dependencies?:string[]; executor?:string; dispatchId?:string; report?:string; unsuccessful?:boolean; evidence?:string };
+type Command = { action:string; goal?:TaskFields; subtasks?:TaskFields[]; taskId?:string; id?:string; text?:string; status?:string; sessionId?:string; acceptance?:string; dependencies?:string[]; executor?:string; dispatchId?:string; report?:string; unsuccessful?:boolean; evidence?:string };
 
 function validateDependencies(list:Item[], id:string, dependencies:string[]) {
   const visited = new Set<string>();
@@ -16,6 +17,24 @@ function validateDependencies(list:Item[], id:string, dependencies:string[]) {
     item.dependencies?.forEach(visit);
   }
   dependencies.forEach(visit);
+}
+
+function appendItem(list:Item[], fields:TaskFields, relationship:{taskId?:string; goal?:true}) {
+  if (!fields?.id?.trim() || !fields.text?.trim() || !fields.executor?.trim() || !fields.acceptance?.trim())
+    throw Error("Item id, description, executor and acceptance are required");
+  if (list.some(item => item.id === fields.id)) throw Error("Unique item id required");
+  validateDependencies(list,fields.id,fields.dependencies ?? []);
+  list.push({...fields, ...relationship, status:"pending"});
+}
+
+function openTask(list:Item[], id:string | undefined) {
+  const goal = list.find(item => item.goal && item.id === id);
+  if (!goal || !["pending","in-progress"].includes(goal.status)) throw Error("Task is missing or locked");
+  return goal;
+}
+
+function done(item:Item | undefined) {
+  return item?.status === "done" || item?.status === "completed";
 }
 
 export function sessionPlan(directory:string, sessionId:string, role:string) {
@@ -56,7 +75,50 @@ export function sessionPlan(directory:string, sessionId:string, role:string) {
         if (previous) return JSON.parse(String(previous.result)) as Item[];
         let list = items(db);
         const index = list.findIndex(item => item.id === command.id);
+        const item = list[index];
         switch (command.action) {
+          case "create_task":
+            if (!command.goal || !command.subtasks?.length) throw Error("A goal and at least one sub-task are required");
+            appendItem(list,command.goal,{goal:true});
+            for (const fields of command.subtasks) appendItem(list,fields,{taskId:command.goal.id});
+            break;
+          case "append_subtask":
+            openTask(list,command.taskId);
+            if (!command.subtasks?.length) throw Error("At least one sub-task is required");
+            for (const fields of command.subtasks) appendItem(list,fields,{taskId:command.taskId});
+            break;
+          case "finish_task": {
+            const goal = openTask(list,command.id);
+            if (!["completed","failed"].includes(command.status ?? "") || !command.evidence?.trim())
+              throw Error("Record a completed or failed goal with acceptance evidence");
+            if (list.some(item => item.taskId === goal.id && !["completed","failed","removed"].includes(item.status)))
+              throw Error("All sub-tasks must be terminal before recording the goal outcome");
+            goal.status = command.status!;
+            goal.evidence = command.evidence;
+            break;
+          }
+          case "edit_item":
+          case "remove_subtask":
+            if (!item || (!item.goal && !item.taskId) || item.status !== "pending" || item.attempts)
+              throw Error("Item is locked or missing");
+            if (item.taskId) openTask(list,item.taskId);
+            if (!command.evidence?.trim()) throw Error("Give a reason for the change");
+            if (command.action === "remove_subtask") {
+              if (!item.taskId) throw Error("Only sub-tasks can be removed");
+              item.status = "removed";
+            } else {
+              for (const field of ["text","executor","acceptance"] as const) {
+                if (command[field] === undefined) continue;
+                if (!command[field]?.trim()) throw Error("Item fields cannot be blank");
+                item[field] = command[field];
+              }
+              if (command.dependencies) {
+                validateDependencies(list,item.id,command.dependencies);
+                item.dependencies = command.dependencies;
+              }
+            }
+            (item.changes ??= []).push(command.evidence);
+            break;
           case "create":
             if (!command.id?.trim() || !command.text?.trim() || index >= 0) throw Error("Unique id and text required");
             if (!command.acceptance?.trim()) throw Error("Acceptance criteria required");
@@ -64,45 +126,51 @@ export function sessionPlan(directory:string, sessionId:string, role:string) {
             list.push({id:command.id, text:command.text, acceptance:command.acceptance, dependencies:command.dependencies ?? [], status:"pending"});
             break;
           case "update":
-            if (index < 0) throw Error("Unknown item");
+            if (index < 0 || item.goal) throw Error("Unknown legacy item or sub-task");
+            if (item.taskId) openTask(list,item.taskId);
             if (command.dependencies) {
-              if (list[index].status !== "pending") throw Error("Only pending dependencies are editable");
+              if (item.taskId || list[index].status !== "pending") throw Error("Use edit_item on unstarted sub-tasks");
               validateDependencies(list,list[index].id,command.dependencies);
               list[index].dependencies = command.dependencies;
             }
             if (command.status) {
-              if (!["pending","done","failed"].includes(command.status)) throw Error("Invalid status");
-              if (command.status === "done" && (list[index].status !== "active" || !list[index].report || list[index].unsuccessful || !command.evidence?.trim())) throw Error("Review the executor report and provide acceptance evidence");
-              const item = list[index];
-              if (command.status !== "done") {
+              if (!(item.taskId ? ["completed","failed"] : ["pending","done","failed"]).includes(command.status)) throw Error("Invalid status");
+              const successful = command.status === "done" || command.status === "completed";
+              if (successful && (!["active","in-progress"].includes(list[index].status) || !list[index].report || list[index].unsuccessful || !command.evidence?.trim())) throw Error("Review the executor report and provide acceptance evidence");
+
+              if (!successful) {
                 if (!command.evidence?.trim()) throw Error("Record the unmet criterion and supporting evidence");
                 if (item.status === "pending" && command.status === "failed") {
                   if (!item.dependencies?.some(id => list.find(other => other.id === id)?.status === "failed")) throw Error("Unexecuted failure requires a failed predecessor");
-                } else if (item.status !== "active" || !item.report) throw Error("Review the active executor report");
-                else if (command.status === "failed" && (item.attempts ?? 1) < 4) throw Error("Retries remain");
+                } else if (!["active","in-progress"].includes(item.status) || !item.report) throw Error("Review the active executor report");
+                else if (!item.taskId && command.status === "failed" && (item.attempts ?? 1) < 4) throw Error("Retries remain");
               }
               item.status = command.status === "pending" && (item.attempts ?? 1) >= 4 ? "failed" : command.status;
               list[index].evidence = command.evidence;
             }
             break;
           case "dispatch":
-            if (index < 0 || list[index].status !== "pending" || !command.executor) throw Error("Pending plan item and executor required");
-            if (list[index].dependencies?.some(id => list.find(item => item.id === id)?.status !== "done")) throw Error("Blocked by unfinished predecessor");
-            Object.assign(list[index],{status:"active",attempts:(list[index].attempts ?? 0)+1,executor:command.executor,dispatchId:call,report:undefined,unsuccessful:undefined});
+            if (index < 0 || item.goal || list[index].status !== "pending" || !command.executor) throw Error("Pending plan item and executor required");
+            if (list[index].dependencies?.some(id => !done(list.find(item => item.id === id)))) throw Error("Blocked by unfinished predecessor");
+            if (item.taskId) openTask(list,item.taskId).status = "in-progress";
+            Object.assign(item,{status:item.taskId ? "in-progress" : "active",attempts:(item.attempts ?? 0)+1,
+              ...(item.taskId ? {executorRole:command.executor} : {executor:command.executor}),
+              dispatchId:call,report:undefined,unsuccessful:undefined});
             break;
           case "report":
-            if (index < 0 || list[index].status !== "active" || list[index].dispatchId !== command.dispatchId || !command.report) throw Error("Report requires the active dispatch");
+            if (index < 0 || !["active","in-progress"].includes(list[index].status) || list[index].dispatchId !== command.dispatchId || !command.report) throw Error("Report requires the active dispatch");
             list[index].report = command.report;
             list[index].unsuccessful = command.unsuccessful;
             break;
           case "delete":
-            if (index < 0 || list.some(item => item.dependencies?.includes(command.id!))) throw Error("Unknown item or dependent exists");
+            if (index < 0 || item.goal || item.taskId || list.some(item => item.dependencies?.includes(command.id!))) throw Error("Unknown item or dependent exists");
             list.splice(index,1);
             break;
           case "clear":
-            if (list.some(item => !["done","failed"].includes(item.status))) throw Error("Finish outstanding items before clearing");
-            if (list.length) db.prepare("INSERT INTO summary VALUES (?,?)").run(sessionId,JSON.stringify(list));
-            list = [];
+            const legacy = list.filter(item => !item.goal && !item.taskId);
+            if (legacy.some(item => !["done","failed"].includes(item.status))) throw Error("Finish outstanding legacy items before clearing");
+            if (legacy.length) db.prepare("INSERT INTO summary VALUES (?,?)").run(sessionId,JSON.stringify(legacy));
+            list = list.filter(item => item.goal || item.taskId);
             break;
           default: throw Error("Unknown plan action");
         }
