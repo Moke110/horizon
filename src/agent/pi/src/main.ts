@@ -516,7 +516,7 @@ Ask Executor to prepare task artifacts and inspect the resulting evidence. Do no
       Type.Object({action: Type.Literal("cancel")}),
       Type.Object({action: Type.Literal("bind"), owner: Type.String()}),
       Type.Object({action: Type.Literal("review"), owner: Type.String(), directory: Type.String(),
-        formal: Type.Optional(Type.Boolean())}),
+        formal: Type.Optional(Type.Boolean()), quantity: Type.Optional(Type.Integer({minimum: 1}))}),
     ]),
     execute: (id, params, signal) => requestLibrary(id, {type: "knowledge_maintenance_request", ...params}, signal),
   }));
@@ -542,7 +542,7 @@ Ask Executor to prepare task artifacts and inspect the resulting evidence. Do no
         kind: Type.Union([Type.Literal("term"), Type.Literal("qna"), Type.Literal("frontier"), Type.Literal("progress")]),
         action: Type.Union([Type.Literal("create"), Type.Literal("update"), Type.Literal("delete")]),
         fields: Type.Optional(Type.Record(Type.String(), Type.Unknown())),
-      }), {minItems: 1})}),
+      }), {minItems: maintenance ? 0 : 1})}),
     ]),
     execute: (id, params, signal) => requestLibrary(id, {
       type: "conversation_question_request", ...params,

@@ -17,7 +17,10 @@ MAINTENANCE_KINDS = {
     'update-frontier': ('frontier',),
     'update-knowledge': ('term', 'qna', 'frontier'),
     'initiate-term': ('term',),
+    'initiate-qna': ('qna',),
+    'initiate-frontier': ('frontier',),
 }
+QUANTITY_COMMANDS = {'initiate-qna', 'initiate-frontier'}
 TEXT_SUFFIXES = {'.txt', '.md', '.csv', '.json', '.yaml', '.yml', '.html', '.htm', '.rst'}
 
 
@@ -138,9 +141,15 @@ def maintain_terms(worker, event):
     context = {**context, 'command': command}
     if event['action'] == 'scope':
         active = locations.active_pedias(workspace)
+        shortage = context.get('shortage', {})
+        response = next((item for item in reversed(task.get('question_round_history', []))
+                         if item['id'] == shortage.get('id') and item['status'] == 'answered'), None)
+        selection = response['answers'][0].get('selected') if response else None
         return {'active': [{key: entry[key] for key in ('identity', 'name')} for entry in active],
                 'bound_owner': context.get('owner'), 'directory': context.get('directory'),
-                'command': command, 'kinds': list(kinds)}
+                'command': command, 'kinds': list(kinds),
+                'quantity_required': command in QUANTITY_COMMANDS, 'quantity': context.get('quantity'),
+                **({'accepted_changes': shortage['changes']} if selection == [0] else {})}
     if event['action'] == 'cancel':
         _save_context(worker, {**context, 'cancelled': True})
         return {'status': 'cancelled'}
@@ -153,6 +162,13 @@ def maintain_terms(worker, event):
             raise CommandError('invalid_pedia_target', '请选择一本已激活的知识库。')
         _save_context(worker, {**context, 'owner': owner})
         return {'status': 'bound', 'owner': owner}
+    if command in QUANTITY_COMMANDS:
+        quantity = event.get('quantity', context.get('quantity'))
+        if type(quantity) is not int or quantity <= 0:
+            raise CommandError('invalid_maintenance_quantity', '请指定要初建的正整数条目数。')
+        if context.get('quantity', quantity) != quantity:
+            raise CommandError('invalid_maintenance_quantity', '本轮初建数量已经固定。')
+        context = {**context, 'quantity': quantity}
     directory = event.get('directory')
     formal = event.get('formal') is True
     if not isinstance(directory, str) or not directory.strip():
@@ -166,6 +182,7 @@ def maintain_terms(worker, event):
     if owner not in {entry['identity'] for entry in locations.catalog()}:
         raise CommandError('invalid_pedia_target', '已固定的知识库不可用。')
     context = {**context, 'owner': owner, 'directory': directory, 'formal': formal, 'reviewed': False}
+    context.pop('shortage', None)
     _save_context(worker, context)
     last = next((item for item in reversed(task.get('question_round_history', []))
                  if item['id'] == context.get('omission_round')), None)
@@ -209,6 +226,12 @@ def maintain_terms(worker, event):
     _save_context(worker, {**context, 'reviewed': True, 'versions': versions,
                            'kinds': list(kinds), 'progress_versions': progress_versions})
     found_ids = {finding['item_id'] for finding in findings}
+    if command == 'initiate-qna':
+        found_ids.update(term_id for question in questions if question['question_id'] in found_ids
+                         for term_id in question.get('term_ids', []))
+        passages = '\n'.join(record['text'] for record in materials).casefold()
+        found_ids.update(term['card_id'] for term in terms
+                         if any(name.casefold() in passages for name in (term['title'], *term.get('aliases', []))))
     return {'status': 'reviewed', 'owner': owner,
             **{name: [entry for entry in collection if entry[key] in found_ids]
                for name, (collection, key) in records.items()},

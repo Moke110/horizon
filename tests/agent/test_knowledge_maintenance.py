@@ -109,6 +109,8 @@ def test_update_commands_open_the_scoped_review_workflow(tmp_path):
         ("update-qna", ["qna"]),
         ("update-frontier", ["frontier"]),
         ("update-knowledge", ["term", "qna", "frontier"]),
+        ("initiate-qna", ["qna"]),
+        ("initiate-frontier", ["frontier"]),
     ):
         task = {"workspace": str(tmp_path), "messages": [
             {"role": "You", "text": f"/{command} Alpha input", "turn_id": "turn"},
@@ -119,3 +121,60 @@ def test_update_commands_open_the_scoped_review_workflow(tmp_path):
         result = maintain_terms(worker, {"action": "scope"})
         assert result["command"] == command
         assert result["kinds"] == kinds
+
+
+def test_shortage_approval_precedes_initialization(tmp_path, monkeypatch):
+    from queue import Queue
+    from types import SimpleNamespace
+
+    from hostrun.agent_service import AgentService, CommandError
+    from hostrun.desktop_services.knowledge_maintenance import maintain_terms, maintenance_context
+    from hostrun.desktop_services.knowledge_questions import KnowledgeQuestions
+    from hostrun.librarian import Librarian
+    from library.locations import PediaLocations
+    from library.pedia.knowledge_cards import KnowledgeCardService
+
+    home, workspace = tmp_path / 'data', tmp_path / 'workspace'
+    workspace.mkdir()
+    (workspace / 'materials').mkdir()
+    (workspace / 'materials' / 'source.txt').write_text('Gamma stands alone.', encoding='utf8')
+    locations = PediaLocations(workspace, home)
+    locations.current('archive')
+    owner = locations.create_pedia('Alpha', str(tmp_path / 'Alpha'), 'private')['identity']
+    locations.set_pedia_active(str(workspace), owner, True)
+    cards = KnowledgeCardService(home, token='test', locations=locations)
+    with locations.read_pedia(owner):
+        term = cards.create(dict(schema_version=1, operation_id='gamma', title='Gamma',
+                                 content='Stands alone'), token='test')
+    service = AgentService(home, token='test')
+    turn = service.begin_turn(dict(schema_version=1, operation_id='start', text='/initiate-qna Alpha . 2',
+                                  workspace=str(workspace), draft=True, expected_version=1), token='test')
+    task_id = turn['task_id']
+    worker = SimpleNamespace(home=home, service=service, service_token='test',
+                             task_id=task_id, library_locations=locations, events=Queue())
+    monkeypatch.setattr('hostrun.desktop_services.term_review._check', lambda *_: {'findings': []})
+    review = {'action': 'review', 'owner': owner, 'directory': 'materials', 'requestId': 'source'}
+    with pytest.raises(CommandError, match='正整数'):
+        maintain_terms(worker, review)
+    maintain_terms(worker, {**review, 'quantity': 2})
+    service.commit_turn(dict(schema_version=1, operation_id='finish', turn_id=turn['turn_id'],
+                             expected_version=1, status='completed'), token='test')
+    library = Librarian(cards, token='test', locations=locations).library
+    questions = KnowledgeQuestions(service, library, 'test')
+    changes = [dict(owner=owner, kind='qna', action='create',
+                    fields={'question': 'What is Gamma?', 'answer': f"[[term:{term['card_id']}]] stands alone."})]
+    task = service.read_task(task_id, token='test')
+    preview = questions.start(task_id, 'shortage', changes, maintenance=maintenance_context(task))
+    assert '缺少 1 条' in preview['questions'][0]['text']
+    with locations.read_pedia(owner):
+        assert library.list_questions(token='test') == []
+
+    service.change_questions(task_id, 'draft', {'id': 'shortage', 'index': 0, 'collapsed': False,
+                             'answers': [{'selected': [0]}]}, token='test')
+    questions.submit(dict(schema_version=1, operation_id='accept', task_id=task_id,
+                                     expected_version=task['version'], question_round_id='shortage'))
+    context = maintenance_context(service.read_task(task_id, token='test'))
+    assert maintain_terms(worker, {'action': 'scope'})['accepted_changes'] == changes
+    assert questions.start(task_id, 'accepted', changes, maintenance=context)['automatic_applied'] == 1
+    with locations.read_pedia(owner):
+        assert [entry['question'] for entry in library.list_questions(token='test')] == ['What is Gamma?']

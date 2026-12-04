@@ -7,6 +7,7 @@ from uuid import NAMESPACE_URL, uuid5
 
 from hostrun.agent_service import CommandError
 from hostrun.conversation_questions import change_round
+from hostrun.desktop_services.knowledge_maintenance import QUANTITY_COMMANDS, maintenance_context
 from library.pedia import hpedia
 from library.pedia.database import attach_pedia, pedia_execute
 
@@ -99,14 +100,16 @@ class KnowledgeQuestions:
 
     def start(self, task_id, round_id, changes, *, review=None, maintenance=None):
         self.library.authorize(self.token)
-        if not isinstance(changes, list) or not changes or any(not isinstance(item, dict) for item in changes):
+        initiating = maintenance is not None and maintenance.get('command', '').startswith('initiate-')
+        quantified = initiating and maintenance['command'] in QUANTITY_COMMANDS
+        if (not isinstance(changes, list) or (not changes and not quantified)
+                or any(not isinstance(item, dict) for item in changes)):
             raise CommandError('invalid_questions', 'At least one Knowledge change is required')
         task = self.service.read_task(task_id, token=self.token)
         locations = self.library.locations
-        initiating = maintenance is not None and maintenance.get('command', '').startswith('initiate-')
         with locations.guard:
             active = {item['identity']: item['name'] for item in locations.active_pedias(task.get('workspace'))}
-            owners = [entry.get('owner') for entry in changes]
+            owners = [entry.get('owner') for entry in changes] or [maintenance['owner']]
             if maintenance is not None:
                 owner = maintenance.get('owner')
                 target = next((item for item in locations.catalog() if item['identity'] == owner), None)
@@ -130,6 +133,10 @@ class KnowledgeQuestions:
                     followup = self._ask_conflict(task, f'{round_id}:conflict')
                     self._save(db, task)
                     return followup
+                if quantified:
+                    current_scope = maintenance_context(task)
+                    if not current_scope or current_scope['origin'] != maintenance['origin']:
+                        raise CommandError('session_changed', '知识维护轮次已切换。')
                 if automatic := task.get('automatic_knowledge_rounds', {}).get(round_id):
                     if automatic['proposal_request'] != changes:
                         raise CommandError('invalid_questions', 'Knowledge proposal identity already used')
@@ -153,7 +160,7 @@ class KnowledgeQuestions:
                             and fields.keys() & {'status', 'tracked'} and len(fields) != 1):
                         raise CommandError('invalid_questions', '请将前沿状态或追踪变更单独提交审批。')
                     dependencies = change.get('depends_on', [])
-                    if ('depends_on' in change and (not initiating or action != 'create'
+                    if ('depends_on' in change and (not initiating or action != 'create' or kind == 'progress'
                             or not isinstance(dependencies, list) or not dependencies
                             or any(type(dep) is not int or not 0 <= dep < len(changes)
                                    or changes[dep].get('action') != 'update' for dep in dependencies))):
@@ -200,7 +207,7 @@ class KnowledgeQuestions:
                         after_status = FRONTIER_STATUS_LABEL[after['status']]
                         label += f' · {before_status} → {after_status}'
                     comparison = {'before': before, 'after': after}
-                    if initiating and action == 'create':
+                    if initiating and action == 'create' and kind != 'progress':
                         if dependencies:
                             dependent_entries.append((entry, dependencies))
                         else:
@@ -219,6 +226,37 @@ class KnowledgeQuestions:
                     entries.append(entry)
                 db.execute('ROLLBACK TO proposal')
                 db.execute('RELEASE proposal')
+                if quantified:
+                    quantity = maintenance.get('quantity')
+                    if type(quantity) is not int or quantity <= 0:
+                        raise CommandError('invalid_maintenance_quantity', '请指定要初建的正整数条目数。')
+                    count = len(automatic_entries) + len(dependent_entries)
+                    if current_scope.get('quantity_completed') and count:
+                        raise CommandError('invalid_maintenance', '本轮新增已提交；可以继续修订已有条目的提案。')
+                    if count > quantity:
+                        raise CommandError('invalid_maintenance_quantity', f'本轮最多初建 {quantity} 条。')
+                    shortage = current_scope.get('shortage', {})
+                    response = next((item for item in reversed(task.get('question_round_history', []))
+                                     if item['id'] == shortage.get('id') and item['status'] == 'answered'), None)
+                    selection = response['answers'][0].get('selected') if response else None
+                    if selection == [2]:
+                        current_scope['cancelled'] = True
+                        task['knowledge_maintenance'] = current_scope
+                        self._save(db, task)
+                        return {'status': 'cancelled'}
+                    if not current_scope.get('quantity_completed') and (
+                            selection == [1] or (selection == [0] and shortage.get('changes') != changes)):
+                        return {'status': 'retry_materials'}
+                    if count < quantity and not current_scope.get('quantity_completed') and selection != [0]:
+                        result = change_round(task, 'start', dict(
+                            id=round_id, questions=[dict(kind='single',
+                                text=f'计划初建 {quantity} 条，现有资料支持 {count} 条，缺少 {quantity - count} 条。',
+                                options=['接受较少条目', '补资料后再审查', '取消'])]))
+                        result.update(proposal_request=changes, status='waiting_for_quantity_answer')
+                        current_scope['shortage'] = {'id': round_id, 'changes': changes}
+                        task['knowledge_maintenance'] = current_scope
+                        self._save(db, task)
+                        return result
         receipt = review(questions) if review is not None else None
         with self._transaction(owners) as (db, aliases):
             task = self.service.read_task_in_transaction(db, task_id)
@@ -235,8 +273,15 @@ class KnowledgeQuestions:
                 result.update(knowledge_changes=entries, proposal_request=changes)
             else:
                 result = {'status': 'applied', 'id': round_id}
+            if quantified:
+                scope = maintenance_context(task)
+                if (not scope or scope['origin'] != maintenance['origin'] or
+                        scope.get('quantity_completed') != current_scope.get('quantity_completed')):
+                    raise CommandError('session_changed', '知识维护轮次已切换。')
+                task['knowledge_maintenance'] = {**scope, 'quantity_completed': True}
             if applied:
                 result['automatic_applied'] = len(applied)
+            if applied or quantified:
                 task.setdefault('automatic_knowledge_rounds', {})[round_id] = {
                     'id': round_id, 'proposal_request': changes, 'result': result,
                     'applied_knowledge_changes': applied,
