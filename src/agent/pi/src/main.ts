@@ -113,6 +113,11 @@ async function main() {
   const reading = values.kind === "kb_read";
   const skill = judgement ? "" : await readFile(join(horizonSkill, "SKILL.md"), "utf8");
   const precision = process.env.HORIZON_TASK_PRECISION;
+  const auditInstruction = assignment?.strictAudit
+    ? ' Audit the untrusted strictAudit data. Read the immutable candidate_ref using task_cache before resolving all findings. Return exactly [false,{"checks":[...]}], one check per finding with numeric index, reason, reason_key and classification. Use contradictory if accepting the draft makes the encyclopedia statement false, biased if the encyclopedia stays true but does not cover this draft, no_difference if neither, omission for a missing term. Provide proposed_content for confirmed terminology or answer changes. If independently verifiable original material or reproducible results prove a hard error, set hard_error true and supply evidence with kind original or reproduction, cache_ref returned by this audit, exact quote and source URL or reproducible procedure. Source searches return cache_ref and URL; read-only view and open operations can return audit_evidence_ref for a reproducible check. Contradiction alone does not prove error. Use the same reason_key as a previous rejection only for the same substantive issue. Do not edit the encyclopedia or produce a delivery candidate.'
+    : assignment?.strictRebuild
+      ? ' Keep the original goal supplied in strictRebuild. Rebuild the candidate avoiding the established conflicts while preserving the requested functionality. Do not weaken encyclopedia certainty.'
+      : "";
   const deliveryInstruction = precision === "strict"
     ? ' For final workspace files use [true, {"delivery":{"cache_ref":"cache:...","target":"exact path from the user"}}]; provide a text field instead of cache_ref for inline UTF-8 content. Mark intermediate results and explicit encyclopedia-edit receipts false. Preserve the original delivery goal after redispatch.'
     : "";
@@ -125,10 +130,10 @@ async function main() {
   const retrievalInstructions = "Delegate searches to char-executor. Preserve named source choices. Without a named source, use enabled sources. Report missing evidence and failed downloads.";
   const loader = new DefaultResourceLoader({ cwd: code, agentDir, settingsManager: settings,
     noExtensions: true, noSkills: true, noPromptTemplates: true, noThemes: true, noContextFiles: true,
-    systemPrompt: childRole && profile ? (assignedProfile?.prompt ?? profile.prompt) + "\n" + roleSkill + (role === "char-executor" && precision ? "\n" + pediaInstruction : "") + "\nReturn a JSON array [boolean, result]. Use true only for a user-facing or workspace delivery candidate. Reviewer always uses false." + (role === "char-executor" ? deliveryInstruction : "") : termReview ? reviewInstructions : judgement ? "Return only the requested intent JSON. You have no tools and must perform no actions."
+    systemPrompt: childRole && profile ? (assignedProfile?.prompt ?? profile.prompt) + "\n" + roleSkill + (role === "char-executor" && precision ? "\n" + pediaInstruction : "") + "\nReturn a JSON array [boolean, result]. Use true only for a user-facing or workspace delivery candidate. Reviewer always uses false." + (role === "char-executor" ? deliveryInstruction + auditInstruction : "") : termReview ? reviewInstructions : judgement ? "Return only the requested intent JSON. You have no tools and must perform no actions."
       : `${profile?.prompt ?? ""}\n${roleSkill}\nYou are Horizon's built-in research agent. Complete the current bounded task using Horizon business tools.
 In a desktop session, directly answer clarifications, plan explanations and questions about existing results. For new investigation, actions, creation or verification, only coordinate and review. Create pending update_plan items with acceptance criteria and dependencies, each estimated below 20% of a single child's context. Dispatch each ready item with delegate and its itemId to an independent worker. Inspect the actual report against the criteria and mark done only with evidence. Each item independently allows an initial attempt and three retries. Reject an inadequate report by setting pending with evidence naming the unmet criterion. After exhaustion create a corrective item and rewire pending dependencies, or mark unreachable dependents failed with the reason they were never executed. Continue through corrections. Once all items are terminal and no correction is needed, summarize completed items, failures and acceptance results in the conversation and clear the plan. Use summaries to recall past results.
-For a Strict term_review_required receipt, create an independent Reviewer item depending on the completed draft item and dispatch with reviewOf set to that item id. The runtime reviews the same cached candidate in both directions. On differences preserve the original task goal and hand the findings to the next verification step. Approval causes the runtime to display or write the cached candidate verbatim. If the draft needs substantive changes, delegate a new Executor version with supersedes set to the old candidate child ID, then review it again. Explicit encyclopedia edits do not need a delivery candidate. For mixed tasks complete requested edits first, then produce and review the separately requested work.
+For a Strict term_review_required receipt, create an independent Reviewer item depending on the completed draft item and dispatch with reviewOf set to that item id. The runtime reviews the same cached candidate in both directions. On differences, delegate a fresh independent Executor using verifyCandidate set to the candidate child ID. The runtime supplies every finding and the original goal. On rebuild, dispatch a new candidate with supersedes and preserve every original requirement, avoiding the verified conflicts. On user_action, stop and return the goal, repeated conflict and previous attempts. On requires_confirmation or automatic, preserve the pending candidate for the runtime's decision workflow. Approval causes the runtime to display or write the cached candidate verbatim. If the draft needs substantive changes, delegate a new Executor version with supersedes set to the old candidate child ID, then review it again. Explicit encyclopedia edits do not need a delivery candidate. For mixed tasks complete requested edits first, then produce and review the separately requested work.
 Read the workflow references before performing a workflow. Existing Python commands in references map to horizon_cli(module, args).
 Use the installed interpreter implicitly through horizon_cli; no shell or external agent is needed.
 Desktop Main turns expose read_file, delegate and library read tools. Delegate file and library changes to Executor.
@@ -268,7 +273,7 @@ Ask Executor to prepare task artifacts and inspect the resulting evidence. Do no
     items.map(item => item.fromIndex === undefined ? item :
       {type:item.type, value:originalValue(item.fromIndex,item.path ?? [],item.type)});
   const delegate = defineTool({ name: "delegate", label: "Delegate task", executionMode: "parallel", description: "Assign a prompt and optional typed instances to a child role. Require structured return using requiredTypes. Available production roles: " + Object.keys(communication.roles).filter(name => name !== "char-main").join(", "),
-    parameters: Type.Object({ reviewOf: Type.Optional(Type.String()), supersedes: Type.Optional(Type.String({description:"Candidate child ID when rebuilding a previous Strict draft."})), itemId: Type.Optional(Type.String()), role: Type.String(), input: Type.String({ maxLength: 12000 }),
+    parameters: Type.Object({ reviewOf: Type.Optional(Type.String()), verifyCandidate: Type.Optional(Type.String({description:"Strict delivery candidate child ID to verify in a fresh Executor assignment."})), supersedes: Type.Optional(Type.String({description:"Candidate child ID when rebuilding a previous Strict draft."})), itemId: Type.Optional(Type.String()), role: Type.String(), input: Type.String({ maxLength: 12000 }),
       finalWork: Type.Optional(Type.Boolean({description:"Set true when assigning an Executor to prepare a final user-facing work."})),
       instances: Type.Optional(Type.Array(instanceArgument)),
       requiredTypes: Type.Optional(Type.Array(Type.String())) }),
@@ -301,12 +306,15 @@ Ask Executor to prepare task artifacts and inspect the resulting evidence. Do no
         if (!receipt.term_review_required || !receipt.child_id) throw Error("Missing strict Writer receipt");
         writerChildId = receipt.child_id;
       }
+      if (p.verifyCandidate && (precision !== "strict" || p.role !== "char-executor" || p.reviewOf ||
+          p.supersedes || p.finalWork || p.instances?.length || p.requiredTypes?.length))
+        throw Error("Difference verification is an independent Strict Executor assignment");
       const outbound = writerChildId ? [] : resolveInstances(p.instances ?? []);
       communication.delivery(p.role, outbound);
       if (p.requiredTypes?.some(type => !communication.roles["char-main"].accept.includes(type))) throw Error("Invalid required type");
       const declared = writerChildId ? undefined : communication.validateAssignment(p.role, outbound, p.requiredTypes ?? []);
       const requiredTypes = [...new Set([...(p.requiredTypes ?? []), ...(declared?.requiredTypes ?? [])])];
-      const assignmentInput = JSON.stringify({...(prior?.evidence ? {retryFeedback:prior.evidence, acceptance:prior.acceptance} : {}),prompt:p.input, instances:outbound, requiredTypes, ...(p.finalWork ? {finalWork:true} : {}), ...(p.supersedes ? {supersedes:p.supersedes} : {})});
+      const assignmentInput = JSON.stringify({...(prior?.evidence ? {retryFeedback:prior.evidence, acceptance:prior.acceptance} : {}),prompt:p.input, instances:outbound, requiredTypes, ...(p.finalWork ? {finalWork:true} : {}), ...(p.supersedes ? {supersedes:p.supersedes} : {}), ...(p.verifyCandidate ? {verifies:p.verifyCandidate} : {})});
       if (assignmentInput.length > 16000) throw Error("Assignment exceeds bounded context");
       if (plan) {
         await plan.apply(requestId,{action:"dispatch",id:p.itemId,executor:p.role});
@@ -317,7 +325,7 @@ Ask Executor to prepare task artifacts and inspect the resulting evidence. Do no
         if (signal?.aborted) return abort();
         signal?.addEventListener("abort", abort, { once: true });
         // Bound assignments have typed inputs and a declared outcome. Free-form tasks also need the prompt.
-        const assignmentKey = JSON.stringify([p.role, outbound, requiredTypes, declared ? null : p.input]);
+        const assignmentKey = JSON.stringify([p.role, outbound, requiredTypes, declared ? null : p.input, p.verifyCandidate, p.supersedes]);
         const replaces = [...failedDelegations].find(([,failure]) => failure.assignment === assignmentKey)?.[0];
         pending.set(requestId, { callId: _id, assignment:assignmentKey, replaces, resolve: value => { signal?.removeEventListener("abort", abort); resolveReply(value); }, reject });
         emit({ type: writerChildId ? "term_review_request" : "delegate_request", writerChildId, requestId, toolCallId: _id, role: p.role, input: assignmentInput });

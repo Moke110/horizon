@@ -56,8 +56,18 @@ class DesktopWorker:
                     raise ReviewRequired('仅严格档审核交付物。')
                 result = delivery.review(event.get('writerChildId'))
             else:
-                child = self.delegate(event)
-                result = delivery.stage(child) if delivery is not None else child
+                from hostrun.role_communication import assignment
+                candidate_id = assignment(event.get('input', '')).get('verifies')
+                if candidate_id:
+                    if delivery is None or event.get('role') != 'char-executor':
+                        raise ReviewRequired('仅严格档可派发独立差异核查。')
+                    _, audited = delivery.audit_context(candidate_id)
+                    if audited is None:
+                        audited = delivery.record_audit(candidate_id, self.delegate(event))
+                    result = delivery.audit_receipt(audited)
+                else:
+                    child = self.delegate(event)
+                    result = delivery.stage(child) if delivery is not None else child
         except ReviewRequired as error:
             result = {'status':'failed','error':str(error)}
         except Exception:
@@ -603,9 +613,26 @@ class DesktopWorker:
             envelope = assignment(child['input_text'])
             bound_context = bind_context(self.home, self.service_token, child['role'], envelope, child=child, task=getattr(self, "turn", None),
                                          library_locations=self.library_locations)
+            auditing = bool(envelope.get('verifies'))
+            verified_sources = {}
+            if precision == 'strict' and (auditing or envelope.get('supersedes')):
+                from hostrun.desktop_services.strict_delivery import StrictDelivery
+                delivery = StrictDelivery(self, self.turn)
+                if auditing:
+                    envelope['strictAudit'], _ = delivery.audit_context(envelope['verifies'])
+                else:
+                    envelope['strictRebuild'] = delivery.rebuild_context(envelope['supersedes'])
             task = json.dumps(envelope, ensure_ascii=False)
-            argv = embedded_agent.argv(self.home, task, kind='agent',
+            prompt_file = None
+            if len(task) > 4000:
+                import hashlib
+                prompt_file = self.home / 'agent' / 'prompts' / (hashlib.sha256(task.encode()).hexdigest()+'.txt')
+                prompt_file.parent.mkdir(parents=True, exist_ok=True)
+                prompt_file.write_text(task, encoding='utf8')
+            argv = embedded_agent.argv(self.home, '指派' if prompt_file else task, kind='agent',
                 code=Path(self.resolved['code']), session_id=child['session_id'])
+            if prompt_file:
+                argv.extend(['--prompt-file', str(prompt_file)])
             argv.extend(['--child-role', child['role']])
             env = _agent_environment()
             if precision:
@@ -638,7 +665,11 @@ class DesktopWorker:
                     research_read = ((item['type'] == 'retriever_operation_request' and item.get('action') in ('list', 'search')) or
                                      (item['type'] == 'task_cache_request' and item.get('action') == 'read' and
                                       item.get('cacheRef') in (research_sources or {})))
-                    if research_sources is not None and not research_read:
+                    audit_read = (research_read or item.get('action') in LIBRARY_READS.get(item['type'], ())
+                                  or (item['type'] == 'task_cache_request' and item.get('action') == 'read'))
+                    if auditing and not audit_read:
+                        reply = {'status': 'returned', 'error_code': 'role_forbidden', 'message': '差异核查为只读任务。'}
+                    elif research_sources is not None and not research_read:
                         reply = {'status':'returned', 'error_code':'role_forbidden',
                                  'message':'临时释义仅可检索公开来源并读取本次获取的原件'}
                     else:
@@ -649,6 +680,19 @@ class DesktopWorker:
                                 research_sources[outcome['url']] = outcome['excerpt']
                             if outcome.get('status') == 'downloaded':
                                 research_sources[outcome['cache_ref']] = outcome['url']
+                    if auditing:
+                        if item['type'] == 'retriever_operation_request':
+                            for outcome in reply.get('outcomes', ()):
+                                if outcome.get('cache_ref') and outcome.get('url'):
+                                    verified_sources[outcome['cache_ref']] = outcome['url']
+                        elif audit_read and item.get('action') in ('open', 'view') and not reply.get('error_code'):
+                            from cache.task_cache import TaskCache
+                            evidence = TaskCache(self.home, task=self.turn).put(
+                                json.dumps(reply, ensure_ascii=False).encode('utf-8'), 'application/json',
+                                operation_id=child['child_id'] + ':' + item['requestId'] + ':audit-evidence')
+                            cache_ref = evidence['cache_ref']
+                            verified_sources[cache_ref] = None
+                            reply = {**reply, 'audit_evidence_ref': cache_ref}
                     replies.submit(write_reply, json.dumps({'requestId':item['requestId'], 'result':reply}) + '\n')
                     continue
                 if item.get('type') in ('retry', 'error'):
@@ -662,6 +706,19 @@ class DesktopWorker:
                     if len(output) > 100000 and child['role'] == 'char-executor' and (candidate or envelope.get('finalWork')):
                         raise ReviewRequired('最终作品超过回执长度，请通过完整稿件缓存引用重新提交')
                     output = output[:100000]
+                    if auditing:
+                        try:
+                            checks = json.loads(output)['checks']
+                            for check in checks:
+                                if check.get('hard_error') is not True:
+                                    continue
+                                evidence = check['evidence']
+                                ref = evidence['cache_ref']
+                                if ref not in verified_sources or (evidence['kind'] == 'original'
+                                        and verified_sources[ref] != evidence.get('source')):
+                                    raise ReviewRequired('硬错误依据必须来自本次核查读取的可核验原件。')
+                        except (KeyError, TypeError, AttributeError, json.JSONDecodeError) as exc:
+                            raise ReviewRequired('核查报告的证据格式无效。') from exc
                     instances = item.get('instances')
                 if item.get('type') == 'tool_result':
                     self.events.put(('agent', {'type': 'tool_result', 'name': child['role'] + ': ' + str(item.get('name')), 'isError': item.get('isError', False)}))
