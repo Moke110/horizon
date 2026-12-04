@@ -17,7 +17,7 @@ starts an Agent run.  This module owns that lifecycle:
 - **knowledge gate.**  A daily push is refused (``knowledge_not_ready``) until
   the knowledge base is initialized; the Console and ``/horizon-status`` say
   "待初始化知识库" and the next step (:mod:`hostrun.console_gate`).  A completed
-  ``/horizon-update-kb`` review releases it automatically.
+  ``/horizon-init`` review releases it automatically.
 - **restore.**  ``restore()`` keeps a paused session paused and starts a session
   that was running when the window was closed.
 - **shutdown.**  ``shutdown()`` sets the stop signal (``agent_run.run``'s

@@ -1,4 +1,4 @@
-"""Offline tests for ``/horizon-update-kb`` read-side (issue #89, ADR 0009 §8).
+"""Offline tests for initial Knowledge setup read-side (issue #89, ADR 0009 §8).
 
 The Console command pauses the service, copies a chosen directory into the
 archive's ``originals/`` (md5 verified, source untouched), shards whole files by
@@ -132,7 +132,7 @@ def test_files_are_copied_with_md5_and_the_source_is_untouched(tmp_path):
     # Only the two allowed material roots may appear in the archive.
     assert [p.name for p in paper_dir.iterdir()] == ["originals"]
     # Working files/candidates live in the code directory, never the archive.
-    assert (home / "update-kb" / "candidates" / "candidates.json").is_file()
+    assert (update_kb.candidates_path(home)).is_file()
 
 
 def test_second_run_skips_registered_files_and_reads_only_new_ones(tmp_path):
@@ -303,7 +303,7 @@ def test_sub_runs_only_write_candidates_and_never_the_knowledge_base(tmp_path):
     assert agent.calls[0]["single_flight"] is False
     assert not (home / "archive" / "cards").exists()
     assert not (home / "archive" / "propositions").exists()
-    saved = json.loads((home / "update-kb" / "candidates" / "candidates.json").read_text("utf-8"))
+    saved = json.loads((update_kb.candidates_path(home)).read_text("utf-8"))
     assert saved["cards"] == [{"id": "card_ok", "label": "标签", "ontology": "主题", "annotation": "注释"}]
     assert result["cards"] == 1
 
@@ -431,9 +431,8 @@ def test_the_pause_covers_the_per_item_review_until_it_restores(tmp_path):
             **kwargs,
         )
 
-    result = console.dispatch(
+    result = console.initialize_knowledge(
         home,
-        "/horizon-update-kb",
         service=service,
         update_kb=runner,
         review=review,
@@ -478,9 +477,8 @@ def test_a_cancelled_read_releases_the_deferred_pause(tmp_path):
     def review(runtime, *, service=None):  # pragma: no cover - must not run
         raise AssertionError("a cancelled read must not enter the review")
 
-    result = console.dispatch(
+    result = console.initialize_knowledge(
         home,
-        "/horizon-update-kb",
         service=service,
         update_kb=runner,
         review=review,
@@ -604,7 +602,7 @@ def test_pdf_files_are_uploaded_through_the_library_seam(tmp_path):
 
 
 # --------------------------------------------------------- console command
-def test_horizon_update_kb_is_implemented_and_dispatches_to_the_runner(tmp_path):
+def test_initial_knowledge_read_uses_the_configured_runner(tmp_path):
     home = _runtime(tmp_path)
     captured: dict = {}
 
@@ -612,10 +610,9 @@ def test_horizon_update_kb_is_implemented_and_dispatches_to_the_runner(tmp_path)
         captured.update({"runtime": Path(runtime), **kwargs})
         return {"ok": True, "action": "update_kb", "reason": "done", "text": "更新完成"}
 
-    assert console.COMMANDS["/horizon-update-kb"]["implemented"] is True
-    result = console.dispatch(
+    result = console.initialize_knowledge(
         home,
-        "/horizon-update-kb E:\\papers\\inbox",
+        source_dir="E:\\papers\\inbox",
         update_kb=fake_update_kb,
     )
 
