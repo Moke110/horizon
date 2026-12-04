@@ -1,0 +1,58 @@
+from library.locations import PediaLocations
+
+
+def test_private_pedia_catalog_persists_identity_and_browsing(tmp_path):
+    home = tmp_path / "data"
+    project = tmp_path / "project"
+    locations = PediaLocations(project, home)
+    assert locations.catalog() == []
+    first = locations.create_pedia("First", str(tmp_path / "first"), "private")
+    second = locations.create_pedia("Second", str(tmp_path / "second"), "private")
+    assert first["identity"] != second["identity"]
+    assert locations.current("pedia")["identity"] == second["identity"]
+    reopened = PediaLocations(project, home)
+    assert reopened.catalog() == [first, second]
+    assert reopened.current("pedia")["identity"] == second["identity"]
+    reopened.browse_pedia(first["identity"])
+    assert reopened.current("pedia")["path"] == first["path"]
+
+
+def test_private_pedia_never_attaches_legacy_or_public_location(tmp_path):
+    import pytest
+
+    from hostrun.agent_service import CommandError
+    from library.locations import LibraryLocations
+
+    project = tmp_path / "project"
+    legacy = LibraryLocations(project).current("pedia")
+    locations = PediaLocations(project, tmp_path / "data")
+    assert locations.current("pedia")["identity"] != legacy["identity"]
+    with pytest.raises(CommandError):
+        locations.browse_pedia(legacy["identity"])
+    with pytest.raises(CommandError):
+        locations.create_pedia("Legacy", legacy["path"], "private")
+    with pytest.raises(CommandError):
+        locations.create_pedia("Public", str(tmp_path / "public"), "public")
+    with pytest.raises(CommandError):
+        locations.select("pedia", legacy["path"], occupied=lambda: False)
+    assert locations.catalog() == []
+
+
+def test_pedia_writes_remain_in_the_owning_encyclopedia(tmp_path):
+    from hostrun.librarian import Librarian
+    from library.pedia.knowledge_cards import KnowledgeCardService
+
+    home = tmp_path / "data"
+    locations = PediaLocations(tmp_path / "project", home)
+    locations.current("archive")
+    first = locations.create_pedia("First", str(tmp_path / "first"), "private")
+    token = "desktop"
+    owner = Librarian(KnowledgeCardService(home, token=token, locations=locations),
+                      token=token, locations=locations)
+    owner.request("create", {"schema_version": 1, "operation_id": "first", "title": "First",
+                             "content": "First encyclopedia"}, token=token, origin="gui")
+    owner.decide("first", "confirm", token=token, origin="gui")
+    locations.create_pedia("Second", str(tmp_path / "second"), "private")
+    assert owner.list(token=token) == []
+    locations.browse_pedia(first["identity"])
+    assert [term["title"] for term in owner.list(token=token)] == ["First"]
