@@ -13,6 +13,7 @@
     "task_cache",
     "workspace_view",
     "update_plan",
+    "conversation_questions",
     "schedule_task"
   ],
   "skills": [

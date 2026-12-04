@@ -811,3 +811,9 @@ dialog.modal {position:fixed;inset:0;margin:auto;color:var(--text-1)}
 }
 .bulletin-panel .module-card-list > li { position: static; display: grid; }
 .bulletin-panel .module-card-list button[data-result] { height: 100%!important; align-content: start; }
+
+.conversation-questions { margin-bottom: 8px; }
+.conversation-questions fieldset { border: 0; padding: 8px 0; margin: 0; }
+.conversation-questions label { display: flex; gap: 8px; align-items: center; }
+.conversation-questions input { width: auto; }
+.conversation-questions textarea { width: 100%; color: inherit; background: var(--field-rest); }

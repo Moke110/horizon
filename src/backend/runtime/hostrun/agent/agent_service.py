@@ -461,6 +461,23 @@ class AgentService:
     def recoverable_turns(self, *, token):
         return [turn for turn in self.list_turns(token=token) if turn['status'] == 'running']
 
+    def question_round(self, task_id, *, token):
+        self._authorize(token)
+        with self._connect() as db:
+            return self.read_task_in_transaction(db, task_id).get('question_round')
+
+    def change_questions(self, task_id, action, fields, *, token):
+        self._authorize(token)
+        from .conversation_questions import change_round
+
+        with self._connect() as db:
+            db.execute('BEGIN IMMEDIATE')
+            task = self.read_task_in_transaction(db, task_id)
+            result = change_round(task, action, fields)
+            db.execute('UPDATE agent_tasks SET result=? WHERE task_id=?',
+                       (json.dumps(task), task_id))
+            return result
+
     def begin_turn(self, command, *, token):
         return self._turn_command(command, token=token, action='begin')
 
@@ -553,8 +570,9 @@ class AgentService:
     @staticmethod
     def _begin_turn(db, command, operation):
         text = command.get('text')
-        if not isinstance(text,str) or not text.strip(): raise CommandError('invalid_command','text is required')
-        if command.get('draft') is True and command.get('task_id') is None:
+        if 'question_round_id' not in command and (not isinstance(text, str) or not text.strip()):
+            raise CommandError('invalid_command', 'text is required')
+        if command.get('draft') is True and command.get('task_id') is None and 'question_round_id' not in command:
             task = AgentService._insert_task(db, str(uuid.uuid4()), text[:24], validate_precision(saved_precision(command)))
             if 'workspace' in command:
                 task.update(workspace_fields(command['workspace'], text, task['session_id']))
@@ -566,6 +584,9 @@ class AgentService:
         if type(command.get('expected_version')) is not int or command['expected_version'] != task['version']: raise CommandError('version_conflict','Task version changed')
         active = [json.loads(r[0]) for r in db.execute('SELECT result FROM agent_turns WHERE task_id=?',(task['task_id'],))]
         if any(t['status'] not in ('completed','cancelled') for t in active): raise CommandError('unfinished_turn','Continue or abandon the unfinished turn before sending another message')
+        if 'question_round_id' in command:
+            from .conversation_questions import answer_round
+            text = answer_round(task, command['question_round_id'])
         task['last_activity'] = time.time_ns() // 1_000_000
         if not task['messages']: task['title'] = text[:24]
         task['messages'].append({'role':'You','text':text,'turn_id':operation}); task['version'] += 1
