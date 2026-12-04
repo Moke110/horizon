@@ -17,10 +17,28 @@ type Tracking={frontier_id:string;progress:Progress[]};
 
 const statusText:Record<string,string>={following:'关注中',paused:'已暂停',resolved:'已解决',deleted:'已删除'};
 
+export function FrontierResult({item,terms,deleted,ownerName,selected,onOpen}:{
+  item:FrontierSummary;
+  terms:CardSummary[];
+  deleted?:Record<string,string>;
+  ownerName?:string;
+  selected:boolean;
+  onOpen:()=>void;
+}){
+  return <ResultCard
+    title={<>{termLinkLabels(item.question,terms,deleted)} <TestTag tags={item.tags}/></>}
+    summary={termLinkLabels(item.description||'',terms,deleted)}
+    entry={{tracked:item.tracked??(item.status==='following')}}
+    status={[statusText[item.status],ownerName].filter(Boolean).join(' · ')}
+    selected={selected} onOpen={onOpen}/>;
+}
+
 export function FrontierTracking({frontiers,terms,deleted={},matches,createRequest,sources,reports,frontier,viewEvent,error,detailHost,openDetail,
-  send,openSource,openReport,lookup,boardFrontier}:{
+  send,openSource,openReport,lookup,boardFrontier,ownerName,detailOwner}:{
   lookup?:{id:string;version:number;nonce:string};
   boardFrontier?:FrontierSummary;
+  ownerName?:string;
+  detailOwner?:string;
   frontiers:FrontierSummary[];
   terms:CardSummary[];
   deleted?:Record<string,string>;
@@ -78,11 +96,11 @@ export function FrontierTracking({frontiers,terms,deleted={},matches,createReque
   });
   return <section hidden={!!boardFrontier} className="frontier-tracking" aria-label="前沿">
     <h2>前沿</h2>
-    <ResultCards label="前沿结果">{visibleFrontiers.map(item=><ResultCard key={item.frontier_id}
-      title={<>{termLinkLabels(item.question,terms,deleted)} <TestTag tags={item.tags}/></>} summary={termLinkLabels(item.description||'',terms,deleted)}
-      entry={{tracked:item.tracked??(item.status==='following')}} status={statusText[item.status]} selected={!!detailHost && selectedId===item.frontier_id}
+    <ResultCards label="前沿结果">{visibleFrontiers.map(item=><FrontierResult key={item.frontier_id} item={item} terms={terms} deleted={deleted}
+      ownerName={ownerName} selected={!!detailHost && selectedId===item.frontier_id}
       onOpen={()=>show({kind:'open',nonce:crypto.randomUUID(),id:item.frontier_id,version:item.version})}/>)}</ResultCards>
     {detailHost&&selection&&createPortal(<div aria-label="前沿详情" className="frontier-detail">
+      {detailOwner&&<p>{detailOwner}</p>}
       {selectedId&&<CopyEntryId id={selectedId}/>}
       <KnowledgePanel frontiers={frontiers} selected={selected} viewEvent={viewEvent} commandError={error}
         onCommand={send} embedded showList={false} openRequest={selection} titleOnly
