@@ -20,7 +20,7 @@ Start with [cli.py](cli.py) to inspect research PDF library management, reconcil
 
 The desktop roles read the Archive and encyclopedia. Librarian owns confirmed writes. Library directory validation and persistence live in [locations.py](locations.py).
 
-[storage.py](storage.py) connects the Librarian to the three library modules. [confirmations.py](confirmations.py) binds confirmation receipts and locks to their source libraries.
+[storage.py](storage.py) connects the Librarian to Archive and Pedia. [confirmations.py](confirmations.py) binds confirmation receipts and locks to their source libraries.
 
 ### archive
 

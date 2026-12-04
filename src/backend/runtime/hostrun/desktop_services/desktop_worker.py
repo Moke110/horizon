@@ -251,18 +251,21 @@ class DesktopWorker:
 
         results = []
         listing = event["action"] == "list"
+        progress = listing and event["type"] == "tracking_request" and event.get("entity") == "progress"
         for pedia in pedias:
             with self.library_locations.read_pedia(pedia["identity"]):
                 try:
                     result = self._term_request(event, scoped=False)
                 except CommandError as error:
-                    if not listing and error.code == "not_found":
+                    if (not listing or progress) and error.code == "not_found":
                         continue
                     raise
                 if not listing:
                     return {**result, "pedia_identity": pedia["identity"]}
                 results.extend({**item, "pedia_identity": pedia["identity"]} for item in result)
-        if listing:
+                if progress:
+                    return results
+        if listing and not progress:
             return results
         raise CommandError("not_found", "已激活百科中没有这个条目")
 

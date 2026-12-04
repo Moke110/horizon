@@ -326,7 +326,8 @@ class PediaLocations(LibraryLocations):
 
     def _selected_pedia(self):
         catalog = self._catalog()
-        identity = self._pedia_read_scope.get() or catalog["selected"]
+        explicit = self._pedia_read_scope.get()
+        identity = catalog["selected"] if explicit is None else explicit
         return next((item for item in catalog["entries"] if item["identity"] == identity), None)
 
     def path(self, kind):
@@ -337,14 +338,15 @@ class PediaLocations(LibraryLocations):
             return super().current(kind)
         with self.guard:
             item = self._selected_pedia()
-            if item is None:
-                return LibraryLocations(self.home / "empty-pedia").current(kind)
-            try:
-                if self._read_identity(Path(item["path"]), "pedia") != item["identity"]:
-                    raise ValueError("incorrect encyclopedia identity")
-            except (OSError, ValueError, sqlite3.Error) as error:
-                raise CommandError("invalid_pedia", "无法打开所选百科") from error
-            return item
+            if item is not None:
+                try:
+                    if self._read_identity(Path(item["path"]), "pedia") == item["identity"]:
+                        return item
+                except (OSError, ValueError, sqlite3.Error):
+                    pass
+            if self._pedia_read_scope.get() is not None:
+                raise CommandError("invalid_pedia", "原百科条目不可用")
+            return LibraryLocations(self.home / "empty-pedia").current(kind)
 
     def active(self, kind):
         return self.current(kind) if kind == "pedia" else super().active(kind)

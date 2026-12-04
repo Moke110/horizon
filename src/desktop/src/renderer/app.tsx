@@ -1,3 +1,4 @@
+import {createPortal} from 'react-dom';
 import {WorkspacePedias} from "./encyclopedia/WorkspacePedias";
 import {PediaCatalog, type PediaRecord} from "./encyclopedia/PediaCatalog";
 import {BrandMark,PrecisionSelect,usePrecision,type Precision} from './SeriousMode';
@@ -32,7 +33,7 @@ import {ThemePanel,type ThemeSummary,type Theme,type ThemeViewEvent,type ThemeCo
 import {FrontierTracking} from './encyclopedia/FrontierTracking';
 import {BulletinBoard,type BulletinLink} from './encyclopedia/BulletinBoard';
 import {convergenceLabel,type Convergence} from './encyclopedia/ConvergenceSelect';
-import {HpediaPanel,type Question} from './encyclopedia/HpediaPanel';
+import {HpediaPanel,QuestionContents,TermContents,type Question} from './encyclopedia/HpediaPanel';
 import {PediaUpdates,PediaSuggestionLinks,markSuggestedTerms,pediaUpdateKey,type PediaSuggestion,type PediaUpdate} from './encyclopedia/PediaUpdates';
 import {KnowledgeWorkbench} from './encyclopedia/KnowledgeWorkbench';
 import {EditorReportView,type ReportVersion} from './library/EditorReports';
@@ -96,6 +97,12 @@ const childRoleLabel=(role:string)=>role;
 function App(){
 const [state,setState]=useState<{busy_task_id?:string;archive_identity?:string;archived_chats?:Pick<Chat,"task_id"|"title">[];workspace?:string;workspaces?:string[];workspace_sessions?:Record<string,{task_id:string;title:string;archived:boolean}[]>;pedia_identity?:string;pedias?:PediaRecord[];active_pedia_ids?:string[];pedia_references?:{kind:string;identity:string;id:string;title:string}[];hpedia_deleted?:Record<string,string>;migration_reviews?:MigrationReview[];pedia_updates?:PediaUpdate[];pedia_suggestions?:PediaSuggestion[];archive_sources?:ArchiveSource[];archive_reports?:ArchiveReport[];materials?:(MaterialSummary&{version?:number})[];frontiers?:FrontierSummary[];cards?:CardSummary[];questions?:Question[];bulletin_links?:BulletinLink[];term_confirmations?:TermConfirmation[];gui_term_confirmations?:TermConfirmation[];themes?:ThemeSummary[];deliveries?:{delivery_id:string;version:number;status:string;attempts:unknown[];receipts:unknown[];checked?:boolean}[];delivery_enabled?:boolean;schedules?:Schedule[];trace?:TraceEvent[];draft_precision?:Precision;chats:Chat[];current:number;busy:boolean;model:string;provider:string;turns:{turn_id:string;status:string;version:number;error?:string;failure?:{category:string;retryable:boolean;attempts:number;message:string}}[];children:Child[];configured:boolean;configuring:boolean;providers:{id:string;label:string}[];models:string[]}>({chats:[],current:0,busy:false,model:'',provider:'',turns:[],children:[],configured:false,configuring:false,providers:[],models:[]});
 const [text,setText]=useState(''),[live,setLive]=useState<LiveActivity|null>(null),[tab,setTab]=useState('chat'),[settings,setSettings]=useState(false),[notice,setNotice]=useState('');
+type OwnedPediaLink = {owner:string;id:string} & (
+  {kind:'term';entry:KnowledgeCard} | {kind:'question';entry:Question;terms:CardSummary[]} |
+  {kind:'frontier';entry:Frontier;progress:{progress_id:string;title?:string;content?:string;summary?:string}[]}
+);
+const [ownedPediaLink,setOwnedPediaLink]=useState<OwnedPediaLink|null>(null);
+const pendingPediaLink=useRef<string|null>(null);
 const [boardLink,setBoardLink]=useState<BulletinLink|null>(null);
 const [navCollapsed,setNavCollapsed]=useState(false);
 const [archiveConfirmation,setArchiveConfirmation]=useState<{task_id:string;workspace:string}|null>(null);
@@ -130,7 +137,7 @@ const closeDetail=()=>{
   if(active instanceof HTMLElement && active.matches('button,a,[role=button]') && !active.closest('.workspace-detail')){
     detailLauncher.current=active;
   }
-  setBoardLink(null);setSelectedVersion(null);requestedMaterial.current=null;requestedSource.current=null;requestedReport.current=null;setArchiveReport(null);setDetail(null);setSourceUrl(null);setArchiveDocument(null);};
+  pendingPediaLink.current=null;setOwnedPediaLink(null);setBoardLink(null);setSelectedVersion(null);requestedMaterial.current=null;requestedSource.current=null;requestedReport.current=null;setArchiveReport(null);setDetail(null);setSourceUrl(null);setArchiveDocument(null);};
 const [selectedVersion,setSelectedVersion]=useState<ReportVersion|null>(null);
 const [provider,setProvider]=useState(''),[configuring,setConfiguring]=useState(false),[configError,setConfigError]=useState('');
 const [frontierView,setFrontierView]=useState<Frontier|null>(null),[frontierViewEvent,setFrontierViewEvent]=useState<FrontierViewEvent|null>(null),[frontierError,setFrontierError]=useState<FrontierCommandError|null>(null);
@@ -282,15 +289,15 @@ const homeLinks=(state.bulletin_links || []).filter(card=>card.owner && state.ac
 const composerMessage=useRef<(()=>string)|null>(null);
 const submit=()=>{if((!text.trim()&&!draftFiles.length)||state.busy||state.configuring||fileSubmission)return;setLive(null);const operation_id=crypto.randomUUID();pending.current[operation_id]=text;if(draftFiles.length){fileRequest.current.set(operation_id,{owner,files:draftFiles});setFileSubmission(operation_id);}send({action:'send',workspace:state.workspace,task_id:chat?.task_id??null,draft:!chat,attachmentIds:draftFiles.map(file=>file.id),text:composerMessage.current?.()??text,operation_id,expected_version:state.chats[state.current]?.version||1});if(!draftFiles.length)setText('');};
 const navigate=(next:string)=>{closeDetail();setTab(next);};
-const pendingPediaLink=useRef<string|null>(null);
 const openCard=(target:string)=>{
   const [,kind,id,owner]=target.split('/');
   if(owner && owner!==state.pedia_identity){
     if(!state.pedias?.some(pedia=>pedia.identity===owner)){setNotice('原百科条目不可用。');return;}
-    pendingPediaLink.current=target;
-    send({action:'pedia_browse',identity:owner});
+    pendingPediaLink.current=crypto.randomUUID();
+    send({action:'pedia_link_open',owner,kind,id,request:pendingPediaLink.current});
     return;
   }
+  setOwnedPediaLink(null);
   let link=state.bulletin_links?.find(card=>card.kind===kind && card.id===id && card.owner===state.pedia_identity);
   if (!link) {
     const term=kind==='term' && state.cards?.find(row=>row.card_id===id);
@@ -303,18 +310,13 @@ const openCard=(target:string)=>{
   if(!link){setNotice('所引用的卡片已不可用。');return;}
   navigate('bulletin');setBoardLink(link);setDetail(link.kind==='frontier'?'frontier':'hpedia');
 };
-useEffect(()=>{
-  const target=pendingPediaLink.current;
-  if(target && target.split('/')[3]===state.pedia_identity){
-    pendingPediaLink.current=null;
-    openCard(target);
-  }
-},[state.pedia_identity]);
 useEffect(()=>window.horizon.subscribe(event=>{
-  if(event.kind==='pedia_catalog_error' && pendingPediaLink.current){
-    pendingPediaLink.current=null;
-    setNotice(event.data);
-  }
+  if(event.kind!=='pedia_link' || !pendingPediaLink.current || event.data.request!==pendingPediaLink.current)return;
+  pendingPediaLink.current=null;
+  if(event.data.unavailable){setNotice('原百科条目不可用。');return;}
+  navigate('bulletin');
+  setOwnedPediaLink(event.data);
+  setDetail(event.data.kind==='frontier'?'frontier':'hpedia');
 }),[]);
 const openArchiveSource=(source:ArchiveSource)=>{
   closeDetail();
@@ -416,6 +418,14 @@ return <div className={'shell'+(navCollapsed?' navigation-collapsed':'')}>
 {item.evidence && <div>验收记录：{item.evidence}</div>}
 </li>)}</ol>:<p>暂无待办事项</p>}</section>:tab==='test-cleanup'?<TestCleanupPanel send={send} pending={Boolean(state.gui_term_confirmations?.some(card=>card.entity==='test_cleanup'))}/>:tab==='bulletin'?<><BulletinBoard deleted={state.hpedia_deleted} links={state.bulletin_links||[]} terms={state.cards||[]}
   selected={boardLink} onOpen={link=>openCard(cardTarget(link.kind,link.id,link.owner))}/>
+  {ownedPediaLink && detail && detailHost ? createPortal(
+    ownedPediaLink.kind==='term' ? <TermContents term={ownedPediaLink.entry}/> :
+    ownedPediaLink.kind==='question' ? <QuestionContents question={ownedPediaLink.entry} terms={ownedPediaLink.terms}
+      openTerm={id=>openCard(cardTarget('term',id,ownedPediaLink.owner))} deleted={{}}/> :
+    <><h2>{ownedPediaLink.entry.question}</h2><p>{ownedPediaLink.entry.description}</p>
+      {ownedPediaLink.progress.map(update=><p key={update.progress_id}>{update.title} {update.content || update.summary}</p>)}</>,
+    detailHost
+  ) : null}
   {boardLink?.kind==='frontier'?<div key={boardLink.id}>{renderFrontiers(()=>false,0,undefined,state.frontiers?.find(item=>item.frontier_id===boardLink.id))}</div>:
     boardLink?<HpediaPanel deleted={state.hpedia_deleted} key={boardLink.kind+boardLink.id} boardLink={boardLink} renderFrontiers={renderFrontiers} frontierRows={state.frontiers} questions={state.questions||[]} terms={state.cards||[]} send={send} closeDetail={closeDetail} cardEditor={{materials:state.materials||[],selected:cardView,viewEvent:cardViewEvent,commandError:cardError}}
   detailHost={detail==='hpedia'?detailHost:null} openDetail={()=>setDetail('hpedia')}/>:null}</>:tab==='pedia-updates'?<PediaUpdates cards={state.pedia_updates||[]} suggestions={state.pedia_suggestions||[]} decideSuggestion={(card,choice,target)=>send({
@@ -423,7 +433,7 @@ return <div className={'shell'+(navCollapsed?' navigation-collapsed':'')}>
 })} decide={(card,choice)=>send({
   action:'pedia_update_decide', turn_id:card.turn_id, candidate_id:card.candidate_id, digest:card.digest,
   entry_id:card.entry_id, version:card.version, choice,
-})}/>:tab==='hpedia'?<HpediaPanel key={pediaViewKey} catalog={<PediaCatalog pedias={state.pedias||[]} identity={state.pedia_identity} send={send}/>} canAdd={Boolean(state.pedias?.length)} deleted={state.hpedia_deleted} renderFrontiers={renderFrontiers} frontierRows={state.frontiers} questions={state.questions||[]} terms={state.cards||[]} send={send} closeDetail={closeDetail} cardEditor={{materials:state.materials||[],selected:cardView,viewEvent:cardViewEvent,commandError:cardError}}
+})}/>:tab==='hpedia'?<HpediaPanel key={pediaViewKey} catalog={<PediaCatalog pedias={state.pedias||[]} identity={state.pedia_identity} send={send}/>} canAdd={Boolean(state.pedias?.some(pedia=>pedia.identity===state.pedia_identity))} deleted={state.hpedia_deleted} renderFrontiers={renderFrontiers} frontierRows={state.frontiers} questions={state.questions||[]} terms={state.cards||[]} send={send} closeDetail={closeDetail} cardEditor={{materials:state.materials||[],selected:cardView,viewEvent:cardViewEvent,commandError:cardError}}
   detailHost={detail==='hpedia'?detailHost:null} openDetail={()=>{closeDetail();setDetail('hpedia');}}/>:tab==='feishu'?<FeishuSetup send={send} close={()=>setTab('chat')}/>:tab==='retriever'?<RetrieverPanel send={send}/>:['knowledge','themes'].includes(tab)?<KnowledgeWorkbench key="knowledge" initialType={tab==='themes'?'theme':'all'} frontiers={state.frontiers||[]} cards={state.cards||[]} themes={state.themes||[]} materials={state.materials||[]} cardSelected={cardView} cardViewEvent={cardViewEvent} cardError={cardError} frontierSelected={frontierView} frontierViewEvent={frontierViewEvent} frontierError={frontierError} themeSelected={themeView} themeViewEvent={themeViewEvent} themeError={themeError}  onCommand={send}/>:tab==='materials'?null:tab==='schedules'?<SchedulePanel workspace={state.workspace} workspaces={state.workspaces} schedules={state.schedules||[]} onCommand={send}/>:<><div className="messages">{currentTodo&&<Button onClick={()=>navigate('todos')}>当前事项 · {currentTodo.text}</Button>}
 {!chat?.messages.length&&!state.busy?<ConversationHome key={JSON.stringify([state.workspace,chat?.task_id,homeLinks.map(card=>JSON.stringify([card.owner,card.kind,card.id])).sort()])} links={homeLinks} add={card=>insertCard.current?.(card)}/>:answerRows(chat?.messages || [],state.turns || []).map(({message:m,turn},i)=>{
   const suggestions = turn ? (state.pedia_suggestions||[]).filter(card=>card.turn_id===turn.turn_id) : [];

@@ -74,3 +74,19 @@ def test_activation_is_workspace_scoped_persistent_and_independent_of_browsing(t
     assert reopened.active_pedias(second_workspace) == []
     reopened.set_pedia_active(first_workspace, first["identity"], False)
     assert locations.active_pedias(first_workspace) == []
+
+def test_unavailable_browse_location_does_not_block_archive_or_resolve_an_explicit_owner(tmp_path):
+    import pytest
+
+    from hostrun.agent_service import CommandError
+
+    locations = PediaLocations(tmp_path / "project", tmp_path / "data")
+    pedia = locations.create_pedia("Alpha", str(tmp_path / "alpha"), "private")
+    archive = locations.current("archive")
+    (tmp_path / "alpha").rename(tmp_path / "moved")
+    assert locations.current("archive") == archive
+    assert locations.current("pedia")["identity"] != pedia["identity"]
+    with locations.read_pedia("unknown"), pytest.raises(CommandError, match="原百科条目不可用"):
+        locations.current("pedia")
+    with locations.read_pedia(pedia["identity"]), pytest.raises(CommandError, match="原百科条目不可用"):
+        locations.current("pedia")
