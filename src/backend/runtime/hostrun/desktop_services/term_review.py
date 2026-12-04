@@ -129,7 +129,8 @@ def audit_submission(worker, child, envelope, output, instances, *, draft_turn=N
     from library.pedia.knowledge_cards import KnowledgeCardService
     drafts = [row['value']['cache_ref'] for row in instances or [] if row['type'] == 'article-draft']
     if not drafts and (instances or not envelope.get('finalWork')):
-        return output
+        raise ReviewRequired('未找到可审核的 Writer 正文')
+    evidence = []
     try:
         library = KnowledgeCardService(worker.home, token=worker.service_token, locations=worker.library_locations)
         terms = [{k:card[k] for k in ('card_id','version','title','aliases','content') if k in card}
@@ -138,10 +139,17 @@ def audit_submission(worker, child, envelope, output, instances, *, draft_turn=N
         cache = TaskCache(worker.home, task=worker.turn)
         draft_cache = TaskCache(worker.home, task=draft_turn or worker.turn)
         def review(source, html):
-            return supplement_article(source, html, terms, lambda request: _check(worker, request),
-                                      lambda n,total: None,
-                                      lambda item: _research(worker, item, cache),
-                                      lambda item: _rewrite(worker, item))
+            checks = 0
+            def checked(request):
+                nonlocal checks
+                response = _check(worker, request)
+                checks += 1
+                return response
+            revised = supplement_article(source, html, terms, checked, lambda n,total: None,
+                                         lambda item: _research(worker, item, cache),
+                                         lambda item: _rewrite(worker, item))
+            evidence.append({'reviewer_checks': checks, 'revised': revised != source})
+            return revised
         if drafts:
             for instance in instances:
                 if instance['type'] != 'article-draft':
@@ -157,12 +165,13 @@ def audit_submission(worker, child, envelope, output, instances, *, draft_turn=N
                     new_ref = cache.put(revised.encode('utf8'), media)['cache_ref']
                     WritingBasis.for_draft(worker.home, ref).bind_draft(new_ref)
                     draft['cache_ref'] = new_ref
+                evidence[-1]['released_draft_ref'] = draft['cache_ref']
         else:
             output = review(output, False)
     except Exception as exc:
         error = exc if isinstance(exc, ReviewRequired) else ReviewRequired('术语审核未完成，请重试')
         raise error
-    return output
+    return output, evidence
 
 
 def _article_text(source, html):
@@ -331,6 +340,7 @@ def review_writer_receipt(worker, child_id):
                      if turn['input_version'] == child['input_version']), None)
         if turn is None:
             break
-        output = audit_submission(worker, child, assignment(child['input_text']), child['result'], instances, draft_turn=turn)
-        return {'status':'succeeded','child_id':child_id,'result':output,'instances':instances}
+        output, evidence = audit_submission(worker, child, assignment(child['input_text']), child['result'], instances, draft_turn=turn)
+        return {'status':'succeeded','writer_child_id':child_id,'result':output,'instances':instances,
+                'term_review':{'decision':'approved','reviewer':'char-reviewer','evidence':evidence}}
     raise ReviewRequired('需要当前会话已完成的 Writer 稿件')
