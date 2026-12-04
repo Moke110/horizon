@@ -2,8 +2,12 @@ import {useEffect, useRef, useState} from 'react';
 import {Button} from './common/elements/Button';
 import type {BulletinLink} from './encyclopedia/BulletinBoard';
 
+function linkKey(link: BulletinLink) {
+  return JSON.stringify([link.owner, link.kind, link.id]);
+}
+
 function sample(links: BulletinLink[]) {
-  const pool = [...new Map(links.map(link => [link.kind + ':' + link.id, link])).values()];
+  const pool = [...new Set(links.map(linkKey))];
   for (let i = 0; i < Math.min(4, pool.length); i++) {
     const j = i + Math.floor(Math.random() * (pool.length - i));
     [pool[i], pool[j]] = [pool[j], pool[i]];
@@ -12,7 +16,9 @@ function sample(links: BulletinLink[]) {
 }
 
 export function ConversationHome({links,add}: {links: BulletinLink[];add:(card:BulletinLink)=>void}) {
-  const [cards] = useState(() => sample(links));
+  const [sampledKeys] = useState(() => sample(links));
+  const current = new Map(links.map(link => [linkKey(link), link]));
+  const cards = sampledKeys.flatMap(key => current.get(key) ?? []);
   const [selected, setSelected] = useState<BulletinLink | null>(null);
   const dialog = useRef<HTMLDialogElement>(null);
   useEffect(() => {
@@ -24,7 +30,7 @@ export function ConversationHome({links,add}: {links: BulletinLink[];add:(card:B
     {cards.length > 0 && <section className="home-board">
       <h2>你正在关注的问题：</h2>
       <div className="home-board-grid">{cards.map(card =>
-        <div key={card.kind + ':' + card.id}>
+        <div key={linkKey(card)}>
           <Button className="home-card" onClick={() => setSelected(card)}>{card.title}</Button>
           <button className="home-card-add" aria-label={'加入会话：'+card.title}
             onMouseDown={event=>event.preventDefault()} onClick={()=>add(card)}>+</button>

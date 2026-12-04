@@ -110,7 +110,22 @@ def conversation_card_prompt(librarian, text, *, token, pedia_identity=None):
     return text + "\n\n引用的白板卡片：\n" + json.dumps(entries, ensure_ascii=False)
 
 
-def bulletin_board_command(librarian, command, *, token):
+def bulletin_board_command(librarian, command, *, token, locations=None):
+    if locations is not None:
+        if command["action"] == "bulletin_list":
+            links = []
+            for pedia in locations.catalog():
+                owner = pedia["identity"]
+                try:
+                    with locations.read_pedia(owner):
+                        links.extend({**card, "owner": owner} for card in librarian.bulletin_links(token=token))
+                except CommandError as error:
+                    if error.code != "invalid_pedia":
+                        raise
+            return "bulletin_list", links
+        if command["action"] == "bulletin_open" and command.get("owner"):
+            with locations.read_pedia(command["owner"]):
+                return bulletin_board_command(librarian, command, token=token)
     action = command["action"]
     if action == "bulletin_list":
         return "bulletin_list", librarian.bulletin_links(token=token)
@@ -437,7 +452,7 @@ def serve(resolved):
             emit('state', {'workspace': registry['active'], 'workspaces': list(grouped), 'workspace_sessions': grouped,
                            'archived_chats': [row for row in grouped.get(registry['active'], []) if row['archived']], 'chats': chats, 'current': current, 'draft_precision': draft_precision, 'busy': app.busy, 'busy_task_id': getattr(app, 'task_id', None) if app.busy else None,'materials':materials.list_summaries(token=token,include_version=True),'frontiers':librarian.list_frontiers(token=token),'cards':librarian.list(token=token),'questions':librarian.list_questions(token=token),'pedia_identity':selected_locations['pedia']['identity'], 'pedias':locations.catalog(), 'active_pedia_ids':[item['identity'] for item in active_pedias],
                            'pedia_references':pedia_references(active_pedias), 'archive_identity':selected_locations['archive']['identity'],
-                           'bulletin_links':[{**card,'owner':selected_locations['pedia']['identity']} for card in librarian.bulletin_links(token=token)],'themes':knowledge_themes.list(token=token),
+                           'bulletin_links':bulletin_board_command(librarian, {'action': 'bulletin_list'}, token=token, locations=locations)[1],'themes':knowledge_themes.list(token=token),
                             'term_confirmations':librarian.confirmations(token=token,origin='agent:'+task_id) if task_id else [],
                             'migration_reviews':librarian.migration_reviews(token=token),
                             'pedia_updates':pedia_updates(task_id) if task_id else [],
@@ -711,7 +726,7 @@ def serve(resolved):
                         state()
                     elif action in ('bulletin_list','bulletin_open'):
                         if exiting.is_set():raise CommandError('exiting','Desktop is exiting')
-                        emit(*bulletin_board_command(librarian,cmd,token=token))
+                        emit(*bulletin_board_command(librarian,cmd,token=token,locations=locations))
                     elif action in ('hpedia_export', 'hpedia_import', 'hpedia_import_decide', 'hpedia_import_pending'):
                         if exiting.is_set():
                             raise CommandError('exiting', 'Desktop is exiting')
