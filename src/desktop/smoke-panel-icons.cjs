@@ -4,8 +4,9 @@ const {nativeTheme} = require('electron');
 // nonempty mask-image URL and a correctly sized element can still paint nothing.
 async function verifyPanelIcons(contents) {
   const originalTheme = nativeTheme.themeSource;
+  const knowledgeLabel = await contents.executeJavaScript("/^(en)(-|$)/i.test(navigator.languages.find(language => /^(zh|en)(-|$)/i.test(language)) || document.documentElement.lang) ? 'Knowledge' : '知识库'");
   const panels = [
-    ['materials','资料库'], ['hpedia','百科'],
+    ['materials','资料库'], ['hpedia', knowledgeLabel],
     ['bulletin','白板'], ['retriever','信息源'], ['schedules','自动任务'],
     ['chat','Smoke'], ['feishu','飞书适配器'], ['test-cleanup','清理测试内容'],
   ];
@@ -62,6 +63,8 @@ async function openPanel({panel,label,theme}) {
         if (!gear || Math.abs(rect(gear).x + rect(gear).width / 2 - rect(aside).width / 2) > 1)
           throw Error('Collapsed options gear must be centered '+JSON.stringify({gear:rect(gear),aside:rect(aside),button:rect(gear.parentElement)}));
       }
+      if (panel === 'hpedia' && zone.querySelector('h1').textContent !== label)
+        throw Error('Expected Knowledge heading matching its navigation label');
       const nav = opener.querySelector('.panel-icon');
       return nav?{navigation:rect(nav),heading:rect(heading)}:{heading:rect(heading)};
     }

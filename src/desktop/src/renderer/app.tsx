@@ -7,6 +7,7 @@ import {answerRows,applyActivity,restoreActivity,AppliedPediaUpdates,TurnActivit
 import {ConversationHome} from './ConversationHome';
 import {RetrieverPanel} from './settings/RetrieverPanel';
 import {MigrationReviewCard,type MigrationReview} from './common/MigrationReviewCard';
+import {knowledgeLabel} from './encyclopedia/knowledgeLabel';
 import {ModuleHeading} from './common/ModuleHeading';
 import {PanelIcon, type PanelName} from './common/PanelIcon';
 
@@ -345,7 +346,7 @@ const renderFrontiers=(matches:React.ComponentProps<typeof FrontierTracking>['ma
     openDetail={()=>{closeDetail();setDetail('frontier');}} send={send} openSource={openArchiveSource} openReport={openArchiveReport}
     />;
 const navigation:[PanelName,string][]=[
-  ['materials','资料库'],['hpedia','百科'],
+  ['materials','资料库'],['hpedia',knowledgeLabel()],
   ['bulletin','白板'],['retriever','信息源'],['schedules','自动任务'],
 ];
 const refRow=(group:string,kind:string,id:string,title:string,owner:string|undefined)=>{
