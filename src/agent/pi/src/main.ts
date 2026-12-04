@@ -731,7 +731,7 @@ Ask Executor to prepare task artifacts and inspect the resulting evidence. Do no
     }
   }
   const availableTools = maintenance
-    ? allowedTools.filter(tool => ["knowledge_maintenance", "conversation_questions"].includes(tool.name))
+    ? tools.filter(tool => ["knowledge_maintenance", "conversation_questions"].includes(tool.name))
     : allowedTools;
   const { session } = await createAgentSession({ cwd: code, agentDir, modelRuntime: models, model,
     settingsManager: settings, resourceLoader: loader, sessionManager, ...(termReview ? {thinkingLevel:"off" as const} : {}),
