@@ -457,13 +457,15 @@ def serve(resolved):
 
     def state():
         selected_locations['pedia'] = locations.current('pedia')
+        from hostrun.desktop_services.conversation_knowledge_history import conversation_history
         from hostrun.desktop_services.pedia_suggestions import list_suggestions
         with dispatch_lock:
             task_id = chats[current]['task_id'] if chats and current >= 0 else None
             turns = service.list_turns(task_id, token=token) if task_id else []
             facts = embedded_agent.runtime(app.home, code=code)
             grouped = {path: [] for path in registry['views']}
-            for row in sorted(service.list_tasks(token=token), key=lambda task: task.get('last_activity', 0), reverse=True):
+            tasks = service.list_tasks(token=token)
+            for row in sorted(tasks, key=lambda task: task.get('last_activity', 0), reverse=True):
                 if row.get('workspace') in grouped:
                     grouped[row['workspace']].append({'task_id': row['task_id'], 'title': row['title'], 'archived': bool(row.get('archived'))})
             active_pedias = locations.active_pedias(registry['active'])
@@ -475,6 +477,7 @@ def serve(resolved):
                             'term_confirmations':librarian.confirmations(token=token,origin='agent:'+task_id) if task_id else [],
                             'migration_reviews':librarian.migration_reviews(token=token),
                             'pedia_updates':pedia_updates(task_id) if task_id else [],
+                            'conversation_knowledge_history':conversation_history(tasks, task_id) if task_id else [],
                             'pedia_suggestions':list_suggestions(librarian.library, turns, workspace=registry['active']),
                             'hpedia_deleted':librarian.deleted_entries(token=token),
                            'archive_sources':librarian.list_sources(token=token),

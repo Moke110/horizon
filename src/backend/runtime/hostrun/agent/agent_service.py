@@ -594,7 +594,11 @@ class AgentService:
             text = answer_round(task, command['question_round_id'])
         task['last_activity'] = time.time_ns() // 1_000_000
         if not task['messages']: task['title'] = text[:24]
-        task['messages'].append({'role':'You','text':text,'turn_id':operation}); task['version'] += 1
+        message = {'role':'You','text':text,'turn_id':operation}
+        if 'question_round_id' in command:
+            message['question_round_id'] = command['question_round_id']
+        task['messages'].append(message)
+        task['version'] += 1
         turn = {'schema_version':1,'turn_id':operation,'operation_id':operation,'entity_id':operation,'task_id':task['task_id'],'session_id':task['session_id'],'input_version':task['version'],'version':1,'status':'running','text':text,'precision':saved_precision(task),'started_at':time.time_ns() // 1_000_000,'result':'','error':'','attempts':[]}
         if task.get('workspace'):
             turn.update(workspace=task['workspace'], cache_directory=task['cache_directory'])
