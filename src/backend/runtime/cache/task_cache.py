@@ -14,6 +14,15 @@ from library.archive.archive_documents import EXTENSIONS
 MAX_ARTIFACT_BYTES = 10 * 1024 * 1024
 
 
+def strict_staging_root(workspace, task_id):
+    if not isinstance(task_id,str) or not re.fullmatch(r'[a-zA-Z0-9-]+', task_id):
+        raise CommandError('invalid_cache_path', '严格模式的会话标识无效。')
+    root = Path(workspace).resolve() / 'tmp' / task_id
+    if root.resolve() != root:
+        raise CommandError('invalid_cache_path', '严格模式的暂存目录不可重定向。')
+    return root
+
+
 def artifact_page(data, media, offset):
     if type(offset) is not int or not 0 <= offset < len(data):
         raise CommandError("invalid_offset", "缓存读取位置无效")
@@ -36,6 +45,7 @@ class TaskCache:
     def __init__(self, home, *, task=None):
         self.home = home
         self.directory = ""
+        self._task = task or {}
         if task and task.get("workspace"):
             root = Path(task["workspace"]) / ".horizon-agent"
             directory = root / task["cache_directory"]
@@ -87,12 +97,28 @@ class TaskCache:
                 receipt.update(file_path=str(path), sha256=digest)
         return receipt
 
-    def _original_path(self, ref, media_type):
+    def _original_paths(self, ref, media_type):
         root = Path(self.directory) if self.directory else Path(self.home).absolute() / "task-originals"
-        path = root / (ref[6:] + "." + EXTENSIONS.get(media_type, "bin"))
-        if path.resolve() != path:
+        roots = [root]
+        if self.directory and self._task.get('task_id'):
+            strict = self._task.get('precision') == 'strict'
+            try:
+                strict_root = strict_staging_root(self._task['workspace'],self._task['task_id']) / 'cache'
+            except CommandError:
+                if strict:
+                    raise
+            else:
+                if strict:
+                    roots.insert(0,strict_root)
+                elif strict_root.resolve() == strict_root:
+                    roots.append(strict_root)
+        paths = [root / (ref[6:] + "." + EXTENSIONS.get(media_type,"bin")) for root in roots]
+        if any(path.resolve() != path for path in paths):
             raise CommandError("invalid_cache_path", "缓存原件路径不可用")
-        return path
+        return paths
+
+    def _original_path(self, ref, media_type):
+        return self._original_paths(ref,media_type)[0]
 
     def original_for_handoff(self, supplied):
         if not isinstance(supplied, str) or not supplied.strip():
@@ -106,7 +132,7 @@ class TaskCache:
             row = db.execute("""SELECT media_type, sha256 FROM role_task_cache
                 JOIN role_cache_originals USING(ref) LEFT JOIN role_cache_owners USING(ref)
                 WHERE ref=? AND coalesce(directory,'')=?""", (ref,self.directory)).fetchone()
-        if not row or path != self._original_path(ref, row[0]):
+        if not row or path not in self._original_paths(ref, row[0]):
             raise CommandError("invalid_cache_path", "只能提交已交接的缓存原件")
         return path, row[1]
 
@@ -151,7 +177,8 @@ class TaskCache:
             pending = db.execute("SELECT ref, media_type FROM role_cache_pending_unlinks LEFT JOIN role_cache_owners USING(ref) WHERE coalesce(directory,'')=?", (self.directory,)).fetchall()
             for ref, media_type in pending:
                 try:
-                    self._original_path(ref, media_type).unlink(missing_ok=True)
+                    for path in self._original_paths(ref,media_type):
+                        path.unlink(missing_ok=True)
                 except (OSError, CommandError):
                     continue
                 db.execute("DELETE FROM role_cache_owners WHERE ref=?", (ref,))

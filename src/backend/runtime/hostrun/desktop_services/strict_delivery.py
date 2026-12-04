@@ -57,7 +57,7 @@ def _review_fragments(row, budget):
     if len(json.dumps(row, ensure_ascii=False).encode("utf-8")) <= budget:
         yield row
         return
-    fields = {key: value for key, value in row.items() if key in ("question", "answer", "content", "aliases", "terms")}
+    fields = {key: value for key, value in row.items() if key in ("question", "answer", "content", "description", "aliases", "terms")}
     for key, value in sorted(fields.items(), key=lambda pair: len(str(pair[1])), reverse=True):
         if isinstance(value, (str, list)) and len(value) > 1:
             middle = len(value) // 2
@@ -274,6 +274,9 @@ class StrictDelivery:
         if "task_id" in self.turn:
             self.wait_for_pedia_edits()
         destination, data, media = self._candidate(child)
+        if self.turn.get('workspace') and self.turn.get('task_id'):
+            from hostrun.desktop_services.strict_output import StrictOutput
+            StrictOutput(self.worker, self.turn).stage(data)
         original = target_snapshot(Path(destination)) if destination else None
         with self._connect() as db, db:
             db.execute("BEGIN IMMEDIATE")
@@ -754,6 +757,12 @@ class StrictDelivery:
                 (self.turn["turn_id"], review_id, review_id, digest, digest)).fetchone()
         if (not review_id and not digest) or row is None:
             raise ReviewRequired("当前报道版本尚未通过严格档双审核。")
+
+    def has_registered_delivery(self):
+        with self._connect() as db, db:
+            self._initialize(db)
+            return bool(db.execute("""SELECT 1 FROM strict_delivery_candidates
+                WHERE turn_id=? AND status<>'superseded' LIMIT 1""", (self.turn["turn_id"],)).fetchone())
 
     def result(self, fallback):
         with self._connect() as db, db:

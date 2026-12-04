@@ -43,7 +43,11 @@ def workspace_fields(directory, first_message, session_id):
 def prepare_session_cache(task):
     if not task.get('workspace'):
         return
-    directory = Path(task['workspace']) / '.horizon-agent' / task['cache_directory']
+    if saved_precision(task) == 'strict':
+        from cache.task_cache import strict_staging_root
+        directory = strict_staging_root(task['workspace'],task['task_id']) / 'cache'
+    else:
+        directory = Path(task['workspace']) / '.horizon-agent' / task['cache_directory']
     if directory.resolve() != directory:
         raise CommandError('invalid_cache_path', '工作区缓存路径不可用。')
     try:

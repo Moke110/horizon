@@ -17,6 +17,14 @@ def workspace_key(directory):
     return hashlib.sha256(os.path.normcase(str(directory)).encode()).hexdigest()[:24]
 
 
+def _private_artifact_path(relative):
+    parts = [part.casefold() for part in relative.parts]
+    return ('.horizon-agent' in parts or (
+        len(parts) >= 2 and parts[0] == 'tmp'
+        and bool(re.fullmatch(r'[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}',parts[1]))
+    ))
+
+
 def file_candidates(workspace, query, cancelled=lambda: False):
     if not workspace:
         return
@@ -25,7 +33,7 @@ def file_candidates(workspace, query, cancelled=lambda: False):
     for directory, folders, files in os.walk(root):
         if cancelled():
             return
-        folders[:] = sorted(name for name in folders if name.casefold() != '.horizon-agent'
+        folders[:] = sorted(name for name in folders if not _private_artifact_path((Path(directory) / name).relative_to(root))
                             and (Path(directory) / name).resolve() == Path(directory) / name)
         for name in sorted(files):
             path = Path(directory) / name
@@ -44,7 +52,7 @@ def referenced_files(workspace, text):
     for owner, encoded in dict.fromkeys(re.findall(r'\]\(#horizon-local/([a-f0-9]+)/([^()\s]+)\)', text)):
         path = root / unquote(encoded)
         if (owner != workspace_key(root) or not path.is_relative_to(root) or path.resolve() != path
-                or '.horizon-agent' in (part.casefold() for part in path.relative_to(root).parts)
+                or _private_artifact_path(path.relative_to(root))
                 or path.suffix.lower() not in FILE_TYPES or not path.is_file()):
             raise CommandError('invalid_reference', '引用文件不在当前工作区，请重新选择。')
         if len(files) >= 32:
