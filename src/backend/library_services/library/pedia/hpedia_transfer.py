@@ -9,8 +9,8 @@ from hostrun.agent_service import CommandError
 
 
 KINDS = {
-    "term": ("t", "card_id", ("title", "content", "aliases", "relations", "sources", "validity", "tracked", "status")),
-    "question": ("q", "question_id", ("prompt", "answer", "validity", "tracked")),
+    "term": ("t", "card_id", ("title", "content", "aliases", "relations", "sources", "validity", "tracked", "certainty", "status")),
+    "question": ("q", "question_id", ("prompt", "answer", "validity", "tracked", "certainty")),
     "frontier": ("f", "frontier_id", ("question", "description", "relations", "status")),
 }
 IDENTITY = re.compile(r"[tqf]-[0-9a-f]{32}")
