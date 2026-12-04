@@ -123,7 +123,7 @@ async function main() {
     : "";
   const pediaInstruction = precision === "casual"
     ? "Casual precision: read relevant encyclopedia entries when useful."
-    : "Serious or Strict precision: independently search and read relevant encyclopedia entries before completing the assignment. If none are relevant, report the search outcome.";
+    : "Serious or Strict precision: independently search and read relevant encyclopedia entries before completing the assignment. If none are relevant, report the search outcome. If the runtime reports no active encyclopedia, continue and say it was unavailable for verification.";
   const reviewInstruction = precision === "casual" || precision === "serious"
     ? "Do not dispatch a Reviewer for this task, including reports. Report registration still requires Explorer confirmation."
     : "Dispatch Reviewer for final Strict delivery candidates.";
@@ -214,6 +214,7 @@ Ask Executor to prepare task artifacts and inspect the resulting evidence. Do no
   const pending = new Map<string, { resolve: (value: any) => void; reject: (error: Error) => void; callId: string, assignment?: string, replaces?: string }>();
   let inputReader: ReturnType<typeof createInterface> | undefined;
   let ownerInputClosed = false;
+  let pediaScope = process.env.HORIZON_PEDIA_SCOPE || "";
   let resolveHistory: ((value: unknown) => void) | undefined;
   const historyInput = values['history-stdin'] ? new Promise<unknown>(resolve => { resolveHistory = resolve; }) : undefined;
   const ensureInputReader = () => {
@@ -223,6 +224,10 @@ Ask Executor to prepare task artifacts and inspect the resulting evidence. Do no
     inputReader.on('line', line => {
       try {
         const reply = JSON.parse(line);
+        if (reply.type === "pedia_scope" && typeof reply.message === "string") {
+          pediaScope = reply.message;
+          return;
+        }
         if (resolveHistory) {
           resolveHistory(reply.type === 'history' ? reply.messages : undefined);
           resolveHistory = undefined;
@@ -263,7 +268,7 @@ Ask Executor to prepare task artifacts and inspect the resulting evidence. Do no
       pending.clear();
     });
   };
-  if (historyInput) ensureInputReader();
+  if (historyInput || (pediaScope && !childRole)) ensureInputReader();
 
   const instanceArgument = Type.Union([
     Type.Object({type: Type.String(), value: Type.Unknown()}, {additionalProperties:false}),
@@ -616,7 +621,13 @@ Ask Executor to prepare task artifacts and inspect the resulting evidence. Do no
     customTools: judgement ? [] : reading ? tools.filter(t => t.name === "read_file") : allowedTools });
   const originalStream = session.agent.streamFunction;
   const requestFetch = boundedFetch(globalThis.fetch, event => { retryAttempts = (event as { attempt: number }).attempt; emit(event); });
-  session.agent.streamFunction = (model, context, options) => originalStream(model, context, { ...options, maxRetries: 0, ...(termReview ? {maxTokens:4096} : {}), fetch: requestFetch });
+  session.agent.streamFunction = (model, context, options) => originalStream(model, {
+    ...context,
+    messages: pediaScope ? context.messages.map((message, index) =>
+      index === 0 && message.role === "system"
+        ? { ...message, sections: { ...message.sections, horizonPediaScope: "\n" + pediaScope } }
+        : message) : context.messages,
+  }, { ...options, maxRetries: 0, ...(termReview ? {maxTokens:4096} : {}), fetch: requestFetch });
   emit({ type: "session", sessionId: session.sessionId });
   let failure = "";
   let pendingText = "";

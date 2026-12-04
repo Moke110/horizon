@@ -563,7 +563,13 @@ def serve(resolved):
                     elif action == 'pedia_set_active':
                         if cmd.get('workspace') != registry['active'] or not isinstance(cmd.get('active'), bool):
                             raise CommandError('invalid_pedia', '请重新选择工作区和百科')
-                        locations.set_pedia_active(registry['active'], cmd.get('identity'), cmd['active'])
+                        workspace = registry['active']
+                        before = locations.active_pedias(workspace)
+                        locations.set_pedia_active(workspace, cmd.get('identity'), cmd['active'])
+                        if locations.active_pedias(workspace) != before:
+                            app.notify_pedia_scope(workspace)
+                            for worker, _ in list(scheduler.workers.values()):
+                                worker.notify_pedia_scope(workspace)
                         state()
                     elif action in ('pedia_create', 'pedia_browse'):
                         try:
