@@ -82,6 +82,9 @@ def build_parser() -> argparse.ArgumentParser:
     mig.add_argument("--from", dest="legacy_home", help="old data root to migrate (default: recorded)")
     mig.add_argument("--uv", dest="uv_path", help="uv executable used to rebuild the private environment")
     mig.add_argument("--no-environment", action="store_true", help="skip the private environment rebuild")
+    retire = isub.add_parser("retire-feedback", help="preview removal of verified legacy Feishu feedback rows")
+    retire.add_argument("--from", dest="legacy_home", help="runtime that recorded the legacy Base")
+    retire.add_argument("--apply", action="store_true", help="delete the matched records after verification")
     rec = isub.add_parser("record")
     rec.add_argument("--step", required=True, choices=install.STEPS)
     rec.add_argument("--status", required=True, choices=install.STATE_STATUSES)
@@ -384,6 +387,12 @@ def _dispatch(args, root: Path, offline: bool, resolved: dict | None = None) -> 
 def _install(args, root: Path, resolved: dict | None = None) -> tuple[int, dict]:
     from common import ensure_dir
     from hostrun.base import update_config
+
+    if args.action == "retire-feedback":
+        from hostrun.remote_feedback_retirement import retire_remote_feedback
+
+        home = Path(args.legacy_home).expanduser().resolve() if args.legacy_home else root
+        return 0, retire_remote_feedback(home, apply=args.apply, offline=args.offline)
 
     if args.action == "migrate":
         from hostrun import migration as migration_mod
