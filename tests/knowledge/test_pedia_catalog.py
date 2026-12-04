@@ -56,3 +56,21 @@ def test_pedia_writes_remain_in_the_owning_encyclopedia(tmp_path):
     assert owner.list(token=token) == []
     locations.browse_pedia(first["identity"])
     assert [term["title"] for term in owner.list(token=token)] == ["First"]
+
+def test_activation_is_workspace_scoped_persistent_and_independent_of_browsing(tmp_path):
+    home = tmp_path / "data"
+    project = tmp_path / "project"
+    first_workspace = str(tmp_path / "east")
+    second_workspace = str(tmp_path / "west")
+    locations = PediaLocations(project, home)
+    first = locations.create_pedia("Alpha", str(tmp_path / "alpha"), "private")
+    assert locations.active_pedias(first_workspace) == []
+    locations.set_pedia_active(first_workspace, first["identity"], True)
+    second = locations.create_pedia("Beta", str(tmp_path / "beta"), "private")
+
+    reopened = PediaLocations(project, home)
+    assert reopened.current("pedia") == second
+    assert reopened.active_pedias(first_workspace) == [first]
+    assert reopened.active_pedias(second_workspace) == []
+    reopened.set_pedia_active(first_workspace, first["identity"], False)
+    assert locations.active_pedias(first_workspace) == []

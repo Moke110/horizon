@@ -4,6 +4,7 @@ import os
 import sqlite3
 import tempfile
 from contextlib import closing, contextmanager
+from contextvars import ContextVar
 from functools import cache
 from pathlib import Path
 from threading import RLock
@@ -225,6 +226,7 @@ class PediaLocations(LibraryLocations):
         self.home = Path(home).resolve()
         self.pedia_settings = self.home / "pedia-catalog.json"
         self.pedia_lock = self.home / "pedia-catalog.lock"
+        self._pedia_read_scope = ContextVar("pedia_read_scope", default=None)
 
     def _catalog(self):
         try:
@@ -234,6 +236,33 @@ class PediaLocations(LibraryLocations):
 
     def catalog(self):
         return self._catalog()["entries"]
+
+    def active_pedias(self, workspace):
+        catalog = self._catalog()
+        identities = catalog.get("workspaces", {}).get(workspace, [])
+        return [item for item in catalog["entries"] if item["identity"] in identities]
+
+    def set_pedia_active(self, workspace, identity, active):
+        with self.guard, file_lock(self.pedia_lock):
+            catalog = self._catalog()
+            if not workspace or not any(item["identity"] == identity for item in catalog["entries"]):
+                raise CommandError("invalid_pedia", "请选择工作区和百科")
+            workspaces = catalog.setdefault("workspaces", {})
+            identities = set(workspaces.get(workspace, []))
+            if active:
+                identities.add(identity)
+            else:
+                identities.discard(identity)
+            workspaces[workspace] = sorted(identities)
+            write_json(self.pedia_settings, catalog)
+
+    @contextmanager
+    def read_pedia(self, identity):
+        scope = self._pedia_read_scope.set(identity)
+        try:
+            yield
+        finally:
+            self._pedia_read_scope.reset(scope)
 
     def create_pedia(self, name, directory, visibility):
         if not isinstance(name, str) or not name.strip() or visibility != "private":
@@ -268,7 +297,7 @@ class PediaLocations(LibraryLocations):
                     item = {"kind": "pedia", "name": name.strip(), "path": str(path),
                             "identity": identity, "visibility": visibility}
                     try:
-                        write_json(self.pedia_settings, {"entries": [*catalog["entries"], item], "selected": identity})
+                        write_json(self.pedia_settings, {**catalog, "entries": [*catalog["entries"], item], "selected": identity})
                     except OSError:
                         destination.unlink()
                         raise
@@ -299,7 +328,8 @@ class PediaLocations(LibraryLocations):
 
     def _selected_pedia(self):
         catalog = self._catalog()
-        return next((item for item in catalog["entries"] if item["identity"] == catalog["selected"]), None)
+        identity = self._pedia_read_scope.get() or catalog["selected"]
+        return next((item for item in catalog["entries"] if item["identity"] == identity), None)
 
     def path(self, kind):
         return Path(self.current(kind)["path"]) if kind == "pedia" else super().path(kind)

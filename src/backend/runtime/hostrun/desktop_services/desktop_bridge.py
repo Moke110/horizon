@@ -319,6 +319,24 @@ def serve(resolved):
     scheduler = ScheduleRuntime(service, token, resolved, app.version_provider, library_locations=locations)
     registry_path = service.home / 'workspaces.json'
     registry = json.loads(registry_path.read_text(encoding='utf8')) if registry_path.exists() else {'active': '', 'views': {}}
+    def pedia_references(active_pedias):
+        references = []
+        for pedia in active_pedias:
+            identity = pedia['identity']
+            try:
+                with locations.read_pedia(identity):
+                    for kind, rows, key, title in (
+                        ('term', librarian.list(token=token), 'card_id', 'title'),
+                        ('question', librarian.list_questions(token=token), 'question_id', 'prompt'),
+                        ('frontier', librarian.list_frontiers(token=token), 'frontier_id', 'question'),
+                        ('theme', knowledge_themes.list(token=token), 'theme_id', 'judgement'),
+                    ):
+                        references.extend({'kind': kind, 'identity': identity, 'id': row[key], 'title': row[title]}
+                                          for row in rows)
+            except CommandError:
+                continue
+        return references
+
     def remember_view():
         active = registry['active']
         registry['views'][active] = chats[current]['task_id'] if current >= 0 else None
@@ -416,8 +434,10 @@ def serve(resolved):
             for row in sorted(service.list_tasks(token=token), key=lambda task: task.get('last_activity', 0), reverse=True):
                 if row.get('workspace') in grouped:
                     grouped[row['workspace']].append({'task_id': row['task_id'], 'title': row['title'], 'archived': bool(row.get('archived'))})
+            active_pedias = locations.active_pedias(registry['active'])
             emit('state', {'workspace': registry['active'], 'workspaces': list(grouped), 'workspace_sessions': grouped,
-                           'archived_chats': [row for row in grouped.get(registry['active'], []) if row['archived']], 'chats': chats, 'current': current, 'draft_precision': draft_precision, 'busy': app.busy, 'busy_task_id': getattr(app, 'task_id', None) if app.busy else None,'materials':materials.list_summaries(token=token,include_version=True),'frontiers':librarian.list_frontiers(token=token),'cards':librarian.list(token=token),'questions':librarian.list_questions(token=token),'pedia_identity':selected_locations['pedia']['identity'], 'pedias':locations.catalog(), 'archive_identity':selected_locations['archive']['identity'],
+                           'archived_chats': [row for row in grouped.get(registry['active'], []) if row['archived']], 'chats': chats, 'current': current, 'draft_precision': draft_precision, 'busy': app.busy, 'busy_task_id': getattr(app, 'task_id', None) if app.busy else None,'materials':materials.list_summaries(token=token,include_version=True),'frontiers':librarian.list_frontiers(token=token),'cards':librarian.list(token=token),'questions':librarian.list_questions(token=token),'pedia_identity':selected_locations['pedia']['identity'], 'pedias':locations.catalog(), 'active_pedia_ids':[item['identity'] for item in active_pedias],
+                           'pedia_references':pedia_references(active_pedias), 'archive_identity':selected_locations['archive']['identity'],
                            'bulletin_links':[{**card,'owner':selected_locations['pedia']['identity']} for card in librarian.bulletin_links(token=token)],'themes':knowledge_themes.list(token=token),
                             'term_confirmations':librarian.confirmations(token=token,origin='agent:'+task_id) if task_id else [],
                             'migration_reviews':librarian.migration_reviews(token=token),
@@ -543,6 +563,11 @@ def serve(resolved):
                             save_registry()
                     elif action == 'library_locations':
                         emit('library_locations', selected_locations)
+                    elif action == 'pedia_set_active':
+                        if cmd.get('workspace') != registry['active'] or not isinstance(cmd.get('active'), bool):
+                            raise CommandError('invalid_pedia', '请重新选择工作区和百科')
+                        locations.set_pedia_active(registry['active'], cmd.get('identity'), cmd['active'])
+                        state()
                     elif action in ('pedia_create', 'pedia_browse'):
                         try:
                             if (app.busy or any(thread.is_alive() for _, thread in scheduler.workers.values())
