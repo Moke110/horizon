@@ -1,5 +1,19 @@
 # Desktop acceptance
 
+## 2026-12-04 precision and encyclopedia delivery
+
+At `b0a8049`, isolated Windows sessions used the sandboxed Electron renderer, authenticated Python desktop bridge and embedded Pi. A deterministic loopback provider supplied model responses. The checks exercised the real process, tool, storage and file boundaries with a repeatable model transcript.
+
+Legacy switch-on and switch-off conversations restored as Strict and Casual. The legacy Term and QnA records retained their IDs, tracking selections and QnA-to-Term references. Valid entries read as probable and the questionable Term read as open. Casual turn `2e986d09-34e4-4598-bb47-09ead00726cf` delivered without a Pedia read. Serious turn `56e0a757-f6ec-4c96-918c-b772c28e9bb4` delegated the Pedia read to Executor and denied Main's attempted dictionary write. Neither turn dispatched a Reviewer. Executor had no delegation tool and the independent strict reviewers received no action tools.
+
+In Strict turn `029dc03c-19c3-41d2-80b3-18eae97ad495`, candidate `4473d913-e99a-4f78-9099-d53f1d6468ee` went through Term review, QnA review and an independent Executor audit that read the immutable cache reference. The conversation card opened Encyclopedia Updates. The target remained unchanged while the required update awaited approval. Approval applied the required and automatic updates together. The written file and reviewed candidate both had SHA-256 `e688fa0e40bda243d6ebcf2ed2004cf3950ffe6bd05322f4524cb3fa18488611`. Both Pedia entries advanced exactly one version.
+
+- Mixed turn `54c224df-0205-4772-9836-04141b0cd787` confirmed the explicitly requested Pedia edit before preparing the work. The later audit captured the edited Term at version 2. The approved Pedia updates left the Term at version 3 and the automatic item at version 2. The output matched the reviewed candidate.
+- Turning down the necessary update in turn `68b4056d-6593-43b0-bc5e-1e05cf183a70` superseded the candidate and left both Pedia entries at version 1. Main dispatched a replacement. Both reviewers checked the replacement and the file matched that version, with SHA-256 `31e1fb625b77306168e5933df977903eabedf7297fe0672591514c20cdd6c155`.
+- An external target edit in turn `6764fd5e-0562-482b-b197-ac0e16107729` was preserved and blocked delivery. Restoring the original target and retrying the same approval wrote the same reviewed bytes. Both Pedia entries advanced once.
+
+The local run retained the model transcript, post-exit checks, audit ledger and file hashes under `tmp/tests/s279/`. [Ticket 27-9](https://github.com/Moke110/horizon/issues/403)
+
 ## 2026-12-04 Pi session plans
 
 On Windows, the east coastal sample session `0d21307a-5c6c-4717-8e0c-09f3dc9cdad4` delegated multiplication to Writer and its inverse check to Reviewer. Both completed on their first attempt with separate reports and acceptance evidence. The stored summary retained both outcomes after the current plan cleared.
