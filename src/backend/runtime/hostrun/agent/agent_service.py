@@ -327,6 +327,8 @@ class AgentService:
         elif finishing:
             if command.get('status') not in ('succeeded', 'failed'):
                 raise CommandError('invalid_command', 'Invalid child status')
+            if 'candidate' in command and type(command['candidate']) is not bool:
+                raise CommandError('invalid_command', 'Invalid candidate flag')
             for field in ('result', 'error'):
                 value = command.get(field, '')
                 if not isinstance(value, str) or len(value) > 100000:
@@ -374,6 +376,10 @@ class AgentService:
                         envelope = role_communication.assignment(result['input_text'])
                         role_communication.validate_child_delivery(result['role'], envelope, command.get('instances', []))
                         role_communication.record_child_delivery(db, result['role'], envelope, command.get('instances', []), identity)
+                    if 'candidate' in command:
+                        if command['candidate'] and result['role'] != 'char-executor':
+                            raise CommandError('invalid_command', 'Only Executor may submit a candidate')
+                        result['candidate'] = command['candidate']
                     if 'instances' in command:
                         result['instances'] = command['instances']
                     event_type = 'agent.child_finished'

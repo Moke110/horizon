@@ -52,7 +52,7 @@ class DesktopWorker:
                 result = review_writer_receipt(self, event.get('writerChildId'))
             else:
                 child = self.delegate(event)
-                strict = child.get('role') == 'char-writer' and self.service.read_task(self.task_id, token=self.service_token).get('serious_mode')
+                strict = child.get('role') == 'char-executor' and self.service.read_task(self.task_id, token=self.service_token).get('serious_mode')
                 result = writer_receipt(child, strict=strict)
         except ReviewRequired as error:
             result = {'status':'failed','error':str(error)}
@@ -107,14 +107,16 @@ class DesktopWorker:
         if kind == "workspace_view_request":
             return self._workspace_view(event.get("module"))
         if kind == "task_cache_request":
+            if role != "char-executor" and action != "read":
+                raise CommandError("role_forbidden", "只有 Executor 可以写入任务缓存")
             return self._cache_request(event)
         if kind == "retriever_operation_request":
             from information_sources.operations import role_request
             return role_request(self.home, role, event, task=getattr(self, "turn", None))
         if kind not in LIBRARY_READS:
             raise CommandError("unknown_tool", "未知业务工具")
-        if action not in LIBRARY_READS[kind] and role != "char-librarian":
-            raise CommandError("role_forbidden", "只有 Librarian 可写入图书馆")
+        if action not in LIBRARY_READS[kind] and role != "char-executor":
+            raise CommandError("role_forbidden", "只有 Executor 可写入图书馆")
         if kind == "writer_reference_request":
             from library.writer_reference.writer_reference import list_codes, list_examples, open_example
             if action == "list":
@@ -529,9 +531,9 @@ class DesktopWorker:
         existing = children.get(operation)
         # A resumed Pi call repeats its request ID. Keep failed receipts and start a
         # new Writer attempt for a pending runtime review, reusing any successful retry.
-        while (existing and existing['role'] == 'char-writer' and existing['status'] == 'failed'
+        while (existing and existing['role'] == 'char-executor' and existing['status'] == 'failed'
                and (existing.get('failure') or {}).get('review_required')):
-            if existing['input_text'] != event.get('input') or event.get('role') != 'char-writer':
+            if existing['input_text'] != event.get('input') or event.get('role') != 'char-executor':
                 raise ValueError('Delegation identity conflicts with committed input')
             operation = str(uuid.uuid5(uuid.UUID(operation), 'review-retry'))
             existing = children.get(operation)
@@ -558,6 +560,7 @@ class DesktopWorker:
         child_failure = None
         child_process = None
         instances = None
+        candidate = None
         replies = None
         from hostrun.desktop_services.term_review import ReviewRequired
         try:
@@ -614,8 +617,9 @@ class DesktopWorker:
                 if item.get('type') == 'error':
                     child_failure = {key:item.get(key) for key in ('category','retryable','attempts','message')}
                 if item.get('type') == 'final':
+                    candidate = item.get('candidate')
                     output = str(item.get('text', ''))
-                    if len(output) > 100000 and child['role'] == 'char-writer' and envelope.get('finalWork'):
+                    if len(output) > 100000 and child['role'] == 'char-executor' and (candidate or envelope.get('finalWork')):
                         raise ReviewRequired('最终作品超过回执长度，请通过完整稿件缓存引用重新提交')
                     output = output[:100000]
                     instances = item.get('instances')
@@ -649,7 +653,7 @@ class DesktopWorker:
                 replies.shutdown(wait=True, cancel_futures=True)
         completed = self.service.finish_child({'schema_version': 1,
             'operation_id': str(uuid.uuid5(uuid.UUID(operation), 'finish:'+str(child['version']))),
-            'child_id': child['child_id'], 'expected_version': child['version'], 'status': status, 'result': output, **({'instances': instances} if instances is not None else {}), 'error': error, 'failure': child_failure}, token=self.service_token)
+            'child_id': child['child_id'], 'expected_version': child['version'], 'status': status, 'result': output, **({'instances': instances} if instances is not None else {}), 'error': error, 'failure': child_failure, **({'candidate': candidate} if status == 'succeeded' and type(candidate) is bool else {})}, token=self.service_token)
         self.record_diagnostic('child_finished', child_id=child['child_id'], status=status)
         self.events.put(('children', None))
         return completed

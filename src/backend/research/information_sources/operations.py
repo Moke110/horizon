@@ -13,15 +13,15 @@ def role_request(home, role, request, *, task=None):
     if action == "list":
         return {"sources": [{key: row[key] for key in ("id", "name", "enabled")} for row in sources]}
     source = request.get("source")
-    if role == "char-main" and action == "set_enabled":
+    if role == "char-executor" and action == "set_enabled":
         toggle_source(home, source, request.get("enabled"))
         return {"enabled": request["enabled"]}
     if not any(row['id'] == source and row['enabled'] for row in sources):
         raise CommandError('disabled_source', '请先启用此信息源。')
-    if role == "char-retriever" and action == "test":
+    if role == "char-executor" and action == "test":
         result = search_source(home, source, "graph theory")
         return {"connected": not bool(result.get("error_code"))}
-    if role == "char-retriever" and action == "search":
+    if role == "char-executor" and action == "search":
         queries = request.get("queries")
         if not isinstance(queries, list) or not 1 <= len(queries) <= 5 or not all(
             isinstance(query, str) and 0 < len(query.strip()) <= 512 for query in queries

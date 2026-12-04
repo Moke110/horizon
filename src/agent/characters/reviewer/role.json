@@ -1,18 +1,9 @@
 {
-  "prompt": "Review assigned drafts and return evidence-gap for unsupported claims. Read library business data and write temporary task cache artifacts. Only the Librarian role can write to the library.",
+  "prompt": "Review the assigned candidate and assigned encyclopedia content. Return findings to Main as an intermediate result.",
   "tools": [
     "instance_value",
     "deliver",
-    "communication_types",
-    "dictionary",
-    "archive_source",
-    "archive_report",
-    "frontier_tracking",
-    "hpedia_question",
-    "task_cache",
-    "writer_reference",
-    "workspace_view",
-    "retriever_operation"
+    "communication_types"
   ],
   "skills": [
     "references/communication.md"

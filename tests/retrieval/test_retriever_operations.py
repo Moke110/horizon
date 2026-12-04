@@ -7,24 +7,24 @@ from hostrun.agent_service import CommandError
 from information_sources.registry import configure_source, discover_sources
 
 
-def test_only_main_changes_source_selection(tmp_path):
+def test_only_executor_changes_source_selection(tmp_path):
     from information_sources.operations import role_request
     from information_sources.registry import toggle_source
     discover_sources(tmp_path)
     configure_source(tmp_path, 'brave', 'synthetic-secret-299')
     with pytest.raises(CommandError):
-        role_request(tmp_path, 'char-retriever', {'action':'test','source':'brave'})
+        role_request(tmp_path, 'char-executor', {'action':'test','source':'brave'})
     toggle_source(tmp_path, 'brave', True)
-    for role in ('char-main','char-retriever','char-writer'):
+    for role in ('char-main','char-executor','char-reviewer'):
         with pytest.raises(CommandError):
             role_request(tmp_path, role, {'action':'trust','source':'brave','trusted':True})
     with pytest.raises(CommandError):
-        role_request(tmp_path, 'char-retriever', {'action':'set_enabled','source':'brave','enabled':True})
-    role_request(tmp_path, 'char-main', {'action':'set_enabled','source':'brave','enabled':True})
+        role_request(tmp_path, 'char-main', {'action':'set_enabled','source':'brave','enabled':True})
+    role_request(tmp_path, 'char-executor', {'action':'set_enabled','source':'brave','enabled':True})
     rows = role_request(tmp_path, 'char-main', {'action':'list'})['sources']
     assert next(row for row in rows if row['id']=='brave')['enabled']
     assert 'synthetic-secret-299' not in json.dumps(rows)
-    assert role_request(tmp_path, 'char-writer', {'action':'list'})['sources'] == rows
+    assert role_request(tmp_path, 'char-executor', {'action':'list'})['sources'] == rows
 
 def test_search_returns_mixed_cache_references_and_redacts_provider_failure(tmp_path, monkeypatch):
     from information_sources import source_http
@@ -51,7 +51,7 @@ def test_search_returns_mixed_cache_references_and_redacts_provider_failure(tmp_
             raise OSError(key)
         return b'%PDF-1.4 sample original', 'application/pdf'
     monkeypatch.setattr('information_sources.operations.fetch_original', download)
-    result = role_request(tmp_path, 'char-retriever', {'action':'search','source':'brave','queries':['found','absent','error']})
+    result = role_request(tmp_path, 'char-executor', {'action':'search','source':'brave','queries':['found','absent','error']})
     rows = result['outcomes']
     assert [row['status'] for row in rows] == ['downloaded','download_failed','not_found','search_failed']
     from cache.task_cache import TaskCache
@@ -70,7 +70,7 @@ def test_retriever_probe_leaves_source_selection_with_main_and_explorer(tmp_path
     configure_source(tmp_path, 'brave', 'synthetic-secret-299')
     toggle_source(tmp_path, 'brave', True)
     monkeypatch.setattr(source_http, 'fetch_json', lambda request, **kwargs: {'web': {'results': []}})
-    assert role_request(tmp_path, 'char-retriever', {'action':'test','source':'brave'}) == {'connected':True}
+    assert role_request(tmp_path, 'char-executor', {'action':'test','source':'brave'}) == {'connected':True}
     assert next(row for row in list_sources(tmp_path) if row['id'] == 'brave')['enabled']
 
 @pytest.mark.parametrize("encoded", [False, True])
@@ -87,7 +87,7 @@ def test_original_echoing_source_credential_is_never_cached(tmp_path, monkeypatc
     monkeypatch.setattr(source_http, 'fetch_json', lambda request, **kwargs: {
         'web': {'results': [{'title':'Public record','url':'https://example.com/record'}]}})
     monkeypatch.setattr('information_sources.operations.fetch_original', lambda url: (original, 'text/html'))
-    result = role_request(tmp_path, 'char-retriever', {'action':'search','source':'brave','queries':['test']})
+    result = role_request(tmp_path, 'char-executor', {'action':'search','source':'brave','queries':['test']})
     assert result['outcomes'][0]['status'] == 'download_failed'
     assert sum(key.encode() in p.read_bytes() for p in tmp_path.rglob('*') if p.is_file()) == 1
 
@@ -100,10 +100,10 @@ def test_reopened_legacy_selection_alone_controls_retriever_calls(tmp_path, monk
     settings.write_text(json.dumps({'brave': {'enabled': True, 'trusted': False}}), encoding='utf-8')
     monkeypatch.setattr(operations, 'search_source', lambda *_: {'results': []})
     request = {'action': 'search', 'source': 'brave', 'queries': ['graph']}
-    assert operations.role_request(tmp_path, 'char-retriever', request)['outcomes'][0]['status'] == 'not_found'
+    assert operations.role_request(tmp_path, 'char-executor', request)['outcomes'][0]['status'] == 'not_found'
     toggle_source(tmp_path, 'brave', False)
     with pytest.raises(CommandError) as error:
-        operations.role_request(tmp_path, 'char-retriever', request)
+        operations.role_request(tmp_path, 'char-executor', request)
     assert error.value.code == 'disabled_source'
 
 def test_workspace_cache_is_stable_and_isolated_between_same_title_sessions(tmp_path):
