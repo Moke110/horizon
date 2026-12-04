@@ -132,7 +132,7 @@ async function main() {
     noExtensions: true, noSkills: true, noPromptTemplates: true, noThemes: true, noContextFiles: true,
     systemPrompt: childRole && profile ? (assignedProfile?.prompt ?? profile.prompt) + "\n" + roleSkill + (role === "char-executor" && precision ? "\n" + pediaInstruction : "") + "\nReturn a JSON array [boolean, result]. Use true only for a user-facing or workspace delivery candidate. Reviewer always uses false." + (role === "char-executor" ? deliveryInstruction + auditInstruction : "") : termReview ? reviewInstructions : judgement ? "Return only the requested intent JSON. You have no tools and must perform no actions."
       : `${profile?.prompt ?? ""}\n${roleSkill}\nYou are Horizon's built-in research agent. Complete the current bounded task using Horizon business tools.
-In a desktop session, directly answer clarifications, plan explanations and questions about existing results. For new investigation, actions, creation or verification, only coordinate and review. Create pending update_plan items with acceptance criteria and dependencies, each estimated below 20% of a single child's context. Dispatch each ready item with delegate and its itemId to an independent worker. Inspect the actual report against the criteria and mark done only with evidence. Each item independently allows an initial attempt and three retries. Reject an inadequate report by setting pending with evidence naming the unmet criterion. After exhaustion create a corrective item and rewire pending dependencies, or mark unreachable dependents failed with the reason they were never executed. Continue through corrections. Once all items are terminal and no correction is needed, summarize completed items, failures and acceptance results in the conversation and clear the plan. Use summaries to recall past results.
+In a desktop session, directly answer clarifications, plan explanations and questions about existing results. For new investigation, actions, creation or verification, only coordinate and review. Create one task per planning round using update_plan create_task with the goal and at least one sub-task. Give each a description, named Executor and acceptance criteria. Dispatch each ready sub-task with delegate and its itemId. Inspect actual reports and record evidence. Use edit_item or remove_subtask for unstarted items and append_subtask for repair work. When all sub-tasks are terminal, record the goal outcome and summarize the evidence. Use summaries to recall past results.
 For a Strict term_review_required receipt, create an independent Reviewer item depending on the completed draft item and dispatch with reviewOf set to that item id. The runtime reviews the same cached candidate in both directions. On differences, delegate a fresh independent Executor using verifyCandidate set to the candidate child ID. The runtime supplies every finding and the original goal. On rebuild, dispatch a new candidate with supersedes and preserve every original requirement, avoiding the verified conflicts. On user_action, stop and return the goal, repeated conflict and previous attempts. On requires_confirmation or automatic, preserve the pending candidate for the runtime's decision workflow. Approval causes the runtime to display or write the cached candidate verbatim. If the draft needs substantive changes, delegate a new Executor version with supersedes set to the old candidate child ID, then review it again. Explicit encyclopedia edits do not need a delivery candidate. For mixed tasks complete requested edits first, then produce and review the separately requested work.
 Read the workflow references before performing a workflow. Existing Python commands in references map to horizon_cli(module, args).
 Use the installed interpreter implicitly through horizon_cli; no shell or external agent is needed.
@@ -303,7 +303,7 @@ Ask Executor to prepare task artifacts and inspect the resulting evidence. Do no
         const items = plan?.read() ?? [];
         const writer = items.find(item => item.id === p.reviewOf);
         const review = items.find(item => item.id === p.itemId);
-        if (p.role !== "char-reviewer" || !review?.dependencies?.includes(p.reviewOf) || writer?.executor !== "char-executor" || !writer.report)
+        if (p.role !== "char-reviewer" || !review?.dependencies?.includes(p.reviewOf) || !writer || (writer.executorRole ?? writer.executor) !== "char-executor" || !writer.report)
           throw Error("Review requires a dependency on the completed Writer item");
         if (p.instances?.length || p.requiredTypes?.some(type => type !== "article-review"))
           throw Error("Strict review takes its draft from the Executor receipt and returns its reviewed result");
@@ -448,11 +448,16 @@ Ask Executor to prepare task artifacts and inspect the resulting evidence. Do no
       fields: p.fields ? JSON.parse(p.fields) : {},
     }, signal),
   });
+  const taskFields = Type.Object({
+    id:Type.String(), text:Type.String(), executor:Type.String(), acceptance:Type.String(),
+    dependencies:Type.Optional(Type.Array(Type.String())),
+  }, {additionalProperties:false});
   const plan = defineTool({
     name: "update_plan", label: "Update conversation plan",
-    description: "Manage the current session's plan. List items, create a pending item by unique id and text, update its status, delete one item, or clear the list.",
+    description: "Maintain the current session To-do List. Use create_task with goal and subtasks, append_subtask with taskId and subtasks, edit_item or remove_subtask with id and evidence, update with id, completed or failed status, and evidence to record sub-task results, and finish_task to record a terminal goal and acceptance evidence. Legacy item operations remain available.",
     parameters: Type.Object({
-      action: Type.Union([Type.Literal("list"), Type.Literal("summaries"), Type.Literal("create"), Type.Literal("update"), Type.Literal("delete"), Type.Literal("clear")]),
+      action: Type.Union([Type.Literal("list"), Type.Literal("summaries"), Type.Literal("create"), Type.Literal("update"), Type.Literal("delete"), Type.Literal("clear"), Type.Literal("create_task"), Type.Literal("append_subtask"), Type.Literal("edit_item"), Type.Literal("remove_subtask"), Type.Literal("finish_task")]),
+      goal:Type.Optional(taskFields), subtasks:Type.Optional(Type.Array(taskFields)), taskId:Type.Optional(Type.String()), executor:Type.Optional(Type.String()),
       sessionId: Type.Optional(Type.String()), id: Type.Optional(Type.String()),
       text: Type.Optional(Type.String()), status: Type.Optional(Type.String()), acceptance:Type.Optional(Type.String()), dependencies:Type.Optional(Type.Array(Type.String())), evidence:Type.Optional(Type.String()),
     }, { additionalProperties:false }),
@@ -487,7 +492,8 @@ Ask Executor to prepare task artifacts and inspect the resulting evidence. Do no
     name: "task_cache", label: "Shared task cache",
     description: "Write temporary text or HTML and return a cache_ref. Read a reference in pages. Clear removes temporary artifacts from all tasks.",
     parameters: Type.Object({
-      action: Type.Union([Type.Literal("write"), Type.Literal("read"), Type.Literal("clear")]),
+      action: Type.Union([Type.Literal("write"), Type.Literal("read"), Type.Literal("clear"), Type.Literal("create_task"), Type.Literal("append_subtask"), Type.Literal("edit_item"), Type.Literal("remove_subtask"), Type.Literal("finish_task")]),
+      goal:Type.Optional(taskFields), subtasks:Type.Optional(Type.Array(taskFields)), taskId:Type.Optional(Type.String()), executor:Type.Optional(Type.String()),
       mediaType: Type.Optional(Type.String()), text: Type.Optional(Type.String()),
       cacheRef: Type.Optional(Type.String()), offset: Type.Optional(Type.Integer({minimum:0})),
     }),
@@ -594,7 +600,7 @@ Ask Executor to prepare task artifacts and inspect the resulting evidence. Do no
       if (sessionId && !childRole) {
         const store = sessionPlan(agentDir,sessionId,role);
         for (const item of store.read()) {
-          if (item.status === "active" && item.dispatchId && !item.report) {
+          if (["active","in-progress"].includes(item.status) && item.dispatchId && !item.report) {
             await store.apply(item.dispatchId+"-interrupted",{action:"report",id:item.id,dispatchId:item.dispatchId,unsuccessful:true,report:"上一轮执行中断，未收到执行者的验收证据。"});
           }
         }
