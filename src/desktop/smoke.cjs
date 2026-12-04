@@ -294,7 +294,11 @@ app.on('browser-window-created', (_, win) => win.webContents.once('did-finish-lo
           }
           throw Error('Timed out waiting for '+find);
         };
-        (await wait(()=>document.querySelector('button[aria-label="百科"]'))).click();
+        const locale = navigator.languages.find(language => /^(zh|en)(-|$)/i.test(language)) || document.documentElement.lang;
+        const knowledgeLabel = locale.toLowerCase().startsWith('en') ? 'Knowledge' : '知识库';
+        (await wait(()=>document.querySelector('button[aria-label="' + knowledgeLabel + '"]'))).click();
+        const heading=await wait(()=>document.querySelector('.hpedia-panel h1'));
+        if(heading.textContent!==knowledgeLabel)throw Error('Unexpected Knowledge heading: '+heading.textContent);
         const search=await wait(()=>document.querySelector('.hpedia-panel [role=search]'));
         const scope=search.querySelector('select[aria-label="百科"]');
         if(scope?.selectedOptions[0].textContent!=='全部百科')throw Error('Missing default all scope');
@@ -383,7 +387,7 @@ app.on('browser-window-created', (_, win) => win.webContents.once('did-finish-lo
       }
       const openPanel = label => navigation.querySelector('button[aria-label="'+label+'"]');
       if (openPanel('写作参考')) throw Error('Retired writing reference is still visible');
-      const expectedHeading = await measureHeader(openPanel('百科'), 'hpedia');
+      const expectedHeading = await measureHeader(openPanel(navigator.languages.find(language => /^(zh|en)(-|$)/i.test(language))?.toLowerCase().startsWith('en') ? 'Knowledge' : '知识库'), 'hpedia');
       for (const [label, workspace] of [['白板','bulletin'], ['资料库','materials'], ['信息源','retriever'],
           ['自动任务','schedules'], ['Smoke','chat'], ['对话','chat']]) {
         const opener = openPanel(label) || Array.from(document.querySelectorAll('.tabs button')).find(b=>b.textContent===label);
@@ -569,7 +573,7 @@ app.on('browser-window-created', (_, win) => win.webContents.once('did-finish-lo
         throw Error('The native caption does not reserve space for Windows window buttons');
       }
       if (navigation.querySelector('button[aria-label="词典"]')) throw Error('Dictionary still has separate navigation');
-      navigation.querySelector('button[aria-label="百科"]').click();
+      navigation.querySelector('button:is([aria-label="知识库"],[aria-label="Knowledge"])').click();
       const entryType = await wait(() => document.querySelector('[role=radiogroup][aria-label="类型"]'));
       if (document.querySelector('[aria-label="百科导入导出"]')) throw Error('Encyclopedia still displays file transfer controls');
       if (entryType.querySelector(':checked').value !== 'question') throw Error('Expected questions on entry');
@@ -826,7 +830,7 @@ app.on('browser-window-created', (_, win) => win.webContents.once('did-finish-lo
       document.querySelector('[aria-label="关闭详情"]').click();
       await wait(() => !document.querySelector('[aria-label="工作区详情"]'));
       if (document.activeElement !== pdf) throw Error('Closing the PDF should restore focus to its launcher');
-      navigation.querySelector('button[aria-label="百科"]').click();
+      navigation.querySelector('button:is([aria-label="知识库"],[aria-label="Knowledge"])').click();
       (await wait(() => document.querySelector('.hpedia-panel .header-menu-trigger'))).click();
       (await wait(() => document.querySelector('.header-action-popup:popover-open [value=question]'))).click();
       const question = await wait(() => document.querySelector('form.hpedia-form'));
@@ -885,7 +889,7 @@ app.on('browser-window-created', (_, win) => win.webContents.once('did-finish-lo
     await renderer(`(()=>{if(document.querySelector('main')?.textContent.includes('最近 50 条检索记录'))throw Error('Retired history visible');})()`);
     if(unexpectedDraftPlans)throw Error('Opening a board entry started a retrieval plan');
     await renderer("document.querySelector('button[aria-label=白板]').click()");
-    await renderer("document.querySelector('button[aria-label=百科]').click()");
+    await renderer("document.querySelector('button:is([aria-label=知识库],[aria-label=Knowledge])').click()");
     await renderer("document.querySelector('button[aria-label=白板]').click()");
     if(await boardSections()!=='前沿,问题,术语')throw Error('Board sections lost after navigation');
     const mouseClick = async selector => {
@@ -906,7 +910,7 @@ app.on('browser-window-created', (_, win) => win.webContents.once('did-finish-lo
     win.webContents.focus();
 
     win.webContents.debugger.detach();
-    await mouseClick('#workspace-navigation button[aria-label="百科"]');
+    await mouseClick('#workspace-navigation button:is([aria-label="知识库"],[aria-label="Knowledge"])');
     await mouseClick('.hpedia-panel .header-menu-trigger');
     await mouseClick('.header-action-popup:popover-open [value=question]');
     const termPicker = '.hpedia-reference-picker select';
@@ -937,7 +941,7 @@ app.on('browser-window-created', (_, win) => win.webContents.once('did-finish-lo
         document.querySelector('${termPicker}').value === ''`)) {
       throw Error('Escape did not close the picker while keeping the selection');
     }
-    await mouseClick('#workspace-navigation button[aria-label="百科"]');
+    await mouseClick('#workspace-navigation button:is([aria-label="知识库"],[aria-label="Knowledge"])');
     await renderer("document.querySelector('.segmented-options input[value=term]').click()");
     await mouseClick('.hpedia-panel .header-menu-trigger');
     await mouseClick('.header-action-popup:popover-open [value=term]');
