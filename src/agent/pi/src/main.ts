@@ -506,8 +506,7 @@ Ask Executor to prepare task artifacts and inspect the resulting evidence. Do no
     name: "task_cache", label: "Shared task cache",
     description: "Write temporary text or HTML and return a cache_ref. Read a reference in pages. Clear removes temporary artifacts from all tasks.",
     parameters: Type.Object({
-      action: Type.Union([Type.Literal("write"), Type.Literal("read"), Type.Literal("clear"), Type.Literal("create_task"), Type.Literal("append_subtask"), Type.Literal("edit_item"), Type.Literal("remove_subtask"), Type.Literal("finish_task")]),
-      goal:Type.Optional(taskFields), subtasks:Type.Optional(Type.Array(taskFields)), taskId:Type.Optional(Type.String()), executor:Type.Optional(Type.String()),
+      action: Type.Union([Type.Literal("write"), Type.Literal("read"), Type.Literal("clear")]),
       mediaType: Type.Optional(Type.String()), text: Type.Optional(Type.String()),
       cacheRef: Type.Optional(Type.String()), offset: Type.Optional(Type.Integer({minimum:0})),
     }),
