@@ -418,26 +418,33 @@ def test_turn_trace_survives_restart_and_keeps_child_calls_scoped_to_task(tmp_pa
     assert reopened.list_trace('other', token='s') == []
 
 
-def test_serious_mode_is_per_session_and_preserves_running_turn(tmp_path):
-    service = AgentService(tmp_path, token='s')
-    one, two = [service.create_task({'schema_version':1,'operation_id':i,'title':i}, token='s')
-                for i in ('one','two')]
-    assert not one['serious_mode']
-    # Emulate a session saved before Serious Mode existed.
+def test_precision_migration_and_running_turn_snapshot(tmp_path):
     import sqlite3
+
+    service = AgentService(tmp_path, token='s')
+    strict, casual = [service.create_task({'schema_version': 1, 'operation_id': i, 'title': i}, token='s')
+                      for i in ('strict', 'casual')]
+    assert strict['precision'] == casual['precision'] == 'serious'
     with sqlite3.connect(tmp_path / 'horizon.sqlite3') as db:
-        db.execute("UPDATE agent_tasks SET result=json_remove(result,'$.serious_mode') WHERE task_id=?", (one['task_id'],))
-    assert not next(t for t in service.list_tasks(token='s') if t['task_id']==one['task_id'])['serious_mode']
-    service.set_serious_mode(one['task_id'], True, token='s')
-    turn = service.begin_turn({'schema_version':1,'operation_id':'t','task_id':one['task_id'],
-                               'expected_version':1,'text':'hello'}, token='s')
-    service.set_serious_mode(one['task_id'], False, token='s')
-    service.set_serious_mode(two['task_id'], True, token='s')
+        for task, enabled in ((strict, 'true'), (casual, 'false')):
+            db.execute("UPDATE agent_tasks SET result=json_set(json_remove(result,'$.precision'),"
+                       "'$.serious_mode',json(?)) WHERE task_id=?", (enabled, task['task_id']))
+    service = AgentService(tmp_path, token='s')
+    assert service.read_task(casual['task_id'], token='s')['precision'] == 'casual'
+    turn = service.begin_turn({'schema_version': 1, 'operation_id': 't', 'task_id': strict['task_id'],
+                               'expected_version': 1, 'text': 'hello'}, token='s')
+    assert turn['precision'] == 'strict'
+    service.set_precision(strict['task_id'], 'casual', token='s')
     reopened = AgentService(tmp_path, token='s')
-    tasks = {t['task_id']:t for t in reopened.list_tasks(token='s')}
-    assert not tasks[one['task_id']]['serious_mode'] and tasks[two['task_id']]['serious_mode']
-    assert tasks[two['task_id']]['messages'] == []
+    assert reopened.read_task(strict['task_id'], token='s')['precision'] == 'casual'
     assert reopened.read_turn(turn['turn_id'], token='s') == turn
+    reopened.commit_turn({'schema_version': 1, 'operation_id': 'finish-t', 'turn_id': turn['turn_id'],
+                          'expected_version': 1, 'status': 'completed', 'result': 'done'}, token='s')
+    task = reopened.read_task(strict['task_id'], token='s')
+    next_turn = reopened.begin_turn({'schema_version': 1, 'operation_id': 'next', 'task_id': task['task_id'],
+                                    'expected_version': task['version'], 'text': 'next'}, token='s')
+    assert next_turn['precision'] == 'casual'
+
 
 def test_first_draft_message_creates_session_atomically(tmp_path):
     from hostrun.agent_service import CommandError

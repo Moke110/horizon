@@ -24,7 +24,7 @@ description: "Horizon built-in Pi agent workflow for bounded source retrieval, p
   把 `file_path`、`title`、`summary` 及可选 `citation` 组成 JSON，交给 Executor 调用 `archive_source(create)`。
   等待探索者确认，然后引用返回的永久 `d-` 文档 ID。根据标题、内容和引用判断是否重复；文件哈希用于核对所选原件。
   恢复已有文档时，用 `restore` 提交哈希一致的原件并等待确认。
-- 撰写报道：主代理将已有材料交给 char-executor，按篇取得选材单。每份就绪的选材单可独立交给 char-executor，其他篇目可继续检索。Executor 将 HTML 草稿存入缓存；证据不足时向主代理报告缺口。主代理将草稿交给 char-reviewer，随后把审阅结果与草稿交给 char-executor 请求发布。
+- 撰写报道：主代理将已有材料交给 char-executor，按篇取得选材单。每份就绪的选材单可独立交给 char-executor，其他篇目可继续检索。Executor 将 HTML 草稿存入缓存；证据不足时向主代理报告缺口。严格档由主智能体调度 char-reviewer 审阅最终草稿。随意档与认真档由 char-executor 提交登记申请，探索者确认后发布。
   用 `create` 提交标题、简介、缓存 `draft_id` 和非空 `covered_docs`。只列报道正文实际
   讨论的文档 ID，背景脚注与未采用材料不列入。同一文档可被多篇报道覆盖。Executor
   确认后，Archive 才登记原文与条目并显示「已完成」，返回永久的 `r-` 报道 ID。

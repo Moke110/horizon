@@ -48,11 +48,13 @@ class DesktopWorker:
     def _delegate_reply(self, event):
         try:
             from hostrun.desktop_services.term_review import review_writer_receipt, writer_receipt, ReviewRequired
+            strict = (getattr(self, 'turn', None) or {}).get('precision') == 'strict'
             if event.get('type') == 'term_review_request':
+                if not strict:
+                    raise ReviewRequired('仅严格档审核交付物。')
                 result = review_writer_receipt(self, event.get('writerChildId'))
             else:
                 child = self.delegate(event)
-                strict = child.get('role') == 'char-executor' and self.service.read_task(self.task_id, token=self.service_token).get('serious_mode')
                 result = writer_receipt(child, strict=strict)
         except ReviewRequired as error:
             result = {'status':'failed','error':str(error)}
@@ -273,6 +275,11 @@ class DesktopWorker:
                 card = librarian.request_report("create", command, token=token, origin=origin)
             self.events.put(("term_confirmation_changed", self.task_id))
             return card
+        if "precision_turn_id" in fields:
+            raise CommandError("invalid_report", "任务精准度由运行时绑定。")
+        turn = getattr(self, "turn", None) or {}
+        if operation in ("create", "replace") and turn.get("precision") in ("casual", "serious"):
+            command["precision_turn_id"] = turn["turn_id"]
         if operation == "assess":
             command["report_id"] = event.get("reportId")
         card = librarian.request_report(operation, command, token=token, origin=origin)
@@ -411,6 +418,7 @@ class DesktopWorker:
                 argv.append('--history-stdin')
             env = _agent_environment()
             if turn:
+                env['HORIZON_TASK_PRECISION'] = turn.get('precision', 'serious')
                 from information_sources.registry import list_sources
                 env['HORIZON_RETRIEVER_SOURCES'] = json.dumps([
                     {key: card[key] for key in ('id', 'name', 'enabled')}
@@ -525,6 +533,9 @@ class DesktopWorker:
         from hostrun.role_communication import assignment, bind_context, contract
         if event.get('role') not in contract()['roles'] or event['role'] == 'char-main':
             raise ValueError('Unsupported child role')
+        precision = (getattr(self, 'turn', None) or {}).get('precision')
+        if event['role'] == 'char-reviewer' and precision in ('casual', 'serious'):
+            raise ValueError('Only Strict tasks dispatch a Reviewer')
         operation = str(uuid.uuid5(uuid.UUID(self.task_id), json.dumps([self.input_version, request_id])))
         children = {item.get('start_operation_id'):item
                     for item in self.service.list_children(self.task_id, token=self.service_token)}
@@ -573,8 +584,11 @@ class DesktopWorker:
             argv = embedded_agent.argv(self.home, task, kind='agent',
                 code=Path(self.resolved['code']), session_id=child['session_id'])
             argv.extend(['--child-role', child['role']])
+            env = _agent_environment()
+            if precision:
+                env['HORIZON_TASK_PRECISION'] = precision
             child_process = subprocess.Popen(argv, cwd=self.resolved['code'],
-                env=_agent_environment(), stdin=subprocess.PIPE,
+                env=env, stdin=subprocess.PIPE,
                 stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding='utf-8',
                 creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
             with self._child_lock:

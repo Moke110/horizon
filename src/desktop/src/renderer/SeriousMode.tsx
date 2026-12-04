@@ -1,17 +1,20 @@
 import React, { useEffect, useState } from 'react';
+import { FixedSelect } from './common/elements/ChoiceElements';
 
-type Session = { task_id: string; operation_id?: string; serious_mode?: boolean };
-type ManualChange = { operation: string; id: string | null; enabled: boolean; theme: string; dark: boolean };
+export type Precision = 'casual' | 'serious' | 'strict';
 
-export function useSeriousMode(
+type Session = { task_id: string; operation_id?: string; precision?: Precision };
+type ManualChange = { operation: string; id: string | null; precision: Precision; theme: string; dark: boolean };
+
+export function usePrecision(
   chat: Session | undefined,
   theme: string,
   send: typeof window.horizon.send,
-  draftEnabled = false,
+  draftPrecision: Precision = "serious",
 ) {
   const [change, setChange] = useState<ManualChange | null>(null);
   const id = chat?.task_id ?? null;
-  const enabled = chat ? !!chat.serious_mode : draftEnabled;
+  const precision = chat ? chat.precision ?? "serious" : draftPrecision;
   const dark = matchMedia('(prefers-color-scheme:dark)').matches;
   useEffect(() => {
     const media = matchMedia('(prefers-color-scheme:dark)');
@@ -30,19 +33,18 @@ export function useSeriousMode(
     if (!matchesSession) setChange(null);
   }, [matchesSession, id]);
   const manual = matchesSession && change.theme===theme && change.dark===dark;
-  const active = enabled;
-  const toggle = () => {
+  const active = precision === "strict";
+  const choose = (target: Precision) => {
     const operation=crypto.randomUUID();
-    const target=!(manual ? change.enabled : enabled);
-    setChange({operation,id,enabled:target,theme,dark});
-    send({action:'set_serious_mode',operation_id:operation,task_id:id,enabled:target});
+    setChange({operation,id,precision:target,theme,dark});
+    send({action:'set_precision',operation_id:operation,task_id:id,precision:target});
   };
   useEffect(() => {
-    if (!manual || change.enabled !== enabled) return;
+    if (!manual || change.precision !== precision) return;
     const timer = setTimeout(() => setChange(null), 230);
     return () => clearTimeout(timer);
-  }, [change, enabled, manual, active]);
-  return { active, toggle, transition: manual && change.enabled===enabled ? (active ? 'enable' : 'disable') : undefined };
+  }, [change, precision, manual]);
+  return { active, choose, precision, transition: manual && change.precision===precision ? (active ? 'enable' : 'disable') : undefined };
 }
 
 export function BrandMark({ active, transition }: { active: boolean; transition?: string }) {
@@ -59,23 +61,15 @@ export function BrandMark({ active, transition }: { active: boolean; transition?
   );
 }
 
-export function SeriousSwitch({ active, onToggle }: { active: boolean; onToggle: () => void }) {
-  const language =
-    navigator.languages.find((locale) => /^(zh|en)(-|$)/i.test(locale)) ||
-    document.documentElement.lang;
-  const label = language.toLowerCase().startsWith('en') ? 'Serious Mode' : '严格模式';
+export function PrecisionSelect({ precision, onChange }: { precision: Precision; onChange: (value: Precision) => void }) {
+  const locale = navigator.languages.find(language => /^(zh|en)(-|$)/i.test(language)) || document.documentElement.lang;
+  const english = locale.toLowerCase().startsWith('en');
   return (
-    <button
-      type="button"
-      role="switch"
-      aria-checked={active}
-      className="serious-switch"
-      onClick={onToggle}
-    >
-      {label}
-      <span aria-hidden="true" className="serious-pill">
-        <span />
-      </span>
-    </button>
+    <FixedSelect className="precision-select" aria-label={english ? 'Precision' : '精准度'} value={precision}
+      onChange={event => onChange(event.currentTarget.value as Precision)}>
+      <option value="casual">{english ? 'Casual' : '随意'}</option>
+      <option value="serious">{english ? 'Serious' : '认真'}</option>
+      <option value="strict">{english ? 'Strict' : '严格'}</option>
+    </FixedSelect>
   );
 }

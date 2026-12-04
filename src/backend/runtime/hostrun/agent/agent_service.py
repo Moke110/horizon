@@ -17,6 +17,20 @@ class CommandError(ValueError):
         self.code = code
 
 
+def validate_precision(value):
+    if value not in ('casual', 'serious', 'strict'):
+        raise CommandError('invalid_command', '会话精准度无效。')
+    return value
+
+
+def saved_precision(record, default='serious'):
+    if 'precision' in record:
+        return record['precision']
+    if type(record.get('serious_mode')) is bool:
+        return 'strict' if record['serious_mode'] else 'casual'
+    return default
+
+
 def workspace_fields(directory, first_message, session_id):
     import re
     workspace = Path(directory).resolve()
@@ -85,11 +99,20 @@ class AgentService:
         from library.pedia.hpedia import migrate_legacy_themes
         db.execute('BEGIN IMMEDIATE')
         migrate_legacy_themes(db)
+        precisions = {}
         for task_id, encoded in db.execute('SELECT task_id,result FROM agent_tasks').fetchall():
             task = json.loads(encoded)
-            if 'session_id' not in task:
-                task['session_id'] = str(uuid.uuid4())
+            precisions[task_id] = saved_precision(task, "casual")
+            if 'session_id' not in task or 'precision' not in task:
+                task.setdefault('session_id', str(uuid.uuid4()))
+                task['precision'] = precisions[task_id]
+                task.pop('serious_mode', None)
                 db.execute('UPDATE agent_tasks SET result=? WHERE task_id=?', (json.dumps(task), task_id))
+        for turn_id, task_id, encoded in db.execute(
+                "SELECT turn_id,task_id,result FROM agent_turns WHERE json_type(result,'$.precision') IS NULL"):
+            turn = json.loads(encoded)
+            turn['precision'] = saved_precision(turn, precisions.get(task_id, 'serious'))
+            db.execute('UPDATE agent_turns SET result=? WHERE turn_id=?', (json.dumps(turn), turn_id))
 
     @contextmanager
     def _connect(self):
@@ -129,10 +152,10 @@ class AgentService:
         return result
 
     @staticmethod
-    def _insert_task(db, operation, title, serious_mode=False):
+    def _insert_task(db, operation, title, precision='serious'):
         task_id = str(uuid.uuid4())
         result = {'schema_version': 1, 'operation_id': operation, 'task_id': task_id,
-                  'entity_id': task_id, 'session_id': str(uuid.uuid4()), 'version': 1, 'title': title, 'messages': [], 'serious_mode': serious_mode}
+                  'entity_id': task_id, 'session_id': str(uuid.uuid4()), 'version': 1, 'title': title, 'messages': [], 'precision': precision}
         encoded = json.dumps(result)
         db.execute('INSERT INTO agent_tasks VALUES (?, ?)', (task_id, encoded))
         event = {'schema_version': 1, 'type': 'agent.task_created', 'task_id': task_id, 'operation_id': operation}
@@ -152,7 +175,7 @@ class AgentService:
         with self._connect() as db:
             tasks = [json.loads(row[0]) for row in db.execute('SELECT result FROM agent_tasks ORDER BY rowid DESC')]
             for task in tasks:
-                task.setdefault('serious_mode', False)
+                task['precision'] = saved_precision(task)
                 self._project_todos(task)
             return tasks
 
@@ -198,14 +221,14 @@ class AgentService:
             task['archived'] = archived
             db.execute('UPDATE agent_tasks SET result=? WHERE task_id=?', (json.dumps(task), task_id))
 
-    def set_serious_mode(self, task_id, enabled, *, token):
+    def set_precision(self, task_id, precision, *, token):
         self._authorize(token)
-        if type(enabled) is not bool:
-            raise CommandError('invalid_command', 'serious_mode must be boolean')
+        validate_precision(precision)
         with self._connect() as db:
             db.execute('BEGIN IMMEDIATE')
             task = self.read_task_in_transaction(db, task_id)
-            task['serious_mode'] = enabled
+            task['precision'] = precision
+            task.pop('serious_mode', None)
             # A presentation setting does not advance the conversation input version.
             db.execute('UPDATE agent_tasks SET result=? WHERE task_id=?', (json.dumps(task), task_id))
 
@@ -524,7 +547,7 @@ class AgentService:
         text = command.get('text')
         if not isinstance(text,str) or not text.strip(): raise CommandError('invalid_command','text is required')
         if command.get('draft') is True and command.get('task_id') is None:
-            task = AgentService._insert_task(db, str(uuid.uuid4()), text[:24], command.get('serious_mode') is True)
+            task = AgentService._insert_task(db, str(uuid.uuid4()), text[:24], validate_precision(saved_precision(command)))
             if 'workspace' in command:
                 task.update(workspace_fields(command['workspace'], text, task['session_id']))
         else:
@@ -538,7 +561,7 @@ class AgentService:
         task['last_activity'] = time.time_ns() // 1_000_000
         if not task['messages']: task['title'] = text[:24]
         task['messages'].append({'role':'You','text':text,'turn_id':operation}); task['version'] += 1
-        turn = {'schema_version':1,'turn_id':operation,'operation_id':operation,'entity_id':operation,'task_id':task['task_id'],'session_id':task['session_id'],'input_version':task['version'],'version':1,'status':'running','text':text,'started_at':time.time_ns() // 1_000_000,'result':'','error':'','attempts':[]}
+        turn = {'schema_version':1,'turn_id':operation,'operation_id':operation,'entity_id':operation,'task_id':task['task_id'],'session_id':task['session_id'],'input_version':task['version'],'version':1,'status':'running','text':text,'precision':saved_precision(task),'started_at':time.time_ns() // 1_000_000,'result':'','error':'','attempts':[]}
         if task.get('workspace'):
             turn.update(workspace=task['workspace'], cache_directory=task['cache_directory'])
         if command.get('attachments'):
