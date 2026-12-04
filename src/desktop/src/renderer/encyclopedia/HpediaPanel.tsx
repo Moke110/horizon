@@ -70,13 +70,20 @@ export function TermContents({term}:{term:KnowledgeCard}) {
 
 export type PediaEntries = {terms:CardSummary[]; questions:Question[]; frontiers:FrontierSummary[]};
 
-export function HpediaPanel({questions,terms,deleted={},detailHost,openDetail,closeDetail,cardEditor,send,renderFrontiers,frontierRows=[],boardLink,catalog,canAdd=true,pedias=[],pediaIdentity,otherPediaEntries={},openOwnedEntry}:{
+export type PediaEntryType = 'term'|'question'|'frontier';
+type PediaCreation = {kind:PediaEntryType;owner:string};
+
+export function HpediaPanel({questions,terms,deleted={},detailHost,openDetail,closeDetail,cardEditor,send,renderFrontiers,frontierRows=[],boardLink,catalog,scope='',setScope,requestCreation,creation,consumeCreation,pedias=[],pediaIdentity,otherPediaEntries={},openOwnedEntry}:{
   catalog?:React.ReactNode;
   pedias?:PediaRecord[];
   pediaIdentity?:string;
   otherPediaEntries?:Record<string,PediaEntries>;
   openOwnedEntry?:(kind:string,id:string,owner:string)=>void;
-  canAdd?:boolean;
+  scope?:string;
+  setScope?:(scope:string)=>void;
+  requestCreation?:(request:PediaCreation)=>void;
+  creation?:PediaCreation|null;
+  consumeCreation?:()=>void;
   frontierRows?:{frontier_id:string;version:number}[];
   boardLink?:{kind:string;id:string};
   renderFrontiers:(matches:(text:string,state:string,ids:string[],tracked:boolean)=>boolean, createRequest:number, lookup?:{id:string;version:number;nonce:string}, showLocal?:boolean, localOwner?:string)=>React.ReactNode;
@@ -92,7 +99,8 @@ export function HpediaPanel({questions,terms,deleted={},detailHost,openDetail,cl
   const [deletedLookup,setDeletedLookup]=useState('');
   const [frontierCreate,setFrontierCreate]=useState(0);
   const [frontierLookup,setFrontierLookup]=useState<{id:string;version:number;nonce:string}>();
-  const [scope,setScope]=useState('');
+  const [creationKind,setCreationKind]=useState<PediaEntryType|null>(null);
+  const [creationOwner,setCreationOwner]=useState('');
   const [entryType,setEntryType]=useState('question');
   const [termRequest,setTermRequest]=useState<React.ComponentProps<typeof KnowledgeCardPanel>['openRequest']>(null);
   const [question,setQuestion]=useState<Question|null>(null);
@@ -253,6 +261,27 @@ export function HpediaPanel({questions,terms,deleted={},detailHost,openDetail,cl
     setTermRequest(term?{kind:'open',id:term.card_id,version:term.version,nonce}:{kind:'create',nonce});
     openDetail();
   };
+  const requestEntry=(kind:PediaEntryType)=>{
+    if(scope){
+      requestCreation?.({kind,owner:scope});
+    }else{
+      setCreationOwner('');
+      setCreationKind(kind);
+    }
+  };
+  useEffect(()=>{
+    if(!creation||creation.owner!==pediaIdentity)return;
+    consumeCreation?.();
+    if(creation.kind==='term')editTerm(null);
+    if(creation.kind==='question')start(null);
+    if(creation.kind==='frontier'){
+      setTermRequest(null);
+      setSelectedTerm(null);
+      setQuestion(null);
+      setEditing(false);
+      setFrontierCreate(value=>value+1);
+    }
+  },[creation,pediaIdentity]);
   const visibleTerms=activeTerms.filter(term=>matchesEntry(
     [term.title,...(term.aliases||[]),term.content||''].join(' '),term,[term.card_id]));
   const detail=termRequest?<KnowledgeCardPanel {...cardEditor} cards={terms} onCommand={send}
@@ -297,19 +326,39 @@ export function HpediaPanel({questions,terms,deleted={},detailHost,openDetail,cl
   return <section className="hpedia-panel" aria-label="百科">
     <ModuleHeading icon="hpedia" title="百科">
       {catalog}
-      {canAdd&&showLocal&&<HeaderMenu label="新增条目">
-        <Button value="term" disabled={waiting} onClick={()=>editTerm(null)}>新增术语</Button>
-        <Button value="question" disabled={waiting} onClick={()=>start(null)}>新增问答</Button>
-        <Button value="frontier" disabled={waiting} onClick={()=>setFrontierCreate(value=>value+1)}>新增前沿</Button>
-      </HeaderMenu>}
+      <HeaderMenu label="新增条目">
+        <Button value="term" disabled={waiting||!!creation||!pedias.length} onClick={()=>requestEntry('term')}>新增术语</Button>
+        <Button value="question" disabled={waiting||!!creation||!pedias.length} onClick={()=>requestEntry('question')}>新增问答</Button>
+        <Button value="frontier" disabled={waiting||!!creation||!pedias.length} onClick={()=>requestEntry('frontier')}>新增前沿</Button>
+      </HeaderMenu>
     </ModuleHeading>
+    {creationKind&&<dialog className="modal" aria-label="选择目标百科"
+      ref={node=>{if(node&&!node.open)node.showModal();}}
+      onCancel={event=>{event.preventDefault();setCreationKind(null);}}>
+      <form onSubmit={event=>{
+        event.preventDefault();
+        if(!pedias.some(pedia=>pedia.identity===creationOwner))return;
+        requestCreation?.({kind:creationKind,owner:creationOwner});
+        setCreationKind(null);
+      }}>
+        <h2>选择目标百科</h2>
+        <label>目标百科<FixedSelect autoFocus required value={creationOwner} onChange={event=>setCreationOwner(event.target.value)}>
+          <option value="" disabled>请选择</option>
+          {pedias.map(pedia=><option key={pedia.identity} value={pedia.identity}>{pedia.name}</option>)}
+        </FixedSelect></label>
+        <div className="workspace-remove-actions">
+          <Button type="button" onClick={()=>setCreationKind(null)}>取消</Button>
+          <Button type="submit" disabled={!creationOwner}>确认</Button>
+        </div>
+      </form>
+    </dialog>}
     {deleted[deletedLookup]&&<p role="status">{deletedLookup} · 条目已删除</p>}
     {filter.controls(relatedTerms,{valid:'有效',questionable:'存疑'},entryType==='frontier'?'搜索前沿题目和范围':entryType==='term'?'搜索名称、别名和释义':'搜索题干和解答',
       <label>追踪中<FixedSelect aria-label="追踪中" value={tracking} onChange={event=>setTracking(event.target.value)}>
         <option value="all">全部</option><option value="yes">是</option><option value="no">否</option></FixedSelect></label>,
       <><SegmentedChoice label="类型" value={entryType} options={[['term','术语'],['question','问答'],['frontier','前沿']]} onChange={value=>{setEntryType(value);closeDetail();}}/>
       <label>百科<FixedSelect aria-label="百科" value={scope} onChange={event=>{
-        setScope(event.target.value);
+        setScope?.(event.target.value);
         setDeletedLookup('');
         closeDetail();
       }}>
