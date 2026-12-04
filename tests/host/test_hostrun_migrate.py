@@ -10,7 +10,6 @@ import json
 from pathlib import Path
 
 from archive.store import Archive
-from editor import model as editor_model
 from library.archive import archive_index
 from hostrun import cli, layout, migration, workspace
 from tests.conftest import cli_locations
@@ -144,14 +143,14 @@ def test_migration_moves_runtime_state_and_keeps_materials_in_the_archive(tmp_pa
     assert result["ok"] is True
     assert result["status"] == "migrated"
     assert result["feishu_touched"] is False
-    # Config, state, installation records, init state, lease, queue, logs and the
+    assert not (runtime / "queue").exists()
+    assert not (runtime / "proposals").exists()
+    # Config, state, installation records, init state, lease, logs and the
     # private lark-cli all live under the code directory now.
     for rel in (
         "install/config.json",
         "install/state.json",
         "install/initial/state.json",
-        "queue/request.json",
-        "proposals/p.json",
         "logs/run.log",
         "state/checkpoints.yaml",
         "executor/lease.json",
@@ -295,12 +294,6 @@ def test_a_migrated_install_still_reads_raw_material_and_pushes(tmp_path):
     assert store.get_text("p1") == "text-one"
     assert store.raw == Path(env["legacy"]) / "originals"
     assert store.pushes == Path(env["legacy"]) / "pushes"
-    # A consumer (ratings -> pushes -> raw) reads the migrated material too.
-    model = editor_model.fit(runtime)
-    assert model["checkpoints"]["card_x"]["n"] == 1
-    assert model["sources"]["arxiv"]["n"] == 1
-
-
 def test_migration_infers_the_legacy_home_from_the_workspace_record(tmp_path):
     env = build_legacy(tmp_path)
 

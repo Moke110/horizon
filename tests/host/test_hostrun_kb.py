@@ -157,7 +157,6 @@ def test_new_base_has_no_field_gaps(configured_home, offline_base):
     [
         ("知识卡片", "annotation", "cards"),
         ("原文", "作者", "sources"),
-        ("问题", "问题 ID", "questions"),
     ],
 )
 def test_verify_reports_missing_contract_fields(

@@ -5,8 +5,8 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from tests.conftest import seed_queue, cli_locations
-from hostrun import audit, cli, executor, feedback, install, intents
+from tests.conftest import cli_locations
+from hostrun import audit, cli, executor, install, intents
 
 
 def _at(minutes: int = 0) -> datetime:
@@ -87,44 +87,20 @@ class FakeLibrary:
         return self._alert
 
 
-def _item(item_id="q_01", status="active"):
-    return {
-        "id": item_id,
-        "kind": "rating",
-        "push_id": "2026-10-21_card_hmbs_01",
-        "card_id": "card_hmbs",
-        "status": status,
-        "created_at": "2026-10-21T08:00:00+08:00",
-        "sent_at": "2026-10-21T08:01:00+08:00",
-        "answered_at": None,
-        "message_id": "om_1",
-        "attempts": 0,
-        "answer": None,
-        "payload": {"target_proposals": [], "proposals": [], "ready": True},
-    }
+def test_maintenance_intent_never_creates_a_retrieval_request(configured_home, offline_base):
+    home = configured_home
 
-
-def _home(configured_home, offline_base, items=None):
-    feedback.setup(configured_home, client=offline_base)
-    seed_queue(configured_home, items or [])
-    feedback.sync(configured_home, client=offline_base)
-    return configured_home
-
-
-def test_feedback_intent_never_creates_a_retrieval_request(configured_home, offline_base):
-    home = _home(configured_home, offline_base, [_item()])
-
-    result = intents.run(home, "feedback", host="workbuddy", client=offline_base, offline=True)
+    result = intents.run(home, "maintenance", host="workbuddy", client=offline_base, offline=True)
 
     assert result["ok"] is True
     assert result["retrieval"]["requested"] is False
     assert result["retrieval"]["started"] is False
     assert "request:daily" not in result["actions"]
-    assert not (home / "queue" / "request.json").exists()
+    assert not (home / "push-requests" / "request.json").exists()
 
 
 def test_daily_intent_requests_one_push_and_folds_maintenance_in(configured_home, offline_base):
-    home = _home(configured_home, offline_base, [])
+    home = configured_home
     install.record(home, "knowledge", "ok")
     library = FakeLibrary()
 
@@ -140,7 +116,7 @@ def test_daily_intent_requests_one_push_and_folds_maintenance_in(configured_home
 
 
 def test_maintenance_runs_at_most_once_per_day(configured_home, offline_base):
-    home = _home(configured_home, offline_base, [])
+    home = configured_home
     library = FakeLibrary()
 
     first = intents.run(home, "maintenance", host="workbuddy", client=offline_base,
@@ -154,7 +130,7 @@ def test_maintenance_runs_at_most_once_per_day(configured_home, offline_base):
 
 
 def test_a_failed_maintenance_is_retried_not_marked_done(configured_home, offline_base):
-    home = _home(configured_home, offline_base, [])
+    home = configured_home
     broken = FakeLibrary(reconcile={"ok": False, "counts": {}, "report_path": ""})
 
     result = intents.run(home, "maintenance", host="workbuddy", client=offline_base,
@@ -167,10 +143,10 @@ def test_a_failed_maintenance_is_retried_not_marked_done(configured_home, offlin
 
 
 def test_second_run_on_another_host_says_the_executor_is_busy(configured_home, offline_base):
-    home = _home(configured_home, offline_base, [])
+    home = configured_home
     executor.acquire(home, host="workbuddy", minutes=60)
 
-    result = intents.run(home, "feedback", host="chatgpt", client=offline_base, offline=True)
+    result = intents.run(home, "maintenance", host="chatgpt", client=offline_base, offline=True)
 
     assert result["ok"] is False
     assert result["quiet"] is True
@@ -179,9 +155,9 @@ def test_second_run_on_another_host_says_the_executor_is_busy(configured_home, o
 
 def test_run_owns_its_lease_by_default(configured_home, offline_base):
     """#72 item 3: a standalone bounded run still acquires and releases."""
-    home = _home(configured_home, offline_base, [])
+    home = configured_home
 
-    result = intents.run(home, "feedback", host="workbuddy", client=offline_base, offline=True)
+    result = intents.run(home, "maintenance", host="workbuddy", client=offline_base, offline=True)
 
     assert result["ok"] is True
     assert executor.status(home)["state"] == "free"
@@ -191,7 +167,7 @@ def test_run_with_a_caller_held_lease_does_not_acquire_or_release(
     configured_home, offline_base, monkeypatch
 ):
     """#72 item 3: the caller-held lease survives the inner bounded run."""
-    home = _home(configured_home, offline_base, [])
+    home = configured_home
     executor.acquire(home, host="workbuddy", minutes=45)
     calls = []
     monkeypatch.setattr(intents.executor, "acquire", lambda *a, **k: calls.append("acquire"))
@@ -199,7 +175,7 @@ def test_run_with_a_caller_held_lease_does_not_acquire_or_release(
 
     result = intents.run(
         home,
-        "feedback",
+        "maintenance",
         host="workbuddy",
         client=offline_base,
         offline=True,
@@ -317,16 +293,6 @@ def test_cli_reports_install_status_as_json(tmp_path, capsys):
     assert code == 0
     assert payload["steps"]["workspace"] == "pending"
     assert {"host", "skill"}.isdisjoint(payload["steps"])
-
-
-def test_cli_feedback_setup_and_status_offline(configured_home, offline_base, capsys):
-    assert cli.main([*cli_locations(configured_home), "--offline", "feedback", "setup"]) == 0
-    capsys.readouterr()
-    assert cli.main([*cli_locations(configured_home), "--offline", "feedback", "status"]) == 0
-
-    payload = json.loads(capsys.readouterr().out)
-    assert payload["questions"] == 0
-    assert payload["quiet"] is True
 
 
 def test_cli_rejects_an_unknown_intent(configured_home, capsys):

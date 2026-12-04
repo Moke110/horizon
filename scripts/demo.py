@@ -189,33 +189,7 @@ def main() -> int:
         env,
     )
 
-    step("9. publisher: 模拟点击「质量优秀」+ 评语")
-    rating_event = {
-        "message_id": send["rating_message_id"],
-        "action_name": "score_high",
-        "form_value": json.dumps({"comment": "接上了之前的 HMBS 线索，HTML 预览也清楚"}, ensure_ascii=False),
-        "operator_id": "ou_demo",
-        "token": "",
-    }
-    events = home / "events.ndjson"
-    events.write_text(json.dumps(rating_event, ensure_ascii=False) + "\n", encoding="utf-8")
-    run([PY, "-m", "publisher.cli", "ingest", "--events", str(events), "--offline"], env)
-
-    step("10. queue: 评分之后的统一队列")
-    queue_state = run([PY, "-m", "question_queue.cli", "status"], env, quiet=True)
-    answered = [r for r in queue_state["items"] if r["status"] == "answered"]
-    print(f"题目总数 {len(queue_state['items'])}，已答 {len(answered)}，"
-          f"当前活动题 {queue_state.get('active_id')}")
-
-    active = queue_state.get("active_id")
-    if active:
-        # 只有显式的「同意」才会写知识库；这里是逐题确认，不是审批卡批量通过
-        run([PY, "-m", "question_queue.cli", "answer", "--item", active, "--decision", "agree_all"], env)
-        after = run([PY, "-m", "question_queue.cli", "status"], env, quiet=True)
-        print(f"同意后：已答 {len([r for r in after['items'] if r['status'] == 'answered'])} 题，"
-              f"剩余活动题 {after.get('active_id')}")
-
-    step("11. 结果")
+    step("9. 结果")
     prop = json.loads(
         subprocess.run(
             [PY, "-m", "archive.cli", "prop-get", "prop_hmbs_aip"],
@@ -233,11 +207,8 @@ def main() -> int:
     print(f"知识卡 card_hmbs ontology：{node['ontology']}")
     print(f"知识卡片数：{len(list((home / 'archive' / 'cards').glob('*.json')))}")
     print(f"命题数：{len(list((home / 'archive' / 'propositions').glob('*.json')))}")
-    ratings = home / "ratings.jsonl"
-    print(f"评分记录：{ratings.read_text().strip() if ratings.exists() else '（无）'}")
     print(f"\n全部产物在 {home}")
     print("可单独重跑任一模块，例如：")
-    print(f"  python -m question_queue.cli status（沿用上面的 HORIZON_* 环境变量）")
     return 0
 
 

@@ -3,8 +3,7 @@ import os
 
 import pytest
 
-from publisher.cards import build_approval_card, build_confirmation_card, build_rating_card
-from publisher.service import handle_event, send_push, send_rating
+from publisher.service import send_push
 from tests.conftest import cli_locations
 
 
@@ -49,56 +48,14 @@ PUSH_PDF = {
 }
 
 
-def _buttons(card):
-    form = card["body"]["elements"][1]
-    return [e for e in form["elements"] if e["tag"] == "button"]
-
-
-def test_rating_card_has_three_submit_buttons_and_comment():
-    card = build_rating_card(PUSH)
-    assert card["schema"] == "2.0"
-    form = card["body"]["elements"][1]
-    assert form["tag"] == "form"
-    assert form["elements"][0]["tag"] == "input"
-    buttons = _buttons(card)
-    assert [b["text"]["content"] for b in buttons] == [
-        "质量差/不在关注领域",
-        "质量一般",
-        "质量优秀",
-    ]
-    assert [b["name"] for b in buttons] == ["score_low", "score_mid", "score_high"]
-    assert all(b["form_action_type"] == "submit" for b in buttons)
-    # 每行一个按钮：按钮直接排在 form 的纵向流里，不再用 column_set 并排
-    assert [e["tag"] for e in form["elements"][1:]] == ["button", "button", "button"]
-
-
-def test_confirmation_and_approval_cards():
-    confirm = build_confirmation_card(PUSH, "great", "好看")
-    assert confirm["header"]["title"]["content"] == "反馈已记录"
-    approval = build_approval_card(PUSH, PUSH["proposals"])
-    text = approval["body"]["elements"][0]["content"]
-    assert "补一条证据" in text
-    assert "增加别名" in text
-    buttons = approval["body"]["elements"][1]["columns"]
-    assert buttons[0]["elements"][0]["behaviors"][0]["value"]["decision"] == "approve"
-
-
-def test_pdf_rating_card_uses_takeaway():
-    card = build_rating_card(PUSH_PDF)
-    body = card["body"]["elements"][0]["content"]
-    assert "一句话结论" in body
-    assert "长文 PDF 已单独发送" in body
-
-
-def test_send_pdf_dry_run_sends_file_then_rating(kl_home, tmp_path):
+def test_send_pdf_dry_run_sends_only_file(kl_home, tmp_path):
     pdf = tmp_path / "paper.pdf"
     pdf.write_bytes(b"%PDF-1.4 test")
     result = send_push(kl_home, PUSH_PDF, pdf, "ou_demo", dry_run=True)
     assert result["ok"] is True
     assert result["pdf_message_id"] == f"offline_file_{PUSH_PDF['push_id']}"
-    assert result["rating_message_id"] == "offline_q_2026_10_20_hmbs_02_rating"
     rows = [json.loads(x) for x in (kl_home / "publisher" / "messages.jsonl").read_text().splitlines()]
-    assert [r["kind"] for r in rows] == ["push_file", "rating"]
+    assert [r["kind"] for r in rows] == ["push_file"]
     assert (kl_home / "publisher" / "outbox" / f"file_{PUSH_PDF['push_id']}.json").exists()
 
 
@@ -114,54 +71,6 @@ def test_send_pdf_rejects_duplicate_paper(kl_home, tmp_path):
     assert result["ok"] is False
     assert result["reason"] == "duplicate_paper"
     assert result["existing_push_id"] == other["push_id"]
-
-
-def test_dry_run_then_rating_without_approval(kl_home, tmp_path):
-    (kl_home / "archive" / "pushes").mkdir(parents=True, exist_ok=True)
-    (kl_home / "archive" / "pushes" / f"{PUSH['push_id']}.json").write_text(
-        json.dumps(PUSH, ensure_ascii=False), encoding="utf-8"
-    )
-    sent = send_rating(kl_home, PUSH, "ou_demo", dry_run=True)
-    assert sent["message_id"] == "offline_q_2026_10_20_hmbs_01_rating"
-
-    rating = handle_event(
-        kl_home,
-        {
-            "message_id": sent["message_id"],
-            "action_name": "score_high",
-            "form_value": json.dumps({"comment": "很好"}, ensure_ascii=False),
-            "operator_id": "ou_demo",
-            "token": "",
-        },
-        offline=True,
-    )
-    assert rating["verdict"] == "great"
-    assert "approval_message_id" not in rating
-    ratings = (kl_home / "ratings.jsonl").read_text().strip().splitlines()
-    assert json.loads(ratings[0])["comment"] == "很好"
-    assert not list((kl_home / "publisher" / "pending").glob("*.json"))
-
-
-def test_irrelevant_rating_skips_approval(kl_home):
-    (kl_home / "archive" / "pushes").mkdir(parents=True, exist_ok=True)
-    (kl_home / "archive" / "pushes" / f"{PUSH['push_id']}.json").write_text(
-        json.dumps(PUSH, ensure_ascii=False), encoding="utf-8"
-    )
-    sent = send_rating(kl_home, PUSH, "ou_demo", dry_run=True)
-    result = handle_event(
-        kl_home,
-        {
-            "message_id": sent["message_id"],
-            "action_name": "score_low",
-            "form_value": "{}",
-            "operator_id": "ou_demo",
-            "token": "",
-        },
-        offline=True,
-    )
-    assert result["verdict"] == "irrelevant"
-    assert "approval_message_id" not in result
-    assert not list((kl_home / "publisher" / "pending").glob("*.json"))
 
 
 def test_send_cli_exits_non_zero_on_duplicate(kl_home, tmp_path):
@@ -505,17 +414,6 @@ def test_feishu_refuses_a_stale_recorded_cli_path(monkeypatch, tmp_path):
 
     with pytest.raises(feishu.FeishuError, match="已失效"):
         feishu.send_text("ou_x", "hello")
-
-
-def test_publisher_cli_exposes_deliver():
-    from publisher.cli import build_parser
-
-    args = build_parser().parse_args(["deliver", "--to", "ou_x", "--dry-run"])
-
-    assert args.cmd == "deliver"
-    assert args.to == "ou_x"
-    assert args.dry_run is True
-    assert args.identity == "bot"
 
 
 # ----------------------------------------- data-root wiring for the CLI record

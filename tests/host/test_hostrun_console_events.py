@@ -105,7 +105,6 @@ def _surface(
     clock=None,
     sleep=None,
     start_worker=None,
-    poll_feedback=None,
     pull=None,
     execute=None,
     judge=None,
@@ -130,7 +129,6 @@ def _surface(
         clock=clock or (lambda: 0.0),
         sleep=sleep or (lambda seconds: None),
         start_worker=start_worker,
-        poll_feedback=poll_feedback,
         pull=pull,
     )
     return surface, events
@@ -549,129 +547,17 @@ def test_console_serve_starts_and_stops_the_event_surface(tmp_path):
 
 
 # --------------------------------------------------------------------- ticks
-def test_feedback_runs_every_five_minutes_and_pull_every_ten(tmp_path):
-    home = _home(tmp_path)
-    polls: list[int] = []
-    pulls: list[int] = []
-    surface, _ = _surface(
-        home,
-        start_worker=lambda function: function(),
-        poll_feedback=lambda home, host=None, run=None: polls.append(1) or {"ok": True, "skipped": None},
-        pull=lambda home: pulls.append(1) or {"ok": True},
-    )
-
-    assert surface.tick(now=0)["started"] == []
-    assert surface.tick(now=299)["started"] == []
-    assert surface.tick(now=300)["started"] == ["feedback"]
-    assert surface.tick(now=599)["started"] == []
-    assert surface.tick(now=600)["started"] == ["feedback", "pull"]
-
-    assert len(polls) == 2
-    assert len(pulls) == 1
-
-
-def test_a_feedback_tick_skipped_by_the_executor_lease_is_logged_and_not_retried(tmp_path):
-    home = _home(tmp_path)
-    polls: list[int] = []
-    surface, events = _surface(
-        home,
-        start_worker=lambda function: function(),
-        poll_feedback=lambda home, host=None, run=None: polls.append(1)
-        or {"ok": True, "skipped": "executor_busy"},
-        pull=lambda home: {"ok": True},
-    )
-
-    result = surface.tick(now=300)
-
-    assert result["started"] == ["feedback"]
-    assert len(polls) == 1
-    assert any("反馈轮询已跳过" in message and "executor_busy" in message for _, _, message in events)
-    # The next second is not a new interval; the skipped round is not retried.
-    assert surface.tick(now=301)["started"] == []
-    assert len(polls) == 1
-
-
-def test_a_tick_does_not_start_a_second_run_while_one_is_still_in_flight(tmp_path):
-    home = _home(tmp_path)
-    started_functions: list = []
-    polls: list[int] = []
-    surface, events = _surface(
-        home,
-        start_worker=lambda function: started_functions.append(function),
-        poll_feedback=lambda home, host=None, run=None: polls.append(1) or {"ok": True, "skipped": None},
-        pull=lambda home: {"ok": True},
-    )
-
-    assert surface.tick(now=300)["started"] == ["feedback"]
-    assert polls == []
-    assert surface.tick(now=600)["started"] == ["pull"]
-    assert any("反馈轮询已跳过" in message and "in_flight" in message for _, _, message in events)
-
-    started_functions[0]()
-    assert polls == [1]
-    assert "feedback" not in surface.inflight
-
-
-def test_ticks_are_skipped_while_the_service_is_paused(tmp_path):
-    home = _home(tmp_path)
-    polls: list[int] = []
-    pulls: list[int] = []
-    surface, events = _surface(
-        home,
-        paused=lambda: True,
-        start_worker=lambda function: function(),
-        poll_feedback=lambda home, host=None, run=None: polls.append(1) or {"ok": True},
-        pull=lambda home: pulls.append(1) or {"ok": True},
-    )
-
-    result = surface.tick(now=600)
-
-    assert result["started"] == []
-    assert polls == []
-    assert pulls == []
-    assert any("服务已暂停" in message for _, _, message in events)
-
-
-def test_the_feedback_poll_skips_a_held_executor_lease_without_calling_the_run(tmp_path):
-    home = _home(tmp_path)
-    executor.acquire(home, host="someone-else", minutes=30)
-    calls: list[tuple] = []
-
-    result = console_events.poll_feedback(
-        home, run=lambda *args, **kwargs: calls.append((args, kwargs))
-    )
-
-    assert result == {"ok": True, "skipped": "executor_busy"}
-    assert calls == []
-
-
-def test_the_feedback_poll_does_not_retry_when_the_run_reports_busy(tmp_path):
-    home = _home(tmp_path)
-    calls: list[tuple] = []
-
-    def run(home, intent, **kwargs):
-        calls.append((intent, kwargs))
-        return {"ok": False, "reason": "executor_busy"}
-
-    result = console_events.poll_feedback(home, run=run)
-
-    assert result["ok"] is True
-    assert result["skipped"] == "executor_busy"
-    assert len(calls) == 1
-
-
 def test_a_failed_pull_is_logged_without_killing_the_tick_loop(tmp_path):
     home = _home(tmp_path)
     surface, events = _surface(
         home,
         start_worker=lambda function: function(),
-        poll_feedback=lambda home, host=None, run=None: {"ok": True},
         pull=lambda home: (_ for _ in ()).throw(RuntimeError("lark offline")),
     )
 
     result = surface.tick(now=600)
 
-    assert result["started"] == ["feedback", "pull"]
+    assert result["started"] == ["pull"]
     assert any(
         level == "WARN" and "知识库拉取失败" in message and "lark offline" in message
         for level, _, message in events

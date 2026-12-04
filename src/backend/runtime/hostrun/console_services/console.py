@@ -394,7 +394,7 @@ def status_snapshot(home: Path, *, status=None) -> dict:
             "push_time": state.get("push_time"),
         },
         "executor": subsystems.get("executor") or {},
-        "queue": subsystems.get("queue") or {},
+        "push_request": subsystems.get("push_request") or {},
         "knowledge": steps.get("knowledge") or "unknown",
         "knowledge_gate": gate,
         "at": now(),
@@ -404,7 +404,6 @@ def status_snapshot(home: Path, *, status=None) -> dict:
 def status_text(snapshot: dict) -> str:
     console_state = snapshot.get("console") or {}
     service = snapshot.get("service") or {}
-    queue = snapshot.get("queue") or {}
     executor_state = (snapshot.get("executor") or {}).get("state") or "unknown"
     paused = bool(service.get("paused"))
     next_push = service.get("next_push_at") or "未排期"
@@ -419,14 +418,12 @@ def status_text(snapshot: dict) -> str:
         f"暂停：{yes(paused)}",
         f"下一次推送：{next_push}",
         f"执行端：{executor_state}",
-        f"队列：{queue.get('items', 0)} 项，未完成：{yes(queue.get('unfinished'))}，"
-        f"失败：{yes(queue.get('failed'))}",
         f"知识：{snapshot.get('knowledge') or 'unknown'}",
         f"知识库门禁：{gate_text}",
     ]
     if not gate_ready:
         lines.append(f"  下一步：{gate.get('note') or '/horizon-update-kb'}")
-    request = queue.get("request") or {}
+    request = snapshot.get("push_request") or {}
     last_error = str(request.get("last_error") or "")
     if last_error and last_error != "console_shutdown":
         lines.append(

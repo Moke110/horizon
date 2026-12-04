@@ -156,41 +156,13 @@ python -m library.cli ensure-source --paper <push 里的 paper_id>
 
 `ensure-source` 把原文 PDF 传进云盘「原文」库并在 Base 登记；付费墙拿不到 PDF 时记 `无原件`，不阻断推送。推送件在 `publisher send` 成功后自动入库。
 
-### 3.5 入队与发送
+### 3.5 发送
 
 ```bash
 python -m publisher.cli send --push outbox/pushes/<push_id>.json --html outbox/<push_id>.html --to ou_xxx
-python -m hostrun.cli --code <code> --archive <archive> feedback sync
 ```
 
-- `send` 是**对外可见**操作：遵循安装时确认的收件人、文件与条数范围；超出原授权时再确认。
-- 只发送当前 active 题；一题答完才发下一题。
-- 无飞书环境：`--dry-run`（send）与 `--offline`（ingest）。
-- 查看队列：`python -m question_queue.cli status`。
-
-### 3.6 评分
-
-- `irrelevant / ok / great`；本阶段评分只用于闸门，不反哺排序。
-- `irrelevant` → 该 push 的更新题全部 `dropped`。
-
-### 3.7 更新题（卡片 / 证据）
-
-- 同意 → 立即写入（Phase 3：WAL + Bitable）；拒绝 → 只写 `publisher/decisions.jsonl`。
-- 同一目标的多个 proposals 合并成一题；每篇推送最多 **2 个实体目标**。
-- 证据题只处理一个命题；卡片题只处理一个卡片。
-
-### 3.8 综述题
-
-- 第 10 条证据被采纳 → 队列追加 `proposition_review` 题（`ready=false`），占住闸门。
-- 控制台在派生的一次 Agent 运行中处理该题：`writer.cli review-task` → 写 review JSON → `review-check` → `review-render` →
-  `question_queue.cli review-ready` → `publisher.cli deliver`。Agent 运行的单飞行、租约、时限与不重试护栏沿用运行时入口。
-- 综述 HTML + 确认卡推送；`采纳此版` 写入并清零计数，`保持上一版` 保留计数。
-- 综述题不占每篇推送的 2 个实体名额。
-
-### 3.9 队列清空后
-
-- 队列清空且无 failed → 执行待推请求（飞书「再推一篇」或控制台的每日时刻）。
-- 有 failed 时队列闸住，用 `question_queue.cli retry/abandon` 处理。
+发送时遵循已确认的收件人、文件和条数范围。用 `--dry-run` 验证本地投递记录。待推请求仍按运行租约串行执行。
 
 ## 4. 更新契约
 
@@ -305,7 +277,6 @@ python -m hostrun.cli --code <code> --archive <archive> feedback sync
 | 发卡报 `missing scope` | 按 `missing_scope` 重新授权 |
 | 卡片只显示 header | 客户端 < 7.20，升级飞书 |
 | `lark-cli --file` 报 `unsafe file path` | 只传当前工作目录下的相对路径 |
-| 队列闸住 | `question_queue.cli status`，再 `retry` / `abandon` |
 | Bitable 写入部分成功（Phase 3） | 查 group journal，`retry` 从断点继续，不重复写 |
 | 取消「待复核」后检索仍不包含该卡片 | 等下一次 10 分钟 pull，或让控制台立即执行一次 `knowledge.cli pull` |
 | agent 运行没有产出 | 看 `/horizon-logs` 与 `<code>/.horizon/logs/agent-<run_id>.log`；确认内置 Pi 运行时与模型配置可用 |
