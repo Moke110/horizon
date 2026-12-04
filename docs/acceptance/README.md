@@ -12,6 +12,8 @@ Isolated Windows sessions exercised sandboxed Electron, the Python desktop bridg
 
 At `2406775`, Windows desktop and embedded Pi reruns passed for Term approval, an empty proposal, and the QnA and Frontier shortfall paths. Each run passed its independent database readback. The local evidence is under `tmp/acceptance/spec31-review-{term,empty,qna-2,frontier-2}/`. The focused suite passed 269 tests with one skip. Desktop and Pi builds and desktop type checking passed.
 
+At `8bff8d0`, Windows desktop and embedded Pi reruns covered cancelling a shortfall and supplying additional material. Both passed a pre-approval checkpoint and independent database readback after exit. The local evidence is under `tmp/acceptance/spec31-final-cancel/` and `tmp/acceptance/spec31-final-supplement3/`. The full Python suite passed 1,178 tests with five skips and two warnings.
+
 ## 2026-12-04 multiple Pedias
 
 Isolated Windows source sessions exercised Electron, the Python desktop bridge and the embedded Pi. Where a model response was needed, the sessions used a deterministic loopback provider.
