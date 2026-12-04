@@ -283,3 +283,15 @@ _Avoid_: approval, answer, vote
 **Part（分片）**:
 An ordered fragment of a source file that exceeds the Drive per-file limit.
 _Avoid_: chunk, segment, piece
+
+## 会话规划与知识库变更
+
+| English | 中文 | Meaning |
+|---|---|---|
+| Knowledge | 知识库 | 原称 Pedia（百科），由用户维护的条目集合。 |
+| Query | 提问 | 主智能体在当前会话发起的一轮必答问题，全部回答合为一条用户消息。 |
+| To-do List | 待办清单 | 当前会话各轮规划产生的任务及其进度。 |
+| Task | 任务 | 一轮规划的执行单元，包含一个目标和至少一个子任务。 |
+| Goal | 任务目标 | 独立 Executor 据以验收整个任务的预期结果。 |
+| Sub-task | 子任务 | 有独立说明、执行者、验收条件与状态的一项工作。 |
+| Knowledge change history | 知识库变更历史 | 当前会话已执行修改按卡片稳定标识合并后的记录。 |
