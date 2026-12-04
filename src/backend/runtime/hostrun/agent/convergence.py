@@ -37,4 +37,12 @@ def attributes(record, changes=None):
     tracked = changes.get("tracked", tracked)
     if validity not in ("valid", "questionable") or type(tracked) is not bool:
         raise CommandError("invalid_state", "有效性或追踪选择无效")
-    return {"validity": validity, "tracked": tracked or validity == "questionable"}
+    legacy_edit = any(key in changes for key in ("validity", "convergence", "questionable"))
+    certainty = changes.get("certainty", None if legacy_edit else record.get("certainty"))
+    if certainty is None and "certainty" not in changes:
+        certainty = "open" if validity == "questionable" else "probable"
+    if certainty not in ("definite", "probable", "open"):
+        raise CommandError("invalid_certainty", "确定性无效")
+    if legacy_edit and "certainty" not in changes:
+        tracked = tracked or validity == "questionable"
+    return {"validity": validity, "tracked": tracked, "certainty": certainty}

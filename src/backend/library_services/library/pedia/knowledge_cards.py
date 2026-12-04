@@ -125,10 +125,11 @@ class KnowledgeCardService:
         "event_type": "knowledge_card.undo",
         "editable": (("title",), ("content",), ("aliases",),
                      ("sources",), ("relations",),
-                     ("questionable",), ("convergence",), ("validity",), ("tracked",)),
+                     ("questionable",), ("convergence",), ("validity",), ("tracked",), ("certainty",)),
         "defaults": {("convergence",): current_convergence,
                      ("validity",): lambda record: attributes(record)["validity"],
-                     ("tracked",): lambda record: attributes(record)["tracked"]},
+                     ("tracked",): lambda record: attributes(record)["tracked"],
+                     ("certainty",): lambda record: attributes(record)["certainty"]},
     }
 
     def __init__(self, home, *, token, clock=time.time, on_change=None, locations=None, materials=None):
@@ -383,7 +384,7 @@ class KnowledgeCardService:
                 fields["convergence"] = (
                     "resolved" if not fields["questionable"] else
                     "unresolved" if card["convergence"] == "resolved" else card["convergence"])
-            if "validity" in command or "tracked" in command:
+            if any(key in command for key in ("validity", "tracked", "certainty")):
                 fields.update(attributes(card, command))
             if type(command.get("expected_version")) is not int \
                     or command["expected_version"] != card["version"]:
@@ -518,7 +519,7 @@ class KnowledgeCardService:
         submitted = {}
         changed = []
         for name in ("title", "content", "aliases", "sources",
-                     "relations", "questionable", "convergence", "validity", "tracked"):
+                     "relations", "questionable", "convergence", "validity", "tracked", "certainty"):
             if name not in fields:
                 continue
             submitted[name] = fields[name]
