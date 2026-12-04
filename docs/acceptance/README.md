@@ -14,6 +14,13 @@ In Strict turn `029dc03c-19c3-41d2-80b3-18eae97ad495`, candidate `4473d913-e99a-
 
 The local run retained the model transcript, post-exit checks, audit ledger and file hashes under `tmp/tests/s279/`. [Ticket 27-9](https://github.com/Moke110/horizon/issues/403)
 
+The Windows checks passed again at `975efca` after review corrections. Serious and Strict candidates made successful Dictionary and QnA reads, including the replacement after refusal. The final run repeated migration, all three precision settings, Main write denial, mixed edits, approval, refusal and stale-file retry. The confirmed file from turn `dc6d8fb2-0adf-4b03-abe1-587e0d1f2ca9` retained SHA-256 `e688fa0e40bda243d6ebcf2ed2004cf3950ffe6bd05322f4524cb3fa18488611`.
+
+- In turn `c416b966-8c4c-4c5c-97c7-89f7a0a8b4af`, an external edit changed a Term to definite while approval was pending. The attempted approval triggered fresh Term and QnA reviews of the original bytes and a second independent audit. The original candidate was superseded. The user-edited definition survived, the automatic item stayed at its original version, and the replacement matched the separately reviewed file hash `31e1fb625b77306168e5933df977903eabedf7297fe0672591514c20cdd6c155`.
+- A seeded reviewed HTML draft completed through the actual Windows approval page. The production receipt lookup returned draft `27418e3e-fbca-466f-9ebd-b5658ae334f9`, its original cache reference, source coverage and the unchanged HTML SHA-256 `4057e8f4b5430c8cbcccb1b3b0ed608ec8cebbd3f76dc0519cf45a8d98679f32`. This check ended at receipt creation.
+
+The rerun evidence is under `tmp/tests/s279r/`, including `verified.json` and `report2/verified-receipt.json`.
+
 ## 2026-12-04 Pi session plans
 
 On Windows, the east coastal sample session `0d21307a-5c6c-4717-8e0c-09f3dc9cdad4` delegated multiplication to Writer and its inverse check to Reviewer. Both completed on their first attempt with separate reports and acceptance evidence. The stored summary retained both outcomes after the current plan cleared.
