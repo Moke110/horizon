@@ -19,7 +19,7 @@ LIBRARY_READS = {
     "test_cleanup_request": {"preview"},
     "writer_reference_request": {"list", "open_example"},
 }
-MODULE_TOOL_EVENTS = {"plan_request", "assignment_context_request", "assignment_validate_request", "schedule_request", *LIBRARY_READS, "task_cache_request", "workspace_view_request", "retriever_operation_request"}
+MODULE_TOOL_EVENTS = {"assignment_context_request", "assignment_validate_request", "schedule_request", *LIBRARY_READS, "task_cache_request", "workspace_view_request", "retriever_operation_request"}
 
 
 def _agent_environment():
@@ -47,7 +47,15 @@ class DesktopWorker:
 
     def _delegate_reply(self, event):
         try:
-            result = self.delegate(event)
+            from hostrun.desktop_services.term_review import review_writer_receipt, writer_receipt, ReviewRequired
+            if event.get('type') == 'term_review_request':
+                result = review_writer_receipt(self, event.get('writerChildId'))
+            else:
+                child = self.delegate(event)
+                strict = child.get('role') == 'char-writer' and self.service.read_task(self.task_id, token=self.service_token).get('serious_mode')
+                result = writer_receipt(child, strict=strict)
+        except ReviewRequired as error:
+            result = {'status':'failed','error':str(error)}
         except Exception:
             result = {'status': 'failed', 'error': 'Delegation rejected by the Agent service'}
         try:
@@ -77,12 +85,6 @@ class DesktopWorker:
                 raise CommandError("role_forbidden", "只有主代理可以取得当前会话中的探索者选择")
             from hostrun.writing_basis import resolve_choice
             return resolve_choice(self.home, self.task_id, self.input_version)
-        if kind == "plan_request":
-            if role != "char-main":
-                raise CommandError("role_forbidden", "只有主代理可维护会话待办")
-            plan = self.service.replace_plan(self.task_id, event.get("items"), token=self.service_token)
-            self.events.put(("plan_changed", self.task_id))
-            return plan
         if kind == "schedule_request":
             if role != "char-main":
                 raise CommandError("role_forbidden", "只有主代理可以维护定时任务")
@@ -426,11 +428,14 @@ class DesktopWorker:
                     event = json.loads(line)
                 except ValueError:
                     continue
+                if event.get("type") == "plan_changed":
+                    self.events.put(("plan_changed", self.task_id))
+                    continue
                 self._record_trace(event)
                 if event.get('type') in MODULE_TOOL_EVENTS:
                     self._reply(event['requestId'], self._role_result('char-main', event))
                     continue
-                if event.get('type') == 'delegate_request':
+                if event.get('type') in ('delegate_request','term_review_request'):
                     pool.submit(self._delegate_reply, event)
                     continue
                 if event.get('type') in ('retry','error'):
@@ -623,9 +628,6 @@ class DesktopWorker:
                 from hostrun.role_communication import validate_delivery
                 validate_delivery("char-main", instances)
                 bound_context.validate(instances)
-            if child['role'] == 'char-writer' and self.service.read_task(self.task_id, token=self.service_token).get('serious_mode'):
-                from hostrun.desktop_services.term_review import audit_submission
-                output = audit_submission(self, child, envelope, output, instances)
             status = 'succeeded'
         except ReviewRequired as exc:
             error = str(exc)

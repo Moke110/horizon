@@ -53,7 +53,8 @@ def test_retriever_search_uses_selected_sources_and_keeps_provider_failures_loca
     if choice in ("recover", "removed"):
         steps.append(None)
     if choice != "empty":
-        steps.append(("delegate", {"role":"char-retriever", "input":"Search graphs for the selected sources."}))
+        steps.append(("update_plan", {"action":"create","id":"search","text":"Search graphs","acceptance":"Return search results"}))
+        steps.append(("delegate", {"itemId":"search","role":"char-retriever", "input":"Search graphs for the selected sources."}))
         if choice == "removed":
             steps.append(("retriever_operation", {"action":"search", "source":"beta","queries":["graphs"]}))
         for source, query in expected:

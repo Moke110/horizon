@@ -87,7 +87,8 @@ function TermConfirmationCard({card,decide,terms=[],sources=[]}:{card:TermConfir
     </div>:<p>{({confirmed:'已确认',rejected:'已取消',expired:'已过期',returned:'已退回',revising:'正在复审',cancelled:'已取消'} as Record<string,string>)[status]}</p>}
   </article>;
 }
-type Chat={todos?:{text:string;status:"pending"|"active"|"done";review_id?:string}[];task_id:string;serious_mode?:boolean;version:number;title:string;messages:ChatMessage[]};
+type Todo={id?:string;text:string;status:"pending"|"active"|"done"|"failed";review_id?:string;acceptance?:string;executor?:string;dependencies?:string[];evidence?:string;attempts?:number};
+type Chat={todos?:Todo[];task_id:string;serious_mode?:boolean;version:number;title:string;messages:ChatMessage[]};
 declare global {interface Window {horizon:{send:(c:unknown)=>void;subscribe:(f:(e:any)=>void)=>()=>void}}}
 const childRoleLabel=(role:string)=>role;
 function App(){
@@ -390,7 +391,13 @@ return <div className={'shell'+(navCollapsed?' navigation-collapsed':'')}>
 {state.migration_reviews?.map(review=><MigrationReviewCard key={review.id} review={review} decide={target=>send({action:'hpedia_migration_decide',review_id:review.id,target})}/>)}
 {state.gui_term_confirmations?.map(card=><TermConfirmationCard key={card.operation_id} card={card} terms={state.cards||[]} sources={state.archive_sources||[]}
   decide={choice=>send({action:card.entity==='question'?'question_confirm':card.entity==='source'?'source_confirm':card.entity==='frontier'?'frontier_confirm':card.entity==='progress'?'progress_confirm':card.entity==='test_cleanup'?'test_cleanup_confirm':'card_confirm',operation_id:card.operation_id,choice})}/>)}
-{tab==='todos'?<section aria-label="待办清单">{todos.length?<ol>{todos.map((item,index)=><li key={item.review_id || index}>{({active:'进行中',pending:'待处理',done:'已完成'})[item.status]} · {item.text}</li>)}</ol>:<p>暂无待办事项</p>}</section>:tab==='writing-reference'?<WritingReferencePanel key={writerReferenceIdentity} codes={state.reference_codes||[]} frontiers={state.frontiers||[]} docs={state.reference_docs||[]}/>:tab==='test-cleanup'?<TestCleanupPanel send={send} pending={Boolean(state.gui_term_confirmations?.some(card=>card.entity==='test_cleanup'))}/>:tab==='bulletin'?<><BulletinBoard deleted={state.hpedia_deleted} links={state.bulletin_links||[]} terms={state.cards||[]}
+{tab==='todos'?<section aria-label="待办清单">{todos.length?<ol>{todos.map((item,index)=><li key={item.id || item.review_id || index}>
+<strong>{({active:'进行中',pending:'待处理',done:'已完成',failed:'失败'})[item.status]} · {item.text}</strong>
+{item.acceptance && <div>验收条件：{item.acceptance}</div>}
+{item.executor && <div>执行者：{item.executor}（第 {item.attempts || 1} 次执行）</div>}
+{item.dependencies?.map(id => { const prerequisite=todos.find(other=>other.id===id); return <div key={id}>{prerequisite?.status==='done'?'已满足依赖':'等待前置任务'}：{prerequisite?.text || id}</div>; })}
+{item.evidence && <div>验收记录：{item.evidence}</div>}
+</li>)}</ol>:<p>暂无待办事项</p>}</section>:tab==='writing-reference'?<WritingReferencePanel key={writerReferenceIdentity} codes={state.reference_codes||[]} frontiers={state.frontiers||[]} docs={state.reference_docs||[]}/>:tab==='test-cleanup'?<TestCleanupPanel send={send} pending={Boolean(state.gui_term_confirmations?.some(card=>card.entity==='test_cleanup'))}/>:tab==='bulletin'?<><BulletinBoard deleted={state.hpedia_deleted} links={state.bulletin_links||[]} terms={state.cards||[]}
   selected={boardLink} onOpen={link=>{closeDetail();setBoardLink(link);setDetail(link.kind==='frontier'?'frontier':'hpedia');}}/>
   {boardLink?.kind==='frontier'?<div key={boardLink.id}>{renderFrontiers(()=>false,0,undefined,state.frontiers?.find(item=>item.frontier_id===boardLink.id))}</div>:
     boardLink?<HpediaPanel deleted={state.hpedia_deleted} key={boardLink.kind+boardLink.id} boardLink={boardLink} renderFrontiers={renderFrontiers} frontierRows={state.frontiers} questions={state.questions||[]} terms={state.cards||[]} send={send} closeDetail={closeDetail} cardEditor={{materials:state.materials||[],selected:cardView,viewEvent:cardViewEvent,commandError:cardError}}

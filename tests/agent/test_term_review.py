@@ -97,3 +97,32 @@ def test_retry_keeps_review_identity_and_leaves_other_articles_pending():
     assert review_identity(child,revised,todos,children)=='tides'
     assert review_identity(child,draft('other'),todos,children)=='new'
     assert review_identity({**child,'input_version':3},revised,todos,children)=='new'
+
+def test_strict_writer_receipt_withholds_draft_until_independent_review():
+    from hostrun.desktop_services.term_review import writer_receipt
+    child = {'role':'char-writer','status':'succeeded','child_id':'w1','input_text':'{"prompt":"write","finalWork":true}','result':'secret draft','instances':[]}
+    receipt = writer_receipt(child, strict=True)
+    assert receipt == {'child_id':'w1','status':'succeeded','term_review_required':True}
+    assert child['result'] == 'secret draft'
+    assert writer_receipt(child, strict=False) == child
+
+def test_review_dispatch_returns_only_checked_version_of_current_writer(monkeypatch):
+    from types import SimpleNamespace
+    from hostrun.desktop_services import term_review
+    child = {'child_id':'w1','role':'char-writer','status':'succeeded','input_version':3,
+             'input_text':'{"prompt":"write","finalWork":true}','result':'unreviewed'}
+    service = SimpleNamespace(list_turns=lambda task_id, token: [{'input_version':3}], list_children=lambda task_id, token: [child] if task_id == 'session' else [])
+    worker = SimpleNamespace(service=service, task_id='session', service_token='test', input_version=3)
+    monkeypatch.setattr(term_review, 'audit_submission', lambda worker, child, envelope, output, instances, draft_turn: ('reviewed revision', [{'reviewer_checks':2,'revised':True,'released_draft_ref':'cache:approved'}]))
+    assert term_review.review_writer_receipt(worker, 'w1')['result'] == 'reviewed revision'
+    approval = term_review.review_writer_receipt(worker, 'w1')
+    assert approval['instances'] == [{'type':'article-review','value':{'draft_ref':'cache:approved',
+                                    'issues':[], 'explained_terms':[], 'definition_conflicts':[]}}]
+    assert approval['writer_child_id'] == 'w1'
+    assert approval['term_review'] == {'decision':'approved','reviewer':'char-reviewer',
+                                      'evidence':[{'reviewer_checks':2,'revised':True,'released_draft_ref':'cache:approved'}]}
+    worker.input_version = 4
+    assert term_review.review_writer_receipt(worker, 'w1')['result'] == 'reviewed revision'
+    worker.task_id = 'other'
+    with pytest.raises(ReviewRequired):
+        term_review.review_writer_receipt(worker, 'w1')

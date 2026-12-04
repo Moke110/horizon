@@ -1,4 +1,5 @@
 import { pathToFileURL } from "node:url";
+import { sessionPlan } from "./session-plan.js";
 import { boundedFetch, retryDecision } from "./retry.js";
 import { readFile, mkdir, writeFile, realpath, stat, readdir } from "node:fs/promises";
 import { resolve, relative, dirname, join, isAbsolute } from "node:path";
@@ -112,6 +113,8 @@ async function main() {
     noExtensions: true, noSkills: true, noPromptTemplates: true, noThemes: true, noContextFiles: true,
     systemPrompt: childRole && profile ? (assignedProfile?.prompt ?? profile.prompt) + "\n" + roleSkill : termReview ? reviewInstructions : judgement ? "Return only the requested intent JSON. You have no tools and must perform no actions."
       : `${profile?.prompt ?? ""}\n${roleSkill}\nYou are Horizon's built-in research agent. Complete the current bounded task using Horizon business tools.
+In a desktop session, directly answer clarifications, plan explanations and questions about existing results. For new investigation, actions, creation or verification, only coordinate and review. Create pending update_plan items with acceptance criteria and dependencies, each estimated below 20% of a single child's context. Dispatch each ready item with delegate and its itemId to an independent worker. Inspect the actual report against the criteria and mark done only with evidence. Each item independently allows an initial attempt and three retries. Reject an inadequate report by setting pending with evidence naming the unmet criterion. After exhaustion create a corrective item and rewire pending dependencies, or mark unreachable dependents failed with the reason they were never executed. Continue through corrections. Once all items are terminal and no correction is needed, summarize completed items, failures and acceptance results in the conversation and clear the plan. Use summaries to recall past results.
+When a Writer receipt says term_review_required, accept the completed drafting item using its receipt, then create a terminology review item depending on that drafting item. Dispatch it with delegate, role char-reviewer and reviewOf set to the drafting item id. A reply with term_review.decision approved is the completed independent terminology review. Inspect its evidence, mark the review item done with update_plan, and deliver its released draft or reviewed text. Summarize and clear terminal items before ending the turn.
 Read the workflow references before performing a workflow. Existing Python commands in references map to horizon_cli(module, args).
 Use the installed interpreter implicitly through horizon_cli; no shell or external agent is needed.
 Desktop recoverable turns expose read_file, delegate, and Librarian tools. Legacy mutating CLI and file writes are unavailable there because their commits cannot be safely replayed. Never claim those operations completed.
@@ -251,7 +254,7 @@ Use read_file and write_file for task JSON and artifacts. Do not claim delivery 
     items.map(item => item.fromIndex === undefined ? item :
       {type:item.type, value:originalValue(item.fromIndex,item.path ?? [],item.type)});
   const delegate = defineTool({ name: "delegate", label: "Delegate task", executionMode: "parallel", description: "Assign a prompt and optional typed instances to a child role. Require structured return using requiredTypes. Available production roles: " + Object.keys(communication.roles).filter(name => name !== "char-main").join(", "),
-    parameters: Type.Object({ role: Type.String(), input: Type.String({ maxLength: 12000 }),
+    parameters: Type.Object({ reviewOf: Type.Optional(Type.String()), itemId: Type.Optional(Type.String()), role: Type.String(), input: Type.String({ maxLength: 12000 }),
       finalWork: Type.Optional(Type.Boolean({description:"Set true when Writer is producing a final user-facing work."})),
       instances: Type.Optional(Type.Array(instanceArgument)),
       requiredTypes: Type.Optional(Type.Array(Type.String())) }),
@@ -267,14 +270,33 @@ Use read_file and write_file for task JSON and artifacts. Do not claim delivery 
       }
       const businessRole = Object.hasOwn(communication.roles, p.role) && p.role !== "char-main";
       if (!businessRole) throw Error("Unsupported child role");
-        const outbound = resolveInstances(p.instances ?? []);
+      const plan = values["turn-id"] && sessionId ? sessionPlan(agentDir,sessionId,role) : undefined;
+      const prior = plan?.read().find(item => item.id === p.itemId);
+      let writerChildId: string | undefined;
+      if (p.reviewOf) {
+        const items = plan?.read() ?? [];
+        const writer = items.find(item => item.id === p.reviewOf);
+        const review = items.find(item => item.id === p.itemId);
+        if (p.role !== "char-reviewer" || !review?.dependencies?.includes(p.reviewOf) || writer?.executor !== "char-writer" || !writer.report)
+          throw Error("Review requires a dependency on the completed Writer item");
+        if (p.instances?.length || p.requiredTypes?.some(type => type !== "article-review"))
+          throw Error("Strict review takes its draft from the Writer receipt and returns its reviewed result");
+        const receipt = JSON.parse(JSON.parse(writer.report).content[0].text);
+        if (!receipt.term_review_required || !receipt.child_id) throw Error("Missing strict Writer receipt");
+        writerChildId = receipt.child_id;
+      }
+      const outbound = writerChildId ? [] : resolveInstances(p.instances ?? []);
       communication.delivery(p.role, outbound);
       if (p.requiredTypes?.some(type => !communication.roles["char-main"].accept.includes(type))) throw Error("Invalid required type");
-      const declared = communication.validateAssignment(p.role, outbound, p.requiredTypes ?? []);
+      const declared = writerChildId ? undefined : communication.validateAssignment(p.role, outbound, p.requiredTypes ?? []);
       const requiredTypes = [...new Set([...(p.requiredTypes ?? []), ...(declared?.requiredTypes ?? [])])];
-      const assignmentInput = JSON.stringify({prompt:p.input, instances:outbound, requiredTypes, ...(p.finalWork ? {finalWork:true} : {})});
+      const assignmentInput = JSON.stringify({...(prior?.evidence ? {retryFeedback:prior.evidence, acceptance:prior.acceptance} : {}),prompt:p.input, instances:outbound, requiredTypes, ...(p.finalWork ? {finalWork:true} : {})});
       if (assignmentInput.length > 16000) throw Error("Assignment exceeds bounded context");
-      return await new Promise<any>((resolveReply, reject) => {
+      if (plan) {
+        await plan.apply(requestId,{action:"dispatch",id:p.itemId,executor:p.role});
+        emit({type:"plan_changed"});
+      }
+      const reply = await new Promise<any>((resolveReply, reject) => {
         const abort = () => { pending.delete(requestId); reject(new Error("Delegation cancelled")); };
         if (signal?.aborted) return abort();
         signal?.addEventListener("abort", abort, { once: true });
@@ -282,8 +304,19 @@ Use read_file and write_file for task JSON and artifacts. Do not claim delivery 
         const assignmentKey = JSON.stringify([p.role, outbound, requiredTypes, declared ? null : p.input]);
         const replaces = [...failedDelegations].find(([,failure]) => failure.assignment === assignmentKey)?.[0];
         pending.set(requestId, { callId: _id, assignment:assignmentKey, replaces, resolve: value => { signal?.removeEventListener("abort", abort); resolveReply(value); }, reject });
-        emit({ type: "delegate_request", requestId, toolCallId: _id, role: p.role, input: assignmentInput });
+        emit({ type: writerChildId ? "term_review_request" : "delegate_request", writerChildId, requestId, toolCallId: _id, role: p.role, input: assignmentInput });
+      }).catch(async error => {
+        if (plan) {
+          await plan.apply(requestId+"-failure",{action:"report",id:p.itemId,dispatchId:requestId,unsuccessful:true,report:JSON.stringify({error:String(error)})});
+          emit({type:"plan_changed"});
+        }
+        throw error;
       });
+      if (plan) {
+        await plan.apply(requestId+"-report",{action:"report",id:p.itemId,dispatchId:requestId,report:JSON.stringify(reply)});
+        emit({type:"plan_changed"});
+      }
+      return reply;
     } });
   const requestLibrary = async (callId: string, event: Record<string,unknown>, signal?: AbortSignal) => {
     const entry = sessionManager.getBranch().findLast((candidate: any) =>
@@ -388,9 +421,21 @@ Use read_file and write_file for task JSON and artifacts. Do not claim delivery 
   });
   const plan = defineTool({
     name: "update_plan", label: "Update conversation plan",
-    description: "Replace the ordinary steps for the current conversation. Track multi-step work and update progress. Simple answers need no plan.",
-    parameters: Type.Object({items: Type.Array(Type.Object({text: Type.String(), status: Type.Union([Type.Literal("pending"), Type.Literal("active"), Type.Literal("done")])}))}),
-    execute: (id, params, signal) => requestLibrary(id, {type:"plan_request", ...params}, signal),
+    description: "Manage the current session's plan. List items, create a pending item by unique id and text, update its status, delete one item, or clear the list.",
+    parameters: Type.Object({
+      action: Type.Union([Type.Literal("list"), Type.Literal("summaries"), Type.Literal("create"), Type.Literal("update"), Type.Literal("delete"), Type.Literal("clear")]),
+      sessionId: Type.Optional(Type.String()), id: Type.Optional(Type.String()),
+      text: Type.Optional(Type.String()), status: Type.Optional(Type.String()), acceptance:Type.Optional(Type.String()), dependencies:Type.Optional(Type.Array(Type.String())), evidence:Type.Optional(Type.String()),
+    }, { additionalProperties:false }),
+    execute: async (callId, params) => {
+      if (!sessionId || childRole || sessionManager.getSessionId() !== sessionId ||
+          (params.sessionId !== undefined && params.sessionId !== sessionId)) throw Error("Session plan access denied");
+      const store = sessionPlan(agentDir, sessionId, role);
+      if (params.action === "summaries") return result(JSON.stringify(store.summaries()));
+      const todos = params.action === "list" ? store.read() : await store.apply(callId, params);
+      if (params.action !== "list") emit({ type:"plan_changed" });
+      return result(JSON.stringify(todos));
+    },
   });
   const scheduleTask = defineTool({
     name: "schedule_task", label: "Manage scheduled main-agent sessions",
@@ -525,7 +570,17 @@ Use read_file and write_file for task JSON and artifacts. Do not claim delivery 
       }
       recoveredMessages = sessionManager.getBranch().slice(index + 1).filter((entry: any) => entry.type === "message").map((entry: any) => entry.message);
     }
-    else sessionManager.appendCustomEntry("horizon.turn", { turnId: values["turn-id"] });
+    else {
+      if (sessionId && !childRole) {
+        const store = sessionPlan(agentDir,sessionId,role);
+        for (const item of store.read()) {
+          if (item.status === "active" && item.dispatchId && !item.report) {
+            await store.apply(item.dispatchId+"-interrupted",{action:"report",id:item.id,dispatchId:item.dispatchId,unsuccessful:true,report:"上一轮执行中断，未收到执行者的验收证据。"});
+          }
+        }
+      }
+      sessionManager.appendCustomEntry("horizon.turn", { turnId: values["turn-id"] });
+    }
   }
   if (!childRole) {
     for (const entry of sessionManager.getBranch()) {
@@ -612,7 +667,9 @@ Use read_file and write_file for task JSON and artifacts. Do not claim delivery 
             if (after.some(message => message.role === "toolResult" && message.toolCallId === call.id)) continue;
             const tool = session.agent.state.tools.find(tool => tool.name === call.name);
             let output;
-            if (!tool && (call.name === "retriever_select_sources" || call.name.endsWith("_search"))) {
+            if ((call.name === "update_plan" && Array.isArray(call.arguments.items)) || (call.name === "delegate" && !call.arguments.itemId)) {
+              output = result(JSON.stringify({error_code:"plan_upgrade",message:"Read the migrated plan and create or select a pending item before dispatching."}));
+            } else if (!tool && (call.name === "retriever_select_sources" || call.name.endsWith("_search"))) {
               // Older saved turns may contain a pending call to a retired main-agent search tool.
               output = result(JSON.stringify({error_code:"tool_retired",message:"Delegate retrieval to char-retriever."}));
             } else {
