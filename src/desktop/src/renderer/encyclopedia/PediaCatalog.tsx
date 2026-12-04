@@ -34,10 +34,11 @@ export function PediaCatalog({pedias, identity, send}:{
   }
 
   return <>
-    {!!pedias.length&&<FixedSelect aria-label="浏览百科" value={identity||''} onChange={event=>{
+    {!!pedias.length&&<FixedSelect aria-label="浏览百科" value={pedias.some(pedia=>pedia.identity===identity)?identity:''} onChange={event=>{
       setError('');
       send({action:'pedia_browse',identity:event.target.value});
     }}>
+      <option value="" disabled>请选择可用的百科</option>
       {pedias.map(pedia=><option key={pedia.identity} value={pedia.identity}>{pedia.name}</option>)}
     </FixedSelect>}
     <Button onClick={showForm}>新建百科</Button>

@@ -439,6 +439,7 @@ def serve(resolved):
                 for preview in StrictDelivery(app, turn).update_previews(librarian.library)]
 
     def state():
+        selected_locations['pedia'] = locations.current('pedia')
         from hostrun.desktop_services.pedia_suggestions import list_suggestions
         with dispatch_lock:
             task_id = chats[current]['task_id'] if chats and current >= 0 else None
@@ -513,6 +514,15 @@ def serve(resolved):
                 try:
                     cmd = json.loads(line)
                     action = cmd.get('action')
+                    if action in {
+                        'card_create', 'card_update', 'card_delete', 'card_confirm', 'card_batch',
+                        'question_create', 'question_update', 'question_delete', 'question_confirm',
+                        'frontier_create', 'frontier_update', 'frontier_delete', 'frontier_confirm',
+                        'progress_create', 'progress_update', 'progress_delete', 'progress_confirm',
+                        'hpedia_import', 'hpedia_import_decide', 'hpedia_migration_decide',
+                    } and not any(pedia['identity'] == locations.current('pedia')['identity']
+                                  for pedia in locations.catalog()):
+                        raise CommandError('invalid_pedia', '请先选择可用的百科。')
                     if configuring.is_set() and action in ('configure', 'refresh_models', 'select_model', 'send'):
                         raise CommandError('configuration_busy', '正在查询模型，请稍后重试')
                     if action == 'reference_files':
@@ -724,6 +734,23 @@ def serve(resolved):
                     elif action == 'hpedia_migration_decide':
                         librarian.decide_migration(cmd.get('review_id'),cmd.get('target'),token=token)
                         state()
+                    elif action == 'pedia_link_open':
+                        owner, identity, entry_kind = cmd.get('owner'), cmd.get('id'), cmd.get('kind')
+                        try:
+                            with locations.read_pedia(owner or ''):
+                                _, entry = bulletin_board_command(librarian, {
+                                    'action': 'bulletin_open', 'id': identity, 'kind': entry_kind,
+                                }, token=token)
+                                if entry.get('status') == 'deleted':
+                                    raise CommandError('not_found', '原百科条目不可用')
+                                terms = librarian.list(token=token) if entry_kind == 'question' else []
+                                progress = librarian.list_progress(identity, token=token) if entry_kind == 'frontier' else []
+                            emit('pedia_link', {'request': cmd.get('request'), 'owner': owner, 'kind': entry_kind,
+                                                'id': identity, 'entry': entry, 'terms': terms, 'progress': progress})
+                        except CommandError as error:
+                            if error.code not in ('not_found', 'invalid_pedia'):
+                                raise
+                            emit('pedia_link', {'request': cmd.get('request'), 'unavailable': True})
                     elif action in ('bulletin_list','bulletin_open'):
                         if exiting.is_set():raise CommandError('exiting','Desktop is exiting')
                         emit(*bulletin_board_command(librarian,cmd,token=token,locations=locations))

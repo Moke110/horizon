@@ -493,15 +493,21 @@ class StrictDelivery:
             return
         if not hasattr(library.locations, "read_pedia"):
             raise CommandError("location_changed", "百科位置已切换")
-        with library.locations.read_pedia(identity):
-            pedia = library.locations.current("pedia")
-            if pedia["identity"] != identity:
-                raise CommandError("location_changed", "原百科条目不可用")
-            path = Path(pedia["path"]) / DATABASE
-        same_file = next((row[1] for row in db.execute("PRAGMA database_list") if row[2]
-                          and Path(row[2]).resolve() == path.resolve()), None)
+        try:
+            with library.locations.read_pedia(identity):
+                pedia = library.locations.current("pedia")
+        except CommandError as error:
+            if error.code != "invalid_pedia":
+                raise
+            raise CommandError("location_changed", "原百科条目不可用") from error
+        path = Path(pedia["path"]) / DATABASE
+        attached = [(schema, file) for _, schema, file in db.execute("PRAGMA database_list")
+                    if schema != "temp"]
+        same_file = next((schema for schema, file in attached if file and Path(file).resolve() == path.resolve()), None)
         schema = same_file or ("pedia_" + hashlib.sha256(identity.encode()).hexdigest())
         if same_file is None:
+            if len(attached) - 1 >= db.getlimit(sqlite3.SQLITE_LIMIT_ATTACHED):
+                raise CommandError("invalid_library_location", "本次原子提交涉及过多百科，未写入任何更新。")
             db.execute(f"ATTACH DATABASE ? AS {schema}", (path.as_uri() + "?mode=rw",))
             if db.execute(f"PRAGMA {schema}.journal_mode").fetchone() != ("delete",):
                 raise CommandError("invalid_library_location", "图书馆事务需要 SQLite 回滚日志")
@@ -596,7 +602,8 @@ class StrictDelivery:
                 kind = "term" if "card_id" in entry else "qna"
                 field = "content" if kind == "term" else "answer"
                 try:
-                    current = self._update_entry(db, library, entry_id, kind, context)
+                    with library.connect() as entry_db:
+                        current = self._update_entry(entry_db, library, entry_id, kind, context)
                 except CommandError:
                     current = None
                 proposed, reason = self._update_details(changes)
