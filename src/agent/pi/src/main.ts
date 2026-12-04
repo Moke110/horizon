@@ -448,6 +448,20 @@ Ask Executor to prepare task artifacts and inspect the resulting evidence. Do no
       fields: p.fields ? JSON.parse(p.fields) : {},
     }, signal),
   });
+  if (!childRole && values["turn-id"]) tools.push(defineTool({
+    name: "conversation_questions", label: "Ask the user questions",
+    description: "Start one round when a decision or information is needed. Pause only dependent work. The user answers in the composer and the answers return as one later message. Withdraw by the pending round id.",
+    parameters: Type.Union([
+      Type.Object({action: Type.Literal("start"), questions: Type.Array(Type.Object({
+        kind: Type.Union([Type.Literal("single"), Type.Literal("multi"), Type.Literal("text")]),
+        text: Type.String(), options: Type.Optional(Type.Array(Type.String())),
+      }), {minItems: 1})}),
+      Type.Object({action: Type.Literal("withdraw"), id: Type.String()}),
+    ]),
+    execute: (id, params, signal) => requestLibrary(id, {
+      type: "conversation_question_request", ...params,
+    }, signal),
+  }));
   const plan = defineTool({
     name: "update_plan", label: "Update conversation plan",
     description: "Manage the current session's plan. List items, create a pending item by unique id and text, update its status, delete one item, or clear the list.",
@@ -710,7 +724,7 @@ Ask Executor to prepare task artifacts and inspect the resulting evidence. Do no
               // Older saved turns may contain a pending call to a retired main-agent search tool.
               output = result(JSON.stringify({error_code:"tool_retired",message:"Delegate retrieval to char-executor."}));
             } else {
-              if (!tool || !["read_file", "schedule_task", "update_plan", "communication_types", "instance_value", "delegate", "retriever_operation", "workspace_view", "task_cache", "dictionary", "archive_source", "archive_report", "frontier_tracking", "hpedia_question", "library_test_cleanup"].includes(call.name)) throw new Error("Unsafe pending tool cannot be recovered");
+              if (!tool || !["read_file", "schedule_task", "conversation_questions", "update_plan", "communication_types", "instance_value", "delegate", "retriever_operation", "workspace_view", "task_cache", "dictionary", "archive_source", "archive_report", "frontier_tracking", "hpedia_question", "library_test_cleanup"].includes(call.name)) throw new Error("Unsafe pending tool cannot be recovered");
               output = await tool.execute(call.id, call.arguments, undefined);
             }
             sessionManager.appendMessage({ role: "toolResult", toolCallId: call.id, toolName: call.name, content: output.content, details: JSON.parse(JSON.stringify(output.details ?? {})), isError: false, timestamp: Date.now() });

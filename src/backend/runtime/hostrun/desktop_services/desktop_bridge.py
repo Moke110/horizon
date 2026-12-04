@@ -978,6 +978,26 @@ def serve(resolved):
                                 if scheduled_worker.turn['turn_id']==turn_id:scheduled_worker.stop()
                             if (getattr(app,'turn',None) or {}).get('turn_id') == turn_id: app.stop()
                     elif action == 'console': app.answers.put(str(cmd['text']))
+                    elif action in ('question_draft', 'question_submit'):
+                        task_id = chats[current]['task_id'] if current >= 0 else None
+                        if not task_id or cmd.get('task_id') != task_id:
+                            raise CommandError('session_changed', 'The conversation has changed')
+                        if action == 'question_draft':
+                            service.change_questions(task_id, 'draft', cmd.get('progress'), token=token)
+                            refresh_chats()
+                        else:
+                            if app.busy:
+                                raise CommandError('busy', 'Wait until the current turn finishes')
+                            turn = service.begin_turn({
+                                'schema_version': 1, 'task_id': task_id,
+                                'operation_id': cmd.get('operation_id'),
+                                'expected_version': cmd.get('expected_version'),
+                                'question_round_id': cmd.get('round_id'),
+                            }, token=token)
+                            if any(t['turn_id'] == turn['turn_id'] and t['status'] == 'running'
+                                   for t in service.list_turns(task_id, token=token)):
+                                start_turn(turn)
+                            refresh_chats()
                     elif action == 'send' and app.busy:
                         raise CommandError('busy', '请等待当前任务结束再发送。')
                     elif not app.busy:
