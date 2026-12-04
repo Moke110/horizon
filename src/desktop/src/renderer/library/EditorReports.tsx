@@ -1,15 +1,13 @@
 import React, {useEffect, useState} from 'react';
 import {Button} from '../common/elements/Button';
-import {UsedWritingPreferences,type FrontierChoice,type WritingPreference} from './EditorPreferences';
 
 export type ReportVersion = {report_id:string; version:number; task_id:string; title:string};
 type Claim = {kind:'source'|'inference'|'unknown'|'disagreement'|'known'; text:string; independent_source_count?:number; citations:{locator:string; excerpt:string; status?:string; title?:string}[]};
 type Report = {report_id:string; version:number; task_id:string; title:string; claims:Claim[]; limitation?:string; sources?:{material_id:string; title:string; limitation?:string; repost?:boolean}[];
-  context_versions?:{preferences?:WritingPreference[]; writing_frontier_id?:string};
   gaps?:{material_id?:string; reason:string; source?:string; detail?:string}[]};
 type Citation = {segment?:string; status:string; segment_truncated?:boolean; next_offset?:number|null};
 
-export function EditorReportView({entry,frontiers}:{entry:ReportVersion;frontiers:FrontierChoice[]}) {
+export function EditorReportView({entry}:{entry:ReportVersion}) {
   const [report,setReport]=useState<Report|null>(null);
   const [citation,setCitation]=useState<Citation|null>(null);
   const [snapshot,setSnapshot]=useState<{claimIndex:number;citationIndex:number}|null>(null);
@@ -26,7 +24,6 @@ export function EditorReportView({entry,frontiers}:{entry:ReportVersion;frontier
   if (!report) return null;
   return <article aria-label="报道正文">
       <h2>{report.title} · v{report.version}</h2>
-      <UsedWritingPreferences rows={report.context_versions?.preferences||[]} frontiers={frontiers}/>
       {report.limitation && <p>{report.limitation}</p>}
       {report.sources && <ul aria-label="资料范围">{report.sources.map(source=>
         <li key={source.material_id}>{source.title}{source.repost && '（转载，不计独立证据）'} {source.limitation}</li>)}</ul>}

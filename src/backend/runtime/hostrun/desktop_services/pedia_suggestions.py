@@ -16,7 +16,7 @@ def _initialize(db):
         PRIMARY KEY(candidate_id, term_key))""")
 
 
-def _cards(db, library, turn_ids):
+def _cards(db, library, turn_ids, *, scoped=False):
     if not db.execute("SELECT 1 FROM sqlite_schema WHERE name='strict_delivery_audits'").fetchone():
         return []
     _initialize(db)
@@ -52,7 +52,7 @@ def _cards(db, library, turn_ids):
             title = occurrences[0][0]
             existing = sorted({term["card_id"]: term for term in matches.get(key, [])}.values(),
                               key=lambda term: term["card_id"])
-            unavailable = bool(context.get("pedia_identity") and context["pedia_identity"] != identity)
+            unavailable = not scoped and bool(context.get("pedia_identity") and context["pedia_identity"] != identity)
             snapshot = [(term["card_id"], term["version"]) for term in existing]
             revision = hashlib.sha256(json.dumps([identity, digest, key, snapshot]).encode()).hexdigest()
             cards.append({
@@ -68,29 +68,66 @@ def _cards(db, library, turn_ids):
     return cards
 
 
-def list_suggestions(library, turns):
+def list_suggestions(library, turns, *, workspace=None):
     turn_ids = [turn["turn_id"] for turn in turns if turn["status"] == "completed"]
     if not turn_ids:
         return []
-    with library.connect() as db, db:
-        return _cards(db, library, turn_ids)
+    if workspace is None:
+        with library.connect() as db, db:
+            return _cards(db, library, turn_ids)
+
+    locations = library.locations
+    with locations.guard:
+        targets = locations.active_pedias(workspace)
+        if not targets:
+            with library.connect() as db, db:
+                return [{**card, "targets": [], "original": None, "existing_id": None}
+                        for card in _cards(db, library, turn_ids, scoped=True)]
+        previews = {}
+        for target in targets:
+            with locations.read_pedia(target["identity"]), library.connect() as db, db:
+                for card in _cards(db, library, turn_ids, scoped=True):
+                    key = (card["candidate_id"], card["term_key"])
+                    preview = previews.setdefault(key, {**card, "targets": []})
+                    preview["targets"].append({
+                        "identity": target["identity"], "name": target["name"],
+                        "revision": card["revision"], "original": card["original"],
+                    })
+        return list(previews.values())
 
 
-def decide_suggestion(library, turn, selection, choice, *, token):
+def decide_suggestion(library, turn, selection, choice, *, token, workspace=None):
+    if workspace is None or choice != "approve":
+        return _decide(library, turn, selection, choice, token=token, scoped=workspace is not None)
+    locations = library.locations
+    with locations.guard:
+        targets = locations.active_pedias(workspace)
+        if not targets:
+            raise CommandError("no_active_pedia", "请先激活一本百科。")
+        target = selection.get("pedia_identity")
+        if not target and len(targets) == 1:
+            target = targets[0]["identity"]
+        if target not in {pedia["identity"] for pedia in targets}:
+            raise CommandError("invalid_pedia_target", "请选择一本当前已激活的百科。")
+        with locations.read_pedia(target):
+            return _decide(library, turn, selection, choice, token=token, scoped=True)
+
+
+def _decide(library, turn, selection, choice, *, token, scoped):
     library.authorize(token)
     if choice not in ("approve", "skip") or turn["status"] != "completed":
         raise CommandError("invalid_suggestion_decision", "请选择已交付作品中的术语新增建议。")
     created = None
     with library.connect() as db, db:
         db.execute("BEGIN IMMEDIATE")
-        card = next((item for item in _cards(db, library, [turn["turn_id"]])
+        card = next((item for item in _cards(db, library, [turn["turn_id"]], scoped=scoped)
                      if item["candidate_id"] == selection.get("candidate_id")
                      and item["term_key"] == selection.get("term_key")), None)
         if not card:
             raise CommandError("suggestion_changed", "术语建议已变更，请重新打开百科更新。")
         if card["decision"] != "pending":
             return card["decision"]
-        if card["revision"] != selection.get("revision"):
+        if (not scoped or choice == "approve") and card["revision"] != selection.get("revision"):
             return "refreshed"
         if choice == "approve" and card["unavailable"]:
             raise CommandError("location_changed", "请切换回生成建议时的百科。")

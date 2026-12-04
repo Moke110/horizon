@@ -63,7 +63,6 @@ const libraryState = {
     {source_id:'s-url',title:'Legacy URL',url:'https://example.com/'},
   ],
   archive_reports:[{report_id:'r-html',title:'Shared title',summary:'Review',covered_docs:['d-html'],status:'completed'}],
-  reference_codes:[{reference_id:"old-rule",text:"Retired scope",frontier_id:"retired",version:1}],
   turns:[], providers:[], materials:[{material_id:'material', title:'Test source', source:{label:'Source'}}, {material_id:'pdf', title:'Test PDF', source:{label:'Source'}}],
 };
 libraryState.frontiers=['following','paused'].map(status=>({frontier_id:status,version:1,question:status,status,tracked:status==='following'}));
@@ -232,7 +231,7 @@ app.on('browser-window-created', (_, win) => win.webContents.once('did-finish-lo
 
     const setSessions = chats => win.webContents.send('event',{kind:'state',data:{...libraryState,chats,current:0}});
     const selector = 'select[aria-label="Precision"], select[aria-label="精准度"]';
-    const checkMode = async (value, transition) => {
+    const checkMode = async (value, transition, variant) => {
       const matches = await render(`new Promise(resolve => requestAnimationFrame(() => {
         const field = document.querySelector(${JSON.stringify(selector)});
         resolve(field?.value === ${JSON.stringify(value)} &&
@@ -240,6 +239,8 @@ app.on('browser-window-created', (_, win) => win.webContents.once('did-finish-lo
           (document.querySelector('.session-mark')?.dataset.transition || '') === ${JSON.stringify(transition)});
       }))`);
       if (!matches) throw Error('Unexpected precision selection or animation');
+    if (variant && !await render(`getComputedStyle(document.querySelector('.session-mark .${variant}')).visibility === 'visible'`))
+      throw Error('Unexpected Horizon Logo for ' + value);
     };
     const selectMode = value => render(`(() => {
       const field = document.querySelector(${JSON.stringify(selector)});
@@ -247,7 +248,7 @@ app.on('browser-window-created', (_, win) => win.webContents.once('did-finish-lo
       field.dispatchEvent(new Event('change', {bubbles:true}));
     })()`);
     setSessions([]);
-    await checkMode('serious', '');
+    await checkMode('serious', '', 'mark-active');
     await selectMode('strict');
     for (let i=0; i<50 && !modeRequest; i++) await tick();
     if (modeRequest?.precision !== 'strict' || modeRequest.task_id !== null) throw Error('Missing draft precision operation');
@@ -255,13 +256,13 @@ app.on('browser-window-created', (_, win) => win.webContents.once('did-finish-lo
     setSessions([created]);
     await checkMode('strict', 'enable');
     setSessions([{...created,task_id:'other',operation_id:'different',precision:'casual'}]);
-    await checkMode('casual', '');
+    await checkMode('casual', '', 'mark-outline');
     modeRequest = null;
     await selectMode('serious');
     for (let i=0; i<50 && !modeRequest; i++) await tick();
     if (modeRequest?.precision !== 'serious' || modeRequest.task_id !== 'other') throw Error('Missing session precision operation');
     win.webContents.send('event',{kind:'command_error',data:{operation_id:modeRequest.operation_id,code:'session_changed',message:'Session changed'}});
-    await checkMode('casual', '');
+    await checkMode('casual', '', 'mark-outline');
     setSessions(libraryState.chats);
     await win.webContents.executeJavaScript("document.querySelector('.notice button')?.click()");
     if (process.env.HORIZON_SMOKE_TURN_ONLY) return finish('PASS turn activity', 0);
@@ -306,12 +307,7 @@ app.on('browser-window-created', (_, win) => win.webContents.once('did-finish-lo
           bounds.top, titleBounds.top + titleBounds.height / 2].join('|');
       }
       const openPanel = label => navigation.querySelector('button[aria-label="'+label+'"]');
-      openPanel('写作参考').click();
-      (await wait(()=>document.querySelector('[aria-label="编辑 Retired scope"]'))).click();
-      const referenceForm=await wait(()=>document.querySelector('form[aria-label="编辑参照要求"]'));
-      referenceForm.querySelector('textarea').value='Changed text';
-      referenceForm.requestSubmit();
-      await wait(()=>document.querySelector('[role="alert"]')?.textContent.includes('适用范围'));
+      if (openPanel('写作参考')) throw Error('Retired writing reference is still visible');
       const expectedHeading = await measureHeader(openPanel('百科'), 'hpedia');
       for (const [label, workspace] of [['白板','bulletin'], ['资料库','materials'], ['信息源','retriever'],
           ['自动任务','schedules'], ['Smoke','chat'], ['对话','chat']]) {
@@ -872,32 +868,12 @@ app.on('browser-window-created', (_, win) => win.webContents.once('did-finish-lo
     if (await win.webContents.executeJavaScript(`!!document.querySelector('main [role="dialog"]')`)) {
       throw Error('Native keyboard Escape did not dismiss the source dialog');
     }
-    await mouseClick('#workspace-navigation button[aria-label="写作参考"]');
-    const trigger='.library-panel .header-menu-trigger';
-    for(const title of ['新增参照文档','新增参照要求']){
-      await mouseClick(trigger);
-      const item=await renderer(`(()=>{
-        const menu=document.querySelector('.header-action-popup:popover-open');
-        const button=document.querySelector('.library-panel .header-menu-trigger');
-        if(menu.parentElement!==document.body || menu.getBoundingClientRect().top<button.getBoundingClientRect().bottom)
-          throw Error('Header menu was clipped');
-        return Array.from(menu.children).findIndex(item=>item.textContent===${JSON.stringify(title)})+1;
-      })()`);
-      await mouseClick('.header-action-popup:popover-open button:nth-child('+item+')');
-      const form=title==='新增参照文档'?'编辑参照文档':'编辑参照要求';
-      if(!await renderer(`!!document.querySelector('form[aria-label="${form}"]')`))throw Error('Missing '+form);
-    }
-    await mouseClick(trigger);
-    win.webContents.sendInputEvent({type:'keyDown',keyCode:'Escape'});
-    win.webContents.sendInputEvent({type:'keyUp',keyCode:'Escape'});
-    await new Promise(resolve=>setTimeout(resolve,80));
-    if(await renderer("!!document.querySelector('.header-action-popup:popover-open')"))throw Error('Escape did not dismiss the header menu');
     if (process.env.HORIZON_SMOKE_SCREENSHOT) {
       fs.writeFileSync(process.env.HORIZON_SMOKE_SCREENSHOT, (await win.webContents.capturePage()).toPNG());
     }
     await require('./smoke-panel-icons.cjs').verifyPanelIcons(win.webContents);
     await require('./smoke-trace.cjs').verifyTrace(win, libraryState);
-    finish(result + '; visible navigation and heading artwork in light and dark themes; Library keyword search, same-title originals, empty results, all board detail links, Frontier tracking without a retrieval action and writing reference header menu actions', 0);
+    finish(result + '; visible navigation and heading artwork in light and dark themes; Library keyword search, same-title originals, empty results, all board detail links, Frontier tracking without a retrieval action', 0);
   } catch (error) {
     finish(error.stack || String(error), 1);
   }

@@ -123,7 +123,7 @@ async function main() {
     : "";
   const pediaInstruction = precision === "casual"
     ? "Casual precision: read relevant encyclopedia entries when useful."
-    : "Serious or Strict precision: independently search and read relevant encyclopedia entries before completing the assignment. If none are relevant, report the search outcome.";
+    : "Serious or Strict precision: independently search and read relevant encyclopedia entries before completing the assignment. If none are relevant, report the search outcome. If the runtime reports no active encyclopedia, continue and say it was unavailable for verification.";
   const reviewInstruction = precision === "casual" || precision === "serious"
     ? "Do not dispatch a Reviewer for this task, including reports. Report registration still requires Explorer confirmation."
     : "Dispatch Reviewer for final Strict delivery candidates.";
@@ -214,6 +214,7 @@ Ask Executor to prepare task artifacts and inspect the resulting evidence. Do no
   const pending = new Map<string, { resolve: (value: any) => void; reject: (error: Error) => void; callId: string, assignment?: string, replaces?: string }>();
   let inputReader: ReturnType<typeof createInterface> | undefined;
   let ownerInputClosed = false;
+  let pediaScope = process.env.HORIZON_PEDIA_SCOPE || "";
   let resolveHistory: ((value: unknown) => void) | undefined;
   const historyInput = values['history-stdin'] ? new Promise<unknown>(resolve => { resolveHistory = resolve; }) : undefined;
   const ensureInputReader = () => {
@@ -223,6 +224,10 @@ Ask Executor to prepare task artifacts and inspect the resulting evidence. Do no
     inputReader.on('line', line => {
       try {
         const reply = JSON.parse(line);
+        if (reply.type === "pedia_scope" && typeof reply.message === "string") {
+          pediaScope = reply.message;
+          return;
+        }
         if (resolveHistory) {
           resolveHistory(reply.type === 'history' ? reply.messages : undefined);
           resolveHistory = undefined;
@@ -263,7 +268,7 @@ Ask Executor to prepare task artifacts and inspect the resulting evidence. Do no
       pending.clear();
     });
   };
-  if (historyInput) ensureInputReader();
+  if (historyInput || (pediaScope && !childRole)) ensureInputReader();
 
   const instanceArgument = Type.Union([
     Type.Object({type: Type.String(), value: Type.Unknown()}, {additionalProperties:false}),
@@ -488,17 +493,6 @@ Ask Executor to prepare task artifacts and inspect the resulting evidence. Do no
     }),
     execute: (id, params, signal) => requestLibrary(id, {type:"task_cache_request", ...params}, signal),
   });
-  const writerReference = defineTool({
-    name: "writer_reference", label: "Library writing reference",
-    description: "Main: on any reply to a writing question (including a number), use resolve_choice with no fields; forward both recovered instances to Executor by index. List HTML writing documents and plain-text writing instructions. Use open_example with reference_id and optional offset. Executor can save_doc (title, summary, html) or save_code (text and optional frontier_id). For edits and deletes supply reference_id and expected_version.",
-    parameters: Type.Object({
-      action: Type.Union([Type.Literal("list"),Type.Literal("open_example"),Type.Literal("resolve_choice"),Type.Literal("save_doc"),Type.Literal("delete_doc"),
-        Type.Literal("save_code"),Type.Literal("delete_code")]),
-      fields: Type.Optional(Type.String({description:"JSON object containing fields for the requested writing-reference action"})),
-    }),
-    execute: (id, params, signal) => requestLibrary(id, {type:"writer_reference_request", action:params.action,
-      fields:params.fields ? JSON.parse(params.fields) : {}}, signal),
-  });
   const libraryTestCleanup = defineTool({
     name: "library_test_cleanup", label: "Library test data cleanup",
     description: "Preview test-tagged Library records and affected references. Request Explorer confirmation for removals. A preview or pending confirmation never deletes data. Optionally pass pairs of entity kind and record ID.",
@@ -531,7 +525,7 @@ Ask Executor to prepare task artifacts and inspect the resulting evidence. Do no
     if (values["turn-id"]) tools.push(plan, scheduleTask, libraryTestCleanup);
   }
   if (profile && (childRole || values["turn-id"])) {
-    tools.push(dictionary, archiveSource, archiveReport, frontierTracking, hpediaQuestion, writerReference, taskCache, workspaceView);
+    tools.push(dictionary, archiveSource, archiveReport, frontierTracking, hpediaQuestion, taskCache, workspaceView);
   }
   if (profile && (childRole || values["turn-id"])) tools.push(defineTool({name:"communication_types", label:"Role communication types",
     description:"Read original value definitions and the types accepted by each role.", parameters:Type.Object({}),
@@ -610,7 +604,7 @@ Ask Executor to prepare task artifacts and inspect the resulting evidence. Do no
   }
   if (!childRole) {
     for (const entry of sessionManager.getBranch()) {
-      if (entry.type !== "message" || entry.message.role !== "toolResult" || !["delegate","writer_reference"].includes(entry.message.toolName)) continue;
+      if (entry.type !== "message" || entry.message.role !== "toolResult" || entry.message.toolName !== "delegate") continue;
       for (const part of entry.message.content) {
         if (part.type !== "text") continue;
         let reply;
@@ -627,7 +621,13 @@ Ask Executor to prepare task artifacts and inspect the resulting evidence. Do no
     customTools: judgement ? [] : reading ? tools.filter(t => t.name === "read_file") : allowedTools });
   const originalStream = session.agent.streamFunction;
   const requestFetch = boundedFetch(globalThis.fetch, event => { retryAttempts = (event as { attempt: number }).attempt; emit(event); });
-  session.agent.streamFunction = (model, context, options) => originalStream(model, context, { ...options, maxRetries: 0, ...(termReview ? {maxTokens:4096} : {}), fetch: requestFetch });
+  session.agent.streamFunction = (model, context, options) => originalStream(model, {
+    ...context,
+    messages: pediaScope ? context.messages.map((message, index) =>
+      index === 0 && message.role === "system"
+        ? { ...message, sections: { ...message.sections, horizonPediaScope: "\n" + pediaScope } }
+        : message) : context.messages,
+  }, { ...options, maxRetries: 0, ...(termReview ? {maxTokens:4096} : {}), fetch: requestFetch });
   emit({ type: "session", sessionId: session.sessionId });
   let failure = "";
   let pendingText = "";
@@ -710,7 +710,7 @@ Ask Executor to prepare task artifacts and inspect the resulting evidence. Do no
               // Older saved turns may contain a pending call to a retired main-agent search tool.
               output = result(JSON.stringify({error_code:"tool_retired",message:"Delegate retrieval to char-executor."}));
             } else {
-              if (!tool || !["read_file", "schedule_task", "update_plan", "communication_types", "instance_value", "delegate", "retriever_operation", "workspace_view", "task_cache", "writer_reference", "dictionary", "archive_source", "archive_report", "frontier_tracking", "hpedia_question", "library_test_cleanup"].includes(call.name)) throw new Error("Unsafe pending tool cannot be recovered");
+              if (!tool || !["read_file", "schedule_task", "update_plan", "communication_types", "instance_value", "delegate", "retriever_operation", "workspace_view", "task_cache", "dictionary", "archive_source", "archive_report", "frontier_tracking", "hpedia_question", "library_test_cleanup"].includes(call.name)) throw new Error("Unsafe pending tool cannot be recovered");
               output = await tool.execute(call.id, call.arguments, undefined);
             }
             sessionManager.appendMessage({ role: "toolResult", toolCallId: call.id, toolName: call.name, content: output.content, details: JSON.parse(JSON.stringify(output.details ?? {})), isError: false, timestamp: Date.now() });

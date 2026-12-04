@@ -13,8 +13,7 @@ import uuid
 from hostrun.diagnostics import record_event, export_report
 from hostrun.agent_delivery import DeliveryService
 from library.archive.library_materials import MaterialsService
-from library.locations import LibraryLocations
-from library.writer_reference.writer_reference import list_examples, list_codes
+from library.locations import PediaLocations
 from library.pedia.frontier import FrontierService
 from library.pedia.knowledge_cards import KnowledgeCardService
 from hostrun.librarian import Librarian
@@ -111,7 +110,22 @@ def conversation_card_prompt(librarian, text, *, token, pedia_identity=None):
     return text + "\n\n引用的白板卡片：\n" + json.dumps(entries, ensure_ascii=False)
 
 
-def bulletin_board_command(librarian, command, *, token):
+def bulletin_board_command(librarian, command, *, token, locations=None):
+    if locations is not None:
+        if command["action"] == "bulletin_list":
+            links = []
+            for pedia in locations.catalog():
+                owner = pedia["identity"]
+                try:
+                    with locations.read_pedia(owner):
+                        links.extend({**card, "owner": owner} for card in librarian.bulletin_links(token=token))
+                except CommandError as error:
+                    if error.code != "invalid_pedia":
+                        raise
+            return "bulletin_list", links
+        if command["action"] == "bulletin_open" and command.get("owner"):
+            with locations.read_pedia(command["owner"]):
+                return bulletin_board_command(librarian, command, token=token)
     action = command["action"]
     if action == "bulletin_list":
         return "bulletin_list", librarian.bulletin_links(token=token)
@@ -260,8 +274,8 @@ def serve(resolved):
     from hostrun.workspace_home import source_home
     code = Path(resolved['code'])
     home = source_home(resolved['runtime'])
-    locations = LibraryLocations(resolved.get("sample_project", code))
-    selected_locations = {kind: locations.current(kind) for kind in ("archive", "pedia", "writer-reference")}
+    locations = PediaLocations(resolved.get("sample_project", code), desktop_home())
+    selected_locations = {kind: locations.current(kind) for kind in ("archive", "pedia")}
     executable = desktop_runtime.executable(code)
     env = dict(os.environ)
     env.pop('ELECTRON_RUN_AS_NODE', None)
@@ -319,6 +333,24 @@ def serve(resolved):
     scheduler = ScheduleRuntime(service, token, resolved, app.version_provider, library_locations=locations)
     registry_path = service.home / 'workspaces.json'
     registry = json.loads(registry_path.read_text(encoding='utf8')) if registry_path.exists() else {'active': '', 'views': {}}
+    def pedia_references(active_pedias):
+        references = []
+        for pedia in active_pedias:
+            identity = pedia['identity']
+            try:
+                with locations.read_pedia(identity):
+                    for kind, rows, key, title in (
+                        ('term', librarian.list(token=token), 'card_id', 'title'),
+                        ('question', librarian.list_questions(token=token), 'question_id', 'prompt'),
+                        ('frontier', librarian.list_frontiers(token=token), 'frontier_id', 'question'),
+                        ('theme', knowledge_themes.list(token=token), 'theme_id', 'judgement'),
+                    ):
+                        references.extend({'kind': kind, 'identity': identity, 'id': row[key], 'title': row[title]}
+                                          for row in rows)
+            except CommandError:
+                continue
+        return references
+
     def remember_view():
         active = registry['active']
         registry['views'][active] = chats[current]['task_id'] if current >= 0 else None
@@ -407,6 +439,7 @@ def serve(resolved):
                 for preview in StrictDelivery(app, turn).update_previews(librarian.library)]
 
     def state():
+        selected_locations['pedia'] = locations.current('pedia')
         from hostrun.desktop_services.pedia_suggestions import list_suggestions
         with dispatch_lock:
             task_id = chats[current]['task_id'] if chats and current >= 0 else None
@@ -416,17 +449,18 @@ def serve(resolved):
             for row in sorted(service.list_tasks(token=token), key=lambda task: task.get('last_activity', 0), reverse=True):
                 if row.get('workspace') in grouped:
                     grouped[row['workspace']].append({'task_id': row['task_id'], 'title': row['title'], 'archived': bool(row.get('archived'))})
+            active_pedias = locations.active_pedias(registry['active'])
             emit('state', {'workspace': registry['active'], 'workspaces': list(grouped), 'workspace_sessions': grouped,
-                           'archived_chats': [row for row in grouped.get(registry['active'], []) if row['archived']], 'chats': chats, 'current': current, 'draft_precision': draft_precision, 'busy': app.busy, 'busy_task_id': getattr(app, 'task_id', None) if app.busy else None,'materials':materials.list_summaries(token=token,include_version=True),'frontiers':librarian.list_frontiers(token=token),'cards':librarian.list(token=token),'questions':librarian.list_questions(token=token),'pedia_identity':selected_locations['pedia']['identity'], 'archive_identity':selected_locations['archive']['identity'],
-                           'bulletin_links':[{**card,'owner':selected_locations['pedia']['identity']} for card in librarian.bulletin_links(token=token)],'themes':knowledge_themes.list(token=token),
+                           'archived_chats': [row for row in grouped.get(registry['active'], []) if row['archived']], 'chats': chats, 'current': current, 'draft_precision': draft_precision, 'busy': app.busy, 'busy_task_id': getattr(app, 'task_id', None) if app.busy else None,'materials':materials.list_summaries(token=token,include_version=True),'frontiers':librarian.list_frontiers(token=token),'cards':librarian.list(token=token),'questions':librarian.list_questions(token=token),'pedia_identity':selected_locations['pedia']['identity'], 'pedias':locations.catalog(), 'active_pedia_ids':[item['identity'] for item in active_pedias],
+                           'pedia_references':pedia_references(active_pedias), 'archive_identity':selected_locations['archive']['identity'],
+                           'bulletin_links':bulletin_board_command(librarian, {'action': 'bulletin_list'}, token=token, locations=locations)[1],'themes':knowledge_themes.list(token=token),
                             'term_confirmations':librarian.confirmations(token=token,origin='agent:'+task_id) if task_id else [],
                             'migration_reviews':librarian.migration_reviews(token=token),
                             'pedia_updates':pedia_updates(task_id) if task_id else [],
-                            'pedia_suggestions':list_suggestions(librarian.library, turns),
+                            'pedia_suggestions':list_suggestions(librarian.library, turns, workspace=registry['active']),
                             'hpedia_deleted':librarian.deleted_entries(token=token),
                            'archive_sources':librarian.list_sources(token=token),
                            'archive_reports':librarian.list_reports(token=token),
-                           'reference_docs':list_examples(app.home, locations=locations), 'reference_codes':list_codes(app.home, locations=locations),
                            'gui_term_confirmations':[card for origin in ('gui', 'gui:hpedia')
                                 for card in librarian.confirmations(token=token,origin=origin)
                                 if card['status']=='pending'],
@@ -470,8 +504,6 @@ def serve(resolved):
 
     location_occupied = {
         "archive": lambda: librarian.archive_occupied(token=token),
-        "pedia": lambda: librarian.pedia_occupied(token=token),
-        "writer-reference": lambda: False,
     }
 
     def commands():
@@ -482,6 +514,15 @@ def serve(resolved):
                 try:
                     cmd = json.loads(line)
                     action = cmd.get('action')
+                    if action in {
+                        'card_create', 'card_update', 'card_delete', 'card_confirm', 'card_batch',
+                        'question_create', 'question_update', 'question_delete', 'question_confirm',
+                        'frontier_create', 'frontier_update', 'frontier_delete', 'frontier_confirm',
+                        'progress_create', 'progress_update', 'progress_delete', 'progress_confirm',
+                        'hpedia_import', 'hpedia_import_decide', 'hpedia_migration_decide',
+                    } and not any(pedia['identity'] == locations.current('pedia')['identity']
+                                  for pedia in locations.catalog()):
+                        raise CommandError('invalid_pedia', '请先选择可用的百科。')
                     if configuring.is_set() and action in ('configure', 'refresh_models', 'select_model', 'send'):
                         raise CommandError('configuration_busy', '正在查询模型，请稍后重试')
                     if action == 'reference_files':
@@ -544,6 +585,32 @@ def serve(resolved):
                             save_registry()
                     elif action == 'library_locations':
                         emit('library_locations', selected_locations)
+                    elif action == 'pedia_set_active':
+                        if cmd.get('workspace') != registry['active'] or not isinstance(cmd.get('active'), bool):
+                            raise CommandError('invalid_pedia', '请重新选择工作区和百科')
+                        workspace = registry['active']
+                        before = locations.active_pedias(workspace)
+                        locations.set_pedia_active(workspace, cmd.get('identity'), cmd['active'])
+                        if locations.active_pedias(workspace) != before:
+                            app.notify_pedia_scope(workspace)
+                            for worker, _ in list(scheduler.workers.values()):
+                                worker.notify_pedia_scope(workspace)
+                        state()
+                    elif action in ('pedia_create', 'pedia_browse'):
+                        try:
+                            if (app.busy or any(thread.is_alive() for _, thread in scheduler.workers.values())
+                                    or librarian.pedia_occupied(token=token)):
+                                raise CommandError('library_busy', '百科正在使用，请在任务结束后重试')
+                            selected_locations['pedia'] = (
+                                locations.create_pedia(cmd.get('name'), cmd.get('path'), cmd.get('visibility'))
+                                if action == 'pedia_create' else locations.browse_pedia(cmd.get('identity'))
+                            )
+                        except (CommandError, OSError) as error:
+                            emit('pedia_catalog_error', str(error))
+                        else:
+                            emit('library_locations', {**selected_locations, 'changed': 'pedia'})
+                            state()
+                            emit('pedia_catalog_saved', selected_locations['pedia'])
                     elif action == 'switch_library':
                         try:
                             kind = cmd.get('kind')
@@ -667,9 +734,26 @@ def serve(resolved):
                     elif action == 'hpedia_migration_decide':
                         librarian.decide_migration(cmd.get('review_id'),cmd.get('target'),token=token)
                         state()
+                    elif action == 'pedia_link_open':
+                        owner, identity, entry_kind = cmd.get('owner'), cmd.get('id'), cmd.get('kind')
+                        try:
+                            with locations.read_pedia(owner or ''):
+                                _, entry = bulletin_board_command(librarian, {
+                                    'action': 'bulletin_open', 'id': identity, 'kind': entry_kind,
+                                }, token=token)
+                                if entry.get('status') == 'deleted':
+                                    raise CommandError('not_found', '原百科条目不可用')
+                                terms = librarian.list(token=token) if entry_kind == 'question' else []
+                                progress = librarian.list_progress(identity, token=token) if entry_kind == 'frontier' else []
+                            emit('pedia_link', {'request': cmd.get('request'), 'owner': owner, 'kind': entry_kind,
+                                                'id': identity, 'entry': entry, 'terms': terms, 'progress': progress})
+                        except CommandError as error:
+                            if error.code not in ('not_found', 'invalid_pedia'):
+                                raise
+                            emit('pedia_link', {'request': cmd.get('request'), 'unavailable': True})
                     elif action in ('bulletin_list','bulletin_open'):
                         if exiting.is_set():raise CommandError('exiting','Desktop is exiting')
-                        emit(*bulletin_board_command(librarian,cmd,token=token))
+                        emit(*bulletin_board_command(librarian,cmd,token=token,locations=locations))
                     elif action in ('hpedia_export', 'hpedia_import', 'hpedia_import_decide', 'hpedia_import_pending'):
                         if exiting.is_set():
                             raise CommandError('exiting', 'Desktop is exiting')
@@ -728,24 +812,6 @@ def serve(resolved):
                                 payload['file_id'] = cached['file_id']
                             librarian.request_source(operation, payload, token=token, origin='gui')
                         state()
-                    elif action in ('reference_doc_open', 'reference_report_copy'):
-                        if action == 'reference_doc_open':
-                            document = librarian.reference_doc(cmd.get('reference_id'), token=token)
-                        else:
-                            source = librarian.open_report(cmd.get('report_id'), token=token)
-                            if not source['html']:
-                                raise CommandError('missing_original', '报道原文不可用')
-                            document = {'title': source['report']['title'], 'summary': '', 'html': source['html']}
-                        emit('reference_doc', {'operation_id': cmd.get('operation_id'), 'document': document})
-                    elif action in ('reference_doc_save', 'reference_doc_delete'):
-                        operation = 'save_doc' if action == 'reference_doc_save' else 'delete_doc'
-                        result = librarian.change_reference(operation, cmd.get('operation_id'),
-                                                              cmd.get('fields'), token=token)
-                        emit('reference_doc_saved', {'operation_id': cmd.get('operation_id'), **result})
-                    elif action in ('reference_code_save', 'reference_code_delete'):
-                        operation = 'save_code' if action == 'reference_code_save' else 'delete_code'
-                        result = librarian.change_reference(operation, cmd.get('operation_id'), cmd.get('fields'), token=token)
-                        emit('reference_code_saved', {'operation_id': cmd.get('operation_id'), **result})
                     elif action == 'archive_report_open':
                         emit('archive_report', librarian.open_report(cmd.get('report_id'), token=token))
                     elif action == 'source_open':
@@ -836,7 +902,7 @@ def serve(resolved):
                         target = next((turn for turn in turns if turn['turn_id'] == cmd.get('turn_id')), None)
                         if target is None:
                             raise CommandError('session_changed', '术语建议所在的会话已切换。')
-                        if decide_suggestion(librarian.library, target, cmd, cmd.get('choice'), token=token) == 'refreshed':
+                        if decide_suggestion(librarian.library, target, cmd, cmd.get('choice'), token=token, workspace=registry['active']) == 'refreshed':
                             emit('notice', '条目已变化，请核对更新后的新增预览。')
                     elif action == 'pedia_update_decide':
                         from hostrun.desktop_services.strict_delivery import StrictDelivery

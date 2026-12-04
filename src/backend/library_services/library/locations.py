@@ -4,6 +4,7 @@ import os
 import sqlite3
 import tempfile
 from contextlib import closing, contextmanager
+from contextvars import ContextVar
 from functools import cache
 from pathlib import Path
 from threading import RLock
@@ -12,7 +13,7 @@ from uuid import uuid4
 from common import file_lock, write_json
 from hostrun.agent_service import CommandError
 
-KINDS = ("archive", "pedia", "writer-reference")
+KINDS = ("archive", "pedia")
 DATABASE = "library.sqlite3"
 
 
@@ -30,10 +31,6 @@ def _initialize_schema(db, kind):
         from library.pedia.database import initialize_pedia
 
         initialize_pedia(db)
-    elif kind == "writer-reference":
-        from library.writer_reference import writer_reference
-
-        writer_reference.initialize(db, legacy=False)
 
 
 def _table_columns(db, table):
@@ -61,6 +58,8 @@ class LibraryLocations:
             if self.settings.resolve() != self.settings:
                 raise ValueError("linked Library settings")
             paths = json.loads(self.settings.read_text(encoding="utf-8"))
+            if isinstance(paths, dict):
+                paths.pop("writer-reference", None)
             if not isinstance(paths, dict) or any(
                 key not in KINDS or not isinstance(value, str) or not value.strip()
                 for key, value in paths.items()
@@ -216,3 +215,138 @@ def connected_archive_references(db, item):
     identity = archive_execute(db, "SELECT identity FROM {archive}.library_identity").fetchone()[0]
     bindings = item.get("source_libraries", {})
     return [source_id for source_id in sources if bindings.get(source_id) == identity]
+
+class PediaLocations(LibraryLocations):
+    """User-level catalog and browsing selection for desktop encyclopedias."""
+
+    def __init__(self, project, home):
+        super().__init__(project)
+        self.home = Path(home).resolve()
+        self.pedia_settings = self.home / "pedia-catalog.json"
+        self.pedia_lock = self.home / "pedia-catalog.lock"
+        self._pedia_read_scope = ContextVar("pedia_read_scope", default=None)
+
+    def _catalog(self):
+        try:
+            return json.loads(self.pedia_settings.read_text(encoding="utf-8"))
+        except FileNotFoundError:
+            return {"entries": [], "selected": None}
+
+    def catalog(self):
+        return self._catalog()["entries"]
+
+    def active_pedias(self, workspace):
+        catalog = self._catalog()
+        identities = catalog.get("workspaces", {}).get(workspace, [])
+        return [item for item in catalog["entries"] if item["identity"] in identities]
+
+    def set_pedia_active(self, workspace, identity, active):
+        with self.guard, file_lock(self.pedia_lock):
+            catalog = self._catalog()
+            if not workspace or not any(item["identity"] == identity for item in catalog["entries"]):
+                raise CommandError("invalid_pedia", "请选择工作区和百科")
+            workspaces = catalog.setdefault("workspaces", {})
+            identities = set(workspaces.get(workspace, []))
+            if active:
+                identities.add(identity)
+            else:
+                identities.discard(identity)
+            workspaces[workspace] = sorted(identities)
+            write_json(self.pedia_settings, catalog)
+
+    @contextmanager
+    def read_pedia(self, identity):
+        scope = self._pedia_read_scope.set(identity)
+        try:
+            yield
+        finally:
+            self._pedia_read_scope.reset(scope)
+
+    def create_pedia(self, name, directory, visibility):
+        if not isinstance(name, str) or not name.strip() or visibility != "private":
+            raise CommandError("invalid_pedia", "请输入百科名称并选择私人")
+        if not isinstance(directory, str) or not Path(directory).is_absolute():
+            raise CommandError("invalid_pedia", "请选择本地目录")
+        try:
+            path = Path(directory).resolve()
+            self.home.mkdir(parents=True, exist_ok=True)
+            with self.guard, file_lock(self.pedia_lock):
+                catalog = self._catalog()
+                if any((parent / DATABASE).exists() for parent in path.parents):
+                    raise ValueError("nested Library directory")
+                if self.home.is_relative_to(path) or any(
+                    Path(item["path"]).is_relative_to(path) or path.is_relative_to(item["path"])
+                    for item in catalog["entries"]
+                ):
+                    raise ValueError("directory overlaps an existing encyclopedia")
+                path.mkdir(parents=True, exist_ok=True)
+                if any(path.iterdir()):
+                    raise ValueError("directory is not empty")
+                identity = uuid4().hex
+                handle, stage = tempfile.mkstemp(prefix=".pedia-", dir=path)
+                os.close(handle)
+                try:
+                    with closing(sqlite3.connect(stage)) as db, db:
+                        db.execute("BEGIN IMMEDIATE")
+                        _initialize_schema(db, "pedia")
+                        db.execute("INSERT INTO library_identity VALUES (?, ?)", ("pedia", identity))
+                    destination = path / DATABASE
+                    os.rename(stage, destination)
+                    item = {"kind": "pedia", "name": name.strip(), "path": str(path),
+                            "identity": identity, "visibility": visibility}
+                    try:
+                        write_json(self.pedia_settings, {**catalog, "entries": [*catalog["entries"], item], "selected": identity})
+                    except OSError:
+                        destination.unlink()
+                        raise
+                    return item
+                finally:
+                    Path(stage).unlink(missing_ok=True)
+        except (OSError, RuntimeError, ValueError, sqlite3.Error) as error:
+            raise CommandError("invalid_pedia", "请选择空目录，且目录不能与已有图书馆重叠") from error
+
+    def browse_pedia(self, identity):
+        with self.guard, file_lock(self.pedia_lock):
+            catalog = self._catalog()
+            item = next((item for item in catalog["entries"] if item["identity"] == identity), None)
+            if item is None:
+                raise CommandError("invalid_pedia", "原百科条目不可用")
+            try:
+                if self._read_identity(Path(item["path"]), "pedia") != identity:
+                    raise ValueError("incorrect encyclopedia identity")
+                write_json(self.pedia_settings, {**catalog, "selected": identity})
+            except (OSError, ValueError, sqlite3.Error) as error:
+                raise CommandError("invalid_pedia", "原百科条目不可用") from error
+            return item
+
+    def select(self, kind, directory, *, occupied):
+        if kind == "pedia":
+            raise CommandError("invalid_pedia", "请从百科目录选择要浏览的百科")
+        return super().select(kind, directory, occupied=occupied)
+
+    def _selected_pedia(self):
+        catalog = self._catalog()
+        explicit = self._pedia_read_scope.get()
+        identity = catalog["selected"] if explicit is None else explicit
+        return next((item for item in catalog["entries"] if item["identity"] == identity), None)
+
+    def path(self, kind):
+        return Path(self.current(kind)["path"]) if kind == "pedia" else super().path(kind)
+
+    def current(self, kind):
+        if kind != "pedia":
+            return super().current(kind)
+        with self.guard:
+            item = self._selected_pedia()
+            if item is not None:
+                try:
+                    if self._read_identity(Path(item["path"]), "pedia") == item["identity"]:
+                        return item
+                except (OSError, ValueError, sqlite3.Error):
+                    pass
+            if self._pedia_read_scope.get() is not None:
+                raise CommandError("invalid_pedia", "原百科条目不可用")
+            return LibraryLocations(self.home / "empty-pedia").current(kind)
+
+    def active(self, kind):
+        return self.current(kind) if kind == "pedia" else super().active(kind)

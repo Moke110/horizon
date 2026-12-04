@@ -138,3 +138,21 @@ def test_conversation_card_uses_current_title_and_content_after_rename(tmp_path)
     assert prompt.startswith(reference)
     assert "现题" in prompt and "当前定义" in prompt
     assert "最初定义" not in prompt
+
+def test_catalog_board_lists_tracked_entries_from_unselected_pedias(tmp_path):
+    from library.locations import PediaLocations
+
+    token = "desktop"
+    locations = PediaLocations(tmp_path / "project", tmp_path / "data")
+    locations.current("archive")
+    cards = KnowledgeCardService(tmp_path / "data", token=token, locations=locations)
+    librarian = Librarian(cards, token=token, locations=locations)
+    expected = set()
+    for name in ("Alpha", "Beta"):
+        pedia = locations.create_pedia(name, str(tmp_path / name), "private")
+        term = cards.create({"schema_version": 1, "operation_id": name,
+                             "title": name, "content": name, "questionable": True}, token=token)
+        expected.add((pedia["identity"], term["card_id"]))
+    _, links = bulletin_board_command(librarian, {"action": "bulletin_list"},
+                                      token=token, locations=locations)
+    assert {(link["owner"], link["id"]) for link in links} == expected

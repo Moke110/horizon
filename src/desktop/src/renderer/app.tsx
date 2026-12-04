@@ -1,3 +1,6 @@
+import {createPortal} from 'react-dom';
+import {WorkspacePedias} from "./encyclopedia/WorkspacePedias";
+import {PediaCatalog, type PediaRecord} from "./encyclopedia/PediaCatalog";
 import {BrandMark,PrecisionSelect,usePrecision,type Precision} from './SeriousMode';
 import type {TraceEvent} from './TurnActivity';
 import {answerRows,applyActivity,restoreActivity,AppliedPediaUpdates,TurnActivity,type ChatMessage,type LiveActivity} from './TurnActivity';
@@ -9,6 +12,7 @@ import {PanelIcon, type PanelName} from './common/PanelIcon';
 
 import {Button} from './common/elements/Button';
 import {RichComposer} from './RichComposer';
+import {cardTarget} from './cardReference';
 import {TextInput} from './common/elements/FormElements';
 import {FixedSelect} from './common/elements/ChoiceElements';
 import React,{useEffect,useState,useRef} from 'react';
@@ -19,8 +23,6 @@ import './serious-mode.css';
 import './window-caption.css';
 import './workspace-panels.css';
 import {SchedulePanel,type Schedule} from './settings/SchedulePanel';
-import type {ReferenceCode} from './settings/ReferenceCodes';
-import {WritingReferencePanel, type ReferenceSummary} from './library/WritingReferencePanel';
 import {LibraryPanel} from './library/LibraryPanel';
 import {ArchiveDocumentView,type ArchiveDocument,type ArchiveSource} from './library/ArchiveSourcesPanel';
 import {ArchiveReportView,assessmentBases,assessmentDecisions,type ArchiveReport,type ArchiveReportOriginal} from './library/ArchiveReportsPanel';
@@ -31,7 +33,7 @@ import {ThemePanel,type ThemeSummary,type Theme,type ThemeViewEvent,type ThemeCo
 import {FrontierTracking} from './encyclopedia/FrontierTracking';
 import {BulletinBoard,type BulletinLink} from './encyclopedia/BulletinBoard';
 import {convergenceLabel,type Convergence} from './encyclopedia/ConvergenceSelect';
-import {HpediaPanel,type Question} from './encyclopedia/HpediaPanel';
+import {HpediaPanel,QuestionContents,TermContents,type Question} from './encyclopedia/HpediaPanel';
 import {PediaUpdates,PediaSuggestionLinks,markSuggestedTerms,pediaUpdateKey,type PediaSuggestion,type PediaUpdate} from './encyclopedia/PediaUpdates';
 import {KnowledgeWorkbench} from './encyclopedia/KnowledgeWorkbench';
 import {EditorReportView,type ReportVersion} from './library/EditorReports';
@@ -93,8 +95,14 @@ type Chat={todos?:Todo[];task_id:string;precision?:Precision;version:number;titl
 declare global {interface Window {horizon:{send:(c:unknown)=>void;subscribe:(f:(e:any)=>void)=>()=>void}}}
 const childRoleLabel=(role:string)=>role;
 function App(){
-const [state,setState]=useState<{busy_task_id?:string;archive_identity?:string;archived_chats?:Pick<Chat,"task_id"|"title">[];workspace?:string;workspaces?:string[];workspace_sessions?:Record<string,{task_id:string;title:string;archived:boolean}[]>;pedia_identity?:string;hpedia_deleted?:Record<string,string>;migration_reviews?:MigrationReview[];pedia_updates?:PediaUpdate[];pedia_suggestions?:PediaSuggestion[];archive_sources?:ArchiveSource[];archive_reports?:ArchiveReport[];reference_docs?:ReferenceSummary[];reference_codes?:ReferenceCode[];materials?:(MaterialSummary&{version?:number})[];frontiers?:FrontierSummary[];cards?:CardSummary[];questions?:Question[];bulletin_links?:BulletinLink[];term_confirmations?:TermConfirmation[];gui_term_confirmations?:TermConfirmation[];themes?:ThemeSummary[];deliveries?:{delivery_id:string;version:number;status:string;attempts:unknown[];receipts:unknown[];checked?:boolean}[];delivery_enabled?:boolean;schedules?:Schedule[];trace?:TraceEvent[];draft_precision?:Precision;chats:Chat[];current:number;busy:boolean;model:string;provider:string;turns:{turn_id:string;status:string;version:number;error?:string;failure?:{category:string;retryable:boolean;attempts:number;message:string}}[];children:Child[];configured:boolean;configuring:boolean;providers:{id:string;label:string}[];models:string[]}>({chats:[],current:0,busy:false,model:'',provider:'',turns:[],children:[],configured:false,configuring:false,providers:[],models:[]});
+const [state,setState]=useState<{busy_task_id?:string;archive_identity?:string;archived_chats?:Pick<Chat,"task_id"|"title">[];workspace?:string;workspaces?:string[];workspace_sessions?:Record<string,{task_id:string;title:string;archived:boolean}[]>;pedia_identity?:string;pedias?:PediaRecord[];active_pedia_ids?:string[];pedia_references?:{kind:string;identity:string;id:string;title:string}[];hpedia_deleted?:Record<string,string>;migration_reviews?:MigrationReview[];pedia_updates?:PediaUpdate[];pedia_suggestions?:PediaSuggestion[];archive_sources?:ArchiveSource[];archive_reports?:ArchiveReport[];materials?:(MaterialSummary&{version?:number})[];frontiers?:FrontierSummary[];cards?:CardSummary[];questions?:Question[];bulletin_links?:BulletinLink[];term_confirmations?:TermConfirmation[];gui_term_confirmations?:TermConfirmation[];themes?:ThemeSummary[];deliveries?:{delivery_id:string;version:number;status:string;attempts:unknown[];receipts:unknown[];checked?:boolean}[];delivery_enabled?:boolean;schedules?:Schedule[];trace?:TraceEvent[];draft_precision?:Precision;chats:Chat[];current:number;busy:boolean;model:string;provider:string;turns:{turn_id:string;status:string;version:number;error?:string;failure?:{category:string;retryable:boolean;attempts:number;message:string}}[];children:Child[];configured:boolean;configuring:boolean;providers:{id:string;label:string}[];models:string[]}>({chats:[],current:0,busy:false,model:'',provider:'',turns:[],children:[],configured:false,configuring:false,providers:[],models:[]});
 const [text,setText]=useState(''),[live,setLive]=useState<LiveActivity|null>(null),[tab,setTab]=useState('chat'),[settings,setSettings]=useState(false),[notice,setNotice]=useState('');
+type OwnedPediaLink = {owner:string;id:string} & (
+  {kind:'term';entry:KnowledgeCard} | {kind:'question';entry:Question;terms:CardSummary[]} |
+  {kind:'frontier';entry:Frontier;progress:{progress_id:string;title?:string;content?:string;summary?:string}[]}
+);
+const [ownedPediaLink,setOwnedPediaLink]=useState<OwnedPediaLink|null>(null);
+const pendingPediaLink=useRef<string|null>(null);
 const [boardLink,setBoardLink]=useState<BulletinLink|null>(null);
 const [navCollapsed,setNavCollapsed]=useState(false);
 const [archiveConfirmation,setArchiveConfirmation]=useState<{task_id:string;workspace:string}|null>(null);
@@ -129,7 +137,7 @@ const closeDetail=()=>{
   if(active instanceof HTMLElement && active.matches('button,a,[role=button]') && !active.closest('.workspace-detail')){
     detailLauncher.current=active;
   }
-  setBoardLink(null);setSelectedVersion(null);requestedMaterial.current=null;requestedSource.current=null;requestedReport.current=null;setArchiveReport(null);setDetail(null);setSourceUrl(null);setArchiveDocument(null);};
+  pendingPediaLink.current=null;setOwnedPediaLink(null);setBoardLink(null);setSelectedVersion(null);requestedMaterial.current=null;requestedSource.current=null;requestedReport.current=null;setArchiveReport(null);setDetail(null);setSourceUrl(null);setArchiveDocument(null);};
 const [selectedVersion,setSelectedVersion]=useState<ReportVersion|null>(null);
 const [provider,setProvider]=useState(''),[configuring,setConfiguring]=useState(false),[configError,setConfigError]=useState('');
 const [frontierView,setFrontierView]=useState<Frontier|null>(null),[frontierViewEvent,setFrontierViewEvent]=useState<FrontierViewEvent|null>(null),[frontierError,setFrontierError]=useState<FrontierCommandError|null>(null);
@@ -157,17 +165,15 @@ useEffect(()=>window.horizon.subscribe(event=>{
 }),[state.provider,state.providers]);
 const [appearance,setAppearance]=useState('system');
 const [librarySettings,setLibrarySettings]=useState(false);
-const libraryRows = [['archive', '资料库'], ['pedia', '百科'], ['writer-reference', '写作参考']] as const;
+const libraryRows = [['archive', '资料库']] as const;
 const [libraryDirectories,setLibraryDirectories]=useState<Record<string,string>>({});
 const [libraryLocationError,setLibraryLocationError]=useState('');
 const [pediaViewKey,setPediaViewKey]=useState(0);
-const [writerReferenceIdentity,setWriterReferenceIdentity]=useState('');
 useEffect(()=>window.horizon.subscribe(event=>{
   if(event.kind==='library_locations'){
     setLibraryDirectories(Object.fromEntries(libraryRows.map(([kind])=>[kind,event.data[kind].path])));
     setLibraryLocationError('');
     if(event.data.changed==='archive')closeDetail();
-    if(event.data.changed==='writer-reference')setWriterReferenceIdentity(event.data['writer-reference'].identity);
     if(event.data.changed==='pedia'){
       closeDetail();
       setPediaViewKey(current=>current+1);
@@ -202,7 +208,7 @@ const precision=usePrecision(chat,appearance,send,state.draft_precision);
 const currentActivity=React.useMemo(()=>restoreActivity(state.turns?.find(turn=>turn.status==='running'),state.trace||[],live),[state.turns,state.trace,live]);
 const todos = chat?.todos || [];
 const currentTodo = todos.find(item=>item.status==='active') || todos.find(item=>item.status==='pending');
-const conversationOpen=Boolean(chat) && (tab==='chat' || tab==='todos');
+const conversationOpen=['chat','todos','pedia-updates'].includes(tab);
 const insertCard=useRef<((card:BulletinLink)=>void)|null>(null);
 type DraftFile={id:string;name:string;preview:string|null};
 const fileRange=useRef<{value:string;start:number;end:number}|null>(null);
@@ -279,13 +285,20 @@ const newDraft=(workspace?:string)=>{
   }
   send({action:'new',workspace,operation_id:crypto.randomUUID()});navigate('chat');
 };
+const homeLinks=(state.bulletin_links || []).filter(card=>card.owner && state.active_pedia_ids?.includes(card.owner));
 const composerMessage=useRef<(()=>string)|null>(null);
 const submit=()=>{if((!text.trim()&&!draftFiles.length)||state.busy||state.configuring||fileSubmission)return;setLive(null);const operation_id=crypto.randomUUID();pending.current[operation_id]=text;if(draftFiles.length){fileRequest.current.set(operation_id,{owner,files:draftFiles});setFileSubmission(operation_id);}send({action:'send',workspace:state.workspace,task_id:chat?.task_id??null,draft:!chat,attachmentIds:draftFiles.map(file=>file.id),text:composerMessage.current?.()??text,operation_id,expected_version:state.chats[state.current]?.version||1});if(!draftFiles.length)setText('');};
 const navigate=(next:string)=>{closeDetail();setTab(next);};
 const openCard=(target:string)=>{
   const [,kind,id,owner]=target.split('/');
-  if(owner && owner!==state.pedia_identity){setNotice('请切换到卡片所属的百科库。');return;}
-  let link=state.bulletin_links?.find(card=>card.kind===kind && card.id===id);
+  if(owner && owner!==state.pedia_identity){
+    if(!state.pedias?.some(pedia=>pedia.identity===owner)){setNotice('原百科条目不可用。');return;}
+    pendingPediaLink.current=crypto.randomUUID();
+    send({action:'pedia_link_open',owner,kind,id,request:pendingPediaLink.current});
+    return;
+  }
+  setOwnedPediaLink(null);
+  let link=state.bulletin_links?.find(card=>card.kind===kind && card.id===id && card.owner===state.pedia_identity);
   if (!link) {
     const term=kind==='term' && state.cards?.find(row=>row.card_id===id);
     const question=kind==='question' && state.questions?.find(row=>row.question_id===id);
@@ -297,6 +310,14 @@ const openCard=(target:string)=>{
   if(!link){setNotice('所引用的卡片已不可用。');return;}
   navigate('bulletin');setBoardLink(link);setDetail(link.kind==='frontier'?'frontier':'hpedia');
 };
+useEffect(()=>window.horizon.subscribe(event=>{
+  if(event.kind!=='pedia_link' || !pendingPediaLink.current || event.data.request!==pendingPediaLink.current)return;
+  pendingPediaLink.current=null;
+  if(event.data.unavailable){setNotice('原百科条目不可用。');return;}
+  navigate('bulletin');
+  setOwnedPediaLink(event.data);
+  setDetail(event.data.kind==='frontier'?'frontier':'hpedia');
+}),[]);
 const openArchiveSource=(source:ArchiveSource)=>{
   closeDetail();
   requestedSource.current=source.source_id;
@@ -309,7 +330,7 @@ const renderFrontiers=(matches:React.ComponentProps<typeof FrontierTracking>['ma
     openDetail={()=>{closeDetail();setDetail('frontier');}} send={send} openSource={openArchiveSource} openReport={openArchiveReport}
     />;
 const navigation:[PanelName,string][]=[
-  ['materials','资料库'],['hpedia','百科'],['writing-reference','写作参考'],
+  ['materials','资料库'],['hpedia','百科'],
   ['bulletin','白板'],['retriever','信息源'],['schedules','自动任务'],
 ];
 const refRow=(group:string,kind:string,id:string,title:string,owner:string|undefined)=>{
@@ -317,10 +338,7 @@ const refRow=(group:string,kind:string,id:string,title:string,owner:string|undef
   return {group,id,title,target:'#horizon-'+family+'/'+kind+'/'+id+'/'+owner};
 };
 const references=[
-  ...(state.cards||[]).map(c=>refRow('百科','term',c.card_id,c.title,state.pedia_identity)),
-  ...(state.questions||[]).map(c=>refRow('百科','question',c.question_id,c.prompt,state.pedia_identity)),
-  ...(state.frontiers||[]).map(c=>refRow('百科','frontier',c.frontier_id,c.question,state.pedia_identity)),
-  ...(state.themes||[]).map(c=>refRow('百科','theme',c.theme_id,c.judgement,state.pedia_identity)),
+  ...(state.pedia_references||[]).map(c=>refRow('百科',c.kind,c.id,c.title,c.identity)),
   ...(state.archive_sources||[]).map(c=>refRow('资料库','document',c.horizon_id||c.source_id,c.title,state.archive_identity)),
   ...(state.archive_reports||[]).map(c=>refRow('资料库','report',c.horizon_id||c.report_id,c.title,state.archive_identity)),
 ];
@@ -388,7 +406,7 @@ return <div className={'shell'+(navCollapsed?' navigation-collapsed':'')}>
   else document.querySelector<HTMLButtonElement>('button.settings')?.focus();
 }}><label>外观模式 <select aria-label="外观模式" value={appearance} onChange={e=>send({action:'appearance_set',mode:e.target.value})}>
   <option value="system">跟随系统</option><option value="light">浅色</option><option value="dark">深色</option>
-</select></label></div></aside><div className="workzone" data-workspace={tab} ref={workzone}><main>{conversationOpen && <><ModuleHeading icon="chat" title={chat?.title||'新会话'}/><div className="tabs"><Button className={tab==='chat'?'active':''} onClick={()=>navigate('chat')}><span>对话</span></Button><Button className={tab==='todos'?'active':''} onClick={()=>navigate('todos')}>待办</Button></div></>}{notice&&<div className="notice" role="alert">{notice}<Button onClick={()=>setNotice('')}>×</Button></div>}
+</select></label></div></aside><div className="workzone" data-workspace={tab} ref={workzone}><main>{conversationOpen && <><ModuleHeading icon="chat" title={chat?.title||'新会话'}/><div className="tabs"><Button className={tab==='chat'?'active':''} onClick={()=>navigate('chat')}><span>对话</span></Button><Button className={tab==='todos'?'active':''} onClick={()=>navigate('todos')}>待办</Button><Button className={tab==='pedia-updates'?'active':''} onClick={()=>navigate('pedia-updates')}>百科变更</Button></div></>}{notice&&<div className="notice" role="alert">{notice}<Button onClick={()=>setNotice('')}>×</Button></div>}
 {state.migration_reviews?.map(review=><MigrationReviewCard key={review.id} review={review} decide={target=>send({action:'hpedia_migration_decide',review_id:review.id,target})}/>)}
 {state.gui_term_confirmations?.map(card=><TermConfirmationCard key={card.operation_id} card={card} terms={state.cards||[]} sources={state.archive_sources||[]}
   decide={choice=>send({action:card.entity==='question'?'question_confirm':card.entity==='source'?'source_confirm':card.entity==='frontier'?'frontier_confirm':card.entity==='progress'?'progress_confirm':card.entity==='test_cleanup'?'test_cleanup_confirm':'card_confirm',operation_id:card.operation_id,choice})}/>)}
@@ -398,27 +416,35 @@ return <div className={'shell'+(navCollapsed?' navigation-collapsed':'')}>
 {item.executor && <div>执行者：{item.executor}（第 {item.attempts || 1} 次执行）</div>}
 {item.dependencies?.map(id => { const prerequisite=todos.find(other=>other.id===id); return <div key={id}>{prerequisite?.status==='done'?'已满足依赖':'等待前置任务'}：{prerequisite?.text || id}</div>; })}
 {item.evidence && <div>验收记录：{item.evidence}</div>}
-</li>)}</ol>:<p>暂无待办事项</p>}</section>:tab==='writing-reference'?<WritingReferencePanel key={writerReferenceIdentity} codes={state.reference_codes||[]} frontiers={state.frontiers||[]} docs={state.reference_docs||[]}/>:tab==='test-cleanup'?<TestCleanupPanel send={send} pending={Boolean(state.gui_term_confirmations?.some(card=>card.entity==='test_cleanup'))}/>:tab==='bulletin'?<><BulletinBoard deleted={state.hpedia_deleted} links={state.bulletin_links||[]} terms={state.cards||[]}
-  selected={boardLink} onOpen={link=>{closeDetail();setBoardLink(link);setDetail(link.kind==='frontier'?'frontier':'hpedia');}}/>
+</li>)}</ol>:<p>暂无待办事项</p>}</section>:tab==='test-cleanup'?<TestCleanupPanel send={send} pending={Boolean(state.gui_term_confirmations?.some(card=>card.entity==='test_cleanup'))}/>:tab==='bulletin'?<><BulletinBoard deleted={state.hpedia_deleted} links={state.bulletin_links||[]} terms={state.cards||[]}
+  selected={boardLink} onOpen={link=>openCard(cardTarget(link.kind,link.id,link.owner))}/>
+  {ownedPediaLink && detail && detailHost ? createPortal(
+    ownedPediaLink.kind==='term' ? <TermContents term={ownedPediaLink.entry}/> :
+    ownedPediaLink.kind==='question' ? <QuestionContents question={ownedPediaLink.entry} terms={ownedPediaLink.terms}
+      openTerm={id=>openCard(cardTarget('term',id,ownedPediaLink.owner))} deleted={{}}/> :
+    <><h2>{ownedPediaLink.entry.question}</h2><p>{ownedPediaLink.entry.description}</p>
+      {ownedPediaLink.progress.map(update=><p key={update.progress_id}>{update.title} {update.content || update.summary}</p>)}</>,
+    detailHost
+  ) : null}
   {boardLink?.kind==='frontier'?<div key={boardLink.id}>{renderFrontiers(()=>false,0,undefined,state.frontiers?.find(item=>item.frontier_id===boardLink.id))}</div>:
     boardLink?<HpediaPanel deleted={state.hpedia_deleted} key={boardLink.kind+boardLink.id} boardLink={boardLink} renderFrontiers={renderFrontiers} frontierRows={state.frontiers} questions={state.questions||[]} terms={state.cards||[]} send={send} closeDetail={closeDetail} cardEditor={{materials:state.materials||[],selected:cardView,viewEvent:cardViewEvent,commandError:cardError}}
-  detailHost={detail==='hpedia'?detailHost:null} openDetail={()=>setDetail('hpedia')}/>:null}</>:tab==='pedia-updates'?<PediaUpdates cards={state.pedia_updates||[]} suggestions={state.pedia_suggestions||[]} decideSuggestion={(card,choice)=>send({
-  action:'pedia_suggestion_decide', turn_id:card.turn_id, candidate_id:card.candidate_id, term_key:card.term_key, revision:card.revision, choice,
-})} back={()=>navigate('chat')} decide={(card,choice)=>send({
+  detailHost={detail==='hpedia'?detailHost:null} openDetail={()=>setDetail('hpedia')}/>:null}</>:tab==='pedia-updates'?<PediaUpdates cards={state.pedia_updates||[]} suggestions={state.pedia_suggestions||[]} decideSuggestion={(card,choice,target)=>send({
+  action:'pedia_suggestion_decide', turn_id:card.turn_id, candidate_id:card.candidate_id, term_key:card.term_key, revision:target?.revision, pedia_identity:target?.identity, choice,
+})} decide={(card,choice)=>send({
   action:'pedia_update_decide', turn_id:card.turn_id, candidate_id:card.candidate_id, digest:card.digest,
   entry_id:card.entry_id, version:card.version, choice,
-})}/>:tab==='hpedia'?<HpediaPanel key={pediaViewKey} deleted={state.hpedia_deleted} renderFrontiers={renderFrontiers} frontierRows={state.frontiers} questions={state.questions||[]} terms={state.cards||[]} send={send} closeDetail={closeDetail} cardEditor={{materials:state.materials||[],selected:cardView,viewEvent:cardViewEvent,commandError:cardError}}
+})}/>:tab==='hpedia'?<HpediaPanel key={pediaViewKey} catalog={<PediaCatalog pedias={state.pedias||[]} identity={state.pedia_identity} send={send}/>} canAdd={Boolean(state.pedias?.some(pedia=>pedia.identity===state.pedia_identity))} deleted={state.hpedia_deleted} renderFrontiers={renderFrontiers} frontierRows={state.frontiers} questions={state.questions||[]} terms={state.cards||[]} send={send} closeDetail={closeDetail} cardEditor={{materials:state.materials||[],selected:cardView,viewEvent:cardViewEvent,commandError:cardError}}
   detailHost={detail==='hpedia'?detailHost:null} openDetail={()=>{closeDetail();setDetail('hpedia');}}/>:tab==='feishu'?<FeishuSetup send={send} close={()=>setTab('chat')}/>:tab==='retriever'?<RetrieverPanel send={send}/>:['knowledge','themes'].includes(tab)?<KnowledgeWorkbench key="knowledge" initialType={tab==='themes'?'theme':'all'} frontiers={state.frontiers||[]} cards={state.cards||[]} themes={state.themes||[]} materials={state.materials||[]} cardSelected={cardView} cardViewEvent={cardViewEvent} cardError={cardError} frontierSelected={frontierView} frontierViewEvent={frontierViewEvent} frontierError={frontierError} themeSelected={themeView} themeViewEvent={themeViewEvent} themeError={themeError}  onCommand={send}/>:tab==='materials'?null:tab==='schedules'?<SchedulePanel workspace={state.workspace} workspaces={state.workspaces} schedules={state.schedules||[]} onCommand={send}/>:<><div className="messages">{currentTodo&&<Button onClick={()=>navigate('todos')}>当前事项 · {currentTodo.text}</Button>}
-{!chat?.messages.length&&!state.busy?<ConversationHome key={(chat?.task_id??'empty')+(state.pedia_identity??(state.bulletin_links?'loaded':'loading'))} links={state.bulletin_links || []} add={card=>insertCard.current?.(card)}/>:answerRows(chat?.messages || [],state.turns || []).map(({message:m,turn},i)=>{
+{!chat?.messages.length&&!state.busy?<ConversationHome key={JSON.stringify([state.workspace,chat?.task_id,homeLinks.map(card=>JSON.stringify([card.owner,card.kind,card.id])).sort()])} links={homeLinks} add={card=>insertCard.current?.(card)}/>:answerRows(chat?.messages || [],state.turns || []).map(({message:m,turn},i)=>{
   const suggestions = turn ? (state.pedia_suggestions||[]).filter(card=>card.turn_id===turn.turn_id) : [];
   return <article key={i} className={m.role==='You'?'user':'assistant'}>{turn&&<TurnActivity key={turn.turn_id} events={state.trace||[]} turn={turn} retry={!state.busy && turn.turn_id===state.turns.at(-1)?.turn_id && ['failed','recovery_required'].includes(turn.status)?()=>send({action:'resume_turn',turn_id:turn.turn_id,operation_id:crypto.randomUUID()}):undefined} live={currentActivity?.turnId===turn.turn_id?currentActivity:null}/>}<Markdown remarkPlugins={suggestions.length?[markSuggestedTerms(suggestions)]:[]} components={{a:({href,children})=><a href={href} title={href} onClick={event=>{event.preventDefault();if(href?.startsWith('#horizon-file/'))send({action:'open_chat_file',id:href.slice(14)});else if(href?.startsWith('#horizon-card/'))openCard(href);else if(href)send({action:'open_source_url',url:href});}}>{children}</a>}}>{m.text || (turn?.status==='running' && live?.turnId===turn.turn_id ? live.text : '')}</Markdown>{!!m.pedia_updates?.length&&<AppliedPediaUpdates records={m.pedia_updates}/>}<PediaSuggestionLinks cards={suggestions} open={()=>navigate('pedia-updates')}/></article>})}{chat&&state.term_confirmations?.map(card=><TermConfirmationCard key={card.operation_id} card={card} terms={state.cards||[]} sources={state.archive_sources||[]}
   decide={choice=>send({action:'agent_term_confirm',task_id:chat.task_id,operation_id:card.operation_id,choice})}/>)}{chat&&state.pedia_updates?.map(card=><article className="child-result" key={pediaUpdateKey(card)}>
   <p>{card.title} · {card.approved?'已同意百科更新':'需要确认百科更新'}</p>
-  <Button onClick={()=>navigate('pedia-updates')}>查看百科更新</Button>
+  <Button onClick={()=>navigate('pedia-updates')}>查看百科变更</Button>
 </article>)}<div ref={bottom}/></div><div className="compose-wrap">{draftFiles.length>0&&<div className="chat-files">{draftFiles.map(file=><div key={file.id}>
   {file.preview?<img src={file.preview} alt={file.name}/>:<span>{file.name}</span>}
   <button aria-label={'移除 '+file.name} disabled={!!fileSubmission} onClick={()=>removeFile(file)}>×</button></div>)}</div>}
-  <div className="composer"><RichComposer chooseFile={(start,end)=>{fileRange.current={value:text,start,end};chooseFiles();}} references={references} workspace={state.workspace} compact={chat && !state.busy && state.configured ? ()=>send({action:'compact',task_id:chat.task_id}):undefined} pending={!!fileSubmission} insertCard={insertCard} openCard={openCard} message={composerMessage} value={text} change={updateComposerText} submit={submit}/><div className="compose-footer"><Button aria-label="添加附件" disabled={!!fileSubmission} onClick={()=>{fileRange.current=null;chooseFiles();}}><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d="M12 4v16M4 12h16"/></svg></Button><PrecisionSelect precision={precision.precision} onChange={precision.choose}/>{state.configured?<FixedSelect aria-label="选择模型" value={state.model} disabled={state.busy||state.configuring||configuring} onChange={e=>send({action:'select_model',model:e.target.value})}>{Array.from(new Set([state.model,...(state.models||[])])).filter(Boolean).map(m=><option key={m} value={m}>{m}</option>)}</FixedSelect>:<Button onClick={()=>openSettings()}>配置模型 <span aria-hidden="true" className="disclosure-indicator"/></Button>}{state.busy?<Button className="send" aria-label="停止" disabled={!chat||state.busy_task_id!==chat.task_id} onClick={()=>send({action:'stop',task_id:chat?.task_id})}>■</Button>:<Button className="send" aria-label="发送" disabled={(!text.trim()&&!draftFiles.length)||state.configuring||!!fileSubmission} onClick={submit}><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 20V4m-7 7 7-7 7 7"/></svg></Button>}</div></div><footer>{state.busy?'智能体正在运行':'就绪'} · Enter 发送 · Shift + Enter 换行</footer></div></>}
+  <div className="composer"><RichComposer chooseFile={(start,end)=>{fileRange.current={value:text,start,end};chooseFiles();}} references={references} workspace={state.workspace} compact={chat && !state.busy && state.configured ? ()=>send({action:'compact',task_id:chat.task_id}):undefined} pending={!!fileSubmission} insertCard={insertCard} openCard={openCard} message={composerMessage} value={text} change={updateComposerText} submit={submit}/><div className="compose-footer"><Button aria-label="添加附件" disabled={!!fileSubmission} onClick={()=>{fileRange.current=null;chooseFiles();}}><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d="M12 4v16M4 12h16"/></svg></Button><WorkspacePedias key={state.workspace} workspace={state.workspace} pedias={state.pedias||[]} activeIds={state.active_pedia_ids||[]} send={send}/><PrecisionSelect precision={precision.precision} onChange={precision.choose}/>{state.configured?<FixedSelect aria-label="选择模型" value={state.model} disabled={state.busy||state.configuring||configuring} onChange={e=>send({action:'select_model',model:e.target.value})}>{Array.from(new Set([state.model,...(state.models||[])])).filter(Boolean).map(m=><option key={m} value={m}>{m}</option>)}</FixedSelect>:<Button onClick={()=>openSettings()}>配置模型 <span aria-hidden="true" className="disclosure-indicator"/></Button>}{state.busy?<Button className="send" aria-label="停止" disabled={!chat||state.busy_task_id!==chat.task_id} onClick={()=>send({action:'stop',task_id:chat?.task_id})}>■</Button>:<Button className="send" aria-label="发送" disabled={(!text.trim()&&!draftFiles.length)||state.configuring||!!fileSubmission} onClick={submit}><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 20V4m-7 7 7-7 7 7"/></svg></Button>}</div></div><footer>{state.busy?'智能体正在运行':'就绪'} · Enter 发送 · Shift + Enter 换行</footer></div></>}
 {tab==='materials'&&<LibraryPanel sources={state.archive_sources||[]} reports={state.archive_reports||[]}
   selectedVersion={selectedVersion} openVersion={row=>{closeDetail();setSelectedVersion(row);setDetail('report');}}
   selectedDocument={detail==='archive-document'?archiveDocument?.document.source_id:undefined}
@@ -437,7 +463,7 @@ return <div className={'shell'+(navCollapsed?' navigation-collapsed':'')}>
       <div className="detail-toolbar"><Button aria-label="关闭详情" onClick={dismissDetail}>×</Button></div>
       <div className="detail-body" ref={setDetailHost}>
         {detail==='report' && selectedVersion && <EditorReportView key={selectedVersion.report_id+':'+selectedVersion.version}
-          entry={selectedVersion} frontiers={state.frontiers||[]}/>}
+          entry={selectedVersion}/>}
         {detail==='archive-document'&&archiveDocument&&<ArchiveDocumentView entry={archiveDocument} send={send}/>}
         {detail==='archive-report'&&archiveReport&&(state.archive_reports?.some(row=>row.report_id===archiveReport.report.report_id)===false
           ? <p role="status">报道已删除</p>
