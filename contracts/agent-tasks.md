@@ -217,32 +217,17 @@ python -m archive.cli add-push --file outbox/pushes/<push_id>.json
 python -m library.cli ensure-source --paper <push 里的 paper_id>
 ```
 
-入库后交给 publisher 入队并发送当前题：
+入库后交给 publisher 发送推送文件：
 
 ```bash
 python -m publisher.cli send --push outbox/pushes/<push_id>.json --html outbox/<push_id>.html --to ou_xxx
-# 或只发评分/队首题：python -m publisher.cli rating --push ... --to ou_xxx
-python -m question_queue.cli status
 ```
 
-`add-push` 只写 archive；**入队发生在 `publisher send/rating`**。队列按实体把同一目标的多个 proposals 合并为一题，评分题在前、更新题在后；每题答完才发下一题。
-
-## 2.3 更新题的落盘
-
-- 同意全部 → publisher/queue 调 `Archive.apply_group`（等价 `python -m archive.cli apply-group --file <item.json>`），以 `group_id=queue_item_id` 幂等；失败会回滚整组。
-- 拒绝全部 → 只写 `publisher/decisions.jsonl`，archive 不变。
-- 评分「不在关注领域」→ 本 push 的更新题全部 dropped。
+推送文件中的历史 `proposals` 保持格式兼容。推送、评分和审批队列之间的自动流转已退役。
 
 ## 3. 知识库读写边界
 
-| 动作 | 谁做 | 怎么做 |
-|---|---|---|
-| 读知识卡 / 命题 / 上下文 | agent | 任务文件已附带；需要更多时调 `archive.cli card-get / card-list / context / prop-list` |
-| 写知识卡 / 命题 | **只有 archive** | `archive.cli apply-proposal` 或 `apply-decisions`（探索者审批后） |
-| 提出更新 | agent（writer） | 写进 push 的 `proposals`，状态 `draft` |
-| 让探索者同意 | publisher | 评分后发审批卡，落 `decisions.jsonl` |
-
-agent **永远不直接编辑** `<运行时区>/archive/**` 下的 JSON；所有知识库写入都必须经过 archive CLI，保证可追溯、可回滚。
+旧任务文件可以引用归档卡片、命题和上下文。会话里的知识库变更由主智能体提出，当前条目和拟议版本逐卡展示，获准项在同一持久事务中校验并执行。严格档还要求在展示提议前先审核引用、改动及影响。Agent 通过受角色约束的业务工具读写，归档 JSON 不作为会话运行时直接写入的接口。
 
 ## 4. 为什么任务文件里不放提示词以外的状态
 

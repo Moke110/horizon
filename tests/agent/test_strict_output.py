@@ -110,3 +110,99 @@ def test_text_pdf_is_reviewable_but_opaque_binary_fails_closed():
     assert StrictOutput._readable(data).strip() == 'Verified PDF text'
     with pytest.raises(ReviewRequired, match='二进制'):
         StrictOutput._readable(b'\x00\xffopaque')
+
+
+def test_cancelled_durable_turn_cannot_publish_approved_files(tmp_path, monkeypatch):
+    from threading import Event
+    from types import SimpleNamespace
+    from hostrun.agent_service import AgentService
+
+    workspace = tmp_path / 'workspace'
+    workspace.mkdir()
+    service = AgentService(tmp_path/'runtime',token='test')
+    turn = service.begin_turn(dict(schema_version=1,operation_id='begin',draft=True,expected_version=1,
+                                   workspace=str(workspace),precision='strict',text='Write a file'),token='test')
+    worker = SimpleNamespace(service=service,service_token='test',cancelled=Event())
+    output = StrictOutput(worker,turn)
+
+    def cancel_during_review(kind,pieces):
+        service.transition_turn(dict(schema_version=1,operation_id='cancel',turn_id=turn['turn_id'],
+                                     expected_version=turn['version'],action='cancel'),token='test')
+        return {'digest':'approved'}
+
+    monkeypatch.setattr(output,'review',cancel_during_review)
+    with pytest.raises(ReviewRequired,match='停止'):
+        output.release([{'target':'protected.txt','text':'reviewed content'}])
+    assert not (workspace/'protected.txt').exists()
+
+
+def test_group_publish_serializes_durable_cancel_with_no_partial_commit(tmp_path, monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Event
+    from types import SimpleNamespace
+    from hostrun.agent_service import AgentService
+    from hostrun.desktop_services import strict_output
+
+    workspace = tmp_path/'workspace'
+    workspace.mkdir()
+    service = AgentService(tmp_path/'runtime',token='test')
+    turn = service.begin_turn(dict(schema_version=1,operation_id='begin',draft=True,expected_version=1,
+                                   workspace=str(workspace),precision='strict',text='Write two files'),token='test')
+    output = StrictOutput(SimpleNamespace(service=service,service_token='test',cancelled=Event()),turn)
+    monkeypatch.setattr(output,'review',lambda kind,pieces:{'digest':'approved'})
+    first_written, cancel_started, allow_second = Event(), Event(), Event()
+    write = strict_output.write_reviewed
+
+    def wait_after_first(path,snapshot,data):
+        write(path,snapshot,data)
+        if path == workspace/'one.txt':
+            first_written.set()
+            assert allow_second.wait(3)
+
+    def cancel():
+        cancel_started.set()
+        return service.transition_turn(dict(schema_version=1,operation_id='cancel',turn_id=turn['turn_id'],
+            expected_version=turn['version'],action='cancel'),token='test')
+
+    monkeypatch.setattr(strict_output,'write_reviewed',wait_after_first)
+    files=[{'target':'one.txt','text':'first'},{'target':'two.txt','text':'second'}]
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        release_future = pool.submit(output.release,files)
+        assert first_written.wait(3)
+        cancel_future = pool.submit(cancel)
+        try:
+            assert cancel_started.wait(3)
+            assert service.read_turn(turn['turn_id'],token='test')['status']=='running'
+        finally:
+            allow_second.set()
+        assert release_future.result(timeout=4)['status']=='released'
+        assert cancel_future.result(timeout=4)['status']=='cancelled'
+    assert (workspace/'two.txt').read_text(encoding='utf8') == 'second'
+
+
+def test_cancellation_signal_during_group_publish_rolls_back_first_member(tmp_path, monkeypatch):
+    from threading import Event
+    from types import SimpleNamespace
+    from hostrun.agent_service import AgentService
+    from hostrun.desktop_services import strict_output
+
+    workspace = tmp_path/'workspace'
+    workspace.mkdir()
+    service = AgentService(tmp_path/'runtime',token='test')
+    turn = service.begin_turn(dict(schema_version=1,operation_id='begin',draft=True,expected_version=1,
+                                   workspace=str(workspace),precision='strict',text='Write two files'),token='test')
+    cancelled = Event()
+    output = StrictOutput(SimpleNamespace(service=service,service_token='test',cancelled=cancelled),turn)
+    monkeypatch.setattr(output,'review',lambda kind,pieces:{'digest':'approved'})
+    write = strict_output.write_reviewed
+
+    def cancel_after_first(path,snapshot,data):
+        write(path,snapshot,data)
+        if path == workspace/'one.txt':
+            cancelled.set()
+
+    monkeypatch.setattr(strict_output,'write_reviewed',cancel_after_first)
+    with pytest.raises(ReviewRequired,match='停止'):
+        output.release([{'target':'one.txt','text':'first'},{'target':'two.txt','text':'second'}])
+    assert not (workspace/'one.txt').exists()
+    assert not (workspace/'two.txt').exists()

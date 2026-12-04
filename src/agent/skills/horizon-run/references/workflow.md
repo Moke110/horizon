@@ -285,6 +285,6 @@ python -m publisher.cli send --push outbox/pushes/<push_id>.json --html outbox/<
 
 - `contracts/README.md`：模块文件契约。
 - `contracts/agent-tasks.md`：editor / writer 任务包与校验规则。
-- `contracts/question-queue.md`：队列状态机与闸门。
+- `contracts/question-queue.md`：已退役推送反馈记录的迁移边界。
 - `docs/adr/0001-product-direction.md`：已确认的产品方向。
 - `tests/fixtures/`：离线运行时区与论文。

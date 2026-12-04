@@ -13,8 +13,7 @@
 ```
 <code>/.horizon/                 # 运行时区（不放进资料目录）
 ├── state/
-│   ├── checkpoints.yaml          # 机器写：按知识卡片 id 存权重 / 命中率 / 最后检索
-│   └── editor.yaml               # 机器写：评分学出的偏好模型
+│   └── checkpoints.yaml          # 机器写：按知识卡片 id 存权重 / 命中率 / 最后检索
 ├── archive/                      # 只有 archive 模块写
 │   ├── raw/<paper_id>.json       # ① 原文（元数据）
 │   ├── raw/text/<paper_id>.txt   # ① 原文（正文/摘要文本）
@@ -29,28 +28,18 @@
 │   └── legacy/v1-<ts>/           # v1 迁移备份（可 rollback）
 ├── cache/                        # library 按需下载，可随时删（ADR 0003）
 │   └── raw/<paper_id>.pdf        # 以 Base md5 判命中；分片原文在这里拼回整份
-├── ratings.jsonl                 # publisher 写，editor/horizon 读
 ├── knowledge/                    # Bitable 镜像（Phase 3a）
 │   ├── base.json                 # base_token / base_url / 知识五表 id；library.setup 追加原文/推送日志/决定/配置四表 id
 │   └── state.json                # 文本列基线，用于识别手工编辑
-├── queue/                        # 统一问题队列（contracts/question-queue.md）
-│   ├── state.json                # 队列表 + 单 active
-│   ├── events.jsonl              # 只追加的审计/重建日志
-│   ├── request.json              # 合并后的待推请求
-│   ├── lock                      # 队列状态排他锁
-│   └── start.lock                # 检索启动租约（预留）
 ├── library/                      # 云盘库的本地状态（全部可删）
 │   ├── cache/config.json         # 「配置」表缓存（10 分钟）
 │   ├── alerts/<ts>.json          # 待发送的配额提醒（publisher alerts 发送后移入 sent/）
 │   ├── reports/*.json            # 对账 / 回填报告
 │   └── state.json                # 同类提醒 24h 冷却
 └── publisher/
-    ├── messages.jsonl            # message_id → push/queue item，用于回调路由
+    ├── messages.jsonl            # message_id → 已发送的推送文件
     ├── send-attempts.jsonl       # 每次真实发送的尝试（sending/sent/unknown/not_sent）；
     │                             #   unknown 时拒绝盲目重发，用 publisher.cli resolve-send 对账
-    ├── pending/<proposal_id>.json# 旧审批链路的待审批副本（v2 不再新增）
-    ├── decisions.jsonl           # 探索者同意/拒绝（旧审批链路）
-    ├── decision_rows.jsonl       # 提议级决定暂存（采纳/拒绝 + 评语），library decisions sync 写入「决定」表
     ├── trigger.lock              # 手动补推串行锁
     ├── trigger.log               # 手动补推事件日志
     └── outbox/                   # 离线模式生成的卡片 JSON（调试用）
@@ -356,24 +345,13 @@ python -m archive.cli prop-list --card card_hmbs
 python -m archive.cli migrate-v3 [--dry-run] [--rollback <backup>]
 ```
 
-## 8. 评分 `ratings.jsonl`（publisher → editor / horizon）
+## 8. 旧评分记录迁移
 
-```json
-{
-  "schema_version": 1,
-  "rating_id": "r_20261020T091500_ab12",
-  "push_id": "2026-10-20_hmbs_01",
-  "message_id": "om_xxx",
-  "operator_id": "ou_xxx",
-  "verdict": "irrelevant | ok | great",
-  "comment": "…",
-  "created_at": "2026-10-20T09:15:00+08:00"
-}
-```
+推送评分、问题队列和旧知识库更新已退役。升级删去这些系统的本地运行记录，保留知识库条目、已发布推送及发送回执。飞书遗留记录使用已核实设施和记录身份单独处理，见[遗留反馈迁移](question-queue.md)。
 
 ## 9. 更新提议 `proposal`
 
-嵌在 push 里；v2 每篇推送最多 **2 个实体目标**（知识卡片 + 命题合计，新建也占名额），同一目标的多个操作在入队时合并成一个更新题（见 `contracts/question-queue.md`）。
+旧推送可以包含此兼容字段。v2 每篇最多两个实体目标（知识卡片与命题合计）。发布流程不消费这些提议。会话知识库修改使用逐卡提问授权。
 
 ```json
 {
@@ -419,7 +397,7 @@ python -m archive.cli migrate-v3 [--dry-run] [--rollback <backup>]
 - `create_proposition.related_knowledge` 至少 2 张**已存在**卡片；同一次推送新建的卡片不能立刻被新命题引用。
 - `create_proposition.evidence` 至少 2 条；每条 `conclusion ≤200` 字。
 - `proposal_id` 形如 `p_<push_id>_<NN>`；同一 push 内唯一；`status` 只能是 `draft`。
-- writer **不写 archive**；同意后由 archive 按操作表落盘（`archive.cli apply-proposal` / 队列的 `apply-group`）。
+- writer 不直接写入这些 archive 条目。旧 archive CLI 仍按原有操作表兼容读取和显式处理提议。
 - v1 迁移来的旧提议标 `status: historical`，不补问；archive 仍能识别旧 `kind`，但新 writer 只产出上表操作。
 
 ## 10. publisher 内部
@@ -427,13 +405,7 @@ python -m archive.cli migrate-v3 [--dry-run] [--rollback <backup>]
 `messages.jsonl`：回调路由表。
 
 ```json
-{ "message_id": "om_xxx", "kind": "push_file | rating | update", "push_id": "…", "proposal_ids": ["…"], "queue_item_id": "q_…", "target": "ou_xxx" }
-```
-
-`decisions.jsonl`：
-
-```json
-{ "item_id": "q_…", "push_id": "…", "proposal_ids": ["…"], "decision": "agree_all | reject_all", "operator_id": "ou_…", "created_at": "…" }
+{ "message_id": "om_xxx", "kind": "push_file", "push_id": "…", "target": "ou_xxx" }
 ```
 
 `send-attempts.jsonl`：真实发送先写 `sending`，成功后写 `sent`（带 `message_id`），异常/超时写 `unknown`；未决尝试存在时同一推送拒绝再次发送（`send_status_unknown`），必须先 `publisher.cli resolve-send --push <id> --message <message_id>`（已送达）或 `--not-sent`（确认未发出）对账。清理的 `sent` 证据要求 `messages.jsonl` 中该消息是本次推送的 `push_file` 且 `target` 为已核实收件人。
@@ -474,26 +446,13 @@ python -m library.cli decisions sync           # 提议级决定写入「决定�
 - 配额默认 5GB（Base「配置」表可改）；100% 时只拦新原文，不拦推送；永不自动删除。
 - 删除顺序固定：备份并校验 md5 → 状态改 `已离线归档` → 删云盘文件。
 
-## 11. 统一问题队列
+## 11. 推送请求
 
-状态机、边界用例与恢复策略见 [`contracts/question-queue.md`](question-queue.md)；实现在 `question_queue/`。
-
-```bash
-python -m question_queue.cli status
-python -m question_queue.cli enqueue --push <archive>/pushes/<push_id>.json
-python -m question_queue.cli next
-python -m question_queue.cli answer --item <item_id> --verdict great
-python -m question_queue.cli answer --item <item_id> --decision agree_all
-python -m question_queue.cli retry --item <item_id>
-python -m question_queue.cli request-push --source manual
-python -m question_queue.cli try-start
-```
-
-`publisher send` 会把 push 入队并只发送当前 active 题；回调经 `messages.jsonl` 的 `queue_item_id` 路由回队列。同意更新时 archive 以 `group_id=<item_id>` 原子应用并幂等；拒绝只写 `decisions.jsonl`。
+手动与每日推送请求独立于会话提问。相同调度窗口的请求可以合并。推送发送流程仅附送推送文件，检索无需等待会话回答。
 
 ## 12. Horizon 运行（hostrun）
 
-Horizon 管理安装、单执行端租约、有界运行与前台控制台。**不写持久环境变量、不创建服务或系统定时任务**；唯一允许的常驻组件是探索者手动启停的前台控制台，它承担每日推送调度、飞书事件、5 分钟反馈轮询、10 分钟知识库拉取与 Agent 运行。关闭窗口即停止服务；它不是 Windows 服务、不登录自启、不替代执行端租约。位置只由统一解析给出：`--code`（默认仓库根）+ `--archive`（默认 `<code>/../horizon-archive`），运行时区固定为 `<code>/.horizon/`。工作区默认含 `horizon/`（代码目录）与 `horizon-archive/`（资料目录）。uv 管理的私有环境与解释器记录在安装记录里（迁移后在 `<code>/.horizon/.venv`）；代码目录只保留代码，uv 优先从工作区外解析。
+Horizon 管理安装、单执行端租约、有界运行与前台控制台。**不写持久环境变量、不创建服务或系统定时任务**；唯一允许的常驻组件是探索者手动启停的前台控制台，它承担每日推送调度、飞书事件与 Agent 运行。关闭窗口即停止服务；它不是 Windows 服务、不登录自启、不替代执行端租约。位置只由统一解析给出：`--code`（默认仓库根）+ `--archive`（默认 `<code>/../horizon-archive`），运行时区固定为 `<code>/.horizon/`。工作区默认含 `horizon/`（代码目录）与 `horizon-archive/`（资料目录）。uv 管理的私有环境与解释器记录在安装记录里（迁移后在 `<code>/.horizon/.venv`）；代码目录只保留代码，uv 优先从工作区外解析。
 
 ```bash
 # 工作区与私有 uv/解释器
@@ -515,9 +474,8 @@ python -m hostrun.cli console control start|stop|status|push
 # 正式知识初始化（旧路径，保留给既有库/大目录手工流程）
 python -m hostrun.cli init intake|propose|review|confirm|apply|adopt-existing|retrieve|status
 
-# 运行、反馈与恢复
-python -m hostrun.cli feedback setup|sync|status|process|rebuild|submit|correct
-python -m hostrun.cli run --intent daily|feedback|maintenance [--finish ok|error]
+# 运行与恢复
+python -m hostrun.cli run --intent daily|maintenance [--finish ok|error]
 python -m hostrun.cli audit run --baseline <manifest>|streak
 python -m hostrun.cli executor status|handover
 python -m hostrun.cli status
@@ -540,7 +498,7 @@ python -m hostrun.cli status
     │                             #   私有 lark-cli 的 launcher（<code>/bin/horizon-console.cmd 是控制台启动脚本）
     ├── .venv/                    # uv 管理的私有环境与解释器（绝对路径写入工作区记录与安装配置）
     ├── install/
-    │   ├── config.json           # 私有路径、时区、权限与 agent_run（feedback_lease_minutes/
+    │   ├── config.json           # 私有路径、时区、权限与 agent_run（
     │   │                         #   derived_timeout_seconds；凭据字段一律 ***）
     │   ├── state.json            # 分步状态：workspace/dependencies/lark_cli/identity/
     │   │                         #   permissions/facilities/knowledge（旧的 listener/schedules/smoke 记录不再参与门禁）
@@ -568,13 +526,11 @@ python -m hostrun.cli status
 - 飞书 CLI 与权限：可执行、登录、授权范围、真实资源读取分别验证；记到文件系统的绝对路径失效时 `blocked`，不静默回退到 PATH。`permissions=ok` 要求授权范围与**真实 Base + Drive 读取**均成功；`messages` 作为独立的 `untested` 子证据保留，不因登录成功或消息未测而伪造；配置中 `permissions.scope` 保存飞书 scope。
 - 设施：按探索者确认的展示名创建；使用稳定 ID，改名不影响读写。`facilities create` 总是新建独立 Base，不按名称复用同名库；`facilities plan` / `create` 把同名 Base 作为 `existing_same_name`（`count`/`names`/`note`）提示报告，查找失败时只留该字段并保持 `count: null`，不冒充已执行的动作；接入已有库必须显式 `facilities attach`（只检查/补缺，不清空）。部分失败如实报告并可从已创建项续接。
 - 正式知识（旧 `init` 路径）：`init propose` 需要可读 intake（可读输入、可读全文与探索者要求），并快照既有卡片 ID（快照读取失败即拒绝，不写草案）；卡片须探索者确认且确认绑定草稿哈希；`init apply` 拒绝更新草案前已存在的卡片 ID（没有覆盖开关），同步后归一化比较字段读回，不一致即 `base_readback_mismatch`。**不再有临时 smoke 测试与清理闸门**：`init apply` 只要求当前草稿已确认。**已有库**由探索者显式确认后走 `init adopt-existing` 导入现有卡片，不重建也不清空；两条路径完成后都做一次标准检索。
-- `run` 的固定顺序：反馈 → 恢复未完成 → 维护（到期才做）→ 检索闸门。`feedback` 意图**从不**创建检索请求；维护在同一天第一次反馈轮询（或第一次运行）时执行，未答问题不阻止维护；错过的每日请求合并为一次。控制台内的运行由控制台自己计时并用 `lease=False` 复用已持有的执行端租约。
+- `run` 恢复未完成执行，并在维护到期后按检索门禁判断是否启动推送。错过的每日请求合并为一次。控制台可以复用已持有的执行端租约。
 - **控制台安装**：`console install` 写入 `<code>/bin/horizon-console.cmd`。脚本标题为 `horizon-console`，转发参数以支持 `console control`。命令记录解释器路径并检查内置 Agent 运行时。控制台由探索者单独启动。
 - **控制台进程**：单实例锁、60 秒心跳、1 MB 滚动日志、`console/state.json` 的状态与知识库门禁字段；非 TTY 拒绝启动并提示双击启动脚本。关闭窗口、`/exit` 或 `Ctrl+C` 即停止服务并终止在飞 Agent 运行。
-- **知识库门禁**：`/horizon-init` 的明确选择写 `console.state.knowledge_ready` / `knowledge_gate_source`；#90 完成的审阅写 `update-kb/review/confirmation.json`。每日推送由 `console_gate.daily_allowed()` 判定，未就绪时状态与 `/horizon-status` 显示「待初始化知识库（每日推送已阻塞）」。该门禁是唯一副本；随监听进程退役的 `schedules._knowledge_ready` 已删除。
+- **知识库门禁**：`/horizon-init` 的明确选择写 `console.state.knowledge_ready` / `knowledge_gate_source`；升级会导入旧确认记录中的就绪状态。每日推送由 `console_gate.daily_allowed()` 判定，未就绪时状态与 `/horizon-status` 显示「待初始化知识库（每日推送已阻塞）」。该门禁是唯一副本；随监听进程退役的 `schedules._knowledge_ready` 已删除。
 - **飞书事件面**：控制台消费 `im.message.receive_v1` 与 `card.action.trigger`，只接受已核实 owner 的单聊；指令白名单 trim 后精确匹配并直接执行；未命中进入只读意图判定运行，命中操作白名单后发一次性确认卡片（10 分钟过期、nonce 幂等、仅 owner 可点），未命中回「无权限」；旧评分/采纳卡片已停止处理。操作白名单：`status`、`push_again`、`pause`、`resume`、`test_message`、`change_schedule`、`relocate_archive`；`init` / `stop_service` 在飞书端回「请在控制台执行」，旧知识库更新指令指向 Horizon 对话。
-- **反馈轮询**：控制台每 5 分钟执行一次 `run --intent feedback`（机械、无模型）；自动轮询与显式 `处理反馈` 都在工作线程执行，事件循环继续消费事件、写心跳并回复 `状态`；同一时刻只允许一个反馈轮询在飞（在飞时自动轮询跳过本轮，显式命令立即回复"正在处理反馈，稍后再试"）。显式命令两段回执；自动轮询从不发消息。每次轮询取得的执行端租约覆盖**整个运行**（`agent_run.feedback_lease_minutes`，默认 45 分钟），不是轮询间隔；租约被占用时跳过本轮，不抢、不重试。
 - **Agent 运行**：控制台启动 [Horizon 内置 Pi Agent](embedded-agent.md)。运行受单飞行锁、执行端租约与单次超时限制（默认 20 分钟）。准备与派生在同一段连续租约内，等待子进程时持续续租。失败记录到 `runs.jsonl` 并按流程返回飞书回执。安装检查有阻塞项时停止派生。
 - **调度**：每日单一时段（默认 08:00 探索者时区），控制台在进程内计时；启动或恢复时若当天尚无推送请求则补一次，错过多天仍只合并成一次。定时是否真实到点由控制台自己的运行记录与状态证明。
 - 同一时刻只有一个执行端：另一执行端持有有效租约时返回 `executor_busy`；过期租约可被接管并在 `events.jsonl` 记 `taken_over`；换机必须 `handover`（旧端仍活跃时需 `--force` 并说明）。
-- `feedback rebuild` 从「问题」表重建本地队列，已处理的决定不会被再次应用。

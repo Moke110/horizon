@@ -497,6 +497,17 @@ class AgentService:
     def attempt_turn(self, command, *, token):
         return self._turn_command(command, token=token, action='attempt')
 
+    @contextmanager
+    def while_turn_running(self, turn_id, expected_version, *, token):
+        """Serialize a short owner-side publication with durable turn transitions."""
+        self._authorize(token)
+        with self._connect() as db:
+            db.execute('BEGIN IMMEDIATE')
+            current = self.read_turn_in_transaction(db, turn_id)
+            if current['status'] != 'running' or current['version'] != expected_version:
+                raise CommandError('turn_stopped', '本轮已停止，未交付工作区文件。')
+            yield
+
     def _turn_command(self, command, *, token, action, connection=None, on_begin=None):
         from contextlib import nullcontext
 

@@ -1,3 +1,4 @@
+import {hasStoredToolResult,interruptedStrictRelease} from './strict-recovery.js';
 import { pathToFileURL } from "node:url";
 import { sessionPlan } from "./session-plan.js";
 import { boundedFetch, retryDecision } from "./retry.js";
@@ -800,10 +801,13 @@ Ask Executor to prepare task artifacts and inspect the resulting evidence. Do no
         if (lastAssistant) {
           const after = recoveredMessages.slice(recoveredMessages.lastIndexOf(lastAssistant) + 1);
           for (const call of calls) {
-            if (after.some(message => message.role === "toolResult" && message.toolCallId === call.id)) continue;
+            if (hasStoredToolResult(after, call.id)) continue;
             const tool = session.agent.state.tools.find(tool => tool.name === call.name);
             let output;
-            if ((call.name === "update_plan" && Array.isArray(call.arguments.items)) || (call.name === "delegate" && !call.arguments.itemId)) {
+            const interrupted = interruptedStrictRelease(call.name, call.arguments);
+            if (interrupted) {
+              output = result(JSON.stringify(interrupted));
+            } else if ((call.name === "update_plan" && Array.isArray(call.arguments.items)) || (call.name === "delegate" && !call.arguments.itemId)) {
               output = result(JSON.stringify({error_code:"plan_upgrade",message:"Read the migrated plan and create or select a pending item before dispatching."}));
             } else if (!tool && (call.name === "retriever_select_sources" || call.name.endsWith("_search"))) {
               // Older saved turns may contain a pending call to a retired main-agent search tool.
