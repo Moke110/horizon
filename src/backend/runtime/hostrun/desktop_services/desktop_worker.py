@@ -444,6 +444,11 @@ class DesktopWorker:
             env = _agent_environment()
             if turn:
                 env['HORIZON_TASK_PRECISION'] = turn.get('precision', 'serious')
+                if turn.get('precision') == 'strict':
+                    from hostrun.desktop_services.strict_delivery import StrictDelivery
+                    declined = StrictDelivery(self, turn).declined_candidates()
+                    if declined:
+                        env['HORIZON_DECLINED_UPDATES'] = json.dumps(declined, ensure_ascii=False)
                 from information_sources.registry import list_sources
                 env['HORIZON_RETRIEVER_SOURCES'] = json.dumps([
                     {key: card[key] for key in ('id', 'name', 'enabled')}

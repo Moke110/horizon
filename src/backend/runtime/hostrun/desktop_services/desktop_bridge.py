@@ -399,6 +399,13 @@ def serve(resolved):
             if frontier_ids:
                 emit('frontier_tracking_invalidated', frontier_ids)
 
+    def pedia_updates(task_id):
+        from hostrun.desktop_services.strict_delivery import StrictDelivery
+        return [preview
+                for turn in service.list_turns(task_id, token=token)
+                if turn.get("precision") == "strict" and turn["status"] in ("recovery_required", "failed", "paused")
+                for preview in StrictDelivery(app, turn).update_previews(librarian.library)]
+
     def state():
         with dispatch_lock:
             task_id = chats[current]['task_id'] if chats and current >= 0 else None
@@ -412,6 +419,7 @@ def serve(resolved):
                            'bulletin_links':[{**card,'owner':selected_locations['pedia']['identity']} for card in librarian.bulletin_links(token=token)],'themes':knowledge_themes.list(token=token),
                             'term_confirmations':librarian.confirmations(token=token,origin='agent:'+task_id) if task_id else [],
                             'migration_reviews':librarian.migration_reviews(token=token),
+                            'pedia_updates':pedia_updates(task_id) if task_id else [],
                             'hpedia_deleted':librarian.deleted_entries(token=token),
                            'archive_sources':librarian.list_sources(token=token),
                            'archive_reports':librarian.list_reports(token=token),
@@ -818,6 +826,18 @@ def serve(resolved):
                             schedule_request = {**schedule_request, 'workspace': schedule_request.get('workspace') or registry['active']}
                         service.schedule_command(schedule_request,token=token)
                         emit('schedule_saved', {'operation_id': schedule_request['operation_id']})
+                    elif action == 'pedia_update_decide':
+                        from hostrun.desktop_services.strict_delivery import StrictDelivery
+                        task_id = chats[current]['task_id'] if current >= 0 else None
+                        turns = service.list_turns(task_id, token=token) if task_id else []
+                        target = turns[-1] if turns else None
+                        if (not target or target['turn_id'] != cmd.get('turn_id')
+                                or target['status'] not in ('failed', 'recovery_required', 'paused')):
+                            raise CommandError('session_changed', '待确认的候选任务已变更。')
+                        decision = StrictDelivery(app, target).decide_update(librarian.library, cmd, cmd.get('choice'))
+                        if decision in ('approved', 'rebuild'):
+                            service.transition_turn({'schema_version': 1, 'operation_id': str(uuid.uuid4()),
+                                'turn_id': target['turn_id'], 'expected_version': target['version'], 'action': 'resume'}, token=token)
                     elif action == 'set_precision':
                         task_id = cmd.get('task_id')
                         if task_id is None:

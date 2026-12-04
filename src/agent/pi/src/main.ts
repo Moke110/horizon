@@ -683,7 +683,12 @@ Ask Executor to prepare task artifacts and inspect the resulting evidence. Do no
       emit({type:"compacted",sessionId});
       return;
     }
-    if (recoveredMessages.length) {
+    const declinedUpdates = process.env.HORIZON_DECLINED_UPDATES;
+    if (declinedUpdates && !childRole) {
+      await session.prompt("运行时验收：用户拒绝了下列候选的必要百科更新，整版已退回。请保留原交付目标，"
+        + "调度新 Executor 以 supersedes 指向对应 candidate_id 构建另一个版本，避开所拒绝的差异，再审核同一新版本。"
+        + declinedUpdates);
+    } else if (recoveredMessages.length) {
       const lastAssistant = recoveredMessages.findLast(message => message.role === "assistant");
       const calls = lastAssistant?.content.filter((part: any) => part.type === "toolCall") || [];
       if (!(lastAssistant?.stopReason === "stop" && calls.length === 0)) {
