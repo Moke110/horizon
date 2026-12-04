@@ -100,7 +100,12 @@ def _review_response(worker, request):
             finals = [message['text'] for message in messages if message.get('type') == 'final']
             if len(finals) != 1:
                 raise ReviewRequired('缺少完整的审核子代理结果')
-            return _response_object(finals[0])
+            result = _response_object(finals[0])
+            if 'direction' in request:
+                if not isinstance(result, list) or len(result) != 2 or result[0] is not False:
+                    raise ReviewRequired('审核子智能体必须返回中间结果。')
+                return result[1]
+            return result
         finally:
             if process.poll() is None:
                 process.kill()

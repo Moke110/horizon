@@ -47,15 +47,17 @@ class DesktopWorker:
 
     def _delegate_reply(self, event):
         try:
-            from hostrun.desktop_services.term_review import review_writer_receipt, writer_receipt, ReviewRequired
-            strict = (getattr(self, 'turn', None) or {}).get('precision') == 'strict'
+            from hostrun.desktop_services.term_review import ReviewRequired
+            from hostrun.desktop_services.strict_delivery import StrictDelivery
+            turn = getattr(self, 'turn', None) or {}
+            delivery = StrictDelivery(self, turn) if turn.get('precision') == 'strict' else None
             if event.get('type') == 'term_review_request':
-                if not strict:
+                if delivery is None:
                     raise ReviewRequired('仅严格档审核交付物。')
-                result = review_writer_receipt(self, event.get('writerChildId'))
+                result = delivery.review(event.get('writerChildId'))
             else:
                 child = self.delegate(event)
-                result = writer_receipt(child, strict=strict)
+                result = delivery.stage(child) if delivery is not None else child
         except ReviewRequired as error:
             result = {'status':'failed','error':str(error)}
         except Exception:
@@ -175,6 +177,9 @@ class DesktopWorker:
         from hostrun.agent_service import CommandError
         try:
             if context is not None:
+                if (role == "char-executor" and event.get("type") in ("term_request", "question_request")
+                        and event.get("action") in ("list", "view")):
+                    return self._role_request(role, event)
                 if event["type"] == "assignment_context_request":
                     return context.context(event)
                 if event["type"] == "assignment_validate_request":
@@ -256,6 +261,17 @@ class DesktopWorker:
         if not isinstance(fields, dict) or not isinstance(request_id, str) or not 1 <= len(request_id) <= 256:
             raise CommandError("invalid_report", "需要有效的报道请求")
         command = {**fields, "operation_id": request_id}
+        turn = getattr(self, "turn", None) or {}
+        if turn.get("precision") == "strict" and operation in ("create", "replace", "publish_reviewed"):
+            from hostrun.desktop_services.strict_delivery import StrictDelivery
+            from hostrun.desktop_services.term_review import ReviewRequired
+            try:
+                if operation == "publish_reviewed":
+                    StrictDelivery(self, turn).require_archive_review(review_id=fields.get("review_id"))
+                else:
+                    StrictDelivery(self, turn).require_archive_review(digest=fields.get("draft_id"))
+            except ReviewRequired as error:
+                raise CommandError("review_required", str(error)) from error
         if operation == "publish_reviewed":
             from hostrun.report_review import receipt
             from cache.task_cache import TaskCache
@@ -277,7 +293,6 @@ class DesktopWorker:
             return card
         if "precision_turn_id" in fields:
             raise CommandError("invalid_report", "任务精准度由运行时绑定。")
-        turn = getattr(self, "turn", None) or {}
         if operation in ("create", "replace") and turn.get("precision") in ("casual", "serious"):
             command["precision_turn_id"] = turn["turn_id"]
         if operation == "assess":
@@ -460,11 +475,16 @@ class DesktopWorker:
                         failure['category'] = 'permanent'
                 if event.get('type') == 'final':
                     completed_text = event.get('text', '')
-                self.events.put(('agent', event))
+                if not (turn and turn.get('precision') == 'strict' and event.get('type') in ('text', 'final')):
+                    self.events.put(('agent', event))
             code = self.process.wait()
             if not code and compacted:
                 committed = True
             if not code and completed_text is not None and turn:
+                if turn.get('precision') == 'strict':
+                    from hostrun.desktop_services.strict_delivery import StrictDelivery
+                    completed_text = StrictDelivery(self, turn).result(completed_text)
+                    self.events.put(('agent', {'type': 'final', 'text': completed_text}))
                 self._commit_result(turn, completed_text)
                 committed = True
             if code:
@@ -475,6 +495,9 @@ class DesktopWorker:
             self.record_diagnostic('error', **failure)
             self.events.put(('agent', {'type':'error', **failure}))
         except Exception as exc:
+            from hostrun.desktop_services.term_review import ReviewRequired
+            if isinstance(exc, ReviewRequired):
+                failure = {'category':'transient', 'retryable':True, 'attempts':1, 'message':str(exc)}
             self.record_diagnostic('error', code=type(exc).__name__)
             self.events.put(('agent', {'type': 'error', 'message': str(exc)}))
         finally:
@@ -534,8 +557,8 @@ class DesktopWorker:
         if event.get('role') not in contract()['roles'] or event['role'] == 'char-main':
             raise ValueError('Unsupported child role')
         precision = (getattr(self, 'turn', None) or {}).get('precision')
-        if event['role'] == 'char-reviewer' and precision in ('casual', 'serious'):
-            raise ValueError('Only Strict tasks dispatch a Reviewer')
+        if event['role'] == 'char-reviewer' and precision:
+            raise ValueError('Reviewer requires a registered Strict delivery receipt')
         operation = str(uuid.uuid5(uuid.UUID(self.task_id), json.dumps([self.input_version, request_id])))
         children = {item.get('start_operation_id'):item
                     for item in self.service.list_children(self.task_id, token=self.service_token)}
@@ -607,7 +630,10 @@ class DesktopWorker:
             for line in child_process.stdout:
                 try: item = json.loads(line)
                 except ValueError: continue
-                self._record_trace(item, event.get('toolCallId') or child['child_id'])
+                trace = item
+                if precision == 'strict' and item.get('type') == 'model_end' and child['role'] == 'char-executor':
+                    trace = {**item, 'output': ''}
+                self._record_trace(trace, event.get('toolCallId') or child['child_id'])
                 if item.get('type') in MODULE_TOOL_EVENTS:
                     research_read = ((item['type'] == 'retriever_operation_request' and item.get('action') in ('list', 'search')) or
                                      (item['type'] == 'task_cache_request' and item.get('action') == 'read' and
