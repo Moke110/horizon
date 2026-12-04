@@ -87,7 +87,7 @@ class KnowledgeQuestions:
     def _save(self, db, task):
         db.execute('UPDATE agent_tasks SET result=? WHERE task_id=?', (json.dumps(task), task['task_id']))
 
-    def start(self, task_id, round_id, changes, *, review=None):
+    def start(self, task_id, round_id, changes, *, review=None, maintenance=None):
         self.library.authorize(self.token)
         if not isinstance(changes, list) or not changes or any(not isinstance(item, dict) for item in changes):
             raise CommandError('invalid_questions', 'At least one Knowledge change is required')
@@ -96,6 +96,13 @@ class KnowledgeQuestions:
         with locations.guard:
             active = {item['identity']: item['name'] for item in locations.active_pedias(task.get('workspace'))}
             owners = [entry.get('owner') for entry in changes]
+            if maintenance is not None:
+                owner = maintenance.get('owner')
+                target = next((item for item in locations.catalog() if item['identity'] == owner), None)
+                if (not target or not maintenance.get('reviewed') or maintenance.get('cancelled')
+                        or any(entry.get('owner') != owner or entry.get('kind') != 'term' for entry in changes)):
+                    raise CommandError('invalid_maintenance', '只可为已完成审核的固定知识库提交术语变更。')
+                active = {owner: target['name']}
             if any(not isinstance(owner, str) or owner not in active for owner in owners):
                 raise CommandError('invalid_pedia_target', 'Select an active Knowledge collection')
             with self._transaction(owners) as (db, aliases):
@@ -125,6 +132,9 @@ class KnowledgeQuestions:
                         raise CommandError('invalid_questions', 'Each Knowledge entry must appear once')
                     targets.add((owner, identity))
                     before = self._read(db, kind, identity)
+                    if (maintenance is not None and action != 'create' and
+                            (before is None or before.get('version') != maintenance['versions'].get(identity))):
+                        raise CommandError('knowledge_conflict', '审核后术语已变更，请重新审核。')
                     if (action == 'create') != (before is None):
                         raise CommandError('knowledge_conflict', 'Read the current Knowledge entry before proposing changes')
                     entry = dict(owner=owner, id=identity, kind=kind, action=action, fields=fields,
@@ -149,6 +159,8 @@ class KnowledgeQuestions:
                     raise CommandError('knowledge_conflict', 'The Knowledge proposal changed during review')
             result = change_round(task, 'start', dict(id=round_id, questions=questions))
             result.update(knowledge_changes=entries, proposal_request=changes)
+            if maintenance is not None:
+                result['maintenance_owner'] = maintenance['owner']
             if receipt is not None:
                 result['strict_review'] = receipt
             self._save(db, task)
@@ -166,6 +178,9 @@ class KnowledgeQuestions:
         with locations.guard:
             task = self.service.read_task(task_id, token=self.token)
             active = {item['identity'] for item in locations.active_pedias(task.get('workspace'))}
+            if pending.get('maintenance_owner'):
+                active = {item['identity'] for item in locations.catalog()
+                          if item['identity'] == pending['maintenance_owner']}
             current_owners = [owner for owner in owners if owner in active]
             try:
                 with self._transaction(current_owners, permit_unavailable=True) as (db, aliases):

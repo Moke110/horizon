@@ -76,7 +76,7 @@ def _review_fragments(row, budget):
     raise ReviewRequired("百科条目超过审核上下文预算。")
 
 
-def review_batches(data, terms, questions, check):
+def review_batches(data, terms, questions, check, *, term_only=False):
     text = data.decode("utf-8")
     if not text.strip():
         raise ReviewRequired("候选交付物没有可审核正文。")
@@ -92,7 +92,10 @@ def review_batches(data, terms, questions, check):
     passages = [text[start:start + 1000] for start in range(0, len(text), 1000)]
     known_terms = {name.casefold() for term in terms for name in (term["title"], *term.get("aliases", ()))}
     findings = {}
-    for direction, records, key in (("term", terms, "card_id"), ("qna", questions, "question_id")):
+    directions = [("term", terms, "card_id")]
+    if not term_only:
+        directions.append(("qna", questions, "question_id"))
+    for direction, records, key in directions:
         budget = 10000
         fragments = (fragment for entry in records for fragment in _review_fragments(entry, budget))
         blocks = list(_blocks(fragments, budget)) or [[]]

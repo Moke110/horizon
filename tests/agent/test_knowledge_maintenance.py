@@ -5,6 +5,7 @@ def test_maintenance_commands_match_only_at_token_boundaries():
     assert maintenance_commands('目标库\n/update-term 本周材料') == ['update-term']
     assert maintenance_commands('/update-term /update-term-old https://example.test/update-term') == ['update-term']
     assert maintenance_commands('/update-term /update-term') == ['update-term']
+    assert maintenance_commands('/update-qna /update-term') == ['update-qna', 'update-term']
     assert maintenance_commands('ordinary text') == []
 
 
@@ -18,3 +19,68 @@ def test_workspace_scan_reads_nested_material_and_excludes_private_directories(t
 
     assert materials == [{'path': 'incoming/nested/terms.txt', 'text': '材料'}]
     assert omitted == ['incoming/broken.txt']
+
+
+def test_maintenance_reviews_bound_collection_after_activation_changes(tmp_path, monkeypatch):
+    from queue import Queue
+    from types import SimpleNamespace
+
+    from hostrun.agent_service import AgentService
+    from hostrun.desktop_services.knowledge_maintenance import maintain_terms, maintenance_context
+    from hostrun.desktop_services.knowledge_questions import KnowledgeQuestions
+    from hostrun.librarian import Librarian
+    from library.locations import PediaLocations
+    from library.pedia.knowledge_cards import KnowledgeCardService
+
+    home, workspace = tmp_path / 'data', tmp_path / 'workspace'
+    workspace.mkdir()
+    (workspace / 'input').mkdir()
+    (workspace / 'input' / 'source.txt').write_text('Alpha must use the revised definition.', encoding='utf8')
+    locations = PediaLocations(workspace, home)
+    locations.current('archive')
+    service = AgentService(home, token='test')
+    turn = service.begin_turn(dict(schema_version=1, operation_id='start', text='/update-term Alpha input',
+                                  workspace=str(workspace), draft=True, expected_version=1), token='test')
+    cards = KnowledgeCardService(home, token='test', locations=locations)
+    owners, entries = {}, {}
+    for name in ('Alpha', 'Beta'):
+        owner = locations.create_pedia(name, str(tmp_path / name), 'private')['identity']
+        owners[name] = owner
+        locations.set_pedia_active(str(workspace), owner, True)
+        with locations.read_pedia(owner):
+            entries[name] = cards.create(dict(schema_version=1, operation_id=name, title=name,
+                                               content='Original'), token='test')
+    worker = SimpleNamespace(home=home, service=service, service_token='test',
+                             task_id=turn['task_id'], library_locations=locations, events=Queue())
+    maintain_terms(worker, {'action': 'bind', 'owner': owners['Alpha']})
+    locations.set_pedia_active(str(workspace), owners['Alpha'], False)
+    seen = []
+
+    def review(_worker, request):
+        seen.append(request)
+        return {'findings': [{'item_id': entries['Alpha']['card_id'], 'quote': 'revised definition',
+                              'reason': 'Source differs from the committed term.'}]}
+
+    monkeypatch.setattr('hostrun.desktop_services.term_review._check', review)
+    result = maintain_terms(worker, {'action': 'review', 'owner': owners['Alpha'], 'directory': 'input', 'requestId': 'materials'})
+    assert result['status'] == 'reviewed'
+    assert result['files'] == ['input/source.txt']
+    assert {item['title'] for request in seen for item in request['items']} == {'Alpha'}
+    assert {request['direction'] for request in seen} == {'term'}
+    service.commit_turn(dict(schema_version=1, operation_id='finish', turn_id=turn['turn_id'],
+                             expected_version=1, status='completed'), token='test')
+
+    library = Librarian(cards, token='test', locations=locations).library
+    task = service.read_task(worker.task_id, token='test')
+    questions = KnowledgeQuestions(service, library, 'test')
+    proposal = dict(owner=owners['Alpha'], kind='term', action='update',
+                    id=entries['Alpha']['card_id'], fields={'content': 'Revised'})
+    preview = questions.start(worker.task_id, 'review', [proposal], maintenance=maintenance_context(task))
+    assert preview['questions'][0]['comparison']['after']['content'] == 'Revised'
+    service.change_questions(worker.task_id, 'draft', {'id': 'review', 'index': 0,
+                             'collapsed': False, 'answers': [{'selected': [0]}]}, token='test')
+    applied = questions.submit(dict(schema_version=1, operation_id='apply', task_id=worker.task_id,
+                                    expected_version=task['version'], question_round_id='review'))
+    assert applied['knowledge_resolution']['applied'] == 1
+    with locations.read_pedia(owners['Alpha']):
+        assert cards.view(entries['Alpha']['card_id'], token='test')['content'] == 'Revised'

@@ -18,7 +18,7 @@ LIBRARY_READS = {
     "question_request": {"list", "view"},
     "test_cleanup_request": {"preview"},
 }
-MODULE_TOOL_EVENTS = {"assignment_context_request", "assignment_validate_request", "schedule_request", "conversation_question_request", "strict_output_request", *LIBRARY_READS, "task_cache_request", "workspace_view_request", "retriever_operation_request"}
+MODULE_TOOL_EVENTS = {"assignment_context_request", "assignment_validate_request", "schedule_request", "conversation_question_request", "knowledge_maintenance_request", "strict_output_request", *LIBRARY_READS, "task_cache_request", "workspace_view_request", "retriever_operation_request"}
 
 
 def _stage_prompt(home, task):
@@ -123,7 +123,10 @@ class DesktopWorker:
             raise CommandError("role_forbidden", "此角色不能访问业务工具")
         kind, action = event.get("type"), event.get("action")
         turn = getattr(self, 'turn', None) or {}
-        strict = turn.get('precision') == 'strict'
+        maintenance = getattr(self, '_maintenance_turn', None) == turn.get('turn_id') and bool(turn)
+        if maintenance and kind not in ('knowledge_maintenance_request', 'conversation_question_request'):
+            raise CommandError("role_forbidden", "知识维护只允许在固定范围内审核和提问。")
+        strict = turn.get('precision') == 'strict' and not maintenance
         if kind == "strict_output_request":
             from hostrun.desktop_services.strict_output import StrictOutput
             from hostrun.desktop_services.strict_delivery import StrictDelivery
@@ -152,6 +155,11 @@ class DesktopWorker:
                 return {**receipt,'status':'approved'}
             except ReviewRequired as error:
                 raise CommandError("review_returned", str(error)) from error
+        if kind == "knowledge_maintenance_request":
+            if role != "char-main":
+                raise CommandError("role_forbidden", "只有主代理可以运行知识维护。")
+            from hostrun.desktop_services.knowledge_maintenance import maintain_terms
+            return maintain_terms(self, event)
         if kind == "conversation_question_request":
             if role != "char-main" or action not in ("start", "withdraw", "propose_knowledge", "clarify"):
                 raise CommandError("role_forbidden", "Only the main agent can ask or withdraw questions")
@@ -167,9 +175,12 @@ class DesktopWorker:
                 from hostrun.desktop_services.strict_output import StrictOutput
                 from hostrun.desktop_services.term_review import ReviewRequired
                 try:
+                    from hostrun.desktop_services.knowledge_maintenance import maintenance_context
+                    context = maintenance_context(self.service.read_task(self.task_id, token=token))
                     result = KnowledgeQuestions(self.service, library, token).start(
                         self.task_id, event.get("requestId"), event.get("changes"),
-                        review=StrictOutput(self, turn).review_proposal if strict else None)
+                        review=StrictOutput(self, turn).review_proposal if strict and context is None else None,
+                        maintenance=context)
                 except ReviewRequired as error:
                     raise CommandError("review_returned", str(error)) from error
             elif action == "clarify":
@@ -566,6 +577,7 @@ class DesktopWorker:
         pool = ThreadPoolExecutor(max_workers=32)
         committed = False
         compacted = False
+        self._maintenance_turn = None
         try:
             prompt_file = _stage_prompt(self.home, task) if turn and len(task) > 4000 else None
             argv = embedded_agent.argv(self.home, '会话' if prompt_file else task, kind='agent', code=Path(self.resolved['code']), session_id=session_id)
@@ -584,10 +596,16 @@ class DesktopWorker:
             env = _agent_environment()
             if turn:
                 env['HORIZON_TASK_PRECISION'] = turn.get('precision', 'serious')
+                from hostrun.desktop_services.knowledge_maintenance import maintenance_context
+                if maintenance_context(self.service.read_task(self.task_id, token=self.service_token)):
+                    env['HORIZON_KNOWLEDGE_MAINTENANCE'] = 'update-term'
+                    self._maintenance_turn = turn['turn_id']
+                else:
+                    env.pop('HORIZON_KNOWLEDGE_MAINTENANCE', None)
                 scope = self.pedia_status(self.active_pedias())
-                if scope:
+                if scope and not self._maintenance_turn:
                     env['HORIZON_PEDIA_SCOPE'] = scope
-                if turn.get('precision') == 'strict':
+                if turn.get('precision') == 'strict' and not self._maintenance_turn:
                     from hostrun.desktop_services.strict_delivery import StrictDelivery
                     delivery = StrictDelivery(self, turn)
                     declined = delivery.declined_candidates()
@@ -653,7 +671,7 @@ class DesktopWorker:
             if not code and compacted:
                 committed = True
             if not code and completed_text is not None and turn:
-                if turn.get('precision') == 'strict':
+                if turn.get('precision') == 'strict' and not self._maintenance_turn:
                     from hostrun.desktop_services.strict_delivery import StrictDelivery
                     delivery = StrictDelivery(self, turn)
                     from hostrun.desktop_services.strict_output import StrictOutput
