@@ -809,3 +809,12 @@ dialog.modal {position:fixed;inset:0;margin:auto;color:var(--text-1)}
 .conversation-questions label { display: flex; gap: 8px; align-items: center; }
 .conversation-questions input { width: auto; }
 .conversation-questions textarea { width: 100%; color: inherit; background: var(--field-rest); }
+
+.knowledge-question-comparison { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; margin:8px 0; }
+.knowledge-question-card { min-width:0; max-height:24vh; overflow:auto; border:1px solid var(--border-visible); border-radius:8px; padding:8px 10px; }
+.knowledge-question-card h4,.knowledge-question-card dl { margin:0; }
+.knowledge-question-card dt { margin-top:8px; font-weight:600; }
+.knowledge-question-card dd { margin:0; white-space:pre-wrap; overflow-wrap:anywhere; }
+.knowledge-question-card mark { color:var(--on-theme); }
+.knowledge-text-removed { background:var(--warning); }
+.knowledge-text-added { background:var(--success); }

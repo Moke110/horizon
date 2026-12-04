@@ -130,11 +130,23 @@ class DesktopWorker:
             raise CommandError("role_forbidden", "此角色不能访问业务工具")
         kind, action = event.get("type"), event.get("action")
         if kind == "conversation_question_request":
-            if role != "char-main" or action not in ("start", "withdraw"):
+            if role != "char-main" or action not in ("start", "withdraw", "propose_knowledge"):
                 raise CommandError("role_forbidden", "Only the main agent can ask or withdraw questions")
-            fields = {"id": event.get("requestId") if action == "start" else event.get("id"),
-                      "questions": event.get("questions")}
-            result = self.service.change_questions(self.task_id, action, fields, token=self.service_token)
+            if action == "propose_knowledge":
+                from hostrun.desktop_services.knowledge_questions import KnowledgeQuestions
+                from hostrun.librarian import Librarian
+                from library.pedia.knowledge_cards import KnowledgeCardService
+                token = self.service_token
+                if self.library_locations is None:
+                    raise CommandError("invalid_pedia_target", "Knowledge changes require a workspace")
+                cards = KnowledgeCardService(self.home, token=token, locations=self.library_locations)
+                library = Librarian(cards, token=token, locations=self.library_locations).library
+                result = KnowledgeQuestions(self.service, library, token).start(
+                    self.task_id, event.get("requestId"), event.get("changes"))
+            else:
+                fields = {"id": event.get("requestId") if action == "start" else event.get("id"),
+                          "questions": event.get("questions")}
+                result = self.service.change_questions(self.task_id, action, fields, token=self.service_token)
             self.events.put(("plan_changed", self.task_id))
             return result
         if kind == "schedule_request":
