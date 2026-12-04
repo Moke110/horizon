@@ -301,9 +301,9 @@ Ask Executor to prepare task artifacts and inspect the resulting evidence. Do no
         if (p.role !== "char-reviewer" || !review?.dependencies?.includes(p.reviewOf) || writer?.executor !== "char-executor" || !writer.report)
           throw Error("Review requires a dependency on the completed Writer item");
         if (p.instances?.length || p.requiredTypes?.some(type => type !== "article-review"))
-          throw Error("Strict review takes its draft from the Writer receipt and returns its reviewed result");
+          throw Error("Strict review takes its draft from the Executor receipt and returns its reviewed result");
         const receipt = JSON.parse(JSON.parse(writer.report).content[0].text);
-        if (!receipt.term_review_required || !receipt.child_id) throw Error("Missing strict Writer receipt");
+        if (!receipt.term_review_required || !receipt.child_id) throw Error("Missing strict Executor receipt");
         writerChildId = receipt.child_id;
       }
       if (p.verifyCandidate && (precision !== "strict" || p.role !== "char-executor" || p.reviewOf ||
@@ -399,7 +399,7 @@ Ask Executor to prepare task artifacts and inspect the resulting evidence. Do no
   });
   const archiveSource = defineTool({
     name: "archive_source", label: "Library archive source",
-    description: "List, view or open Archive documents through the Librarian. Cache downloads one original PDF, image or HTML from a public HTTPS URL (JSON fields: url). For create, the providing role first obtains a local file with retriever_operation or task_cache. Hand its file_path, title, summary and optional citation to Librarian as JSON. Only Librarian calls create with those fields and asks the Explorer to confirm. Restore takes sourceId plus expected_version and a cached file_id whose SHA-256 must match. Create, restore, legacy metadata updates and deletions require Explorer confirmation.",
+    description: "List, view or open Archive documents. Cache downloads one original PDF, image or HTML from a public HTTPS URL (JSON fields: url). For create, the providing role first obtains a local file with retriever_operation or task_cache. Executor calls create with file_path, title, summary and optional citation, then asks the Explorer to confirm. Restore takes sourceId plus expected_version and a cached file_id whose SHA-256 must match. Create, restore, legacy metadata updates and deletions require Explorer confirmation.",
     parameters: Type.Object({
       action: Type.Union([Type.Literal("list"), Type.Literal("view"), Type.Literal("open"),
         Type.Literal("cache"), Type.Literal("create"), Type.Literal("restore"),
@@ -490,7 +490,7 @@ Ask Executor to prepare task artifacts and inspect the resulting evidence. Do no
   });
   const writerReference = defineTool({
     name: "writer_reference", label: "Library writing reference",
-    description: "Main: on any reply to a writing question (including a number), use resolve_choice with no fields; forward both recovered instances to Writer by index. List HTML writing documents and plain-text writing instructions. Use open_example with reference_id and optional offset. Librarian can save_doc (title, summary, html) or save_code (text and optional frontier_id). For edits and deletes supply reference_id and expected_version.",
+    description: "Main: on any reply to a writing question (including a number), use resolve_choice with no fields; forward both recovered instances to Executor by index. List HTML writing documents and plain-text writing instructions. Use open_example with reference_id and optional offset. Executor can save_doc (title, summary, html) or save_code (text and optional frontier_id). For edits and deletes supply reference_id and expected_version.",
     parameters: Type.Object({
       action: Type.Union([Type.Literal("list"),Type.Literal("open_example"),Type.Literal("resolve_choice"),Type.Literal("save_doc"),Type.Literal("delete_doc"),
         Type.Literal("save_code"),Type.Literal("delete_code")]),
@@ -684,10 +684,16 @@ Ask Executor to prepare task artifacts and inspect the resulting evidence. Do no
       return;
     }
     const declinedUpdates = process.env.HORIZON_DECLINED_UPDATES;
-    if (declinedUpdates && !childRole) {
-      await session.prompt("运行时验收：用户拒绝了下列候选的必要百科更新，整版已退回。请保留原交付目标，"
+    const refreshedReviews = process.env.HORIZON_REFRESHED_REVIEWS;
+    if ((declinedUpdates || refreshedReviews) && !childRole) {
+      const recovery = [];
+      if (declinedUpdates) recovery.push("用户拒绝了下列候选的必要百科更新，整版已退回。请保留原交付目标，"
         + "调度新 Executor 以 supersedes 指向对应 candidate_id 构建另一个版本，避开所拒绝的差异，再审核同一新版本。"
         + declinedUpdates);
+      if (refreshedReviews) recovery.push("百科变化使旧审核和确认失效。运行时已经针对同一候选按当前百科重新双审，"
+        + "请建立新核查事项并用 verifyCandidate 指向 writer_child_id。仅使用下面的新审核发现。"
+        + refreshedReviews);
+      await session.prompt(recovery.join("\n"));
     } else if (recoveredMessages.length) {
       const lastAssistant = recoveredMessages.findLast(message => message.role === "assistant");
       const calls = lastAssistant?.content.filter((part: any) => part.type === "toolCall") || [];

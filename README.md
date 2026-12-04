@@ -17,19 +17,16 @@ Use the Horizon desktop to read archived reports and discuss interpretations and
 ```mermaid
 flowchart LR
     UI[Desktop interface] --> Bridge[Authenticated local bridge]
-    Bridge --> Agent[Agent · tasks and scheduling]
-    Bridge --> Retriever[Retriever · enabled sources]
+    Bridge --> Agent[Main · tasks and scheduling]
+    Agent --> Executor[Executor · retrieval, drafting and edits]
     Bridge --> Librarian[Librarian · Library access and confirmation]
     Librarian --> Hpedia[Hpedia · Terms, Questions and Frontiers]
     Librarian --> Archive[Archive · source documents and reports]
-    Agent -->|dispatches work| Retriever
-    Agent --> Editor[Editor · article selection]
-    Agent --> Writer[Writer · HTML draft]
-    Agent --> Reviewer[Reviewer · draft review]
-    Agent -->|routes reviewed draft| Librarian
+    Agent --> Reviewer[Reviewer · Strict Pedia review]
+    Executor --> Librarian
 ```
 
-The desktop services share a local SQLite database. Within the Library, Hpedia owns knowledge entries and Archive independently keeps original source files and completed reports. The Librarian confirms Library writes.
+The desktop services share a local SQLite database. Within the Library, Hpedia owns knowledge entries and Archive independently keeps original source files and completed reports. The Library presents explicit writes for Explorer confirmation.
 
 ## Run from source
 
@@ -56,7 +53,7 @@ On first launch, the bundled Electron runtime is copied to `%LOCALAPPDATA%/Horiz
 
 Choose a local directory from the top of the sidebar. The first message creates a conversation in that workspace. Returning to a workspace restores the last conversation you viewed. Archive a conversation from the sidebar and restore it under **已归档会话**. Workspace conversations have their own temporary files under `.horizon-agent/`. The Library, sources and automatic task list are shared.
 
-Type `@` at the start of a line or after a space to reference a Pedia entry, a Library material or a workspace file. Type `/cp` and select `/compact` to compact a conversation with sufficient history. The rest of the draft stays in the composer. Open **待办** to see the Agent’s plan and review progress. In strict mode the Writer’s final work receives an independent terminology review. Temporary definitions appear at the start of the article.
+Type `@` at the start of a line or after a space to reference a Pedia entry, a Library material or a workspace file. Type `/cp` and select `/compact` to compact a conversation with sufficient history. The rest of the draft stays in the composer. Open **待办** to see the Agent’s plan and review progress. In Strict, independent reviewers check the same final candidate against the Terms and QnA in Pedia.
 
 Open Automatic tasks to create, edit, pause or resume a plan. New plans use the current workspace by default. Choose another registered workspace in the plan editor to change where future runs start. Supply an explicit task scope and interval; these development scopes are separate from Knowledge Base Frontiers. Each enabled plan starts when due, including while other plans are running. Each timer occurrence opens its own session. Coverage-based work from one plan runs serially, and paused work blocks that plan until continued or abandoned. Missed triggers merge into one run; declared execution coverage is retained across restarts. It is not proof of source retrieval. Missing or invalid coverage declarations hold the run for review; abandon that run to pause the plan without advancing its covered range.
 
@@ -64,11 +61,11 @@ In **资料库 → 添加资料**, select a local file, webpage or plain text. E
 
 Use **+** beside the conversation input to select documents or images. Remove individual files before sending. A board card’s **+** inserts a reference to the card. Chat attachments enter the Library only when you explicitly request registration.
 
-Ask the Agent in a conversation to research and write a report. Confirm the selected originals through the Librarian. For each article, Editor selects materials, Writer drafts the HTML and Reviewer checks the draft. The main agent requests publication through Librarian with the document IDs the report covers. Confirm publication in the originating conversation. Open published reports from **资料库 → 报道** to read the original HTML, covered documents and current assessment.
+Ask the Agent in a conversation to research and write a report. Confirm registration of the selected originals. Executor selects materials, drafts the HTML and requests registration with the covered document IDs. In Strict, Horizon reviews the candidate before release. Confirm publication in the originating conversation. Open published reports from **资料库 → 报道** to read the original HTML, covered documents and current assessment.
 
 Open **写作参考** to maintain the examples and instructions used for writing. Give each example a title and summary, then enter formatted text or select an archived report to copy. Editing the copy preserves the archived original. Under **参照要求**, save each plain-text instruction for all reports or select a Frontier. Changes take effect on save. Deletion asks you to confirm the selected item. Older workspaces start with an empty writing reference.
 
-Writer and Reviewer use the reference documents and applicable instructions saved when writing begins. Edits made during review apply to the next version. Frontier instructions take precedence over conflicting global instructions. If instructions in the same scope conflict, reply to the numbered question in the conversation to resume that version. If several articles are waiting, use the full option shown for the article.
+Executor and Reviewer use the reference documents and applicable instructions saved when writing begins. Edits made during review apply to the next version. Frontier instructions take precedence over conflicting global instructions. If instructions in the same scope conflict, reply to the numbered question in the conversation to resume that version. If several articles are waiting, use the full option shown for the article.
 
 In **资料库**, search by title to find historical Editor versions. Select a version to read its original claims and pinned citations.
 
@@ -76,12 +73,12 @@ For an older workspace, `python -m library.archive.retire_pasted --home "<data d
 
 To correct an Archive report, open its detail and start a separate task. Confirm the new report before the old original is retired. The replacement has its own ID and names the old report. Earlier references to the retired ID show **报道已删除**. A credibility reassessment records its evidence and reason separately from the report content.
 
-For a scheduled research run, name the question and any required sources in the plan scope. Enable those sources in **检索器**. The main agent can assign retrieval, split the selected evidence into separate article drafts, and send each draft for review. In the originating conversation, check the covered document IDs and confirm each final article for Archive. To check a published article later, identify the report and the question to investigate so the main agent can assign reconciliation.
+For a scheduled research run, name the question and any required sources in the plan scope. Enable those sources in **检索器**. The main agent can assign retrieval, split the selected evidence into separate article drafts, and send Strict candidates for review. In the originating conversation, check the covered document IDs and confirm each final article for Archive. To check a published article later, identify the report and the question to investigate so the main agent can assign reconciliation.
 
 
 The Trace tab is currently empty. A completed response or rewrite does not authorize sending. When a delivery channel is configured, explicitly prepare and send a completed result. Uncertain delivery requires a lookup first; sending again requires acknowledging the risk of duplicate delivery. An unconfigured channel shows its status and does not send.
 
-The **Serious Mode** switch beside the attachment button saves a setting for the current conversation. When enabled, the sidebar H takes on the theme color. You can change the setting before the first message or while an answer is being generated.
+Choose **Casual**, **Serious**, or **Strict** beside the attachment button. New conversations use Serious. Executor reads relevant Pedia entries in Serious and Strict. Strict also reviews final work and shows required updates in **百科更新**. You can change the setting while a task runs. The next task uses the new choice.
 
 ### Desktop development
 
@@ -95,7 +92,7 @@ Desktop conversations retain their model context when you continue a completed t
 
 Model setup: choose a provider and enter its API key. Horizon queries the provider for models visible to that credential; choose a model in the lower-right conversation menu. Refresh reloads the list without re-entering the key. An advertised model may still require account permissions or quota. Custom OpenAI-compatible services additionally require their API base URL.
 
-The main agent can assign retrieval to Retriever. Enable the source on the source card in the Retriever panel.
+Main can assign retrieval to Executor. Enable the source on the source card in the Retriever panel.
 
 Desktop conversations recover unfinished turns after an unexpected process exit. Committed child results are reused. This development stage exposes read-only and restricted child tools for recoverable turns; legacy mutating workflows are not automatically replayed.
 
@@ -135,7 +132,7 @@ Choose **打开来源** to read the pinned page or paragraph. Use an exact locat
 
 ### Retriever
 
-Open **检索器** and choose **刷新并测试连接** to test every source, including disabled ones. Configure required API keys on their cards and enable the sources Retriever may run. A source is enabled after its first successful test. Later tests preserve your switches. Horizon stores configuration and switches locally.
+Open **检索器** and choose **刷新并测试连接** to test every source, including disabled ones. Configure required API keys on their cards and enable the sources Executor may use. A source is enabled after its first successful test. Later tests preserve your switches. Horizon stores configuration and switches locally.
 
 Ask Agent to search from a conversation or in the scope of an **自动任务**. By default it searches the enabled sources. To search only certain sources, name them in the request, for example “Use OpenAlex and Crossref to search for graph Laplacians.” Enable a disabled source before requesting it. Agent can refine the query after reading results, and reports source failures or gaps while continuing with the other sources.
 

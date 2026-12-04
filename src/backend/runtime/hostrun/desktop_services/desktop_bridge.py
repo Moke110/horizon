@@ -847,7 +847,7 @@ def serve(resolved):
                                 or target['status'] not in ('failed', 'recovery_required', 'paused')):
                             raise CommandError('session_changed', '待确认的候选任务已变更。')
                         decision = StrictDelivery(app, target).decide_update(librarian.library, cmd, cmd.get('choice'))
-                        if decision in ('approved', 'rebuild'):
+                        if decision in ('approved', 'rebuild', 'reassess'):
                             service.transition_turn({'schema_version': 1, 'operation_id': str(uuid.uuid4()),
                                 'turn_id': target['turn_id'], 'expected_version': target['version'], 'action': 'resume'}, token=token)
                     elif action == 'set_precision':

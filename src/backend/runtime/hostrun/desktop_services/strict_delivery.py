@@ -144,6 +144,47 @@ class StrictDelivery:
             child_id TEXT NOT NULL, entry_id TEXT NOT NULL, version INTEGER NOT NULL,
             decision TEXT NOT NULL, PRIMARY KEY(child_id, entry_id))""")
 
+        db.execute("""CREATE TABLE IF NOT EXISTS strict_delivery_review_basis(
+            child_id TEXT PRIMARY KEY, basis TEXT, refresh INTEGER NOT NULL DEFAULT 0)""")
+
+    @staticmethod
+    def _pedia_snapshot(db, library):
+        from library.pedia import hpedia
+        terms = library.query_all_in_transaction(db)
+        questions = hpedia.list_questions(db)
+        identity = library.locations.current("pedia")["identity"] if library.locations else None
+        versions = [[row["card_id"], row["version"]] for row in terms]
+        versions.extend([row["question_id"], row["version"]] for row in questions)
+        basis = _digest(json.dumps([identity, sorted(versions)]).encode("utf-8"))
+        return terms, questions, identity, basis
+
+    def _reset_review(self, db, child_id):
+        db.execute("UPDATE strict_delivery_candidates SET status='pending', findings='[]' WHERE child_id=?", (child_id,))
+        db.execute("DELETE FROM strict_delivery_update_decisions WHERE child_id=?", (child_id,))
+        db.execute("DELETE FROM strict_delivery_audits WHERE child_id=?", (child_id,))
+        db.execute("""INSERT INTO strict_delivery_review_basis VALUES(?,NULL,1)
+            ON CONFLICT(child_id) DO UPDATE SET basis=NULL,refresh=1""", (child_id,))
+
+    def refreshed_candidates(self):
+        with self._connect() as db, db:
+            self._initialize(db)
+            return [child_id for child_id, in db.execute("""SELECT child_id FROM strict_delivery_candidates
+                JOIN strict_delivery_review_basis USING(child_id)
+                WHERE turn_id=? AND status IN ('pending','differences') AND refresh=1""", (self.turn["turn_id"],))]
+
+    def wait_for_pedia_edits(self, *, db=None):
+        """Guard candidate production and review against unconfirmed work in this conversation."""
+        if db is None:
+            library = self._pedia_library()
+            with library.connect() as connection, connection:
+                return self.wait_for_pedia_edits(db=connection)
+        pending = db.execute("""SELECT 1 FROM librarian_term_requests WHERE origin=? AND expires_at>?
+            AND json_extract(result,'$.status')='pending'
+            AND coalesce(json_extract(result,'$.entity'),'term') IN ('term','question') LIMIT 1""",
+            ("agent:" + self.turn["task_id"], time.time())).fetchone()
+        if pending:
+            raise ReviewRequired("先确认本任务的百科编辑，再准备或审核交付物。")
+
     def _candidate(self, child):
         result = child["result"]
         try:
@@ -201,6 +242,8 @@ class StrictDelivery:
             if db.execute("SELECT 1 FROM strict_delivery_candidates WHERE child_id=? AND turn_id=?",
                           (child["child_id"], self.turn["turn_id"])).fetchone():
                 return receipt
+        if "task_id" in self.turn:
+            self.wait_for_pedia_edits()
         destination, data, media = self._candidate(child)
         original = target_snapshot(Path(destination)) if destination else None
         with self._connect() as db, db:
@@ -240,17 +283,11 @@ class StrictDelivery:
         data, digest, status, findings, media = row
         if status == "pending":
             worker = self.worker
-            library = KnowledgeCardService(worker.home, token=worker.service_token, locations=worker.library_locations)
-            from hostrun.librarian import Librarian
-            librarian = Librarian(library, token=worker.service_token, locations=worker.library_locations)
-            if any(card.get("status") == "pending" and card.get("entity", "term") in ("term", "question")
-                   for card in librarian.confirmations(token=worker.service_token, origin="agent:" + worker.task_id)):
-                raise ReviewRequired("先确认本任务的百科编辑，再审核交付物。")
-            with librarian.library.connect() as db, db:
+            library = self._pedia_library()
+            with library.connect() as db, db:
                 db.execute("BEGIN")
-                from library.pedia import hpedia
-                terms = library.query_all_in_transaction(db)
-                questions = hpedia.list_questions(db)
+                self.wait_for_pedia_edits(db=db)
+                terms, questions, _, basis = self._pedia_snapshot(db, library)
             if media == "text/html":
                 from hostrun.report_review import visible_text
                 review_data = visible_text(data).encode("utf-8")
@@ -258,10 +295,17 @@ class StrictDelivery:
                 review_data = data
             findings = review_batches(review_data, terms, questions, lambda request: _check(worker, request))
             status = "differences" if findings else "approved"
-            with self._connect() as db, db:
+            with library.connect() as db, db:
+                db.execute("BEGIN IMMEDIATE")
+                self.wait_for_pedia_edits(db=db)
+                if self._pedia_snapshot(db, library)[3] != basis:
+                    raise ReviewRequired("双审核期间百科已变化，请重新审核同一候选。")
                 changed = db.execute("""UPDATE strict_delivery_candidates SET status=?,findings=?
                     WHERE child_id=? AND turn_id=? AND digest=? AND status='pending'""",
                     (status, json.dumps(findings, ensure_ascii=False), child_id, self.turn["turn_id"], digest)).rowcount
+                if changed:
+                    db.execute("""INSERT INTO strict_delivery_review_basis VALUES(?,?,0)
+                        ON CONFLICT(child_id) DO UPDATE SET basis=excluded.basis""", (child_id, basis))
             if not changed:
                 return self.review(child_id)
         else:
@@ -290,31 +334,35 @@ class StrictDelivery:
                 UNION ALL SELECT previous_id FROM strict_delivery_rebuilds JOIN chain ON child_id=chain.id
                 ) SELECT result FROM strict_delivery_audits JOIN chain ON child_id=chain.id WHERE result IS NOT NULL""",
                 (child_id,))]
-        from hostrun.librarian import Librarian
-        from library.pedia import hpedia
-        worker = self.worker
-        library = KnowledgeCardService(worker.home, token=worker.service_token, locations=worker.library_locations)
-        librarian = Librarian(library, token=worker.service_token, locations=worker.library_locations)
+        library = self._pedia_library()
         findings = json.loads(candidate[1])
         ids = {item["item_id"] for item in findings if item.get("item_id")}
         entries = {}
-        with librarian.library.connect() as db, db:
-            db.execute("BEGIN")
-            terms = {entry["card_id"]: entry for entry in library.query_all_in_transaction(db)}
+        with library.connect() as db, db:
+            db.execute("BEGIN IMMEDIATE")
+            self.wait_for_pedia_edits(db=db)
+            all_terms, questions, identity, basis = self._pedia_snapshot(db, library)
+            reviewed = db.execute("SELECT basis FROM strict_delivery_review_basis WHERE child_id=?", (child_id,)).fetchone()
+            changed = not reviewed or reviewed[0] != basis
+            if changed:
+                self._reset_review(db, child_id)
+            terms = {entry["card_id"]: entry for entry in all_terms}
             for key in ids.intersection(terms):
                 entries[key] = _project(terms[key], ("card_id", "title", "content", "version", "certainty"))
-            for row in hpedia.list_questions(db):
+            for row in questions:
                 if row["question_id"] in ids:
                     entries[row["question_id"]] = {
                         **_project(row, ("question_id", "question", "answer", "version", "certainty", "term_ids")),
                         "terms": [_project(terms[key], ("card_id", "title", "content", "version", "certainty"))
                                   for key in row.get("term_ids", ()) if key in terms],
                     }
+        if changed:
+            raise ReviewRequired("审核后的百科已变化，请重新审核同一候选。")
         cache = TaskCache(self.worker.home, task=self.turn)
         reference = cache.put(candidate[3], candidate[4], operation_id=child_id + ':audit-candidate')["cache_ref"]
         context = {"candidate_id": child_id, "digest": candidate[0], "goal": self.turn["text"],
                    "candidate_ref": reference, "findings": findings, "entries": entries, "previous": history,
-                   "pedia_identity": worker.library_locations.current("pedia")["identity"] if worker.library_locations else None}
+                   "pedia_identity": identity, "pedia_basis": basis}
         with self._connect() as db, db:
             db.execute("BEGIN IMMEDIATE")
             db.execute("INSERT OR IGNORE INTO strict_delivery_audits VALUES(?,?,NULL)",
@@ -327,9 +375,11 @@ class StrictDelivery:
         context, prior = self.audit_context(candidate_id)
         if prior:
             return prior
+        envelope = assignment(child["input_text"])
         if (child.get("status") != "succeeded" or child.get("candidate") is not False
-                or assignment(child["input_text"]).get("verifies") != candidate_id):
-            raise ReviewRequired("需要独立 Executor 的完整核查中间结果。")
+                or envelope.get("verifies") != candidate_id
+                or envelope.get("auditBasis", context["pedia_basis"]) != context["pedia_basis"]):
+            raise ReviewRequired("需要对当前审核依据派发独立 Executor 的完整核查结果。")
         try:
             verification = json.loads(child["result"])
         except ValueError as error:
@@ -341,9 +391,8 @@ class StrictDelivery:
                      verifier_id=child["child_id"], attempts=len(context["previous"]) + 1,
                      previous_rejections=[change["reason"] for prior in context["previous"]
                                           for change in prior["changes"] if change["action"] == "rebuild"])
-        library = self._pedia_library() if audit["decision"] == "automatic" else None
-        connection = library.connect() if library is not None else self._connect()
-        with connection as db, db:
+        library = self._pedia_library()
+        with library.connect() as db, db:
             db.execute("BEGIN IMMEDIATE")
             prior = db.execute("SELECT result FROM strict_delivery_audits WHERE child_id=?", (candidate_id,)).fetchone()[0]
             if prior:
@@ -353,10 +402,15 @@ class StrictDelivery:
                 (candidate_id, self.turn["turn_id"], context["digest"])).fetchone()
             if not active:
                 raise ReviewRequired("候选版本已变更，请重新核查。")
-            if library is None:
-                self._store_audit(db, candidate_id, audit)
-            else:
+            changed = self._pedia_snapshot(db, library)[3] != context["pedia_basis"]
+            if changed:
+                self._reset_review(db, candidate_id)
+            elif audit["decision"] == "automatic":
                 self._apply_updates(db, library, candidate_id, audit, context)
+            else:
+                self._store_audit(db, candidate_id, audit)
+        if changed:
+            raise ReviewRequired("核查期间百科已变化，请重新审核同一候选。")
         return audit
 
     def _pedia_library(self):
@@ -444,6 +498,8 @@ class StrictDelivery:
                                            now=time.time())
             audit.update(decision="approved", executed_updates=prepared)
         self._store_audit(db, candidate_id, audit)
+        if audit["decision"] == "approved":
+            self._record_article_receipt(db, candidate_id)
         return audit["decision"]
 
     def _update_rows(self, db, library):
@@ -469,17 +525,18 @@ class StrictDelivery:
                     current = None
                 proposed, reason = self._update_details(changes)
                 version = current["version"] if current else None
+                stale = version != entry["version"]
                 approval = decisions.get(entry_id)
                 yield {
                     "candidate_id": candidate_id, "digest": digest, "entry_id": entry_id,
                     "turn_id": self.turn["turn_id"], "kind": kind, "version": version,
                     "title": entry.get("title", entry.get("question")),
                     "original": current[field] if current else None,
-                    "proposed_content": proposed,
-                    "reason": reason,
+                    "proposed_content": None if stale else proposed,
+                    "reason": "百科条目已变化，需按当前内容和确定性重新审核。" if stale else reason,
                     "deliverable": destination or content.decode("utf-8"),
-                    "approved": version is not None and approval == (version, "approve"),
-                    "refreshed": version is not None and version != entry["version"],
+                    "approved": not stale and version is not None and approval == (version, "approve"),
+                    "refreshed": stale and version is not None,
                 }
 
     def update_previews(self, library):
@@ -506,11 +563,18 @@ class StrictDelivery:
                 if choice == "approve" and repeated == ("approved", preview.get("digest"), preview.get("version"), "approve"):
                     return "approved"
                 raise CommandError("preview_changed", "候选已变更，请重新打开百科更新。")
-            if card["version"] != preview.get("version") or (choice == "approve" and card["version"] is None):
-                return "requires_confirmation"
             result, context = db.execute("SELECT result,context FROM strict_delivery_audits WHERE child_id=?",
                                          (candidate_id,)).fetchone()
             audit, context = json.loads(result), json.loads(context)
+            if choice == "approve":
+                if card["version"] is None:
+                    return "requires_confirmation"
+                stale_basis = context.get("pedia_basis") and self._pedia_snapshot(db, library)[3] != context["pedia_basis"]
+                if stale_basis or any(item["refreshed"] for item in cards):
+                    self._reset_review(db, candidate_id)
+                    return "reassess"
+                if card["version"] != preview.get("version"):
+                    return "requires_confirmation"
             if choice == "decline":
                 audit["decision"] = "rebuild"
                 audit["user_declined"] = card["entry_id"]
@@ -570,23 +634,31 @@ class StrictDelivery:
         return {"goal": self.turn["text"], "changes": audit["changes"] if audit else [],
                 "invalidated_entries": audit.get("invalidated_entries", []) if audit else []}
 
-    def _report_receipt(self, child_id, receipt):
+    @staticmethod
+    def _record_article_receipt(db, child_id):
         from hostrun.report_review import initialize, record_review
-        worker = self.worker
-        child = next((row for row in worker.service.list_children(worker.task_id, token=worker.service_token)
-                      if row["child_id"] == child_id), {})
+
+        if not db.execute("SELECT 1 FROM sqlite_schema WHERE name='agent_children'").fetchone():
+            return []
+        row = db.execute("SELECT result FROM agent_children WHERE child_id=?", (child_id,)).fetchone()
+        child = json.loads(row[0]) if row else {}
         drafts = [item for item in child.get("instances", ()) if item["type"] == "article-draft"]
         if not drafts:
-            return
+            return []
         draft, = drafts
         review = {"type": "article-review", "value": {"draft_ref": draft["value"]["cache_ref"],
                   "issues": [], "explained_terms": [], "definition_conflicts": []}}
+        initialize(db)
+        if not db.execute("SELECT 1 FROM article_reviews WHERE review_id=?", (child_id,)).fetchone():
+            record_review(db, {"instances": [draft]}, [review], child_id)
+        return [draft, review]
+
+    def _report_receipt(self, child_id, receipt):
         with self._connect() as db, db:
             db.execute("BEGIN IMMEDIATE")
-            initialize(db)
-            if not db.execute("SELECT 1 FROM article_reviews WHERE review_id=?", (child_id,)).fetchone():
-                record_review(db, {"instances": [draft]}, [review], child_id)
-        receipt.update(review_id=child_id, instances=[draft, review])
+            instances = self._record_article_receipt(db, child_id)
+        if instances:
+            receipt.update(review_id=child_id, instances=instances)
 
     def require_archive_review(self, review_id=None, digest=None):
         if isinstance(review_id, str):
