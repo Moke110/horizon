@@ -11,6 +11,12 @@ from hostrun.managed_database import database_connection
 COMMAND_PATTERN = re.compile(
     r'(?<!\S)/(update-(?:knowledge|term|qna|frontier)|initiate-(?:term|qna|frontier))(?!\S)'
 )
+UPDATE_KINDS = {
+    'update-term': ('term',),
+    'update-qna': ('qna',),
+    'update-frontier': ('frontier',),
+    'update-knowledge': ('term', 'qna', 'frontier'),
+}
 TEXT_SUFFIXES = {'.txt', '.md', '.csv', '.json', '.yaml', '.yml', '.html', '.htm', '.rst'}
 
 
@@ -97,6 +103,8 @@ def _save_context(worker, context, *, question=None):
 def maintain_terms(worker, event):
     from hostrun.desktop_services.strict_delivery import review_batches
     from hostrun.desktop_services.term_review import ReviewRequired, _check
+    from hostrun.librarian import Librarian
+    from library.pedia import frontier_progress, hpedia
     from library.pedia.knowledge_cards import KnowledgeCardService
 
     task = worker.service.read_task(worker.task_id, token=worker.service_token)
@@ -123,12 +131,14 @@ def maintain_terms(worker, event):
             worker.events.put(('plan_changed', worker.task_id))
             return {'status': 'waiting_for_command'}
         command = commands[selection[0]]
-    if command != 'update-term':
+    kinds = UPDATE_KINDS.get(command)
+    if not kinds:
         raise CommandError('invalid_maintenance', '该知识维护指令暂不可运行。')
     if event['action'] == 'scope':
         active = locations.active_pedias(workspace)
         return {'active': [{key: entry[key] for key in ('identity', 'name')} for entry in active],
-                'bound_owner': context.get('owner'), 'directory': context.get('directory')}
+                'bound_owner': context.get('owner'), 'directory': context.get('directory'),
+                'command': command, 'kinds': list(kinds)}
     if event['action'] == 'cancel':
         _save_context(worker, {**context, 'cancelled': True})
         return {'status': 'cancelled'}
@@ -173,16 +183,32 @@ def maintain_terms(worker, event):
         worker.events.put(('plan_changed', worker.task_id))
         return {'status': 'waiting_for_material_answer', 'omitted': omitted}
     cards = KnowledgeCardService(worker.home, token=worker.service_token, locations=locations)
-    with locations.read_pedia(owner):
-        terms = cards.query(token=worker.service_token, include_archived=True)
+    library = Librarian(cards, token=worker.service_token, locations=locations).library
+    with locations.read_pedia(owner), library.connect() as db:
+        db.execute('BEGIN')
+        terms = library.query_all_in_transaction(db) if 'term' in kinds or 'qna' in kinds else []
+        questions = hpedia.list_questions(db) if 'qna' in kinds else []
+        frontiers = [
+            dict(entry, progress=frontier_progress.list_for_frontier(db, entry['frontier_id']))
+            for entry in library.query_frontiers_in_transaction(db) if entry['status'] != 'deleted'
+        ] if 'frontier' in kinds else []
     try:
         findings = [dict(finding, path=record['path']) for record in materials if record['text'].strip()
-                    for finding in review_batches(record['text'].encode('utf8'), terms, [],
-                                                  lambda request: _check(worker, request), term_only=True)]
+                    for finding in review_batches(record['text'].encode('utf8'), terms, questions,
+                                                  lambda request: _check(worker, request),
+                                                  kinds=kinds, frontiers=frontiers)]
     except ReviewRequired as error:
         raise CommandError('review_returned', str(error)) from error
-    versions = {entry['card_id']: entry['version'] for entry in terms}
-    _save_context(worker, {**context, 'reviewed': True, 'versions': versions})
+    records = {'terms': (terms, 'card_id'), 'questions': (questions, 'question_id'),
+               'frontiers': (frontiers, 'frontier_id')}
+    versions = {entry[key]: entry['version'] for collection, key in records.values() for entry in collection}
+    progress_versions = {item['progress_id']: [entry['frontier_id'], item['version']]
+                         for entry in frontiers for item in entry['progress']}
+    _save_context(worker, {**context, 'reviewed': True, 'versions': versions,
+                           'kinds': list(kinds), 'progress_versions': progress_versions})
     found_ids = {finding['item_id'] for finding in findings}
-    return {'status': 'reviewed', 'owner': owner, 'terms': [entry for entry in terms if entry['card_id'] in found_ids], 'findings': findings,
+    return {'status': 'reviewed', 'owner': owner,
+            **{name: [entry for entry in collection if entry[key] in found_ids]
+               for name, (collection, key) in records.items()},
+            'findings': findings,
             'files': [record['path'] for record in materials], 'omitted': omitted}

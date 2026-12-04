@@ -23,7 +23,7 @@ def list_for_frontier(db, frontier_id):
     return [json.loads(row[0]) for row in rows]
 
 
-def apply(db, action, command, *, frontier, check_reference, archive_identity=None, now=None):
+def apply(db, action, command, *, frontier, check_reference, archive_identity=None, now=None, import_id=None):
     allowed = {"schema_version", "operation_id", "frontier_id"}
     if action == "create":
         allowed.add("test_data")
@@ -42,7 +42,11 @@ def apply(db, action, command, *, frontier, check_reference, archive_identity=No
     if now is None:
         now = time.time()
     if action == "create":
-        progress = {"progress_id": str(uuid.uuid4()), "frontier_id": frontier_id,
+        if import_id is not None and pedia_execute(
+            db, "SELECT 1 FROM {pedia}.frontier_progress WHERE progress_id=?", (import_id,)
+        ).fetchone():
+            raise CommandError("version_conflict", "前沿进展标识已被使用")
+        progress = {"progress_id": import_id or str(uuid.uuid4()), "frontier_id": frontier_id,
                     "version": 0, "status": "active", "created_at": int(now), **new_test_tags(command)}
     else:
         progress_id = command.get("progress_id")

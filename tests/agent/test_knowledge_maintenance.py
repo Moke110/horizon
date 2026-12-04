@@ -84,3 +84,23 @@ def test_maintenance_reviews_bound_collection_after_activation_changes(tmp_path,
     assert applied['knowledge_resolution']['applied'] == 1
     with locations.read_pedia(owners['Alpha']):
         assert cards.view(entries['Alpha']['card_id'], token='test')['content'] == 'Revised'
+
+
+def test_update_commands_open_the_scoped_review_workflow(tmp_path):
+    from types import SimpleNamespace
+    from hostrun.desktop_services.knowledge_maintenance import maintain_terms
+
+    for command, kinds in (
+        ("update-qna", ["qna"]),
+        ("update-frontier", ["frontier"]),
+        ("update-knowledge", ["term", "qna", "frontier"]),
+    ):
+        task = {"workspace": str(tmp_path), "messages": [
+            {"role": "You", "text": f"/{command} Alpha input", "turn_id": "turn"},
+        ]}
+        locations = SimpleNamespace(active_pedias=lambda _: [{"identity": "a", "name": "Alpha"}])
+        worker = SimpleNamespace(service=SimpleNamespace(read_task=lambda *_args, **_kw: task),
+                                 task_id="task", service_token="test", library_locations=locations)
+        result = maintain_terms(worker, {"action": "scope"})
+        assert result["command"] == command
+        assert result["kinds"] == kinds

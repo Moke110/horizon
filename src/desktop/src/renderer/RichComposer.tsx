@@ -246,7 +246,7 @@ export function RichComposer({value,change,submit,message,insertCard,openCard,pe
   };
   const commands = trigger?.marker==='/' ? [
     ...(compact ? ['compact'] : []),
-    'update-term',
+    'update-term', 'update-qna', 'update-frontier', 'update-knowledge',
   ].filter(name=>matchesQuery(name,trigger.query)) : [];
   const confirmCommand=(name:string)=>{
     if (!trigger) return;

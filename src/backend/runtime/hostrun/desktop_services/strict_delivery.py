@@ -57,7 +57,7 @@ def _review_fragments(row, budget):
     if len(json.dumps(row, ensure_ascii=False).encode("utf-8")) <= budget:
         yield row
         return
-    fields = {key: value for key, value in row.items() if key in ("question", "answer", "content", "description", "aliases", "terms")}
+    fields = {key: value for key, value in row.items() if key in ("question", "answer", "content", "description", "aliases", "terms", "progress")}
     for key, value in sorted(fields.items(), key=lambda pair: len(str(pair[1])), reverse=True):
         if isinstance(value, (str, list)) and len(value) > 1:
             middle = len(value) // 2
@@ -66,7 +66,7 @@ def _review_fragments(row, budget):
                 if boundary >= middle // 2 and boundary >= 0:
                     middle = boundary + 1
             shards = (value[:middle], value[middle:])
-        elif key == "terms" and isinstance(value, list) and value:
+        elif key in ("terms", "progress") and isinstance(value, list) and value:
             shards = ([term] for term in _review_fragments(value[0], budget // 2))
         else:
             continue
@@ -76,7 +76,7 @@ def _review_fragments(row, budget):
     raise ReviewRequired("百科条目超过审核上下文预算。")
 
 
-def review_batches(data, terms, questions, check, *, term_only=False):
+def review_batches(data, terms, questions, check, *, term_only=False, kinds=None, frontiers=()):
     text = data.decode("utf-8")
     if not text.strip():
         raise ReviewRequired("候选交付物没有可审核正文。")
@@ -92,9 +92,12 @@ def review_batches(data, terms, questions, check, *, term_only=False):
     passages = [text[start:start + 1000] for start in range(0, len(text), 1000)]
     known_terms = {name.casefold() for term in terms for name in (term["title"], *term.get("aliases", ()))}
     findings = {}
-    directions = [("term", terms, "card_id")]
-    if not term_only:
-        directions.append(("qna", questions, "question_id"))
+    records_by_kind = {"term": (terms, "card_id"), "qna": (questions, "question_id"),
+                       "frontier": (frontiers, "frontier_id")}
+    scoped = kinds is not None
+    if kinds is None:
+        kinds = ("term",) if term_only else ("term", "qna")
+    directions = [(kind, *records_by_kind[kind]) for kind in kinds]
     for direction, records, key in directions:
         budget = 10000
         fragments = (fragment for entry in records for fragment in _review_fragments(entry, budget))
@@ -102,7 +105,8 @@ def review_batches(data, terms, questions, check, *, term_only=False):
         for passage in passages:
             for block in blocks:
                 identities = {row[key] for row in block}
-                result = check({"direction": direction, "passage": passage, "items": block})
+                result = check({"direction": direction, "passage": passage, "items": block,
+                                **({"maintenance": True} if scoped else {})})
                 if not isinstance(result, dict) or not isinstance(result.get("findings"), list):
                     raise ReviewRequired("审核结果不完整，请重试。")
                 for item in result["findings"]:
@@ -112,10 +116,10 @@ def review_batches(data, terms, questions, check, *, term_only=False):
                     if (not isinstance(quote, str) or not quote.strip() or quote not in passage
                             or not isinstance(reason, str) or not reason.strip()
                             or not ((isinstance(identity, str) and identity in identities)
-                                    or (identity is None and direction == "term"))):
+                                    or (identity is None and (direction == "term" or scoped)))):
                         raise ReviewRequired("审核结果缺少当前候选稿或百科条目的依据。")
                     finding = {"direction": direction, "item_id": identity, "quote": quote, "reason": reason}
-                    if identity is None:
+                    if identity is None and direction == "term":
                         name = item.get("term")
                         if not isinstance(name, str) or not name.strip() or name.casefold() not in quote.casefold():
                             raise ReviewRequired("未收录术语缺少对应原句。")
