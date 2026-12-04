@@ -2,7 +2,7 @@
 
 This module starts the research library.  It no longer waits for the retired
 temporary keyword smoke loop: the Console's ``/horizon-init`` transport test and
-``/horizon-update-kb`` review are the current gate (ADR 0009).
+``/horizon-init`` review are the current gate (ADR 0009).
 
 Input modes:
 

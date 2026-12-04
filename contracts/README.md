@@ -556,7 +556,7 @@ python -m hostrun.cli status
     ├── executor/                 # lease.json + events.jsonl（时间租约，不是 pid）
     ├── hostrun/runs.jsonl        # 意图、动作、是否安静、是否由控制台派生
     ├── archive-index/index.jsonl # 资料登记（按业务 id 与 md5）
-    ├── update-kb/                # /horizon-update-kb：candidates/（candidates.json、unread.json）、
+    ├── knowledge-initialization/ # /horizon-init 的正式知识初始化：candidates/（candidates.json、unread.json）、
     │                             #   review/（decisions.jsonl、confirmation.json）、state.json
     └── library/                  # maintenance/<date>.json、audit/<date>.json
 ```
@@ -572,7 +572,7 @@ python -m hostrun.cli status
 - **控制台安装**：`console install` 写入 `<code>/bin/horizon-console.cmd`。脚本标题为 `horizon-console`，转发参数以支持 `console control`。命令记录解释器路径并检查内置 Agent 运行时。控制台由探索者单独启动。
 - **控制台进程**：单实例锁、60 秒心跳、1 MB 滚动日志、`console/state.json` 的状态与知识库门禁字段；非 TTY 拒绝启动并提示双击启动脚本。关闭窗口、`/exit` 或 `Ctrl+C` 即停止服务并终止在飞 Agent 运行。
 - **知识库门禁**：`/horizon-init` 的明确选择写 `console.state.knowledge_ready` / `knowledge_gate_source`；#90 完成的审阅写 `update-kb/review/confirmation.json`。每日推送由 `console_gate.daily_allowed()` 判定，未就绪时状态与 `/horizon-status` 显示「待初始化知识库（每日推送已阻塞）」。该门禁是唯一副本；随监听进程退役的 `schedules._knowledge_ready` 已删除。
-- **飞书事件面**：控制台消费 `im.message.receive_v1` 与 `card.action.trigger`，只接受已核实 owner 的单聊；指令白名单 trim 后精确匹配并直接执行；未命中进入只读意图判定运行，命中操作白名单后发一次性确认卡片（10 分钟过期、nonce 幂等、仅 owner 可点），未命中回「无权限」；评分/采纳卡片仍走既有即时流程。操作白名单：`status`、`push_again`、`process_feedback`、`pause`、`resume`、`test_message`、`change_schedule`、`relocate_archive`；`init` / `update_kb` / `stop_service` 在飞书端只回「请在控制台执行」。
+- **飞书事件面**：控制台消费 `im.message.receive_v1` 与 `card.action.trigger`，只接受已核实 owner 的单聊；指令白名单 trim 后精确匹配并直接执行；未命中进入只读意图判定运行，命中操作白名单后发一次性确认卡片（10 分钟过期、nonce 幂等、仅 owner 可点），未命中回「无权限」；旧评分/采纳卡片已停止处理。操作白名单：`status`、`push_again`、`pause`、`resume`、`test_message`、`change_schedule`、`relocate_archive`；`init` / `stop_service` 在飞书端回「请在控制台执行」，旧知识库更新指令指向 Horizon 对话。
 - **反馈轮询**：控制台每 5 分钟执行一次 `run --intent feedback`（机械、无模型）；自动轮询与显式 `处理反馈` 都在工作线程执行，事件循环继续消费事件、写心跳并回复 `状态`；同一时刻只允许一个反馈轮询在飞（在飞时自动轮询跳过本轮，显式命令立即回复"正在处理反馈，稍后再试"）。显式命令两段回执；自动轮询从不发消息。每次轮询取得的执行端租约覆盖**整个运行**（`agent_run.feedback_lease_minutes`，默认 45 分钟），不是轮询间隔；租约被占用时跳过本轮，不抢、不重试。
 - **Agent 运行**：控制台启动 [Horizon 内置 Pi Agent](embedded-agent.md)。运行受单飞行锁、执行端租约与单次超时限制（默认 20 分钟）。准备与派生在同一段连续租约内，等待子进程时持续续租。失败记录到 `runs.jsonl` 并按流程返回飞书回执。安装检查有阻塞项时停止派生。
 - **调度**：每日单一时段（默认 08:00 探索者时区），控制台在进程内计时；启动或恢复时若当天尚无推送请求则补一次，错过多天仍只合并成一次。定时是否真实到点由控制台自己的运行记录与状态证明。

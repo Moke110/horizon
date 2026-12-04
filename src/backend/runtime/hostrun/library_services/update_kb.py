@@ -1,4 +1,4 @@
-"""``/horizon-update-kb`` read side: copy, shard, read and report (ADR 0009 §8).
+"""``/horizon-init`` read side: copy, shard, read and report (ADR 0009 §8).
 
 The console command brackets the whole operation with a service pause and a
 restore, copies a chosen directory into ``<archive>/originals`` (md5 verified,
@@ -35,7 +35,7 @@ from pathlib import Path
 from common import ensure_dir, now, paper_id, read_json, slug, stable_id, write_json
 from library.archive import archive_index
 
-STATE_DIRNAME = "update-kb"
+STATE_DIRNAME = "knowledge-initialization"
 CANDIDATES_DIRNAME = "candidates"
 TEXT_DIRNAME = "text"
 STATE_FILENAME = "state.json"

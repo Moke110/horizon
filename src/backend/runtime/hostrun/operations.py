@@ -48,6 +48,7 @@ DEFAULT_FAILURE_TEXT = "操作未完成。"
 
 EXCLUDED_REPLIES = {
     "console_only": CONSOLE_ONLY_TEXT,
+    "desktop_knowledge": "旧知识库更新流程已退役。请在 Horizon 对话中提出知识库变更。",
     "no_permission": NO_PERMISSION_TEXT,
 }
 
@@ -390,7 +391,7 @@ def push_again(home: Path, params: dict, context: dict) -> dict:
         if reason == "knowledge_not_ready":
             text = (
                 "每日推送被知识库门禁挡住：待初始化知识库；"
-                "请在控制台执行 /horizon-update-kb 完成知识库初始化。"
+                "请在控制台执行 /horizon-init 完成知识库初始化。"
             )
         return {
             "ok": False,

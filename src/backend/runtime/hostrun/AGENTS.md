@@ -49,8 +49,8 @@
 | [operations.py](operations.py) | The two whitelists: the operation registry and the instruction whitelist. |
 | [pdf_worker.py](pdf_worker.py) | Bounded PDF extraction child; never returns executable PDF content. |
 | [role_communication.py](agent/role_communication.py) | Validate role assignments, typed deliveries and bound contexts. |
-| [update_kb.py](library_services/update_kb.py) | ``/horizon-update-kb`` read side: copy, shard, read and report (ADR 0009 §8). |
-| [update_kb_review.py](library_services/update_kb_review.py) | ``/horizon-update-kb`` review side: one key per candidate, then write (ADR 0009 §8). |
+| [update_kb.py](library_services/update_kb.py) | ``/horizon-init`` read side: copy, shard, read and report (ADR 0009 §8). |
+| [update_kb_review.py](library_services/update_kb_review.py) | ``/horizon-init`` review side: one key per candidate, then write (ADR 0009 §8). |
 | [windows_cleanup.py](desktop_services/windows_cleanup.py) | Delete through pinned Windows handles, never a re-resolved pathname. |
 | [windows_protection.py](desktop_services/windows_protection.py) | Current-user Windows DPAPI integrity protection; never enables machine scope. |
 | [workspace.py](setup/workspace.py) | Installation workspace: code, data root, private uv/Python and the run skill. |

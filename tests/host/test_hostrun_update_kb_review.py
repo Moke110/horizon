@@ -1,4 +1,4 @@
-"""Offline tests for ``/horizon-update-kb`` per-item review (issue #90, ADR 0009 §8).
+"""Offline tests for initial Knowledge setup per-item review (issue #90, ADR 0009 §8).
 
 The console consumes the candidate area written by the read side (#89), shows one
 candidate at a time and reads a single key:
@@ -423,8 +423,8 @@ def test_dispatch_reviews_after_a_completed_read_and_combines_the_text(tmp_path)
         calls.append({"runtime": Path(runtime), **kwargs})
         return {"ok": True, "completed": True, "text": "审阅完成"}
 
-    result = console.dispatch(
-        home, "/horizon-update-kb", update_kb=fake_read, review=fake_review
+    result = console.initialize_knowledge(
+        home, update_kb=fake_read, review=fake_review
     )
 
     assert calls and calls[0]["runtime"] == home
@@ -451,8 +451,8 @@ def test_dispatch_does_not_review_an_interrupted_read(tmp_path):
         calls.append(kwargs)
         return {"ok": True, "text": "不应审阅"}
 
-    result = console.dispatch(
-        home, "/horizon-update-kb", update_kb=fake_read, review=fake_review
+    result = console.initialize_knowledge(
+        home, update_kb=fake_read, review=fake_review
     )
 
     assert calls == []

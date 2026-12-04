@@ -412,3 +412,12 @@ def test_cli_dispatches_console_with_the_resolved_layout(tmp_path, monkeypatch):
     assert rc == 0
     assert captured["home"] == code.resolve() / ".horizon"
     assert captured["resolved"]["archive"] == str(archive.resolve())
+
+
+def test_retired_update_command_is_not_registered_or_executable(tmp_path):
+    home = _home(tmp_path)
+    assert "/horizon-update-kb" not in console.COMMANDS
+    result = console.dispatch(home, "/horizon-update-kb")
+    assert result["ok"] is False
+    assert result["action"] == "unknown"
+    assert not (home / "update-kb").exists()

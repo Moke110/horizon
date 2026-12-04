@@ -87,10 +87,6 @@ COMMANDS = {
         "summary": "初始化资料目录、执行 Agent、Lark CLI 与飞书测试消息（后续步骤逐步接入）",
         "implemented": True,
     },
-    "/horizon-update-kb": {
-        "summary": "读取资料并逐条审阅知识卡片",
-        "implemented": True,
-    },
     "/exit": {
         "summary": "退出控制台（关闭窗口同样停止服务）",
         "implemented": True,
@@ -422,7 +418,7 @@ def status_text(snapshot: dict) -> str:
         f"知识库门禁：{gate_text}",
     ]
     if not gate_ready:
-        lines.append(f"  下一步：{gate.get('note') or '/horizon-update-kb'}")
+        lines.append(f"  下一步：{gate.get('note') or '/horizon-init'}")
     request = snapshot.get("push_request") or {}
     last_error = str(request.get("last_error") or "")
     if last_error and last_error != "console_shutdown":
@@ -480,6 +476,75 @@ def intents_status(home: Path) -> dict:
     return intents.status(Path(home))
 
 
+def initialize_knowledge(home: Path, *, source_dir=None, service=None, update_kb=None, review=None) -> dict:
+    """Run the read and review steps only as part of initial Knowledge setup."""
+    from hostrun import update_kb as update_kb_mod
+
+    runner = update_kb if update_kb is not None else update_kb_mod.run
+    deferred = review is not None and service is not None
+    try:
+        extra = {}
+        if deferred:
+            # #90 owns the pause bracket: it restores only after the
+            # review (and before the first-push drill), so the scheduler
+            # cannot fire while the owner is still deciding (US25).
+            extra["restore_service"] = False
+        outcome = runner(
+            home,
+            source_dir=source_dir,
+            service=service,
+            **extra,
+        )
+    except Exception as exc:  # noqa: BLE001 - a failed read must not kill the console
+        return {
+            "ok": False,
+            "action": "update_kb",
+            "reason": "update_kb_failed",
+            "text": f"知识库读取失败：{type(exc).__name__}: {exc}",
+        }
+    review_outcome = None
+    if (
+        review is not None
+        and outcome.get("ok")
+        and not outcome.get("pending_shards")
+    ):
+        try:
+            review_outcome = review(home, service=service)
+        except Exception as exc:  # noqa: BLE001 - review must not kill the console
+            review_outcome = {
+                "ok": False,
+                "reason": "review_failed",
+                "text": f"逐条审阅失败：{type(exc).__name__}: {exc}",
+            }
+    # A deferred pause must never be left behind: when no review ran (read
+    # cancelled/failed/interrupted) or the review itself failed before
+    # restoring, release it here.
+    if deferred and not (
+        isinstance(review_outcome, dict) and "restored" in review_outcome
+    ):
+        if not outcome.get("paused_before"):
+            try:
+                restored = service.start()
+                outcome["restored"] = bool((restored or {}).get("ok", True))
+            except Exception as exc:  # noqa: BLE001 - restore is reported
+                outcome["restored"] = False
+                outcome["restore_error"] = f"{type(exc).__name__}: {exc}"
+    text = outcome.get("text") or "知识库更新已结束。"
+    if isinstance(review_outcome, dict) and review_outcome.get("text"):
+        text = f"{text}\n{review_outcome['text']}"
+    return {
+        "ok": bool(outcome.get("ok"))
+        and (review_outcome is None or bool(review_outcome.get("ok"))),
+        "action": "update_kb",
+        "reason": (review_outcome or {}).get("reason")
+        or outcome.get("reason")
+        or "",
+        "text": text,
+        "update_kb": outcome,
+        "review": review_outcome,
+    }
+
+
 def dispatch(
     home: Path,
     line: str,
@@ -488,8 +553,6 @@ def dispatch(
     logs=None,
     service=None,
     init=None,
-    update_kb=None,
-    review=None,
 ) -> dict:
     """Route one prompt line to one bounded action and return its text.
 
@@ -499,13 +562,7 @@ def dispatch(
     for the same runtime area is used.  ``/horizon-init`` delegates to the
     initialization step machine (:mod:`hostrun.console_init`); ``init`` is an
     injectable zero-argument runner so the console can hand it the prompt's
-    reader/out/TTY seams.  ``/horizon-update-kb`` delegates to the segmented
-    read (:mod:`hostrun.update_kb`), which pauses and restores the service around
-    the read; ``update_kb`` is an injectable runner with the same call shape.
-    When the read completed, the per-item review (:mod:`hostrun.update_kb_review`)
-    consumes the candidate area through the injectable ``review`` runner; the
-    console shell binds it to the prompt's output/TTY seams.  An interrupted read
-    is not reviewed (its pending shards resume first).
+    reader/out/TTY seams.
     A registered-but-not-yet-implemented command reports that explicitly.
     """
     parsed = parse_command(line)
@@ -583,7 +640,7 @@ def dispatch(
             elif outcome.get("reason") == "knowledge_not_ready":
                 text = (
                     "每日推送被知识库门禁挡住：待初始化知识库。"
-                    "先执行 /horizon-update-kb 完成知识库初始化（完成后自动放行）。"
+                    "先执行 /horizon-init 完成知识库初始化（完成后自动放行）。"
                 )
             else:
                 text = "推送请求未派发：" + str(outcome.get("reason") or "unknown")
@@ -619,75 +676,6 @@ def dispatch(
             "command": name,
             "text": str(outcome.get("text") or ""),
             "init": outcome,
-        }
-    if name == "/horizon-update-kb":
-        from hostrun import update_kb as update_kb_mod
-
-        source_arg = " ".join(parsed["args"]).strip().strip('"')
-        runner = update_kb if update_kb is not None else update_kb_mod.run
-        deferred = review is not None and service is not None
-        try:
-            extra = {}
-            if deferred:
-                # #90 owns the pause bracket: it restores only after the
-                # review (and before the first-push drill), so the scheduler
-                # cannot fire while the owner is still deciding (US25).
-                extra["restore_service"] = False
-            outcome = runner(
-                home,
-                source_dir=source_arg or None,
-                service=service,
-                **extra,
-            )
-        except Exception as exc:  # noqa: BLE001 - a failed read must not kill the console
-            return {
-                "ok": False,
-                "action": "update_kb",
-                "reason": "update_kb_failed",
-                "command": name,
-                "text": f"知识库读取失败：{type(exc).__name__}: {exc}",
-            }
-        review_outcome = None
-        if (
-            review is not None
-            and outcome.get("ok")
-            and not outcome.get("pending_shards")
-        ):
-            try:
-                review_outcome = review(home, service=service)
-            except Exception as exc:  # noqa: BLE001 - review must not kill the console
-                review_outcome = {
-                    "ok": False,
-                    "reason": "review_failed",
-                    "text": f"逐条审阅失败：{type(exc).__name__}: {exc}",
-                }
-        # A deferred pause must never be left behind: when no review ran (read
-        # cancelled/failed/interrupted) or the review itself failed before
-        # restoring, release it here.
-        if deferred and not (
-            isinstance(review_outcome, dict) and "restored" in review_outcome
-        ):
-            if not outcome.get("paused_before"):
-                try:
-                    restored = service.start()
-                    outcome["restored"] = bool((restored or {}).get("ok", True))
-                except Exception as exc:  # noqa: BLE001 - restore is reported
-                    outcome["restored"] = False
-                    outcome["restore_error"] = f"{type(exc).__name__}: {exc}"
-        text = outcome.get("text") or "知识库更新已结束。"
-        if isinstance(review_outcome, dict) and review_outcome.get("text"):
-            text = f"{text}\n{review_outcome['text']}"
-        return {
-            "ok": bool(outcome.get("ok"))
-            and (review_outcome is None or bool(review_outcome.get("ok"))),
-            "action": "update_kb",
-            "reason": (review_outcome or {}).get("reason")
-            or outcome.get("reason")
-            or "",
-            "command": name,
-            "text": text,
-            "update_kb": outcome,
-            "review": review_outcome,
         }
     if name == "/exit":
         return {
@@ -790,7 +778,7 @@ def serve(
     default binds the interactive step machine to the same reader/out/TTY seams
     as the prompt, so tests can drive a whole initialization through ``serve``.
 
-    ``review`` is an optional runner for ``/horizon-update-kb``'s per-item
+    ``review`` is an optional runner for ``/horizon-init``'s per-item
     review.  The default binds the single-key review to the same out/TTY seams as
     the prompt; the key source stays the review module's live reader unless a
     test injects one.
@@ -997,14 +985,8 @@ def serve(
                     transport_events=(
                         getattr(surface, "wait_card", None) if surface is not None else None
                     ),
-                    # The knowledge-base choice "初始化知识库" enters the real
-                    # /horizon-update-kb flow (read + review) through the same
-                    # dispatcher, so #87 hands off to #89/#90 and not to a copy.
-                    update_kb=lambda: dispatch(
-                        home,
-                        "/horizon-update-kb",
-                        service=lifecycle,
-                        review=review_runner,
+                    update_kb=lambda: initialize_knowledge(
+                        home, service=lifecycle, review=review_runner,
                     ),
                     service=lifecycle,
                 )
@@ -1046,7 +1028,6 @@ def serve(
                     status=status,
                     service=lifecycle,
                     init=init_runner,
-                    review=review_runner,
                 )
                 if result.get("text"):
                     try:

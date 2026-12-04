@@ -63,7 +63,7 @@ Instruction whitelist、Intent judgement、Console command。
 | 短语 | 排除原因 | 回执 |
 |---|---|---|
 | `初始化`、`/horizon-init` | 需要在控制台逐项交互 | 请在控制台执行 |
-| `更新知识库`、`/horizon-update-kb` | 需要终端逐条审阅 | 请在控制台执行 |
+| `更新知识库`、`/horizon-update-kb` | 旧更新已退役 | 请在 Horizon 对话中提出知识库变更 |
 | `停止服务`、`/horizon-stop` | 关闭控制台即停止服务 | 请在控制台执行 |
 | `改代码`、`修改代码`、`修改配置`、`修改权限` | 修改 horizon 自身 | 无权限 |
 
