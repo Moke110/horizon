@@ -10,7 +10,6 @@ from library.pedia import hpedia_identity, hpedia_migration
 from hostrun.agent_service import CommandError
 from library.locations import archive_execute, connected_archive_references
 from library.storage import Library
-from library.writer_reference import writer_reference
 
 
 class Librarian:
@@ -53,24 +52,6 @@ class Librarian:
 
     def view(self, term_id, *, token):
         return self.library.view(term_id, token=token)
-
-    def reference_doc(self, reference_id, *, token):
-        self.library.authorize(token)
-        with writer_reference.connect(self.library.home, self.library.locations) as db:
-            return writer_reference.read_doc(db, reference_id)
-
-    def change_reference(self, action, operation_id, fields, *, token):
-        self.library.authorize(token)
-        with writer_reference.connect(self.library.home, self.library.locations) as db:
-            db.execute("BEGIN IMMEDIATE")
-            return writer_reference.change_reference(
-                db, action, operation_id, fields,
-                read_frontier=(lambda frontier: self.library.view_frontier(frontier, token=token))
-                if self.library.locations is not None else None,
-                legacy=self.library.locations is None,
-                pedia_identity=self.library.locations.active("pedia")["identity"]
-                if self.library.locations is not None else None,
-            )
 
     def list_frontiers(self, *, token):
         return self.library.list_frontiers(token=token)

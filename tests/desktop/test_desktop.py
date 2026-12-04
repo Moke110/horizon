@@ -507,7 +507,7 @@ def test_role_library_permissions_are_bound_by_owner(tmp_path, role):
     app = worker(tmp_path)
     app.service_token = "s"
     app.task_id = "test"
-    for request in ("term_request","source_request","report_request","writer_reference_request"):
+    for request in ("term_request","source_request","report_request"):
         assert app._role_request(role, {"type":request,"action":"list"}) is not None
         event = {"type":request,"role":"char-executor","action":"create","fields":{},"requestId":"test"}
         with pytest.raises(CommandError) as denied:
@@ -548,30 +548,6 @@ def test_librarian_writes_each_module_and_reviewers_read_results(tmp_path):
         assert call("char-executor", kind, "create", requestId=key, fields=fields)["status"] == "pending"
         owner.decide(key, "confirm", token=app.service_token, origin="agent:role-test")
         assert len(call("char-reviewer", kind, "list")) == 1
-    call("char-executor", "writer_reference_request", "save_code", requestId="pref",
-         fields={"text":"Give the result first."})
-    from hostrun.agent_service import CommandError
-    from library.pedia.frontier import FrontierService
-    from tests.knowledge.test_frontier import frontier_command
-    frontier = FrontierService(tmp_path, token="desktop").create(frontier_command(), token="desktop")
-    scoped = call("char-executor", "writer_reference_request", "save_code", requestId="scoped",
-                  fields={"text":"Keep all units.", "frontier_id":frontier["frontier_id"]})
-    for role in ("char-main", "char-executor", "char-reviewer"):
-        codes = call(role, "writer_reference_request", "list")["codes"]
-        assert [(row["text"], row["frontier_id"]) for row in codes] == [
-            ("Give the result first.", None), ("Keep all units.", frontier["frontier_id"])]
-    with pytest.raises(CommandError) as denied:
-        call("char-reviewer", "writer_reference_request", "delete_code", requestId="wrong-role",
-             fields={"reference_id":scoped["reference_id"], "expected_version":1})
-    assert denied.value.code == "role_forbidden"
-    with pytest.raises(CommandError):
-        call("char-executor", "writer_reference_request", "save_code", requestId="bad-frontier",
-             fields={"text":"Invalid scope.", "frontier_id":"unknown"})
-    with pytest.raises(CommandError) as stale:
-        call("char-executor", "writer_reference_request", "delete_code", requestId="old-version",
-             fields={"reference_id":scoped["reference_id"], "expected_version":0})
-    assert stale.value.code == "version_conflict"
-
 def test_only_main_can_maintain_timers_and_every_role_can_read_them(tmp_path):
     from hostrun.agent_service import AgentService, CommandError
     worker_instance = worker(tmp_path)
@@ -591,65 +567,6 @@ def test_only_main_can_maintain_timers_and_every_role_can_read_them(tmp_path):
     changed = worker_instance._role_request('char-main', edit)
     assert (changed['scope'], changed['next_at']) == ('Review new sources', 4000)
 
-def test_same_original_is_independent_writing_example_for_writer_and_reviewer(tmp_path):
-    from pathlib import Path
-    from library.pedia.knowledge_cards import KnowledgeCardService
-    from hostrun.librarian import Librarian
-    app = worker(tmp_path)
-    app.service_token, app.task_id = "desktop", "sample"
-    owner = Librarian(KnowledgeCardService(tmp_path,token="desktop"), token="desktop")
-    def call(role, kind, action, **args):
-        return app._role_request(role, {"type":kind, "action":action, **args})
-
-    cached = call("char-executor","task_cache_request","write",requestId="original",
-               text="First edition",mediaType="text/html")
-    call("char-executor","source_request","create",requestId="evidence",
-         fields={"title":"Evidence","summary":"First","file_path":cached["file_path"]})
-    source = owner.decide("evidence","confirm",token="desktop",origin="agent:sample")["results"][0]
-    fields = {"title":"Style example","summary":"Lead with findings","html":"<b>First edition</b>"}
-    example = call("char-executor","writer_reference_request","save_doc",requestId="example",fields=fields)
-    call("char-executor", "writer_reference_request", "save_code", requestId="style",
-         fields={"text":"Give the result first."})
-    Path(source["file_path"]).write_text("Updated original", encoding="utf-8")
-    call("char-executor","task_cache_request","clear",requestId="clear")
-    assert not Path(cached["file_path"]).exists()
-    assert call("char-executor","writer_reference_request","save_doc",requestId="example",fields=fields) == example
-    for role in ("char-executor","char-reviewer"):
-        listed = call(role,"writer_reference_request","list")
-        assert listed["examples"] == [example]
-        assert listed["codes"][0]["text"] == "Give the result first."
-        opened = call(role,"writer_reference_request","open_example",fields={"reference_id":example["reference_id"]})
-        assert opened["text"] == "<b>First edition</b>"
-    assert example["reference_id"] != source["source_id"]
-    from hostrun.agent_service import CommandError
-    with pytest.raises(CommandError) as denied:
-        call("char-main","writer_reference_request","save_doc",requestId="denied",fields=fields)
-    assert denied.value.code == "role_forbidden"
-    from tests.support.reviewed_draft import review_draft
-    review_draft(tmp_path, "<p>Report.</p>", [source["source_id"]])
-    draft = owner.stage_report("<p>Report.</p>", token="desktop", origin="agent:sample")
-    record = {"draft_id":draft["draft_id"],"title":"Report","summary":"Summary"}
-    with pytest.raises(CommandError) as invalid:
-        owner.request_report("create", {**record,"operation_id":"invalid",
-            "covered_docs":[example["reference_id"]]},token="desktop",origin="agent:sample")
-    assert invalid.value.code == "invalid_report"
-    owner.request_report("create", {**record,"operation_id":"valid",
-        "covered_docs":[source["source_id"]]},token="desktop",origin="agent:sample")
-    report = owner.decide("valid","confirm",token="desktop",origin="agent:sample")["results"][0]
-    assert report["covered_docs"] == [source["source_id"]]
-    edited = owner.change_reference("save_doc", "edit-example", {
-        **fields, "html": "<p>Edited</p>", "reference_id": example["reference_id"], "expected_version": 1
-    }, token="desktop")
-    with pytest.raises(CommandError, match="已更改"):
-        owner.change_reference("delete_doc", "stale", {
-            "reference_id": edited["reference_id"], "expected_version": 1
-        }, token="desktop")
-    removed = owner.change_reference("delete_doc", "delete-example", {
-        "reference_id": edited["reference_id"], "expected_version": 2
-    }, token="desktop")
-    assert removed["deleted"]
-    assert not call("char-executor", "writer_reference_request", "list")["examples"]
-    assert owner.open_report(report["report_id"], token="desktop")["html"] == "<p>Report.</p>"
 
 def test_bound_librarian_cannot_open_other_reports_or_mutate_hpedia(tmp_path):
     from hostrun.role_communication import bind_context
@@ -658,7 +575,7 @@ def test_bound_librarian_cannot_open_other_reports_or_mutate_hpedia(tmp_path):
     context = bind_context(tmp_path, 's', 'char-executor', {'instances':[
         {'type':'report-reconciliation-request','value':{'report_id':'r-'+'0'*32}}]})
     for event in [{'type':'term_request','action':'create'}, {'type':'report_request','action':'open'},
-                  {'type':'writer_reference_request','action':'save'}]:
+                  {'type':'retired_request','action':'save'}]:
         result = app._role_result('char-executor', event, context=context)
         assert result['error_code'] == 'role_forbidden'
     assert app._role_result('char-executor', {'type':'assignment_context_request'}, context=context)['status'] == 'returned'

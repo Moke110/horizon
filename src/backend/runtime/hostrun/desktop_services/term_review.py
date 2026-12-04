@@ -140,7 +140,6 @@ def audit_submission(worker, child, envelope, output, instances, *, draft_turn=N
         library = KnowledgeCardService(worker.home, token=worker.service_token, locations=worker.library_locations)
         terms = [{k:card[k] for k in ('card_id','version','title','aliases','content') if k in card}
                  for card in library.query(token=worker.service_token, include_archived=True)]
-        from hostrun.writing_basis import WritingBasis
         cache = TaskCache(worker.home, task=worker.turn)
         draft_cache = TaskCache(worker.home, task=draft_turn or worker.turn)
         def review(source, html):
@@ -168,7 +167,6 @@ def audit_submission(worker, child, envelope, output, instances, *, draft_turn=N
                 revised = review(original, True)
                 if revised != original:
                     new_ref = cache.put(revised.encode('utf8'), media)['cache_ref']
-                    WritingBasis.for_draft(worker.home, ref).bind_draft(new_ref)
                     draft['cache_ref'] = new_ref
                 evidence[-1]['released_draft_ref'] = draft['cache_ref']
         else:

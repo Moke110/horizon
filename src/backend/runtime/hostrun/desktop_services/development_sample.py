@@ -26,7 +26,7 @@ def prepare_sample(project: Path):
     originals.mkdir(parents=True, exist_ok=True)
     token = "sample-fixture"
     locations = LibraryLocations(project)
-    for kind in ("archive", "pedia", "writer-reference"):
+    for kind in ("archive", "pedia"):
         locations.current(kind)
     cards = KnowledgeCardService(home, token=token, locations=locations)
     owner = SampleLibrarian(cards, token=token, locations=locations)
@@ -72,8 +72,6 @@ def prepare_sample(project: Path):
     owner.request_progress("create", {"schema_version": 1, "operation_id": "progress", "frontier_id": frontier,
                            "content": "第一组读数已整理。", "source_ids": [materials[0]["source_id"]]}, **gui)
     confirm("progress")
-    owner.change_reference("save_code", "writing", {"text": "分别报告甲湾潮位与读数误差。",
-                           "frontier_id": frontier}, token=token)
     service = AgentService(home, token=token)
     agent_scheduling.command(service, {"schema_version": 1, "operation_id": "timer", "title": "复核海岬站读数",
                              "scope": f"跟踪前沿 {frontier}", "scope_kind": "main_task", "action": "pause",

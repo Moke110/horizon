@@ -3,7 +3,6 @@ import hashlib
 import json
 
 from hostrun.agent_service import CommandError
-from hostrun.writing_basis import WritingBasis
 from library.archive.archive_documents import DOCUMENT_ID
 from hostrun.article_work import ArticleMaterials
 from hostrun.report_reconciliation import VisibleReportText
@@ -118,7 +117,6 @@ class ArticleReview(ArticleMaterials):
         draft = next(row["value"] for row in instances if row["type"] == "article-draft")
         super().__init__(home, token, draft["covered_materials"], locations=locations, task=task)
         self.draft_ref = draft["cache_ref"]
-        self.basis = WritingBasis.for_draft(home, self.draft_ref)
         self.text = None
         self.pages = set()
         self.terms = {}
@@ -140,8 +138,6 @@ class ArticleReview(ArticleMaterials):
                     "page":page, "pages":count}
         if action == "read_material":
             return self.read_material(event)
-        if action in ("writing_references", "open_example"):
-            return self.basis.read(event)
         if action == "find_terms":
             query = event.get("query")
             if not isinstance(query, str) or not query.strip():
@@ -155,7 +151,6 @@ class ArticleReview(ArticleMaterials):
         raise CommandError("invalid_action", "未知审稿读取操作")
 
     def validate(self, instances):
-        self.basis.require_consulted()
         if self.text is None or len(self.pages)*12000 < len(self.text):
             raise CommandError("unread_draft", "请先读完整篇稿件")
         if (len(instances) != 1 or instances[0]["type"] != "article-review" or
