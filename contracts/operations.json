@@ -28,18 +28,6 @@
       }
     },
     {
-      "id": "process_feedback",
-      "description": "处理飞书侧已提交的反馈",
-      "executor": "process_feedback",
-      "feishu_visible": true,
-      "parameters": {
-        "type": "object",
-        "properties": {},
-        "required": [],
-        "additionalProperties": false
-      }
-    },
-    {
       "id": "pause",
       "description": "暂停服务：停止定时推送与飞书响应，控制台仍在前台",
       "executor": "pause",
@@ -119,11 +107,6 @@
       "params": {}
     },
     {
-      "phrase": "处理反馈",
-      "operation": "process_feedback",
-      "params": {}
-    },
-    {
       "phrase": "状态",
       "operation": "status",
       "params": {}
@@ -158,12 +141,12 @@
     {
       "phrase": "更新知识库",
       "operation": "update_kb",
-      "reply": "console_only"
+      "reply": "desktop_knowledge"
     },
     {
       "phrase": "/horizon-update-kb",
       "operation": "update_kb",
-      "reply": "console_only"
+      "reply": "desktop_knowledge"
     },
     {
       "phrase": "停止服务",

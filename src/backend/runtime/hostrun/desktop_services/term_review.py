@@ -101,7 +101,7 @@ def _review_response(worker, request):
             if len(finals) != 1:
                 raise ReviewRequired('缺少完整的审核子代理结果')
             result = _response_object(finals[0])
-            if 'direction' in request:
+            if 'direction' in request or 'release_review' in request:
                 if not isinstance(result, list) or len(result) != 2 or result[0] is not False:
                     raise ReviewRequired('审核子智能体必须返回中间结果。')
                 return result[1]
@@ -328,7 +328,9 @@ def writer_receipt(child, *, strict):
     if strict and child.get('role') == 'char-executor' and child.get('status') == 'succeeded':
         article = any(i['type'] == 'article-draft' for i in child.get('instances', []))
         if child.get('candidate', article or assignment(child['input_text']).get('finalWork')):
-            return {'child_id': child['child_id'], 'status':'succeeded', 'term_review_required':True}
+            acceptance = {key:child[key] for key in ('task_acceptance', 'context_percent') if key in child}
+            return {'child_id': child['child_id'], 'status':'succeeded', 'term_review_required':True,
+                    **acceptance}
     return child
 
 

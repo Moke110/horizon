@@ -31,7 +31,6 @@ from __future__ import annotations
 from pathlib import Path
 
 from common import now, read_json, write_json
-from hostrun import feedback as feedback_mod
 from hostrun import install as install_mod
 from hostrun import kb
 from hostrun.base import HostRunError, base_client
@@ -41,7 +40,7 @@ from library.drive import LarkDrive
 FACILITIES_REL = Path("install") / "facilities.json"
 NAMES_REL = Path("install") / "facilities-names.json"
 DEFAULT_BASE = "horizon 知识库"
-DEFAULT_TABLES = {**kb.KNOWLEDGE_TABLES, **kb.LIBRARY_TABLES, **feedback_mod.TABLE_NAMES}
+DEFAULT_TABLES = {**kb.KNOWLEDGE_TABLES, **kb.LIBRARY_TABLES}
 DEFAULT_FOLDERS = {"root": "horizon", "source": "原文", "push": "推送"}
 KEYS = tuple(DEFAULT_TABLES)
 

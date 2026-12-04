@@ -8,7 +8,7 @@ import sys
 from pathlib import Path
 
 from common import emit, read_json, today, write_json
-from editor.model import fit, load_candidates, rank, write_model
+from editor.model import load_candidates, rank
 from editor.tasks import build_task, validate as validate_selection
 from hostrun import layout
 from hostrun.base import HostRunError
@@ -19,12 +19,6 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--code", help="code directory (default: this checkout)")
     parser.add_argument("--archive", help="archive directory (default: <code>/../horizon-archive)")
     sub = parser.add_subparsers(dest="cmd", required=True)
-
-    p = sub.add_parser("fit", help="learn checkpoint/source preference from ratings")
-    p.add_argument("--ratings")
-    p.add_argument("--pushes")
-    p.add_argument("--raw")
-    p.add_argument("--out", help="default <运行时区>/state/editor.yaml")
 
     p = sub.add_parser("rank")
     p.add_argument("--candidates", required=True)
@@ -57,12 +51,7 @@ def main(argv: list[str] | None = None) -> int:
     layout.export(resolved)
     root = Path(resolved["runtime"])
     try:
-        if args.cmd == "fit":
-            model = fit(root, args.ratings, args.pushes, args.raw)
-            out = Path(args.out or root / "state" / "editor.yaml")
-            write_model(model, out)
-            emit({"ok": True, "out": str(out), "model": model})
-        elif args.cmd == "rank":
+        if args.cmd == "rank":
             candidates = load_candidates(Path(args.candidates))
             result = rank(
                 root,

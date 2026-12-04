@@ -17,13 +17,13 @@ starts an Agent run.  This module owns that lifecycle:
 - **knowledge gate.**  A daily push is refused (``knowledge_not_ready``) until
   the knowledge base is initialized; the Console and ``/horizon-status`` say
   "待初始化知识库" and the next step (:mod:`hostrun.console_gate`).  A completed
-  ``/horizon-update-kb`` review releases it automatically.
+  ``/horizon-init`` review releases it automatically.
 - **restore.**  ``restore()`` keeps a paused session paused and starts a session
   that was running when the window was closed.
 - **shutdown.**  ``shutdown()`` sets the stop signal (``agent_run.run``'s
   ``should_stop`` kills the in-flight child on its next poll), releases the
   executor lease, marks the started push request ``unfinished`` with the reason
-  ``console_shutdown`` (``QueueStore.finish_start`` — the existing recovery
+  ``console_shutdown`` (``PushRequests.finish_start`` — the existing recovery
   record), and persists ``service=stopped``.  A request preserved that way is
   picked up once on the next start, so no new recovery format is invented.
 - **control file.**  ``console control start|stop|status|push`` writes
@@ -50,7 +50,7 @@ from pathlib import Path
 from common import ensure_dir, read_json, write_json
 from hostrun import console, console_gate, executor
 from hostrun.base import load_config
-from question_queue.store import QueueStore
+from trigger.push_requests import PushRequests
 
 DEFAULT_PUSH_TIME = "08:00"
 CONTROL_TICK_SECONDS = 1
@@ -448,7 +448,7 @@ class Service:
     # -- recovery / shutdown --------------------------------------------
     def _pending_request(self) -> dict:
         try:
-            store = QueueStore(self.home)
+            store = PushRequests(self.home)
             store.init()
             payload = read_json(store.request_path)
             return payload if isinstance(payload, dict) else {}
@@ -511,7 +511,7 @@ class Service:
         if not request or not (request.get("started_at") or request.get("lease_until")):
             return
         try:
-            store = QueueStore(self.home)
+            store = PushRequests(self.home)
             store.init()
             outcome = store.finish_start(False, PUSH_SHUTDOWN_REASON)
         except Exception as exc:  # noqa: BLE001 - marking must not block the shutdown

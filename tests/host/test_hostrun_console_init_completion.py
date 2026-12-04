@@ -297,7 +297,7 @@ def test_choosing_not_to_initialize_knowledge_blocks_pushes_and_starts_the_servi
     assert gate["ready"] is False
     assert gate["reason"] == "knowledge_not_ready"
     assert "待初始化知识库" in result["text"]
-    assert "/horizon-update-kb" in result["text"]
+    assert "/horizon-init" in result["text"]
     assert state(home)["steps"]["knowledge"]["value"]["choice"] == "later"
     assert state(home)["steps"]["knowledge"]["value"]["gate"] == "blocked"
 
@@ -309,13 +309,13 @@ def test_choosing_to_initialize_knowledge_enters_the_update_kb_handoff(tmp_path)
 
     def handoff():
         calls.append(home)
-        return {"ok": True, "action": "update_kb", "text": "已进入 /horizon-update-kb 读取阶段。"}
+        return {"ok": True, "action": "update_kb", "text": "已进入 /horizon-init 读取阶段。"}
 
     result, rendered, _fake = completion_run(home, ["", "", "", "", "y"], update_kb=handoff)
 
     assert calls == [home]
     assert result["reason"] == "update_kb"
-    assert "已进入 /horizon-update-kb" in result["text"]
+    assert "已进入 /horizon-init" in result["text"]
     assert state(home)["steps"]["knowledge"]["value"]["choice"] == "update_kb"
     # The pending initialization keeps the gate closed until the review completes.
     assert console.read_state(home)["knowledge_ready"] is False
@@ -323,7 +323,7 @@ def test_choosing_to_initialize_knowledge_enters_the_update_kb_handoff(tmp_path)
 
 
 def write_confirmation(home: Path, *, aborted: bool = False, remaining: int = 0) -> Path:
-    path = home / "update-kb" / "review" / "confirmation.json"
+    path = console_gate.confirmation_path(home)
     write_json(
         path,
         {
@@ -490,7 +490,7 @@ def test_the_console_status_shows_the_blocked_knowledge_gate(tmp_path):
 
     assert snapshot["knowledge_gate"]["ready"] is False
     assert "知识库门禁：待初始化知识库" in text
-    assert "/horizon-update-kb" in text
+    assert "/horizon-init" in text
 
 
 def test_horizon_push_says_why_the_gate_blocks_it(tmp_path):
@@ -501,7 +501,7 @@ def test_horizon_push_says_why_the_gate_blocks_it(tmp_path):
 
     assert result["ok"] is False
     assert "待初始化知识库" in result["text"]
-    assert "/horizon-update-kb" in result["text"]
+    assert "/horizon-init" in result["text"]
 
 
 # ---------------------------------------------------------------- completion
@@ -651,3 +651,22 @@ def test_the_whole_seven_step_initialization_runs_offline(tmp_path):
     assert console_gate.knowledge_gate(home)["ready"] is False
     assert "待初始化知识库" in result["text"]
     assert "[完成] 设施已就绪" in out.getvalue()
+
+
+def test_completed_install_resumes_deferred_knowledge_inside_init(tmp_path):
+    home = make_home(tmp_path)
+    record_early_steps(home)
+    completion_run(home, ["", "", "", "", ""])
+    console.write_state(home, service="running", paused=False)
+    handoffs = []
+
+    def accept_knowledge():
+        handoffs.append(True)
+        write_confirmation(home)
+        return {"ok": True, "text": "正式知识库已初始化"}
+
+    result, rendered, fake = completion_run(home, ["y"], update_kb=accept_knowledge)
+    assert result["ok"] is True
+    assert handoffs == [True]
+    assert console_gate.knowledge_gate(home)["ready"] is True
+    assert "正式知识库已初始化" in result["text"]

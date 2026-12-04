@@ -25,6 +25,7 @@ from pathlib import Path
 from common import ensure_dir, now, read_json, write_json
 from library.archive import archive_index
 from hostrun import launcher, layout, workspace
+from hostrun.legacy_feedback import retire_legacy_feedback
 from hostrun.base import HostRunError, default_config, load_config
 
 CONSOLE_START_SCRIPT = "horizon-console.cmd"
@@ -33,8 +34,6 @@ CONSOLE_WINDOW_TITLE = launcher.CONSOLE_TITLE
 # Legacy top-level entries that hold run state, not research material.
 LEGACY_RUNTIME_DIRS = (
     "install",
-    "queue",
-    "proposals",
     "logs",
     "state",
     "executor",
@@ -50,7 +49,6 @@ LEGACY_RUNTIME_DIRS = (
     "bin",
 )
 LEGACY_RUNTIME_FILES = (
-    "ratings.jsonl",
     "auth-login-device.json",
     "auth-login-qr.png",
     "lark-login-device.json",
@@ -367,6 +365,8 @@ def migrate(
             if (legacy / name).exists():
                 _transfer(legacy / name, runtime / name, report)
         _split_archive(legacy, archive_path, runtime, report)
+        retire_legacy_feedback(legacy)
+    retire_legacy_feedback(runtime)
 
     record = _find_workspace_record(legacy, code_path)
     if environment is None:

@@ -1,3 +1,4 @@
+import {knowledgeText} from './encyclopedia/knowledgeLabel';
 import {useState} from 'react';
 export type TraceEvent = {
   sequence: number;
@@ -21,11 +22,11 @@ export type AppliedPediaUpdate = {
   reason: string;
   action: 'automatic' | 'requires_confirmation';
 };
-export type ChatMessage = {role:string; text:string; turn_id?:string; pedia_updates?:AppliedPediaUpdate[]};
+export type ChatMessage = {role:string; text:string; turn_id?:string; question_round_id?:string; pedia_updates?:AppliedPediaUpdate[]};
 
 export function AppliedPediaUpdates({records}: {records: AppliedPediaUpdate[]}) {
   return <details className="child-result">
-    <summary>已执行的百科更新（{records.length} 项）</summary>
+    <summary>{knowledgeText('已执行的知识库变更（' + records.length + ' 项）','Applied Knowledge changes (' + records.length + ')')}</summary>
     {records.map(record=><section key={record.candidate_id+':'+record.entry_id}>
       <h3>{record.title} · {record.action==='automatic'?'自动更新':'确认后更新'}</h3>
       <dl>
@@ -96,11 +97,13 @@ export function TurnActivity({turn,live,events,retry}:{retry?:()=>void;turn:Conv
   const [expanded,setExpanded] = useState(false);
   const status = live?.text.trim() || turn.status === 'completed' ? '已完成' :
     ['paused','cancelled'].includes(turn.status) ? '已停止' : turn.status === 'running' ? '' : '运行失败';
-  const rows = expanded ? events.filter(event=>event.turn_id===turn.turn_id) : [];
+  const rows = expanded ? events.filter(event=>event.turn_id===turn.turn_id && event.type!=='reviewed_stage') : [];
+  const reviewed = events.filter(event=>event.turn_id===turn.turn_id && event.type==='reviewed_stage');
   return <>
     {!status && <div aria-live="polite">{live?.actions.slice(-3).map((action,i)=><div className="turn-activity" key={i}>{action.label}</div>)}</div>}
     <button type="button" className={status?'turn-activity':'running-trace'} data-turn-id={turn.turn_id}
       aria-expanded={expanded} aria-label={(status || '运行中')+'，回合轨迹'} onClick={()=>setExpanded(!expanded)}>{status || '轨迹'}</button>
+    {reviewed.map(event=><div className="question-answer-message" key={event.sequence}>{formatValue(event.output)}</div>)}
     {retry && <button type="button" onClick={retry}>重试回复</button>}
     {expanded && <div className="turn-trace" role="region" aria-label="回合轨迹" tabIndex={0}>
       {rows.length ? rows.map(row=><div key={row.sequence}>

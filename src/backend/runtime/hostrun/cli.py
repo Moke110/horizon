@@ -2,8 +2,7 @@
 
     python -m hostrun.cli install check|status|report|record
     python -m hostrun.cli kb attach|create|create-tables|verify|initial-confirm
-    python -m hostrun.cli feedback setup|sync|status|submit|process|rebuild|correct
-    python -m hostrun.cli run --intent daily|feedback|maintenance [--finish ok|error]
+    python -m hostrun.cli run --intent daily|maintenance [--finish ok|error]
     python -m hostrun.cli console control start|stop|status|push
     python -m hostrun.cli console install
     python -m hostrun.cli console            # resident foreground console
@@ -28,7 +27,7 @@ from common import emit, read_json
 from hostrun import audit as audit_mod
 from hostrun import console as console_mod
 from hostrun import console_events
-from hostrun import executor, facilities, feedback, initialize, install, intents, kb, lark
+from hostrun import executor, facilities, initialize, install, intents, kb, lark
 from hostrun import layout as layout_mod
 from hostrun import workspace as workspace_mod
 from hostrun.base import HostRunError, load_config
@@ -83,6 +82,9 @@ def build_parser() -> argparse.ArgumentParser:
     mig.add_argument("--from", dest="legacy_home", help="old data root to migrate (default: recorded)")
     mig.add_argument("--uv", dest="uv_path", help="uv executable used to rebuild the private environment")
     mig.add_argument("--no-environment", action="store_true", help="skip the private environment rebuild")
+    retire = isub.add_parser("retire-feedback", help="preview removal of verified legacy Feishu feedback rows")
+    retire.add_argument("--from", dest="legacy_home", help="runtime that recorded the legacy Base")
+    retire.add_argument("--apply", action="store_true", help="delete the matched records after verification")
     rec = isub.add_parser("record")
     rec.add_argument("--step", required=True, choices=install.STEPS)
     rec.add_argument("--status", required=True, choices=install.STATE_STATUSES)
@@ -189,24 +191,6 @@ def build_parser() -> argparse.ArgumentParser:
     i.add_argument("--note", default="")
     ksub.add_parser("initial-status")
 
-    # ----------------------------------------------------------------- feedback
-    p = sub.add_parser("feedback", help="persistent questions / submissions / results")
-    fsub = p.add_subparsers(dest="action", required=True)
-    s = fsub.add_parser("setup")
-    s.add_argument("--dry-run", action="store_true")
-    fsub.add_parser("sync")
-    fsub.add_parser("status")
-    fsub.add_parser("process")
-    fsub.add_parser("rebuild")
-    sub_p = fsub.add_parser("submit", help="submit a rating or decision (explicit act)")
-    sub_p.add_argument("--item", required=True)
-    sub_p.add_argument("--verdict", choices=["irrelevant", "ok", "great"])
-    sub_p.add_argument("--decision", choices=["agree_all", "reject_all", "adopt", "keep_previous"])
-    sub_p.add_argument("--comment", default="")
-    corr = fsub.add_parser("correct", help="record a correction request for a processed question")
-    corr.add_argument("--item", required=True)
-    corr.add_argument("--reason", required=True)
-
     # ---------------------------------------------------------------------- run
     p = sub.add_parser("run", help="one bounded run for one intent")
     p.add_argument("--intent", required=True, choices=intents.INTENTS)
@@ -257,7 +241,7 @@ def build_parser() -> argparse.ArgumentParser:
         )
     inst = csub.add_parser("install", help="prepare the bundled Horizon Agent and console launcher")
     inst.add_argument("--python", dest="python_path", help="private business interpreter")
-    sub.add_parser("status", help="one snapshot of executor, queue, feedback and install")
+    sub.add_parser("status", help="one snapshot of executor, push requests and install")
     return parser
 
 
@@ -345,8 +329,6 @@ def _dispatch(args, root: Path, offline: bool, resolved: dict | None = None) -> 
         return _install(args, root, resolved)
     if args.cmd == "kb":
         return _kb(args, root, offline)
-    if args.cmd == "feedback":
-        return _feedback(args, root, offline)
     if args.cmd == "run":
         result = intents.run(
             root,
@@ -405,6 +387,12 @@ def _dispatch(args, root: Path, offline: bool, resolved: dict | None = None) -> 
 def _install(args, root: Path, resolved: dict | None = None) -> tuple[int, dict]:
     from common import ensure_dir
     from hostrun.base import update_config
+
+    if args.action == "retire-feedback":
+        from hostrun.remote_feedback_retirement import retire_remote_feedback
+
+        home = Path(args.legacy_home).expanduser().resolve() if args.legacy_home else root
+        return 0, retire_remote_feedback(home, apply=args.apply, offline=args.offline)
 
     if args.action == "migrate":
         from hostrun import migration as migration_mod
@@ -593,36 +581,6 @@ def _kb(args, root: Path, offline: bool) -> tuple[int, dict]:
         )
         return (0 if result.get("ok") else 1), result
     return 0, kb.initial_confirmed(root)
-
-
-def _feedback(args, root: Path, offline: bool) -> tuple[int, dict]:
-    from hostrun.base import base_client
-
-    client = base_client(root, offline=offline) if offline else None
-    if args.action == "setup":
-        return 0, feedback.setup(root, client=client, dry_run=args.dry_run)
-    if args.action == "sync":
-        return 0, feedback.sync(root, client=client)
-    if args.action == "status":
-        return 0, feedback.status(root, client=client)
-    if args.action == "process":
-        result = feedback.process(root, client=client)
-        return (0 if result.get("ok") else 1), result
-    if args.action == "rebuild":
-        result = feedback.rebuild(root, client=client)
-        return (0 if result.get("ok") else 1), result
-    if args.action == "submit":
-        answer = {}
-        if args.verdict:
-            answer["verdict"] = args.verdict
-        if args.decision:
-            answer["decision"] = args.decision
-        result = feedback.submit(
-            root, args.item, answer, comment=args.comment, client=client
-        )
-        return (0 if result.get("ok") else 1), result
-    result = feedback.correct(root, args.item, args.reason, client=client)
-    return (0 if result.get("ok") else 1), result
 
 
 def _pairs(values: list[str]) -> dict:

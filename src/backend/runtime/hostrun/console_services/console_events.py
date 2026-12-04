@@ -38,8 +38,7 @@ import threading
 import time
 from pathlib import Path
 
-from hostrun import console, executor, intent_judgement, intents, operations
-from hostrun.base import load_config
+from hostrun import console, intent_judgement, intents, operations
 from publisher import feishu
 
 MESSAGE_EVENT_KEY = "im.message.receive_v1"
@@ -48,7 +47,6 @@ EVENT_KEYS = (MESSAGE_EVENT_KEY, CARD_EVENT_KEY)
 
 CONSUME_TIMEOUT = "30s"
 TICK_PAUSE_SECONDS = 1.0
-FEEDBACK_INTERVAL_SECONDS = 300
 PULL_INTERVAL_SECONDS = 600
 #: Reconnect delays for a broken subscription; the last value repeats.
 BACKOFF_SECONDS = (5, 15, 30, 60)
@@ -445,12 +443,6 @@ def handle_message(
 
 
 # ---------------------------------------------------------------- card handling
-def _publisher_handle_event(home: Path, event: dict) -> dict:
-    from publisher import service
-
-    return service.handle_event(Path(home), event)
-
-
 def handle_card(
     home: Path,
     event: dict | None,
@@ -492,48 +484,17 @@ def handle_card(
             level = "INFO" if confirmed.get("ok") else "WARN"
             log(level, "feishu", f"确认卡片回调：{action}")
             return confirmed
-    handler = handle or _publisher_handle_event
+    if handle is None:
+        return {"ok": False, "reason": "unsupported_card"}
     try:
-        result = handler(Path(home), event)
-    except Exception as exc:  # noqa: BLE001 - one bad callback must not kill the surface
+        result = handle(Path(home), event)
+    except Exception as exc:  # noqa: BLE001 - keep the event loop alive
         log("WARN", "feishu", f"卡片回调处理失败：{type(exc).__name__}: {exc}")
         return {"ok": False, "reason": "card_failed", "error": f"{type(exc).__name__}: {exc}"}
     if not isinstance(result, dict):
-        result = {"ok": False, "reason": "card_result_invalid", "result": result}
-    if result.get("ok"):
-        detail = result.get("kind") or result.get("action") or "ok"
-        log("INFO", "feishu", f"卡片回调已处理（{detail}）")
-    else:
-        log("WARN", "feishu", f"卡片回调未处理（{result.get('reason') or 'unknown'}）")
+        return {"ok": False, "reason": "card_result_invalid", "result": result}
+    log("INFO", "feishu", f"卡片回调已处理（{result.get('kind') or result.get('reason') or 'ok'}）")
     return result
-
-
-# ------------------------------------------------------------- mechanical ticks
-def poll_feedback(home: Path, *, host: str | None = None, run=None) -> dict:
-    """One feedback poll; skip while another process holds the executor lease.
-
-    The lease is the single-executor guard: if it is held, this round is skipped
-    and logged by the caller.  The poll never waits, never steals and never
-    retries (the next 5-minute tick is the retry).
-    """
-    home = Path(home)
-    if executor.status(home).get("state") == "held":
-        return {"ok": True, "skipped": "executor_busy"}
-    config = load_config(home)
-    if not host:
-        host = str((config.get("host") or {}).get("product") or "host")
-    agent_run_config = config.get("agent_run") or {}
-    lease_minutes = int(
-        agent_run_config.get("feedback_lease_minutes") or executor.DEFAULT_MINUTES
-    )
-    result = (run or intents.run)(home, "feedback", host=host, minutes=lease_minutes)
-    if not result.get("ok") and result.get("reason") == "executor_busy":
-        return {"ok": True, "skipped": "executor_busy", "run": result}
-    return {
-        "ok": bool(result.get("ok", True)),
-        "skipped": None,
-        "run": result,
-    }
 
 
 def _bitable_pull(home: Path) -> dict:
@@ -589,9 +550,7 @@ class EventSurface:
         clock=None,
         sleep=None,
         start_worker=None,
-        poll_feedback=None,
         pull=None,
-        feedback_seconds: int = FEEDBACK_INTERVAL_SECONDS,
         pull_seconds: int = PULL_INTERVAL_SECONDS,
         host: str | None = None,
         identity: str = "bot",
@@ -605,7 +564,6 @@ class EventSurface:
         self.host = host
         self._consume = consume or feishu.listen_events
         self._send = send or feishu.send_text
-        self._handle_card = handle_card
         self._owner = owner
         self._paused = paused
         self._execute = execute
@@ -623,9 +581,8 @@ class EventSurface:
         self._start_worker = start_worker or (
             lambda function: _start_thread(function, "console-worker")
         )
-        self._poll_feedback = poll_feedback
+        self._handle_card = handle_card
         self._pull = pull
-        self._feedback_seconds = max(1, int(feedback_seconds))
         self._pull_seconds = max(1, int(pull_seconds))
         self._stop = threading.Event()
         self._threads: dict[str, threading.Thread] = {}
@@ -635,7 +592,6 @@ class EventSurface:
         # ``lark-cli event consume`` must never be spawned during initialization.
         self._card_waiters: list[queue.Queue] = []
         now = float(self._clock())
-        self._last_feedback = now
         self._last_pull = now
 
     def bind_lifecycle(self, service) -> None:
@@ -818,10 +774,10 @@ class EventSurface:
             return handle_card(
                 self.home,
                 event,
-                handle=self._handle_card,
                 emit=self._log,
                 paused=self._paused,
                 confirm=self._confirm,
+                handle=self._handle_card,
             )
         self._log("WARN", "feishu", f"未知事件键 {event_key}，已丢弃")
         return {"ok": False, "action": "ignored", "reason": "unknown_event_key"}
@@ -836,13 +792,6 @@ class EventSurface:
         moment = float(self._clock() if now is None else now)
         started: list[str] = []
         skipped: list[dict] = []
-        if moment - self._last_feedback >= self._feedback_seconds:
-            self._last_feedback = moment
-            reason = self._skip_reason("feedback", "反馈轮询")
-            if reason:
-                skipped.append({"tick": "feedback", "reason": reason})
-            elif self._start_tick("feedback", self._run_feedback):
-                started.append("feedback")
         if moment - self._last_pull >= self._pull_seconds:
             self._last_pull = moment
             reason = self._skip_reason("pull", "知识库拉取")
@@ -890,28 +839,6 @@ class EventSurface:
             self._log("WARN", tick, f"{tick} 启动失败：{type(exc).__name__}: {exc}")
             return False
         return True
-
-    def _run_feedback(self) -> None:
-        poll = self._poll_feedback or poll_feedback
-        outcome = poll(self.home, host=self.host)
-        if not isinstance(outcome, dict):
-            self._log("WARN", "feedback", "反馈轮询返回格式无效")
-            return
-        if outcome.get("skipped"):
-            self._log("INFO", "feedback", f"反馈轮询已跳过（{outcome['skipped']}）")
-            return
-        if not outcome.get("ok", True):
-            run = outcome.get("run") or {}
-            self._log(
-                "WARN",
-                "feedback",
-                f"反馈轮询失败（{run.get('reason') or outcome.get('reason') or 'failed'}）",
-            )
-            return
-        run = outcome.get("run") or {}
-        actions = [str(action) for action in (run.get("actions") or []) if action]
-        detail = "，".join(actions) if actions else "无变化"
-        self._log("INFO", "feedback", f"反馈轮询完成（{detail}）")
 
     def _run_pull(self) -> None:
         pull = self._pull or pull_knowledge

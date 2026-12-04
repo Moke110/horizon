@@ -28,7 +28,6 @@ CONTRACT_PATH = ROOT / "contracts" / "operations.md"
 V1_OPERATIONS = {
     "status",
     "push_again",
-    "process_feedback",
     "pause",
     "resume",
     "test_message",
@@ -37,7 +36,6 @@ V1_OPERATIONS = {
 }
 V1_INSTRUCTIONS = {
     "推一篇": "push_again",
-    "处理反馈": "process_feedback",
     "状态": "status",
     "暂停": "pause",
     "恢复": "resume",
@@ -150,8 +148,6 @@ def test_the_contract_instruction_table_matches_the_registry():
         ("\t状态\n", "status"),
         ("推一篇", "push_again"),
         (" 推一篇 ", "push_again"),
-        ("处理反馈", "process_feedback"),
-        ("\t处理反馈  ", "process_feedback"),
         ("暂停", "pause"),
         ("恢复", "resume"),
         ("测试飞书消息", "test_message"),
@@ -191,7 +187,7 @@ def test_an_empty_message_is_not_an_instruction():
     assert route["action"] == "empty"
 
 
-@pytest.mark.parametrize("phrase", ["初始化", "/horizon-init", "更新知识库", "/horizon-update-kb"])
+@pytest.mark.parametrize("phrase", ["初始化", "/horizon-init"])
 def test_console_only_phrases_are_refused_with_the_console_pointer(phrase):
     route = operations.route_text(phrase)
     assert route["action"] == "refused"
@@ -415,22 +411,6 @@ def test_push_again_records_one_push_request(tmp_path):
     assert requests == ["feishu"]
 
 
-def test_process_feedback_runs_the_bounded_feedback_intent(tmp_path):
-    calls: list[tuple[Path, str]] = []
-
-    def fake_run(home, intent, **kwargs):
-        calls.append((Path(home), intent))
-        return {"ok": True, "actions": ["feedback:1 processed"]}
-
-    result = operations.execute(
-        tmp_path, "process_feedback", {}, context={"run": fake_run}
-    )
-
-    assert result["ok"] is True
-    assert "反馈已处理" in result["text"]
-    assert calls == [(Path(tmp_path), "feedback")]
-
-
 def test_test_message_is_sent_to_the_verified_owner(tmp_path):
     sent: list[tuple[str, str]] = []
 
@@ -453,3 +433,11 @@ def test_the_registry_file_is_valid_json():
     payload = json.loads(REGISTRY_PATH.read_text(encoding="utf-8"))
     assert payload["schema_version"] == 1
     assert re.fullmatch(r"\d+\.\d+\.\d+", payload["version"])
+
+
+@pytest.mark.parametrize("phrase", ["更新知识库", "/horizon-update-kb"])
+def test_retired_knowledge_update_points_to_desktop_conversation(phrase):
+    route=operations.route_text(phrase)
+    assert route["action"]=="refused"
+    assert route["reason"]=="desktop_knowledge"
+    assert "Horizon 对话" in route["text"]

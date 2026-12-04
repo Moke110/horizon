@@ -1,4 +1,4 @@
-"""``/horizon-update-kb`` review side: one key per candidate, then write (ADR 0009 §8).
+"""``/horizon-init`` review side: one key per candidate, then write (ADR 0009 §8).
 
 The console consumes the candidate area written by the read side
 (:mod:`hostrun.update_kb`) and never re-runs the read.  It shows one candidate at
@@ -12,19 +12,19 @@ a time with a ``第 N / M`` progress line and reads exactly one key:
 - **q** / **Esc** aborts: every already-decided item takes effect immediately and
   the undecided ones are shown again on the next run.
 
-Each decision is appended to ``<runtime>/update-kb/review/decisions.jsonl`` the
+Each decision is appended to ``<runtime>/knowledge-initialization/review/decisions.jsonl`` the
 moment the key is read, so an interrupted review resumes with only the undecided
 items.  When the review ends (completed or aborted) an item is written exactly
 once through :class:`archive.store.Archive` — never with a review changelog — and
 a batch confirmation (hash + decision summary) is written to
-``<runtime>/update-kb/review/confirmation.json``.  A completed review then syncs
+``<runtime>/knowledge-initialization/review/confirmation.json``.  A completed review then syncs
 the Base, restores the service to its previous state and triggers one real
 first-push drill; every failure is reported rather than hidden.
 
 Contracts owned by this module:
 
-- decisions: ``<runtime>/update-kb/review/decisions.jsonl`` (append-only)
-- batch confirmation: ``<runtime>/update-kb/review/confirmation.json``
+- decisions: ``<runtime>/knowledge-initialization/review/decisions.jsonl`` (append-only)
+- batch confirmation: ``<runtime>/knowledge-initialization/review/confirmation.json``
 
 The key source, the Base sync, the service and the clock are injectable, so the
 whole review is driven offline with fake keys; no real TTY is needed.  What
@@ -492,7 +492,7 @@ def _default_service(home: Path):
 def _restore_service(home: Path, service) -> tuple[bool, str]:
     """Restore the service after the review, unless the owner had paused it.
 
-    The chained ``/horizon-update-kb`` read leaves the service paused until
+    The chained ``/horizon-init`` read leaves the service paused until
     this point; restoring here — not before the review — keeps the scheduler
     quiet for the whole human-paced review (US25).  The first-push drill is
     started by the caller after this returns.
@@ -578,7 +578,7 @@ def run(
                 "ok": False,
                 "action": "review_kb",
                 "reason": "no_candidates",
-                "text": "没有待审阅的候选；先运行 /horizon-update-kb 读取资料。",
+                "text": "没有待审阅的候选；先运行 /horizon-init 读取资料。",
                 "counts": {"total": 0, ACCEPTED: 0, DISCARDED: 0, KEPT: 0, "remaining": 0},
             },
         )

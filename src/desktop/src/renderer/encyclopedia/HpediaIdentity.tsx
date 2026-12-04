@@ -1,3 +1,4 @@
+import {knowledgeText} from './knowledgeLabel';
 import {Button} from '../common/elements/Button';
 import React,{useState} from 'react';
 
@@ -15,5 +16,5 @@ export function CopyEntryId({id}:{id:string}){
   return <><code>{id}</code> <Button type="button" onClick={async()=>{
     try{await navigator.clipboard.writeText(id);setStatus('已复制');}
     catch{setStatus(id);}
-  }}>复制百科 ID</Button> <output>{status}</output></>;
+  }}>{knowledgeText('复制知识库 ID','Copy Knowledge ID')}</Button> <output>{status}</output></>;
 }

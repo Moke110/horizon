@@ -58,7 +58,7 @@ def test_editor_ranks_by_relevance_and_preference(kl_home, fixtures_dir, tmp_pat
     assert biased["selected"][0]["paper"]["paper_id"] == "europepmc_42900001"
 
 
-def test_writer_produces_four_sections_and_proposals(kl_home, fixtures_dir, tmp_path):
+def test_writer_produces_four_sections_without_legacy_proposals(kl_home, fixtures_dir, tmp_path):
     _, rows = _candidates(kl_home, fixtures_dir)
     selection = editor_model.rank(kl_home, rows, day="2026-10-20", limit=4, per_checkpoint=2)
     result = writer_model.write(selection, kl_home, tmp_path / "outbox", "2026-10-20")
@@ -67,7 +67,5 @@ def test_writer_produces_four_sections_and_proposals(kl_home, fixtures_dir, tmp_
     assert set(hmbs["sections"]) == {"did", "found", "why", "keep"}
     assert "为什么重要" in hmbs["body_md"]
     assert hmbs["title"].startswith("HMBS")
-    ops = {p["op"] for p in hmbs["proposals"]}
-    assert "add_proposition_evidence" in ops
-    assert all(p["status"] == "draft" for p in hmbs["proposals"])
+    assert all("proposals" not in push for push in result["pushes"])
     assert (tmp_path / "outbox" / "pushes" / f"{hmbs['push_id']}.json").exists()

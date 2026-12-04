@@ -27,7 +27,6 @@ Instruction whitelist、Intent judgement、Console command。
 |---|---|---|---|---|
 | `status` | 查看服务状态、下一次推送、执行端与队列概览 | 无 | 是 | `status` |
 | `push_again` | 立即请求再推一篇（写入队列的待推请求） | 无 | 是 | `push_again` |
-| `process_feedback` | 处理飞书侧已提交的反馈 | 无 | 是 | `process_feedback` |
 | `pause` | 暂停服务：停止定时推送与飞书响应，控制台仍在前台 | 无 | 是 | `pause` |
 | `resume` | 恢复服务并按上次状态继续 | 无 | 是 | `resume` |
 | `test_message` | 向已核实 owner 发送一条测试消息 | 无 | 是 | `test_message` |
@@ -45,7 +44,6 @@ Instruction whitelist、Intent judgement、Console command。
 | 短语 | 操作 id | 参数 |
 |---|---|---|
 | `推一篇` | `push_again` | 无 |
-| `处理反馈` | `process_feedback` | 无 |
 | `状态` | `status` | 无 |
 | `暂停` | `pause` | 无 |
 | `恢复` | `resume` | 无 |
@@ -65,7 +63,7 @@ Instruction whitelist、Intent judgement、Console command。
 | 短语 | 排除原因 | 回执 |
 |---|---|---|
 | `初始化`、`/horizon-init` | 需要在控制台逐项交互 | 请在控制台执行 |
-| `更新知识库`、`/horizon-update-kb` | 需要终端逐条审阅 | 请在控制台执行 |
+| `更新知识库`、`/horizon-update-kb` | 旧更新已退役 | 请在 Horizon 对话中提出知识库变更 |
 | `停止服务`、`/horizon-stop` | 关闭控制台即停止服务 | 请在控制台执行 |
 | `改代码`、`修改代码`、`修改配置`、`修改权限` | 修改 horizon 自身 | 无权限 |
 

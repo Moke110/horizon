@@ -1,13 +1,14 @@
+import {knowledgeLabel} from './encyclopedia/knowledgeLabel';
 import {cardLinks,cardMarkup,cardTarget} from './cardReference';
 import type {BulletinLink} from './encyclopedia/BulletinBoard';
-import {useEffect, useLayoutEffect, useRef, useState} from 'react';
+import {useEffect, useLayoutEffect, useRef, useState, type ReactNode} from 'react';
 import temml from 'temml';
 
 import {composerTrigger, matchesQuery} from './composerTrigger';
 
 type Link = {start:number; end:number; url:string};
 export type ComposerReference={group:string;title:string;id:string;target:string};
-type Props = {chooseFile:(start:number,end:number)=>void;references:ComposerReference[];workspace?:string;compact?:()=>void;pending:boolean;insertCard:React.RefObject<((card:BulletinLink)=>void)|null>;openCard:(target:string)=>void;value:string; change:(value:string)=>void; submit:()=>void; message:React.RefObject<(()=>string)|null>};
+type Props = {questionPanel?:ReactNode;children:ReactNode;chooseFile:(start:number,end:number)=>void;references:ComposerReference[];workspace?:string;compact?:()=>void;pending:boolean;insertCard:React.RefObject<((card:BulletinLink)=>void)|null>;openCard:(target:string)=>void;value:string; change:(value:string)=>void; submit:()=>void; message:React.RefObject<(()=>string)|null>};
 
 function source(node: Node): string {
   if (node.nodeType === Node.TEXT_NODE) return node.textContent || '';
@@ -121,12 +122,13 @@ function markup(value:string,caret:number,links:Link[]) {
   return result;
 }
 
-export function RichComposer({value,change,submit,message,insertCard,openCard,pending,compact,references,workspace,chooseFile}:Props) {
+export function RichComposer({value,change,submit,message,insertCard,openCard,pending,compact,references,workspace,chooseFile,questionPanel,children}:Props) {
   const [trigger,setTrigger]=useState<ReturnType<typeof composerTrigger>>(null);
   const editor=useRef<HTMLDivElement>(null);
   const links=useRef<Link[]>([]);
   const current=useRef('');
   const caret=useRef(-1);
+  const dismissed=useRef<{value:string;caret:number}|null>(null);
   const lastSelection=useRef([0,0]);
   const composing=useRef(false);
   useLayoutEffect(()=>{
@@ -142,7 +144,9 @@ export function RichComposer({value,change,submit,message,insertCard,openCard,pe
   const redraw=(text:string,anchor:number,focus=anchor)=>{
     const root=editor.current!;
     root.replaceChildren(markup(text,focus,links.current));
-    setTrigger(anchor===focus?composerTrigger(text,focus):null);
+    const suppress=dismissed.current?.value===text && dismissed.current.caret===focus;
+    if (focus>=0 && !suppress) dismissed.current=null;
+    setTrigger(anchor===focus && !suppress ? composerTrigger(text,focus) : null);
     caret.current=focus;
     if(focus>=0) lastSelection.current=[anchor,focus];
     if (focus>=0 && document.activeElement===root) {
@@ -232,7 +236,8 @@ export function RichComposer({value,change,submit,message,insertCard,openCard,pe
   const matches=query===null?[]:[...references.filter(row=>matchesQuery(row.title,query)||matchesQuery(row.id,query)),...localFiles];
   const [choiceIndex,setChoiceIndex]=useState(0);
   useEffect(()=>setChoiceIndex(0),[query]);
-  const visibleMatches=['百科','资料库','本地文件'].flatMap(group=>matches.filter(row=>row.group===group).slice(0,40));
+  const referenceGroups=['knowledge','资料库','本地文件'];
+  const visibleMatches=referenceGroups.flatMap(group=>matches.filter(row=>row.group===group).slice(0,40));
   const insertReference=(row:ComposerReference)=>{
     if(!trigger)return;
     editor.current?.focus();
@@ -245,14 +250,40 @@ export function RichComposer({value,change,submit,message,insertCard,openCard,pe
     replace(command.start,command.end,'');
     compact();
   };
-  return <>{query!==null&&<div className="composer-candidate reference-choices" aria-label="引用候选">
-    {['百科','资料库','本地文件'].map(group=><section key={group}><strong>{group}</strong>
-      {matches.filter(row=>row.group===group).slice(0,40).map(row=><button key={row.target} aria-current={visibleMatches[choiceIndex]?.target===row.target||undefined} onMouseDown={e=>e.preventDefault()} onClick={()=>insertReference(row)}>{row.title} · {row.id}</button>)}</section>)}
-    <button onMouseDown={e=>e.preventDefault()} onClick={()=>{if(trigger)chooseFile(trigger.start,trigger.end);}}>选择其他文件…</button>
-  </div>}{command&&<button className="composer-candidate" onMouseDown={event=>event.preventDefault()} onClick={confirmCommand}>/compact</button>}<div ref={editor} role="textbox" aria-label="发送消息" aria-multiline="true" data-empty={!value}
+  const completing=query!==null || command!==null;
+  const dismissCompletion=()=>{
+    if (!trigger) return;
+    dismissed.current={value:current.current,caret:trigger.end};
+    setTrigger(null);
+  };
+  return <div onKeyDown={event=>{
+    if (event.nativeEvent.isComposing || event.key!=='Escape' || !completing) return;
+    event.preventDefault();
+    event.stopPropagation();
+    dismissCompletion();
+    editor.current?.focus();
+  }}>
+    {(questionPanel || completing) && <div className="composer composer-panel">
+      <div hidden={completing}>{questionPanel}</div>
+      {query!==null && <div className="composer-candidate reference-choices" role="group" aria-label="引用候选">
+        {referenceGroups.map(group=><section key={group}><strong>{group==='knowledge'?knowledgeLabel():group}</strong>
+          {matches.filter(row=>row.group===group).slice(0,40).map(row=><button key={row.target} aria-current={visibleMatches[choiceIndex]?.target===row.target||undefined}
+            onMouseDown={event=>event.preventDefault()} onClick={()=>insertReference(row)}>{row.title} · {row.id}</button>)}
+        </section>)}
+        <button onMouseDown={event=>event.preventDefault()} onClick={()=>{
+          if (!trigger) return;
+          dismissCompletion();
+          chooseFile(trigger.start,trigger.end);
+        }}>选择其他文件…</button>
+      </div>}
+      {command && <div className="composer-candidate" role="group" aria-label="指令候选">
+        <button onMouseDown={event=>event.preventDefault()} onClick={confirmCommand}>/compact</button>
+      </div>}
+    </div>}
+    <div className="composer"><div ref={editor} role="textbox" aria-label="发送消息" aria-multiline="true" data-empty={!value}
     data-placeholder="发送消息，开始你的研究…" className="rich-composer" contentEditable={!pending} suppressContentEditableWarning
     onInput={input} onCompositionStart={()=>{composing.current=true;}} onCompositionEnd={()=>{composing.current=false;input();}}
-    onBlur={event=>{if(!(event.relatedTarget instanceof Element && event.relatedTarget.closest('.reference-choices')))redraw(current.current,-1);}}
+    onBlur={event=>{if(!(event.relatedTarget instanceof Element && event.relatedTarget.closest('.composer-candidate')))redraw(current.current,-1);}}
     onClick={event=>{
       const anchor=(event.target as HTMLElement).closest('a');
       if(anchor){
@@ -295,5 +326,7 @@ export function RichComposer({value,change,submit,message,insertCard,openCard,pe
         } else if(event.shiftKey) replace(start,end,'\n');
         else submit();
       }
-    }}/></>;
+    }}/>
+    {children}</div>
+  </div>;
 }

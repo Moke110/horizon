@@ -1,4 +1,4 @@
-"""editor: rank candidates; learn ranking preference from ratings."""
+"""Rank retrieval candidates."""
 
 from __future__ import annotations
 
@@ -7,64 +7,9 @@ from datetime import date
 from pathlib import Path
 
 from archive.store import Archive
-from common import now, read_json, read_jsonl, read_yaml, write_yaml
+from common import read_json, read_jsonl, read_yaml
 
-VERDICT_VALUE = {"irrelevant": 0.0, "ok": 0.5, "great": 1.0}
-PRIOR_N = 2.0
 PRIOR_MEAN = 0.5
-
-
-def _mean(sum_value: float, n: int) -> float:
-    return (sum_value + PRIOR_MEAN * PRIOR_N) / (n + PRIOR_N)
-
-
-def fit(
-    home: Path,
-    ratings_path: Path | None = None,
-    pushes_dir: Path | None = None,
-    raw_dir: Path | None = None,
-) -> dict:
-    home = Path(home)
-    ratings_path = Path(ratings_path or home / "ratings.jsonl")
-    store = Archive(home)
-    pushes_dir = Path(pushes_dir or store.pushes)
-    raw_dir = Path(raw_dir or store.raw)
-
-    sums: dict[str, list[float]] = {}
-    source_sums: dict[str, list[float]] = {}
-
-    def add(bucket: dict[str, list[float]], key: str, value: float) -> None:
-        row = bucket.setdefault(key, [0.0, 0])
-        row[0] += value
-        row[1] += 1
-
-    for rating in read_jsonl(ratings_path):
-        value = VERDICT_VALUE.get(rating.get("verdict"))
-        if value is None:
-            continue
-        push = read_json(pushes_dir / f"{rating.get('push_id')}.json") or {}
-        checkpoint = push.get("checkpoint_id")
-        if checkpoint:
-            add(sums, checkpoint, value)
-        for paper_id in push.get("paper_ids", [])[:1]:
-            paper = read_json(raw_dir / f"{paper_id}.json") or {}
-            if paper.get("source"):
-                add(source_sums, paper["source"], value)
-
-    model = {
-        "schema_version": 1,
-        "updated_at": now(),
-        "prior": {"n": PRIOR_N, "mean": PRIOR_MEAN},
-        "checkpoints": {
-            cp: {"n": n, "mean": round(_mean(total, n), 4)}
-            for cp, (total, n) in sorted(sums.items())
-        },
-        "sources": {
-            src: {"n": n, "mean": round(_mean(total, n), 4)}
-            for src, (total, n) in sorted(source_sums.items())
-        },
-    }
-    return model
 
 
 def _relevance(paper: dict, terms: list[str]) -> tuple[float, int]:
@@ -164,10 +109,6 @@ def rank(
         },
         "selected": selected,
     }
-
-
-def write_model(model: dict, path: Path) -> None:
-    write_yaml(Path(path), model)
 
 
 def load_candidates(path: Path) -> list[dict]:

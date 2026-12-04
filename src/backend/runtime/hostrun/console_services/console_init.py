@@ -39,9 +39,9 @@ Console.  This module delivers the seven ADR §7 steps:
    :func:`hostrun.console_service.set_push_time` (the #81 clock, no host
    scheduler import), which also records the next occurrence.
 7. **Knowledge-base gate** — "初始化知识库" hands the console over to
-   ``/horizon-update-kb``; "暂不初始化" records an explicit closed gate, starts
+   ``/horizon-init``; "暂不初始化" records an explicit closed gate, starts
    the service and tells the user that the daily push is blocked until the
-   knowledge base exists.  A completed ``/horizon-update-kb`` review releases
+   knowledge base exists.  A completed ``/horizon-init`` review releases
    the gate automatically (:mod:`hostrun.console_gate`).
 
 Initialization completes by applying the archive directory confirmed in step 1
@@ -1229,7 +1229,7 @@ def _step_knowledge(home: Path, *, reader, out) -> dict:
         answer = _ask(
             reader,
             out,
-            "现在初始化知识库（进入 /horizon-update-kb）？[Y] 是 / [N] 暂不初始化（回车）：",
+            "现在初始化知识库？[Y] 是 / [N] 暂不初始化（回车）：",
         )
         choice = answer.lower()
         if choice in ("", "n", "no", "2"):
@@ -1243,12 +1243,12 @@ def _step_knowledge(home: Path, *, reader, out) -> dict:
         if choice in ("y", "yes", "1"):
             value = {"choice": "update_kb", "gate": "pending", "reason": console_gate.REASON}
             record_step(
-                home, "knowledge", value, note="进入 /horizon-update-kb 初始化知识库"
+                home, "knowledge", value, note="初始化知识库"
             )
             # Closed until #90's completed review releases it: a pending
             # initialization must not let the daily push slip through.
             console_gate.set_knowledge_ready(home, False, source="init.update_kb")
-            _say(out, "[完成] 将进入 /horizon-update-kb 初始化知识库。")
+            _say(out, "[完成] 将初始化知识库。")
             return {"ok": True, "choice": "update_kb", "value": value}
         _say(out, "请输入 Y（初始化）或 N（暂不初始化）。")
 
@@ -1318,6 +1318,18 @@ def is_complete(home: Path) -> bool:
     )
 
 
+def _run_knowledge_setup(update_kb):
+    try:
+        result = update_kb()
+    except Exception as exc:  # noqa: BLE001 - retain the interrupted setup state
+        return {
+            "ok": False,
+            "reason": "update_kb_failed",
+            "text": f"初始化知识库失败：{type(exc).__name__}: {exc}",
+        }
+    return result if isinstance(result, dict) else {"ok": False}
+
+
 def _finalize(
     home: Path,
     *,
@@ -1357,19 +1369,11 @@ def _finalize(
     complete = mark_complete(home, knowledge=choice, archive=applied.get("path") or "")
     lines = [f"初始化已全部完成（{complete['completed_at']}）；服务已启动。"]
     handoff = None
-    if choice == "update_kb":
+    if choice == "update_kb" and not console_gate.knowledge_gate(home).get("ready"):
         if update_kb is None:
-            lines.append("下一步执行 /horizon-update-kb 初始化知识库（完成后自动放行推送）。")
+            lines.append("下一步执行 /horizon-init 初始化知识库（完成后自动放行推送）。")
         else:
-            try:
-                handoff = update_kb()
-            except Exception as exc:  # noqa: BLE001 - a failed handoff is reported
-                handoff = {
-                    "ok": False,
-                    "reason": "update_kb_failed",
-                    "text": f"进入 /horizon-update-kb 失败：{type(exc).__name__}: {exc}",
-                }
-            handoff = handoff if isinstance(handoff, dict) else {"ok": False}
+            handoff = _run_knowledge_setup(update_kb)
             if handoff.get("text"):
                 lines.append(str(handoff["text"]))
     gate = console_gate.knowledge_gate(home)
@@ -1491,7 +1495,11 @@ def run(
     # i.e. after initialization completed.  A fresh install has a resident
     # console whose service already reads "running" but nothing initialized
     # yet; that first /horizon-init must be allowed (B1, US14/US15).
-    if console_state.get("service") == "running" and is_complete(home):
+    initialized = is_complete(home)
+    pending_knowledge = (
+        initialized and update_kb is not None and not console_gate.knowledge_gate(home).get("ready")
+    )
+    if console_state.get("service") == "running" and initialized and not pending_knowledge:
         return {
             **base,
             "ok": False,
@@ -1529,7 +1537,10 @@ def run(
                 _say(out, f"[尚未实现] {step['title']}（由 {step['ticket']} 接入，本次不执行）")
                 continue
             entry = state["steps"].get(step_id) or {}
-            if entry.get("status") == "ok":
+            revisit_knowledge = step_id == "knowledge" and pending_knowledge and (
+                (entry.get("value") or {}).get("choice") == "later"
+            )
+            if entry.get("status") == "ok" and not revisit_knowledge:
                 value = entry.get("value") or {}
                 completed_line = _completed_line(step_id, value)
                 _say(out, f"[已完成] {step['title']}：{completed_line}")
@@ -1644,7 +1655,12 @@ def run(
         }
 
     if state.get("complete"):
+        choice = (state["steps"].get("knowledge") or {}).get("value", {}).get("choice")
+        handoff = None
+        if pending_knowledge and choice == "update_kb" and update_kb is not None:
+            handoff = _run_knowledge_setup(update_kb)
         gate = console_gate.knowledge_gate(home)
+        setup_text = "\n" + handoff["text"] if handoff and handoff.get("text") else ""
         return {
             **base,
             "ok": True,
@@ -1653,10 +1669,11 @@ def run(
             "next_step": None,
             "not_yet": not_yet,
             "knowledge_gate": gate,
+            "handoff": handoff,
             "text": (
                 f"初始化已于 {state.get('completed_at')} 完成，本次未重复任何创建或启动动作。"
                 f"服务：{read_console_state(home).get('service') or 'unknown'}；"
-                f"知识库门禁：{'已就绪' if gate.get('ready') else '待初始化知识库'}。"
+                f"知识库门禁：{'已就绪' if gate.get('ready') else '待初始化知识库'}。{setup_text}"
             ),
             "state": {
                 "complete": True,
@@ -1738,6 +1755,6 @@ def _completed_line(step_id: str, value: dict) -> str:
         return f"每日 {value.get('push_time') or '未记录'}（用户本地时区）"
     if step_id == "knowledge":
         if value.get("choice") == "update_kb":
-            return "已选择初始化知识库（进入 /horizon-update-kb）"
+            return "已选择初始化知识库"
         return "暂不初始化知识库（每日推送被门禁挡住）"
     return "已完成"

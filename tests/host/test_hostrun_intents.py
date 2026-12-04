@@ -16,7 +16,7 @@ def _home(tmp_path) -> Path:
 
 
 def test_only_console_intents_remain():
-    assert intents.INTENTS == ("daily", "feedback", "maintenance")
+    assert intents.INTENTS == ("daily", "maintenance")
     assert not hasattr(intents, "INTENT_LISTENER_CHECK")
     assert not hasattr(intents, "run_listener_check")
     assert not hasattr(intents, "listener_health")
