@@ -119,8 +119,8 @@ def test_receipts_withhold_candidate_until_both_reviews_and_release_original(tmp
     assert resumed.result("Main's rewritten text") == "Exact approved answer."
     assert seen == [("term", "Undefined jargon."), ("qna", "Undefined jargon."),
                     ("term", "Exact approved answer."), ("qna", "Exact approved answer.")]
-@pytest.mark.parametrize("decline", [False, True])
-def test_required_pedia_updates_refresh_and_commit_together(tmp_path, decline):
+@pytest.mark.parametrize("outcome", ["approve", "decline", "refresh"])
+def test_required_pedia_updates_refresh_and_commit_together(tmp_path, outcome):
     import json
     from types import SimpleNamespace
 
@@ -153,7 +153,7 @@ def test_required_pedia_updates_refresh_and_commit_together(tmp_path, decline):
     assert delivery.decide_update(library, first, "approve") == "requires_confirmation"
     assert library.view(terms[0]["card_id"], token="test")["content"] == "Original"
     assert library.view(automatic["card_id"], token="test")["content"] == "Original"
-    if decline:
+    if outcome == "decline":
         assert delivery.decide_update(library, second, "decline") == "rebuild"
         assert delivery.rebuild_context("candidate")["goal"] == "Create result"
         assert delivery.declined_candidates() == [{"candidate_id": "candidate", "entry_id": second["entry_id"]}]
@@ -161,22 +161,29 @@ def test_required_pedia_updates_refresh_and_commit_together(tmp_path, decline):
         assert all(library.view(term["card_id"], token="test")["content"] == "Original" for term in [*terms, automatic])
         assert delivery.executed_updates() == []
         return
-    service.update({"schema_version": 1, "operation_id": "external", "card_id": terms[1]["card_id"],
-                    "expected_version": 1, "content": "User edit"}, token="test")
-    assert delivery.decide_update(library, second, "approve") == "requires_confirmation"
-    _, refreshed = delivery.update_previews(library)
-    assert refreshed["original"] == "User edit"
-    assert refreshed["version"] == 2
-    assert delivery.decide_update(library, refreshed, "approve") == "approved"
+    if outcome == "refresh":
+        service.update({"schema_version": 1, "operation_id": "external", "card_id": terms[1]["card_id"],
+                        "expected_version": 1, "content": "User edit", "certainty": "definite"}, token="test")
+        _, refreshed = delivery.update_previews(library)
+        assert refreshed["original"] == "User edit"
+        assert refreshed["version"] == 2
+        assert refreshed["proposed_content"] is None
+        assert delivery.decide_update(library, second, "approve") == "reassess"
+        assert not delivery.update_previews(library)
+        assert delivery.refreshed_candidates() == ["candidate"]
+        assert library.view(terms[1]["card_id"], token="test")["content"] == "User edit"
+        assert delivery.executed_updates() == []
+        return
+    assert delivery.decide_update(library, second, "approve") == "approved"
     assert not delivery.update_previews(library)
     for term in [*terms, automatic]:
         assert library.view(term["card_id"], token="test")["content"] == term["title"] + " revised"
     records = delivery.executed_updates()
     assert len(records) == 3
     assert [record["action"] for record in records] == ["requires_confirmation", "requires_confirmation", "automatic"]
-    assert records[1]["original"] == "User edit"
+    assert records[1]["original"] == "Original"
     assert records[2]["updated"] == "Third revised"
-    assert delivery.decide_update(library, refreshed, "approve") == "approved"
+    assert delivery.decide_update(library, second, "approve") == "approved"
     assert delivery.executed_updates() == records
     assert library.view(automatic["card_id"], token="test")["version"] == 2
 
@@ -222,22 +229,30 @@ def test_open_deviation_updates_once_and_records_same_delivery_on_restart(tmp_pa
     delivery.audit_context(candidate_id)
     if stale:
         cards.update({"schema_version": 1, "operation_id": "user-change", "card_id": term["card_id"],
-                      "expected_version": term["version"], "content": "User changed it"}, token=token)
+                      "expected_version": term["version"], "content": "User changed it", "certainty": "definite"}, token=token)
     verification = {"checks": [{"index": 0, "classification": "biased", "reason": "An additional case",
                                 "proposed_content": "Broader meaning"}]}
     verifier = finish("audit", json.dumps(verification), {"verifies": candidate_id}, False)
-    audit = delivery.record_audit(candidate_id, verifier)
     reopened = strict_delivery.StrictDelivery(worker, turn)
+    if stale:
+        with pytest.raises(ReviewRequired, match="核查期间百科已变化"):
+            delivery.record_audit(candidate_id, verifier)
+        assert reopened.refreshed_candidates() == [candidate_id]
+        assert reopened.executed_updates() == []
+        assert cards.view(term["card_id"], token=token)["content"] == "User changed it"
+        with pytest.raises(ReviewRequired):
+            reopened.result("An obsolete version")
+        reopened.review(candidate_id)
+        _, prior = reopened.audit_context(candidate_id)
+        assert prior is None
+        new_verifier = finish("new-audit", json.dumps(verification), {"verifies": candidate_id}, False)
+        assert reopened.record_audit(candidate_id, new_verifier)["decision"] == "rebuild"
+        assert cards.view(term["card_id"], token=token)["content"] == "User changed it"
+        return
+    audit = delivery.record_audit(candidate_id, verifier)
     assert reopened.record_audit(candidate_id, verifier) == audit
     current = cards.view(term["card_id"], token=token)
     assert current["version"] == term["version"] + 1
-    if stale:
-        assert audit["decision"] == "rebuild"
-        assert reopened.executed_updates() == []
-        assert current["content"] == "User changed it"
-        with pytest.raises(ReviewRequired):
-            reopened.result("An obsolete version")
-        return
     assert audit["decision"] == "approved"
     assert current["content"] == "Broader meaning"
     records = reopened.executed_updates()
@@ -296,3 +311,29 @@ def test_new_term_suggestions_follow_released_candidate_and_refresh_before_decis
     assert decide_suggestion(library, turn, refreshed, "approve", token="test") == "approved"
     assert cards.view(existing["card_id"], token="test")["content"] == "User definition"
     assert {entry["title"] for entry in cards.list(token="test")} == {"Wavefront", "Doppler"}
+
+
+def test_stage_waits_for_confirmation_of_explicit_mixed_task_pedia_edit(tmp_path):
+    from types import SimpleNamespace
+    from hostrun.agent_service import AgentService
+    from hostrun.desktop_services.strict_delivery import StrictDelivery
+    from hostrun.librarian import Librarian
+    from library.pedia.knowledge_cards import KnowledgeCardService
+
+    token = "test"
+    agent = AgentService(tmp_path, token=token)
+    turn = agent.begin_turn({"schema_version":1, "operation_id":"turn", "expected_version":1,
+                             "draft":True, "precision":"strict", "text":"Edit Pedia then create work"}, token=token)
+    worker = SimpleNamespace(home=tmp_path, task_id=turn["task_id"], service=agent, service_token=token,
+                             library_locations=None)
+    librarian = Librarian(KnowledgeCardService(tmp_path, token=token), token=token)
+    origin = "agent:" + turn["task_id"]
+    librarian.request("create", {"schema_version":1, "operation_id":"edit", "title":"A", "content":"User edit"},
+                      token=token, origin=origin)
+    delivery = StrictDelivery(worker, turn)
+    candidate = {"child_id":"candidate", "role":"char-executor", "status":"succeeded", "candidate":True,
+                 "result":"Candidate", "input_text":"Write"}
+    with pytest.raises(ReviewRequired, match="先确认本任务的百科编辑"):
+        delivery.stage(candidate)
+    librarian.decide("edit", "confirm", token=token, origin=origin)
+    assert delivery.stage(candidate)["term_review_required"]

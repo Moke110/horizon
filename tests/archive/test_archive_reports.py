@@ -666,3 +666,47 @@ def test_report_registration_uses_submission_precision(tmp_path, precision):
         assert card["status"] == "pending"
         result = service.decide("publish", "confirm", token=TOKEN, origin=origin)
         assert service.open_report(result["results"][0]["report_id"], token=TOKEN)["html"] == HTML
+
+
+def test_confirmed_pedia_update_records_matching_strict_report_receipt(tmp_path):
+    import json
+    from types import SimpleNamespace
+
+    from cache.task_cache import TaskCache
+    from hostrun.agent_service import AgentService
+    from hostrun.desktop_services.strict_delivery import StrictDelivery
+    from hostrun.report_review import receipt
+
+    service = librarian(tmp_path)
+    source_id = document(service)
+    agent = AgentService(tmp_path, token=TOKEN)
+    turn = agent.begin_turn({"schema_version":1, "operation_id":"turn", "draft":True,
+                             "expected_version":1, "precision":"strict", "text":"Write report"}, token=TOKEN)
+    cached = TaskCache(tmp_path, task=turn).put(HTML.encode(), "text/html")["cache_ref"]
+    draft = {"type":"article-draft", "value":{"topic":"Report", "cache_ref":cached, "covered_materials":[source_id]}}
+    selection = {"type":"article-selection", "value":{"topic":"Report",
+                 "materials":[{"material_ref":source_id, "reason":"Evidence", "summary":"Source"}]}}
+    child = agent.start_child({"schema_version":1, "operation_id":"draft", "task_id":turn["task_id"],
+                               "input_version":turn["input_version"], "role":"char-executor",
+                               "input_text":json.dumps({"prompt":"Draft", "instances":[selection]})}, token=TOKEN)
+    child = agent.finish_child({"schema_version":1, "operation_id":"draft-finish", "child_id":child["child_id"],
+                                "expected_version":child["version"], "status":"succeeded", "candidate":True,
+                                "result":"Draft", "instances":[draft]}, token=TOKEN)
+    worker = SimpleNamespace(home=tmp_path, task_id=turn["task_id"], service=agent, service_token=TOKEN,
+                             library_locations=None)
+    library = service.library
+    term = library._cards.create({"schema_version":1, "operation_id":"term", "title":"Term",
+                                  "content":"Original"}, token=TOKEN)
+    delivery = StrictDelivery(worker, turn)
+    delivery.stage(child)
+    audit = {"decision":"requires_confirmation", "changes":[{"action":"requires_confirmation",
+             "entry":term, "proposed_content":"Expanded", "reason":"Broader context"}]}
+    with delivery._connect() as db, db:
+        db.execute("UPDATE strict_delivery_candidates SET status='requires_confirmation' WHERE child_id=?",
+                   (child["child_id"],))
+        db.execute("INSERT INTO strict_delivery_audits VALUES(?,?,?)", (child["child_id"], "{}", json.dumps(audit)))
+    card, = delivery.update_previews(library)
+    assert delivery.decide_update(library, card, "approve") == "approved"
+    report_review = receipt(tmp_path, child["child_id"])
+    assert report_review["sha256"] == hashlib.sha256(HTML.encode()).hexdigest()
+    assert report_review["coverage"] == [{"material_ref":source_id}]

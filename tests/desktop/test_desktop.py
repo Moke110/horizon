@@ -735,3 +735,57 @@ def test_workspace_reference_excludes_cache_and_rejects_same_named_file_in_other
     from hostrun.agent_service import CommandError
     with pytest.raises(CommandError):
         referenced_files(str(second), text)
+
+
+@pytest.mark.parametrize(("precision", "lookup", "expected"), [
+    ("casual", "none", "succeeded"), ("serious", "none", "failed"),
+    ("strict", "failed", "failed"), ("strict", "committed", "succeeded"),
+])
+def test_executor_delivery_requires_observed_pedia_read(tmp_path, monkeypatch, precision, lookup, expected):
+    import json
+    from hostrun.agent_service import AgentService
+    from hostrun import desktop_worker as module
+
+    app = worker(tmp_path)
+    app.service_token = "launch"
+    app.service = AgentService(tmp_path, token=app.service_token)
+    app.library_locations = None
+    app.turn = app.service.begin_turn({"schema_version": 1, "operation_id": "turn", "draft": True,
+                                       "expected_version": 1, "precision": precision, "text": "Write"},
+                                      token=app.service_token)
+    app.task_id, app.input_version = app.turn["task_id"], app.turn["input_version"]
+    events = []
+    if lookup != "none":
+        events.append({"type":"term_request", "action":"list", "requestId":"read"})
+    events.append({"type":"final", "text":"Result", "candidate":True})
+
+    class Process:
+        stdout = io.StringIO("".join(json.dumps(item) + "\n" for item in events))
+        stderr = io.StringIO("")
+        stdin = io.StringIO()
+        def wait(self): return 0
+        def poll(self): return 0
+
+    if lookup == "failed":
+        monkeypatch.setattr(app, "_role_result", lambda *a, **kw: {"error_code":"not_found"})
+    monkeypatch.setattr(module.embedded_agent, "argv", lambda *a, **kw: ["node", "child"])
+    monkeypatch.setattr(module.subprocess, "Popen", lambda *a, **kw: Process())
+    child = app.delegate({"requestId":"draft", "role":"char-executor", "input":"Prepare final result"})
+    assert child["status"] == expected
+
+
+def test_identical_parallel_large_prompts_publish_one_complete_file(tmp_path):
+    from concurrent.futures import ThreadPoolExecutor
+    from hostrun.desktop_services.desktop_worker import _stage_prompt
+
+    task = "检查完整内容" * 10000
+    def stage_and_read(_):
+        path = _stage_prompt(tmp_path, task)
+        return path, path.read_text(encoding="utf-8")
+
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        receipts = list(pool.map(stage_and_read, range(16)))
+    assert {text for _, text in receipts} == {task}
+    path = receipts[0][0]
+    assert {candidate for candidate, _ in receipts} == {path}
+    assert list(path.parent.iterdir()) == [path]

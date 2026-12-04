@@ -20,19 +20,16 @@ Tool policies:
 | `intent_judgement` | none; JSON classification only |
 | `kb_read` | `read_file`; extracted source text only, no mutations |
 | Legacy business runs without a persisted desktop turn ID | `read_file`, `write_file`, `horizon_cli`, `delegate` |
-| Persisted desktop Explorer turn or scheduled turn | `char-main` starts the task. Each role receives the tools declared in its `src/agent/characters/<name>/role.json`. Only the main agent delegates, and only Librarian requests Library writes. |
+| Persisted desktop Explorer turn or scheduled turn | `char-main` starts the task. Each role receives the tools declared in its `src/agent/characters/<name>/role.json`. Main delegates to Executor and Reviewer. Executor requests explicit Library writes. Reviewer receives only the assigned candidate and Pedia context. |
 
 `horizon_cli` spawns an allowlisted business module with argv, without a shell.
 The Python validators and user-review gates remain authoritative. File tools
 reject credential directories and writes outside the home/outbox directory.
 This is an application tool boundary, not an operating-system sandbox.
 
-The Library tools use the owning Python desktop session and stable request IDs. Reads return committed records. Write tools return a review card in the current Explorer conversation and do not apply changes before confirmation. A settle operation can return a stable failure receipt when a reviewed change no longer applies. The Agent may not confirm its own cards. Use `testData: true` when creating development test content, and use `library_test_cleanup` to preview marked records and request a confirmed cleanup.
+The Library tools use the owning Python desktop session and stable request IDs. Reads return committed records. Explicit Library write tools return a confirmation card. The Strict delivery runtime applies eligible automatic Pedia updates and approved necessary updates together. A settle operation can return a stable failure receipt when a reviewed change no longer applies. The Agent may not confirm its own cards. Use `testData: true` when creating development test content, and use `library_test_cleanup` to preview marked records and request a confirmed cleanup.
 
-A role with a local original hands its shared task-cache `file_path`, title,
-summary and optional citation to Librarian. Retriever supplies this path after a
-successful original download. Only Librarian calls `archive_source(create)`
-with those fields. The host verifies the file against the cache's stored bytes
+Executor obtains a shared task-cache `file_path` from a successful original download and provides it to `archive_source(create)` with the title, summary and optional citation. The host verifies the file against the cache's stored bytes
 and submits it to the same Library confirmation operation as the desktop file
 picker. Confirmation returns the permanent `d-` ID and publishes the original.
 URLs, raw text, metadata-only JSON and paths outside the shared cache cannot

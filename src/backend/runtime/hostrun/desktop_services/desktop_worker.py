@@ -22,6 +22,39 @@ LIBRARY_READS = {
 MODULE_TOOL_EVENTS = {"assignment_context_request", "assignment_validate_request", "schedule_request", *LIBRARY_READS, "task_cache_request", "workspace_view_request", "retriever_operation_request"}
 
 
+def _stage_prompt(home, task):
+    """Publish a complete content-addressed prompt before passing its path to Pi."""
+    import hashlib
+    import tempfile
+
+    data = task.encode("utf-8")
+    path = home / "agent" / "prompts" / (hashlib.sha256(data).hexdigest() + ".txt")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if path.is_file() and path.read_bytes() == data:
+        return path
+    fd, staged = tempfile.mkstemp(dir=path.parent)
+    try:
+        with os.fdopen(fd, "wb") as stream:
+            stream.write(data)
+        try:
+            os.replace(staged, path)
+        except PermissionError:
+            if not path.is_file() or path.read_bytes() != data:
+                raise
+    finally:
+        Path(staged).unlink(missing_ok=True)
+    return path
+
+
+def _observed_pedia_read(event, reply):
+    if event.get("type") not in ("term_request", "question_request"):
+        return False
+    if event.get("action") == "list":
+        return isinstance(reply, list)
+    return (event.get("action") == "view" and isinstance(reply, dict)
+            and not reply.get("error_code") and bool(reply.get("card_id") or reply.get("question_id")))
+
+
 def _agent_environment():
     # Adapters execute in this owner. Pi and its descendants only need the configured model.
     source_credentials = {
@@ -57,12 +90,15 @@ class DesktopWorker:
                 result = delivery.review(event.get('writerChildId'))
             else:
                 from hostrun.role_communication import assignment
-                candidate_id = assignment(event.get('input', '')).get('verifies')
+                envelope = assignment(event.get('input', ''))
+                candidate_id = envelope.get('verifies')
                 if candidate_id:
                     if delivery is None or event.get('role') != 'char-executor':
                         raise ReviewRequired('仅严格档可派发独立差异核查。')
-                    _, audited = delivery.audit_context(candidate_id)
+                    context, audited = delivery.audit_context(candidate_id)
                     if audited is None:
+                        event = {**event, 'input': json.dumps({**envelope, 'auditBasis': context['pedia_basis']},
+                                                              ensure_ascii=False)}
                         audited = delivery.record_audit(candidate_id, self.delegate(event))
                     result = delivery.audit_receipt(audited)
                 else:
@@ -422,12 +458,7 @@ class DesktopWorker:
         committed = False
         compacted = False
         try:
-            prompt_file = None
-            if turn and len(task)>4000:
-                import hashlib
-                prompt_file = self.home / 'agent' / 'prompts' / (hashlib.sha256(task.encode()).hexdigest()+'.txt')
-                prompt_file.parent.mkdir(parents=True,exist_ok=True)
-                prompt_file.write_text(task,encoding='utf8')
+            prompt_file = _stage_prompt(self.home, task) if turn and len(task) > 4000 else None
             argv = embedded_agent.argv(self.home, '会话' if prompt_file else task, kind='agent', code=Path(self.resolved['code']), session_id=session_id)
             turn = getattr(self, 'turn', None)
             if compact:
@@ -446,9 +477,15 @@ class DesktopWorker:
                 env['HORIZON_TASK_PRECISION'] = turn.get('precision', 'serious')
                 if turn.get('precision') == 'strict':
                     from hostrun.desktop_services.strict_delivery import StrictDelivery
-                    declined = StrictDelivery(self, turn).declined_candidates()
+                    delivery = StrictDelivery(self, turn)
+                    declined = delivery.declined_candidates()
                     if declined:
                         env['HORIZON_DECLINED_UPDATES'] = json.dumps(declined, ensure_ascii=False)
+                    refreshed = [delivery.review(child_id) for child_id in delivery.refreshed_candidates()]
+                    differences = [{'writer_child_id': receipt['writer_child_id']} for receipt in refreshed
+                                   if receipt['term_review']['decision'] == 'differences']
+                    if differences:
+                        env['HORIZON_REFRESHED_REVIEWS'] = json.dumps(differences, ensure_ascii=False)
                 from information_sources.registry import list_sources
                 env['HORIZON_RETRIEVER_SOURCES'] = json.dumps([
                     {key: card[key] for key in ('id', 'name', 'enabled')}
@@ -578,7 +615,11 @@ class DesktopWorker:
         precision = (getattr(self, 'turn', None) or {}).get('precision')
         if event['role'] == 'char-reviewer' and precision:
             raise ValueError('Reviewer requires a registered Strict delivery receipt')
-        operation = str(uuid.uuid5(uuid.UUID(self.task_id), json.dumps([self.input_version, request_id])))
+        identity = [self.input_version, request_id]
+        basis = assignment(event.get('input', '')).get('auditBasis')
+        if basis:
+            identity.append(basis)
+        operation = str(uuid.uuid5(uuid.UUID(self.task_id), json.dumps(identity)))
         children = {item.get('start_operation_id'):item
                     for item in self.service.list_children(self.task_id, token=self.service_token)}
         existing = children.get(operation)
@@ -624,6 +665,10 @@ class DesktopWorker:
                                          library_locations=self.library_locations)
             auditing = bool(envelope.get('verifies'))
             verified_sources = {}
+            pedia_read = False
+            if precision == 'strict' and envelope.get('finalWork'):
+                from hostrun.desktop_services.strict_delivery import StrictDelivery
+                StrictDelivery(self, self.turn).wait_for_pedia_edits()
             if precision == 'strict' and (auditing or envelope.get('supersedes')):
                 from hostrun.desktop_services.strict_delivery import StrictDelivery
                 delivery = StrictDelivery(self, self.turn)
@@ -632,12 +677,7 @@ class DesktopWorker:
                 else:
                     envelope['strictRebuild'] = delivery.rebuild_context(envelope['supersedes'])
             task = json.dumps(envelope, ensure_ascii=False)
-            prompt_file = None
-            if len(task) > 4000:
-                import hashlib
-                prompt_file = self.home / 'agent' / 'prompts' / (hashlib.sha256(task.encode()).hexdigest()+'.txt')
-                prompt_file.parent.mkdir(parents=True, exist_ok=True)
-                prompt_file.write_text(task, encoding='utf8')
+            prompt_file = _stage_prompt(self.home, task) if len(task) > 4000 else None
             argv = embedded_agent.argv(self.home, '指派' if prompt_file else task, kind='agent',
                 code=Path(self.resolved['code']), session_id=child['session_id'])
             if prompt_file:
@@ -689,6 +729,7 @@ class DesktopWorker:
                                 research_sources[outcome['url']] = outcome['excerpt']
                             if outcome.get('status') == 'downloaded':
                                 research_sources[outcome['cache_ref']] = outcome['url']
+                    pedia_read |= _observed_pedia_read(item, reply)
                     if auditing:
                         if item['type'] == 'retriever_operation_request':
                             for outcome in reply.get('outcomes', ()):
@@ -734,6 +775,13 @@ class DesktopWorker:
             exit_code = child_process.wait()
             if exit_code or self.cancelled.is_set() or self._children_cancelled.is_set() or not (output.strip() or instances):
                 raise RuntimeError('Child failed or cancelled')
+            article = any(item['type'] == 'article-draft' for item in instances or ())
+            final_work = candidate is True or (candidate is None and (article or envelope.get('finalWork')))
+            if precision in ('serious', 'strict') and final_work and not pedia_read:
+                raise ReviewRequired('Executor 必须先检索并读取相关百科。若无匹配项，请报告检索情况。')
+            if precision == 'strict' and final_work:
+                from hostrun.desktop_services.strict_delivery import StrictDelivery
+                StrictDelivery(self, self.turn).wait_for_pedia_edits()
             if bound_context is not None:
                 from hostrun.role_communication import validate_delivery
                 validate_delivery("char-main", instances)
