@@ -766,14 +766,7 @@ dialog.modal {position:fixed;inset:0;margin:auto;color:var(--text-1)}
 .turn-trace > div {white-space:pre;}
 
 .composer { position: relative; }
-.composer-candidate {
-  position: absolute;
-  bottom: calc(100% + 4px);
-  left: 0;
-  z-index: 2;
-  background: var(--surface-1);
-  border: 1px solid var(--border-visible);
-}
+.composer-panel { margin-bottom: 8px; }
 .reference-choices { max-height: 18rem; overflow: auto; max-width: 100%; padding: .45rem; }
 .reference-choices section, .reference-choices button { display: block; }
 .reference-choices button { text-align: left; overflow-wrap: anywhere; }
@@ -812,7 +805,6 @@ dialog.modal {position:fixed;inset:0;margin:auto;color:var(--text-1)}
 .bulletin-panel .module-card-list > li { position: static; display: grid; }
 .bulletin-panel .module-card-list button[data-result] { height: 100%!important; align-content: start; }
 
-.conversation-questions { margin-bottom: 8px; }
 .conversation-questions fieldset { border: 0; padding: 8px 0; margin: 0; }
 .conversation-questions label { display: flex; gap: 8px; align-items: center; }
 .conversation-questions input { width: auto; }
