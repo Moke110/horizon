@@ -20,13 +20,13 @@ flowchart LR
     Bridge --> Agent[Main · tasks and scheduling]
     Agent --> Executor[Executor · retrieval, drafting and edits]
     Bridge --> Librarian[Librarian · Library access and confirmation]
-    Librarian --> Hpedia[Hpedia · Terms, Questions and Frontiers]
+    Librarian --> Knowledge[Knowledge · Terms, QnAs and Frontiers]
     Librarian --> Archive[Archive · source documents and reports]
-    Agent --> Reviewer[Reviewer · Strict Pedia review]
+    Agent --> Reviewer[Reviewer · Strict Knowledge compliance]
     Executor --> Librarian
 ```
 
-The desktop services share a local SQLite database. Within the Library, Hpedia owns knowledge entries and Archive independently keeps original source files and completed reports. The Library presents explicit writes for Explorer confirmation.
+The desktop services share a local SQLite database. Knowledge holds Terms, QnAs and Frontiers. The Archive keeps original source files and completed reports. The Library presents requested writes for Explorer confirmation.
 
 ## Run from source
 
@@ -53,7 +53,15 @@ On first launch, the bundled Electron runtime is copied to `%LOCALAPPDATA%/Horiz
 
 Choose a local directory from the top of the sidebar. The first message creates a conversation in that workspace. Returning to a workspace restores the last conversation you viewed. Archive a conversation from the sidebar and restore it under **已归档会话**. Workspace conversations have their own temporary files under `.horizon-agent/`. The Library, sources and automatic task list are shared.
 
-Type `@` at the start of a line or after a space to reference a Pedia entry, a Library material or a workspace file. Type `/cp` and select `/compact` to compact a conversation with sufficient history. The rest of the draft stays in the composer. Open **待办** to see the Agent’s plan and review progress. In Strict, independent reviewers check the same final candidate against the Terms and QnA in Pedia.
+### Questions, Knowledge changes and to-dos
+
+The main Agent can ask one round of questions in a conversation. Answer single-choice, multiple-choice or text questions in the panel above the composer. Use **上一题** or **下一题** to review your answers. The last question submits the entire round as one message. Collapse the panel to keep chatting while work that needs your answers waits. The current question and draft answers return when you switch conversations or reopen Horizon.
+
+Type `@` at the start of a line or after a space to reference a Knowledge entry, Library material or workspace file. Enter `/cp` and choose `/compact` to compact a conversation with sufficient history. Both menus temporarily use the question panel. Choose a candidate or press Esc to return to the same question and draft or the previous collapsed state.
+
+Open **Knowledge** or **知识库** to view the collections and activate the ones you want the current workspace to use. When the Agent proposes a Knowledge edit, compare the complete card before and after, then approve, decline or write feedback for that card. Feedback asks the Agent to propose a revision. If any approved card has changed since the question was asked, the entire round writes nothing. Confirm when other edits have stopped so the Agent can reread the affected entries. Open **知识库变更** or the link in your answer message to see the changes actually applied in the conversation. Neutral markers identify changes made manually or in other conversations.
+
+Open **To-do List** or **待办清单** to inspect tasks, their goals and sub-tasks, named Executors and acceptance criteria. Starting the first sub-task locks the goal. The Agent can add repair work or change unstarted items on an open task. An Executor can accept its own result with up to 25% context use. Another Executor checks results above that threshold or with no reading, and a fresh Executor verifies the goal after all sub-tasks end. Active items expand by default. Closing or opening an item stays in effect when you switch conversations.
 
 Open Automatic tasks to create, edit, pause or resume a plan. New plans use the current workspace by default. Choose another registered workspace in the plan editor to change where future runs start. Supply an explicit task scope and interval; these development scopes are separate from Knowledge Base Frontiers. Each enabled plan starts when due, including while other plans are running. Each timer occurrence opens its own session. Coverage-based work from one plan runs serially, and paused work blocks that plan until continued or abandoned. Missed triggers merge into one run; declared execution coverage is retained across restarts. It is not proof of source retrieval. Missing or invalid coverage declarations hold the run for review; abandon that run to pause the plan without advancing its covered range.
 
@@ -74,9 +82,11 @@ To correct an Archive report, open its detail and start a separate task. Confirm
 For a scheduled research run, name the question and any required sources in the plan scope. Enable those sources in **检索器**. The main agent can assign retrieval, split the selected evidence into separate article drafts, and send Strict candidates for review. In the originating conversation, check the covered document IDs and confirm each final article for Archive. To check a published article later, identify the report and the question to investigate so the main agent can assign reconciliation.
 
 
-The Trace tab is currently empty. A completed response or rewrite does not authorize sending. When a delivery channel is configured, explicitly prepare and send a completed result. Uncertain delivery requires a lookup first; sending again requires acknowledging the risk of duplicate delivery. An unconfigured channel shows its status and does not send.
+Configure a delivery channel, then prepare and send the completed result explicitly. Uncertain delivery requires a lookup first; sending again requires acknowledging the risk of duplicate delivery. An unconfigured channel shows its status and does not send.
 
-Choose **Casual**, **Serious**, or **Strict** beside the attachment button. New conversations use Serious. Executor reads relevant Pedia entries in Serious and Strict. Strict also reviews final work and shows required updates in **百科更新**. You can change the setting while a task runs. The next task uses the new choice.
+Choose **Casual**, **Serious**, or **Strict** beside the attachment button. New conversations use Serious. Executor reads relevant Knowledge entries in Serious and Strict. Changes to this setting apply to the next task.
+
+In Strict, a `[Reviewer]` checks Knowledge compliance before the Agent releases substantive chat replies, interim conclusions, Knowledge proposals or files. Clarifying questions and progress can appear immediately. Files are staged under `tmp/<task>/` in the workspace. Independent files can be released separately. Related files are reviewed and released as a group. Editing a reviewed version requires another review. The Agent sends an intentional Knowledge revision for your approval after reviewing its references, changes and impact.
 
 ### Desktop development
 
@@ -92,7 +102,7 @@ Model setup: choose a provider and enter its API key. Horizon queries the provid
 
 Main can assign retrieval to Executor. Enable the source on the source card in the Retriever panel.
 
-Desktop conversations recover unfinished turns after an unexpected process exit. Committed child results are reused. This development stage exposes read-only and restricted child tools for recoverable turns; legacy mutating workflows are not automatically replayed.
+After an unexpected process exit, Horizon recovers unfinished turns, reuses committed child results and shows pending work in the conversation.
 
 Closing the window keeps Horizon running in the tray. Choose Exit Horizon to stop.
 
@@ -112,9 +122,9 @@ Select a record and open **版本历史** to see what changed, who changed it, w
 
 For a proposed Card merge, check the Card that will remain active, the content and sources it will retain, and the relationship changes before approving the group. A Theme proposal can keep both supporting and opposing evidence and explain where the judgement applies. To reverse an approved proposal, open it under **已批准** and choose **预览整组撤销**. Check the current versions and the proposed restoration before confirming. If anyone has since edited a target, the preview shows the differences and the group stays unchanged.
 
-### Pedia Frontiers
+### Knowledge Frontiers
 
-Open **百科 → 前沿** to create a question, record progress and link its supporting documents or reports. Tracked Frontiers appear on **白板**. Opening a board entry returns to the same permanent Pedia record. Stop tracking or mark it resolved to remove it from the board. Its progress, original references and resolution history stay accessible in Pedia.
+Open **知识库 → 前沿** to create a question, record progress and link its supporting documents or reports. Tracked Frontiers appear on **白板**. Opening a board entry returns to the same permanent Knowledge record. Stop tracking or mark it resolved to remove it from the board. Its progress, original references and resolution history stay accessible in Knowledge.
 
 ### Knowledge Cards
 
@@ -142,12 +152,12 @@ Choose **选项 → 飞书适配器** in the installed Windows desktop. Install 
 
 ## Using the console and Feishu
 
-The following commands and push feedback apply to the console and its Feishu integration.
+The following commands apply to the console and its Feishu integration.
 
 - **Console** (existing command interface): the foreground window shows scheduled runs,
   Feishu messages and card clicks, agent-run summaries and errors; the input line at the
   bottom takes the commands below.
-- **Feishu direct message** while the console is open: send one of the six phrases below.
+- **Feishu direct message** while the console is open: send one of the listed phrases.
 
 | Console command | What it does |
 |---|---|
@@ -156,7 +166,6 @@ The following commands and push feedback apply to the console and its Feishu int
 | `/horizon-stop` | pause pushes and Feishu replies; the console stays open |
 | `/horizon-status` | current state, last run, last failure |
 | `/horizon-push` | request one more report now |
-| `/horizon-update-kb` | incremental knowledge-base initialization with per-item review |
 | `/horizon-logs` | recent console and agent-run logs |
 | `/horizon-help` | command help |
 | `/exit` | stop the console (and with it the whole service) |
@@ -164,7 +173,6 @@ The following commands and push feedback apply to the console and its Feishu int
 | Feishu direct message | Meaning |
 |---|---|
 | `推一篇` | push one report now |
-| `处理反馈` | process submitted feedback |
 | `状态` | current status |
 | `暂停` | pause the service |
 | `恢复` | resume the service |
@@ -176,20 +184,11 @@ notice. Two commands need arguments — changing the push time and changing the 
 directory — so horizon first runs a read-only intent check, and only a confirmation card
 you click executes the change.
 
-Each report arrives with a feedback entry point. Rate it first, then confirm each knowledge
-update question one by one; an edited answer only takes effect after you explicitly submit
-it. Unanswered questions block the next push, but they do not block storage maintenance.
 
-The console keeps time itself: one push per day at your chosen time (default 08:00), with a
-single catch-up run if a day was missed. Feedback is polled every five minutes, and every
-ten minutes horizon pulls text edits and "under review" flags from the Base back into the
-local copy of truth. It stays quiet when nothing changed.
+The console sends one push per day at your chosen time, 08:00 by default. Missed days can merge into one catch-up run. The optional Feishu integration still syncs text edits and under-review flags every ten minutes.
 
-### Initializing or extending the Knowledge Base
+### Initial Knowledge setup and upgrading older feedback data
 
-`/horizon-update-kb` pauses the formal service, asks you for a folder, has the agent read
-everything in shards, and prints each candidate Knowledge Card and Theme for review: press Enter to
-accept, Backspace to discard, Tab to keep it marked `Under review`. Knowledge Cards and Themes carrying
-that marker are not retrieved or written about until you clear "under review" in the Feishu
-Base. Progress is incremental: a second run reads only files the archive has not registered
-yet.
+Use `/horizon-init` in the Console to start or resume formal Knowledge initialization. Choose a source folder and review the candidate cards and Themes. Press Enter to accept, Backspace to discard or Tab to keep a candidate under review. You can clear that flag in the configured Feishu Base. Use a desktop conversation for later Knowledge proposals.
+
+An upgraded source launch clears retired local push ratings, update proposals and question records. Existing Knowledge collections, entries and identifiers remain available. If an older runtime had a Feishu Base, `Horizon.cmd install retire-feedback --from "<legacy runtime>"` previews removal of records belonging to the old feedback workflow. Add `--apply` to delete the matched records and verify the result.
