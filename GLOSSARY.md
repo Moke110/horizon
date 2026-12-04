@@ -8,19 +8,21 @@
 |---|---|---|
 | Horizon | 地平线 | The software |
 | Appearance mode | 外观模式 | The Explorer’s choice to display Horizon in light or dark colors or follow the Windows appearance setting. |
-| Library | 图书馆 | Archive, Pedia and Writer Reference. Every role can read Library data; only the Librarian can write it. |
+| Library | 图书馆 | Archive, Pedia and Writer Reference. |
 | Term | 术语 | One vocabulary entry and its definition, corresponding to one existing Knowledge Card |
-| Pedia | 百科 | The Library collection of Terms, Questions and Frontiers, previously called Hpedia. |
+| Pedia | 百科 | The Library collection of Terms, QnAs and Frontiers, previously called Hpedia. |
 | Writer Reference | 写作参考 | The Library collection of reference-doc and reference-code entries that guide report writing. |
 | Workspace | 工作区 | A local directory to which conversations belong. Each conversation has one workspace, which scopes local file search and holds its temporary files. |
-| Cache | 缓存区 | Temporary files grouped by conversation within a workspace. Each role working on the conversation can read and write its cache. Clearing the cache preserves archived materials. |
+| Cache | 缓存区 | Temporary files grouped by conversation within a workspace, including candidate deliveries. Clearing the cache preserves archived materials. |
 | To-do list | 待办清单 | A conversation’s plan and required checks. The Explorer can follow their progress. |
-| Temporary supplementary term | 临时补充术语 | A researched definition accompanying a Writer delivery for a term absent from the Pedia. It uses the format of a formal Term and belongs to that delivery. |
-| Hpedia entry | 百科条目 | A Term, Question or Frontier with its own identity in Hpedia |
+| Pedia diff | 百科更新预览 | A proposed change to one Pedia entry that the Explorer can inspect and confirm in the conversation. A proposal for a newly encountered Term starts with Open certainty. |
+| Hpedia entry | 百科条目 | A Term, QnA or Frontier with its own identity in Hpedia |
 | Hpedia ID | 百科 ID | The permanent identifier of an Hpedia entry, with a type prefix and a hexadecimal body. References use the same ID across workspaces. |
-| Question | 问题 | A specific question and its answer, together referencing at least one Term |
-| Status (Term or Question) | 状态 | Whether the current definition or answer is considered valid (有效) or questionable (存疑) |
-| Followed (Hpedia entry) | 追踪中 | Whether the Explorer is tracking the entry on the Bulletin Board. Questionable entries are always followed. |
+| QnA | 问答 | A Pedia entry containing one question（问题）and one answer（回答）that together reference at least one Term. |
+| Certainty | 确定性 | The confidence assigned to a Term or QnA. Its levels are Definite（完全确定）, Probable（基本确定）and Open（开放）. |
+| Followed (Hpedia entry) | 追踪中 | Whether the Explorer is tracking the entry on the Bulletin Board. |
+| Precision | 精准度 | The choice of Pedia reading and review requirements for a task. Its levels are Casual（随意）, Serious（认真）and Strict（严格）. |
+| Agent | 智能体 | In Horizon, the main agent coordinates work, an executor performs assigned tasks, and a reviewer examines a delivery for differences from the Pedia. |
 | Bulletin Board | 白板 | The Electron view of followed Pedia entries, not a separately stored list. |
 | Scheduled task | 定时任务 | A schedule and task instruction. Each trigger starts a task session led by the main agent. |
 | Frontier | 前沿 | A Pedia entry for an open-ended research question, with zero or more Updates, a tracking choice and a record of resolution when solved. |
@@ -31,14 +33,12 @@
 | reference-doc | 参照文档 | An independent writing example with a title, summary and HTML body. Using it as an example does not itself make it a covered document. |
 | reference-code | 参照要求 | A single writing instruction expressed in plain text. It applies globally by default and can be scoped to a Frontier. |
 | doc-entry | 文档（旧称） | A legacy Archive record for a source file. Its d- ID continues to refer to the corresponding material. |
-| horizon-report | 报道原文 | The HTML report drafted by Writer and reviewed by Reviewer before publication. Once completed, its text is final; a correction is a separate report. |
+| horizon-report | 报道原文 | An HTML report produced by Horizon. Once completed, its text is final; a correction is a separate report. |
 | report-entry | 报道（旧分类） | A legacy Archive record for a Horizon report. Its r- ID and links to covered materials survive migration. |
 | Report reliability | 报道可信度 | The current assessment associated with a report: 已完成, 存疑 or 失效. It is separate from the report entry. |
 | covered-docs | 被报道文档 | The nonempty list of documents a report actually covers, not all inputs or background citations. Each missing document has its own `d-unknown` placeholder on import. The list is fixed at registration. |
-| Retriever | 检索器 | The role that tests information sources, runs searches and downloads original materials. |
-| Information source | 信息源 | An independently configurable member of the Retriever that accepts a search expression and returns results. Its enabled state determines its inclusion in manual and automatic retrieval when the Explorer has not specified sources in the conversation. |
+| Information source | 信息源 | An independently configurable source that accepts a search expression and returns results. Its enabled state determines its inclusion in manual and automatic retrieval when the Explorer has not specified sources in the conversation. |
 | Explorer | 探索者 | A person using Horizon |
-| Librarian | 图书管理员 | The sole Library writer. It also reads designated published reports and tells the main agent which existing Questions or Frontiers they answer or update. |
 | Confirmation card | 确认卡 | A related group of proposed knowledge changes that the Explorer reviews together |
 
 Use these names in product copy, documentation and Agent explanations. Explorer names the person, not an Agent or Windows File Explorer. Technical protocol roles such as `user` and existing identity fields such as `owner` keep their technical meanings.
