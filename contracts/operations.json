@@ -141,12 +141,12 @@
     {
       "phrase": "更新知识库",
       "operation": "update_kb",
-      "reply": "console_only"
+      "reply": "desktop_knowledge"
     },
     {
       "phrase": "/horizon-update-kb",
       "operation": "update_kb",
-      "reply": "console_only"
+      "reply": "desktop_knowledge"
     },
     {
       "phrase": "停止服务",

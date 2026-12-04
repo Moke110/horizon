@@ -19,8 +19,8 @@ Modules:
   ``console_service`` the Console's service lifecycle: daily slot, catch-up, pause/resume, control file, shutdown
   ``console_gate`` the knowledge-base gate that blocks the daily push until it is initialized
   ``console_init`` the Console's ``/horizon-init`` step machine: archive, agent, Lark CLI, facilities, push time, KB gate
-  ``update_kb``   ``/horizon-update-kb`` read side: archive copy, shards, read-only sub-runs, unread report
-  ``update_kb_review`` ``/horizon-update-kb`` review: single-key decisions, journal, write, Base sync, first push
+  ``update_kb``   ``/horizon-init`` read side: archive copy, shards, read-only sub-runs, unread report
+  ``update_kb_review`` ``/horizon-init`` review: single-key decisions, journal, write, Base sync, first push
   ``agent_run``   the Console's Agent run adapter: embedded Pi, JSON events, log, lease
   ``facilities``  create/attach Base, tables and Drive folders by confirmed names
   ``initialize``  formal knowledge cards from literature + user requirements

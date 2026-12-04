@@ -14,7 +14,7 @@ def retire_legacy_feedback(home: Path) -> None:
     if confirmation.is_file() and confirmation.resolve().is_relative_to(home):
         from hostrun import console_gate
 
-        if console_gate.review_completed(home):
+        if console_gate.review_completed(home, legacy=True):
             console_gate.set_knowledge_ready(home, True, source="legacy_initialization")
     for name in RETIRED_DIRECTORIES:
         path = home / name

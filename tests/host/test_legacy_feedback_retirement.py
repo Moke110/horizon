@@ -1,6 +1,7 @@
 from contextlib import nullcontext
 from types import SimpleNamespace
 
+from hostrun import console_gate
 from hostrun.desktop_services import desktop
 
 
@@ -12,10 +13,12 @@ def test_source_startup_removes_legacy_feedback_without_touching_knowledge(tmp_p
         "queue/request.json": '{"sources":["scheduled"]}',
         "publisher/pending/change.json": '{"proposal_id":"change-1"}',
         "publisher/decisions.jsonl": '{"proposal_id":"change-1","decision":"approve"}',
+        "update-kb/review/confirmation.json": '{"aborted":false,"counts":{"remaining":0}}',
         "update-kb/review/decisions.jsonl": '{"decision":"approved"}',
     }
     kept = {
         "archive/cards/formal.json": '{"card_id":"formal","title":"Knowledge"}',
+        "knowledge-initialization/candidates/candidates.json": '{"status":"pending"}',
         "library/frontiers/frontier.json": '{"frontier_id":"frontier"}',
         "publisher/attempts.jsonl": '{"push_id":"push-1","state":"sent"}',
     }
@@ -30,6 +33,7 @@ def test_source_startup_removes_legacy_feedback_without_touching_knowledge(tmp_p
     for _ in range(2):
         desktop._run(SimpleNamespace(code=tmp_path), tmp_path)
         assert all(not (tmp_path / name).exists() for name in retired)
+        assert console_gate.knowledge_gate(tmp_path)["source"] == "legacy_initialization"
         assert {
             name: (tmp_path / name).read_text(encoding="utf-8") for name in kept
         } == kept

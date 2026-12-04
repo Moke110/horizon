@@ -187,7 +187,7 @@ def test_an_empty_message_is_not_an_instruction():
     assert route["action"] == "empty"
 
 
-@pytest.mark.parametrize("phrase", ["初始化", "/horizon-init", "更新知识库", "/horizon-update-kb"])
+@pytest.mark.parametrize("phrase", ["初始化", "/horizon-init"])
 def test_console_only_phrases_are_refused_with_the_console_pointer(phrase):
     route = operations.route_text(phrase)
     assert route["action"] == "refused"
@@ -433,3 +433,11 @@ def test_the_registry_file_is_valid_json():
     payload = json.loads(REGISTRY_PATH.read_text(encoding="utf-8"))
     assert payload["schema_version"] == 1
     assert re.fullmatch(r"\d+\.\d+\.\d+", payload["version"])
+
+
+@pytest.mark.parametrize("phrase", ["更新知识库", "/horizon-update-kb"])
+def test_retired_knowledge_update_points_to_desktop_conversation(phrase):
+    route=operations.route_text(phrase)
+    assert route["action"]=="refused"
+    assert route["reason"]=="desktop_knowledge"
+    assert "Horizon 对话" in route["text"]

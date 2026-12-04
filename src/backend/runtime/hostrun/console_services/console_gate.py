@@ -5,8 +5,8 @@ daily push must not silently pretend it can run: the push is *explicitly*
 blocked and both the terminal and ``/horizon-status`` say "待初始化知识库" with
 the next step.  The gate is derived, never duplicated:
 
-- a **completed** ``/horizon-update-kb`` review confirmation (the record #90
-  writes into ``<runtime>/update-kb/review/confirmation.json``) releases the
+- a **completed** ``/horizon-init`` review confirmation (the record #90
+  writes into ``<runtime>/knowledge-initialization/review/confirmation.json``) releases the
   gate automatically, so finishing the knowledge base needs no extra bookkeeping;
 - ``console.state.knowledge_ready`` is the explicit decision recorded by
   ``/horizon-init``: ``False`` for "暂不初始化知识库" (the gate stays closed
@@ -31,7 +31,7 @@ from common import read_json
 REASON = "knowledge_not_ready"
 BLOCKED_NOTE = (
     "待初始化知识库：每日推送已被知识库门禁挡住；"
-    "下一步运行 /horizon-update-kb 完成知识库初始化（完成后自动放行）。"
+    "下一步运行 /horizon-init 完成知识库初始化（完成后自动放行）。"
 )
 READY_NOTE = "知识库已就绪，每日推送不受门禁限制。"
 
@@ -43,10 +43,11 @@ def confirmation_path(home: Path) -> Path:
     return update_kb_review.confirmation_path(home)
 
 
-def review_completed(home: Path) -> bool:
+def review_completed(home: Path, *, legacy: bool = False) -> bool:
     """True only for a finished review: aborted or partly undecided does not count."""
     try:
-        payload = read_json(confirmation_path(home)) or {}
+        record = Path(home) / "update-kb/review/confirmation.json" if legacy else confirmation_path(home)
+        payload = read_json(record) or {}
     except OSError:
         return False
     if not isinstance(payload, dict) or not payload:
@@ -86,7 +87,7 @@ def knowledge_gate(home: Path) -> dict:
             "ready": True,
             "reason": "update_kb_completed",
             "source": "update_kb_review",
-            "note": READY_NOTE + "（/horizon-update-kb 已完成）",
+            "note": READY_NOTE + "（/horizon-init 已完成）",
         }
     from hostrun import console
 
@@ -113,7 +114,7 @@ def knowledge_gate(home: Path) -> dict:
         "ready": True,
         "reason": "not_set",
         "source": "",
-        "note": "知识库门禁未设置（既未选择暂不初始化，也无完成的 /horizon-update-kb）。",
+        "note": "知识库门禁未设置（既未选择暂不初始化，也无完成的 /horizon-init）。",
     }
 
 
@@ -123,7 +124,7 @@ def daily_allowed(home: Path) -> dict:
     An unset console decision falls back to the legacy installation record, so a
     migrated install behaves exactly as before and a fresh install stays blocked
     until its knowledge base exists.  An explicit ``/horizon-init`` decision and
-    a completed ``/horizon-update-kb`` review always win, which is what "完成后
+    a completed ``/horizon-init`` review always win, which is what "完成后
     自动放行" means.
     """
     gate = knowledge_gate(home)
