@@ -337,3 +337,50 @@ def test_stage_waits_for_confirmation_of_explicit_mixed_task_pedia_edit(tmp_path
         delivery.stage(candidate)
     librarian.decide("edit", "confirm", token=token, origin=origin)
     assert delivery.stage(candidate)["term_review_required"]
+def test_suggestion_approval_uses_selected_active_pedia(tmp_path):
+    import json
+    from types import SimpleNamespace
+
+    import pytest
+    from hostrun.agent_service import CommandError
+    from hostrun.desktop_services.pedia_suggestions import decide_suggestion, list_suggestions
+    from hostrun.desktop_services.strict_delivery import StrictDelivery
+    from hostrun.librarian import Librarian
+    from library.locations import PediaLocations
+    from library.pedia.knowledge_cards import KnowledgeCardService
+
+    home = tmp_path / "data"
+    workspace = str(tmp_path / "workspace")
+    locations = PediaLocations(tmp_path / "project", home)
+    locations.current("archive")
+    alpha = locations.create_pedia("Alpha", str(tmp_path / "alpha"), "private")
+    beta = locations.create_pedia("Beta", str(tmp_path / "beta"), "private")
+    cards = KnowledgeCardService(home, token="test", locations=locations)
+    library = Librarian(cards, token="test", locations=locations).library
+    turn = {"turn_id": "turn", "status": "completed"}
+    delivery = StrictDelivery(SimpleNamespace(home=home, service_token="test"), turn)
+    result = {"omissions": [{"finding": {"term": "Wavefront", "quote": "Wavefront"},
+                             "reason": "Unlisted", "proposed_content": "Definition"}]}
+    with delivery._connect() as db, db:
+        delivery._initialize(db)
+        db.execute("INSERT INTO strict_delivery_candidates VALUES(?,?,?,?,?,?,?,?,?)",
+                   ("candidate", "turn", "", None, b"Deliverable", "text/plain", "digest", "approved", "[]"))
+        db.execute("INSERT INTO strict_delivery_audits VALUES(?,?,?)", ("candidate", "{}", json.dumps(result)))
+
+    [preview] = list_suggestions(library, [turn], workspace=workspace)
+    assert preview["targets"] == []
+    with pytest.raises(CommandError, match="先激活"):
+        decide_suggestion(library, turn, preview, "approve", token="test", workspace=workspace)
+    locations.set_pedia_active(workspace, alpha["identity"], True)
+    [preview] = list_suggestions(library, [turn], workspace=workspace)
+    assert [target["identity"] for target in preview["targets"]] == [alpha["identity"]]
+    locations.set_pedia_active(workspace, beta["identity"], True)
+    [preview] = list_suggestions(library, [turn], workspace=workspace)
+    with pytest.raises(CommandError, match="选择"):
+        decide_suggestion(library, turn, preview, "approve", token="test", workspace=workspace)
+    target = next(target for target in preview["targets"] if target["identity"] == alpha["identity"])
+    selection = {**preview, "pedia_identity": alpha["identity"], "revision": target["revision"]}
+    assert decide_suggestion(library, turn, selection, "approve", token="test", workspace=workspace) == "approved"
+    assert cards.list(token="test") == []
+    with locations.read_pedia(alpha["identity"]):
+        assert [card["title"] for card in library.list(token="test")] == ["Wavefront"]

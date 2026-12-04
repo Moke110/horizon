@@ -1,5 +1,7 @@
+import {useState} from 'react';
 import {Button} from '../common/elements/Button';
-import {ModuleHeading} from '../common/ModuleHeading';
+
+type PediaTarget = {identity:string;name:string;revision:string;original:string|null};
 
 export type PediaSuggestion = {
   candidate_id: string;
@@ -13,7 +15,7 @@ export type PediaSuggestion = {
   quotes: string[];
   reason: string;
   destination: string;
-  unavailable: boolean;
+  targets: PediaTarget[];
   original: string | null;
 };
 
@@ -80,17 +82,40 @@ export type PediaUpdate = {
 
 export const pediaUpdateKey = (card: PediaUpdate) => card.candidate_id + ':' + card.entry_id;
 
-export function PediaUpdates({cards,suggestions,back,decide,decideSuggestion}:{
+type DecideSuggestion = (card:PediaSuggestion, choice:'approve'|'skip', target?:PediaTarget)=>void;
+
+function SuggestionPreview({card, decide}:{card:PediaSuggestion;decide:DecideSuggestion}) {
+  const [selection, setSelection] = useState('');
+  const target = card.targets.length===1 ? card.targets[0] : card.targets.find(item=>item.identity===selection);
+  const original = target?.original ?? null;
+  return <article className="child-result">
+    <h3>新增术语 · {card.title}</h3>
+    {card.targets.length===0 && <p role="status">请先激活一本百科。</p>}
+    {card.targets.length>0 && <label>目标百科 <select value={target?.identity||''} onChange={event=>setSelection(event.target.value)}>
+      {card.targets.length>1 && <option value="">请选择百科</option>}
+      {card.targets.map(item=><option key={item.identity} value={item.identity}>{item.name}</option>)}
+    </select></label>}
+    {original!==null && <p role="status">目标百科已收录此名称。确认将保留当前内容。</p>}
+    <dl>
+      {original!==null && <><dt>当前内容</dt><dd className="hpedia-text">{original}</dd></>}
+      <dt>建议释义</dt><dd className="hpedia-text">{card.proposed_content}</dd>
+      <dt>确定性</dt><dd>开放</dd>
+      <dt>建议理由</dt><dd className="hpedia-text">{card.reason}</dd>
+    </dl>
+    {card.quotes.map(quote=><SuggestedQuote key={quote} quote={quote} title={card.title}/>)}
+    <Button disabled={!target} onClick={()=>decide(card,'approve',target)}>{original===null?'收录术语':'确认保留'}</Button>
+    <Button onClick={()=>decide(card,'skip')}>跳过建议</Button>
+  </article>;
+}
+
+export function PediaUpdates({cards,suggestions,decide,decideSuggestion}:{
   cards: PediaUpdate[];
   suggestions: PediaSuggestion[];
-  decideSuggestion: (card:PediaSuggestion,choice:'approve'|'skip')=>void;
-  back: () => void;
+  decideSuggestion: DecideSuggestion;
   decide: (card: PediaUpdate, choice: 'approve'|'decline') => void;
 }) {
   const pending = suggestions.filter(card=>card.decision==='pending');
-  return <section aria-label="百科更新">
-    <ModuleHeading icon="hpedia" title="百科更新"/>
-    <Button onClick={back}>返回对话</Button>
+  return <section aria-label="百科变更">
     {cards.length ? cards.map(card=><article key={pediaUpdateKey(card)} className="child-result">
       <h3>{card.title}</h3>
       {card.refreshed && <p role="status">百科条目已修改。重新审核后会生成新的预览。</p>}
@@ -105,20 +130,7 @@ export function PediaUpdates({cards,suggestions,back,decide,decideSuggestion}:{
       <Button disabled={card.approved||card.version===null} onClick={()=>decide(card,'approve')}>{card.refreshed?'重新审核':'同意更新'}</Button>
       <Button onClick={()=>decide(card,'decline')}>退回此版本</Button>
     </article>) : null}
-    {pending.map(card=><article key={suggestionKey(card)} className="child-result">
-      <h3>新增术语 · {card.title}</h3>
-      {card.unavailable && <p role="status">请切换回生成建议时的百科。</p>}
-      {card.original!==null && <p role="status">百科已收录此名称。确认将保留当前内容。</p>}
-      <dl>
-        {card.original!==null && <><dt>当前内容</dt><dd className="hpedia-text">{card.original}</dd></>}
-        <dt>建议释义</dt><dd className="hpedia-text">{card.proposed_content}</dd>
-        <dt>确定性</dt><dd>开放</dd>
-        <dt>建议理由</dt><dd className="hpedia-text">{card.reason}</dd>
-      </dl>
-      {card.quotes.map(quote=><SuggestedQuote key={quote} quote={quote} title={card.title}/>)}
-      <Button disabled={card.unavailable} onClick={()=>decideSuggestion(card,'approve')}>{card.original===null?'收录术语':'确认保留'}</Button>
-      <Button onClick={()=>decideSuggestion(card,'skip')}>跳过建议</Button>
-    </article>)}
+    {pending.map(card=><SuggestionPreview key={suggestionKey(card)} card={card} decide={decideSuggestion}/>)}
     {!cards.length && !pending.length && <p>暂无待确认的百科更新。</p>}
   </section>;
 }
