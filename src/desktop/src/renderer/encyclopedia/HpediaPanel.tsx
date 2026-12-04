@@ -1,6 +1,7 @@
 import {HeaderMenu} from '../common/elements/HeaderMenu';
 import {SegmentedChoice} from '../common/elements/SegmentedChoice';
 import './encyclopedia.css';
+import {FrontierResult} from './FrontierTracking';
 import {CopyEntryId,matchesEntryId} from './HpediaIdentity';
 import {ResultCard,ResultCards} from '../common/ResultCards';
 import {useModuleSearch} from '../common/ModuleSearch';
@@ -226,13 +227,15 @@ export function HpediaPanel({questions,terms,deleted={},detailHost,openDetail,cl
   const filter=useModuleSearch(query=>{
     for(const pedia of otherPedias){
       const {terms, questions, frontiers}=otherPediaEntries[pedia.identity];
-      const entry=terms.find(item=>matchesEntryId(query,item.card_id,'t'))?.card_id ??
-        questions.find(item=>matchesEntryId(query,item.question_id,'q'))?.question_id ??
-        frontiers.find(item=>matchesEntryId(query,item.frontier_id,'f'))?.frontier_id;
+      const term=terms.find(item=>matchesEntryId(query,item.card_id,'t'));
+      const question=questions.find(item=>matchesEntryId(query,item.question_id,'q'));
+      const frontier=frontiers.find(item=>matchesEntryId(query,item.frontier_id,'f'));
+      const entry=term?{kind:'term',id:term.card_id} as const:
+        question?{kind:'question',id:question.question_id} as const:
+        frontier?{kind:'frontier',id:frontier.frontier_id} as const:undefined;
       if(entry){
-        const kind=entry[0]==='t'?'term':entry[0]==='q'?'question':'frontier';
-        setEntryType(kind);
-        openOwnedEntry?.(kind,entry,pedia.identity);
+        setEntryType(entry.kind);
+        openOwnedEntry?.(entry.kind,entry.id,pedia.identity);
         return true;
       }
     }
@@ -254,7 +257,11 @@ export function HpediaPanel({questions,terms,deleted={},detailHost,openDetail,cl
     const {validity,tracked}=filterState(item);
     return matchesTracking(tracked)&&filter.matches(text,validity,ids);
   };
-  const visibleQuestions=questions.filter(item=>item.status!=='deleted' && matchesEntry(termLinkLabels(item.prompt+' '+item.answer,terms,deleted),item,item.term_ids||[]));
+  const matchesQuestion=(item:Question, ownerTerms:CardSummary[], ownerDeleted?:Record<string,string>)=>
+    item.status!=='deleted'&&matchesEntry(termLinkLabels(item.prompt+' '+item.answer,ownerTerms,ownerDeleted),item,item.term_ids||[]);
+  const matchesTerm=(term:CardSummary)=>term.status==='active'&&matchesEntry(
+    [term.title,...(term.aliases||[]),term.content||''].join(' '),term,[term.card_id]);
+  const visibleQuestions=questions.filter(item=>matchesQuestion(item,terms,deleted));
   const activeTerms=terms.filter(term=>term.status==='active');
   const editTerm=(term:CardSummary|null)=>{
     const nonce=crypto.randomUUID();
@@ -282,8 +289,7 @@ export function HpediaPanel({questions,terms,deleted={},detailHost,openDetail,cl
       setFrontierCreate(value=>value+1);
     }
   },[creation,pediaIdentity]);
-  const visibleTerms=activeTerms.filter(term=>matchesEntry(
-    [term.title,...(term.aliases||[]),term.content||''].join(' '),term,[term.card_id]));
+  const visibleTerms=terms.filter(matchesTerm);
   const detail=termRequest?<KnowledgeCardPanel {...cardEditor} cards={terms} onCommand={send}
     embedded showList={false} termMode openRequest={termRequest}
     onCommitted={(id,version)=>setTermRequest({kind:'open',id,version,nonce:crypto.randomUUID()})}/>:selectedTerm?<article aria-label="术语">
@@ -371,15 +377,14 @@ export function HpediaPanel({questions,terms,deleted={},detailHost,openDetail,cl
         const {terms,frontiers}=otherPediaEntries[pedia.identity];
         return frontiers.filter(row=>row.status!=='deleted'&&matchesTracking(row.tracked??(row.status==='following'))&&
           filter.matches(termLinkLabels(row.question+' '+row.description,terms),row.status,row.term_ids||[],true))
-          .map(row=><ResultCard key={pedia.identity+row.frontier_id} status={scope?undefined:pedia.name}
-            entry={{tracked:row.tracked??(row.status==='following')}} title={termLinkLabels(row.question,terms)}
-            summary={termLinkLabels(row.description||'',terms)} selected={false}
+          .map(row=><FrontierResult key={pedia.identity+row.frontier_id} item={row} terms={terms}
+            ownerName={scope?undefined:pedia.name} selected={false}
             onOpen={()=>openOwnedEntry?.('frontier',row.frontier_id,pedia.identity)}/>);
       })}
     </ResultCards>:entryType==='term'?<ResultCards label="百科术语结果">{showLocal&&visibleTerms.map(term=><ResultCard key={term.card_id} status={localOwner}
       entry={filterState(term)} title={term.title} summary={[term.content,term.aliases?.join('、')].filter(Boolean).join('\n')} selected={!!detailHost && termRequest?.kind==='open' && termRequest.id===term.card_id}
       onOpen={()=>editTerm(term)}/>)}{otherPedias.flatMap(pedia=>otherPediaEntries[pedia.identity].terms
-        .filter(term=>term.status==='active'&&matchesEntry([term.title,...(term.aliases||[]),term.content||''].join(' '),term,[term.card_id]))
+        .filter(matchesTerm)
         .map(term=><ResultCard key={pedia.identity+term.card_id} status={scope?undefined:pedia.name}
           entry={filterState(term)} title={term.title} summary={[term.content,term.aliases?.join('、')].filter(Boolean).join('\n')}
           selected={false} onOpen={()=>openOwnedEntry?.('term',term.card_id,pedia.identity)}/>))}</ResultCards>:<ResultCards label="百科问题结果">{showLocal&&visibleQuestions.map(row=><ResultCard key={row.question_id} status={localOwner}
@@ -387,7 +392,7 @@ export function HpediaPanel({questions,terms,deleted={},detailHost,openDetail,cl
       summary={termLinkLabels(row.answer,terms,deleted)} selected={!!detailHost && row.question_id===question?.question_id}
       onOpen={()=>start(row)}/>)}{otherPedias.flatMap(pedia=>{
       const {terms,questions}=otherPediaEntries[pedia.identity];
-      return questions.filter(row=>row.status!=='deleted'&&matchesEntry(termLinkLabels(row.prompt+' '+row.answer,terms),row,row.term_ids||[]))
+      return questions.filter(row=>matchesQuestion(row,terms))
         .map(row=><ResultCard key={pedia.identity+row.question_id} status={scope?undefined:pedia.name}
           entry={filterState(row)} title={<>{termLinkLabels(row.prompt,terms)} <TestTag tags={row.tags}/></>}
           summary={termLinkLabels(row.answer,terms)} selected={false}
