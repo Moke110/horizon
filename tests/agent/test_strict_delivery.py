@@ -119,3 +119,49 @@ def test_receipts_withhold_candidate_until_both_reviews_and_release_original(tmp
     assert resumed.result("Main's rewritten text") == "Exact approved answer."
     assert seen == [("term", "Undefined jargon."), ("qna", "Undefined jargon."),
                     ("term", "Exact approved answer."), ("qna", "Exact approved answer.")]
+@pytest.mark.parametrize("decline", [False, True])
+def test_required_pedia_updates_refresh_and_commit_together(tmp_path, decline):
+    import json
+    from types import SimpleNamespace
+
+    from hostrun.desktop_services.strict_delivery import StrictDelivery
+    from hostrun.librarian import Librarian
+    from library.pedia.knowledge_cards import KnowledgeCardService
+
+    service = KnowledgeCardService(tmp_path, token="test")
+    library = Librarian(service, token="test").library
+    terms = [service.create({"schema_version": 1, "operation_id": name, "title": name, "content": "Original"},
+                            token="test") for name in ("First", "Second")]
+    worker = SimpleNamespace(home=tmp_path, service_token="test")
+    delivery = StrictDelivery(worker, {"turn_id": "turn", "text": "Create result"})
+    changes = [{"entry": term, "action": "requires_confirmation", "reason": "Additional context",
+                "proposed_content": term["title"] + " revised"} for term in terms]
+    with delivery._connect() as db, db:
+        delivery._initialize(db)
+        db.execute("INSERT INTO strict_delivery_candidates VALUES(?,?,?,?,?,?,?,?,?)",
+                   ("candidate", "turn", "", None, b"Deliverable", "text/plain", "digest", "requires_confirmation", "[]"))
+        db.execute("INSERT INTO strict_delivery_audits VALUES(?,?,?)",
+                   ("candidate", "{}", json.dumps({"decision": "requires_confirmation", "changes": [*changes, changes[0]]})))
+
+    first, second = delivery.update_previews(library)
+    assert first["proposed_content"] == "First revised"
+    assert first["deliverable"] == "Deliverable"
+    assert delivery.decide_update(library, first, "approve") == "requires_confirmation"
+    assert library.view(terms[0]["card_id"], token="test")["content"] == "Original"
+    if decline:
+        assert delivery.decide_update(library, second, "decline") == "rebuild"
+        assert delivery.rebuild_context("candidate")["goal"] == "Create result"
+        assert delivery.declined_candidates() == [{"candidate_id": "candidate", "entry_id": second["entry_id"]}]
+        assert not delivery.update_previews(library)
+        assert all(library.view(term["card_id"], token="test")["content"] == "Original" for term in terms)
+        return
+    service.update({"schema_version": 1, "operation_id": "external", "card_id": terms[1]["card_id"],
+                    "expected_version": 1, "content": "User edit"}, token="test")
+    assert delivery.decide_update(library, second, "approve") == "requires_confirmation"
+    _, refreshed = delivery.update_previews(library)
+    assert refreshed["original"] == "User edit"
+    assert refreshed["version"] == 2
+    assert delivery.decide_update(library, refreshed, "approve") == "approved"
+    assert not delivery.update_previews(library)
+    for term in terms:
+        assert library.view(term["card_id"], token="test")["content"] == term["title"] + " revised"
