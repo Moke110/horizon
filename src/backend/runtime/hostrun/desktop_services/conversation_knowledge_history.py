@@ -9,6 +9,10 @@ def _version(change):
     return change['before']['version'] + 1
 
 
+def _rounds(task):
+    return [*task.get('question_round_history', ()), *task.get('automatic_knowledge_rounds', {}).values()]
+
+
 def conversation_history(tasks, selected_task_id):
     selected = next((task for task in tasks if task['task_id'] == selected_task_id), None)
     if not selected:
@@ -16,7 +20,7 @@ def conversation_history(tasks, selected_task_id):
     groups = defaultdict(list)
     selected_keys = dict.fromkeys(
         (change['owner'], change['kind'], change['id'])
-        for round_record in selected.get('question_round_history', ())
+        for round_record in _rounds(selected)
         for change in round_record.get('applied_knowledge_changes', ())
     )
     if not selected_keys:
@@ -24,7 +28,7 @@ def conversation_history(tasks, selected_task_id):
 
     for task in tasks:
         same_session = task['task_id'] == selected_task_id
-        for round_record in task.get('question_round_history', ()):
+        for round_record in _rounds(task):
             for change in round_record.get('applied_knowledge_changes', ()):
                 key = change['owner'], change['kind'], change['id']
                 if key not in selected_keys:

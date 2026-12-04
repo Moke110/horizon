@@ -123,11 +123,12 @@ def maintain_terms(worker, event):
             worker.events.put(('plan_changed', worker.task_id))
             return {'status': 'waiting_for_command'}
         command = commands[selection[0]]
-    if command != 'update-term':
+    if command not in ('update-term', 'initiate-term'):
         raise CommandError('invalid_maintenance', '该知识维护指令暂不可运行。')
+    context = {**context, 'command': command}
     if event['action'] == 'scope':
         active = locations.active_pedias(workspace)
-        return {'active': [{key: entry[key] for key in ('identity', 'name')} for entry in active],
+        return {'command': command, 'active': [{key: entry[key] for key in ('identity', 'name')} for entry in active],
                 'bound_owner': context.get('owner'), 'directory': context.get('directory')}
     if event['action'] == 'cancel':
         _save_context(worker, {**context, 'cancelled': True})

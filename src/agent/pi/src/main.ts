@@ -538,6 +538,7 @@ Ask Executor to prepare task artifacts and inspect the resulting evidence. Do no
       ])}),
       Type.Object({action: Type.Literal("propose_knowledge"), changes: Type.Array(Type.Object({
         owner: Type.String(), id: Type.Optional(Type.String()),
+        depends_on: Type.Optional(Type.Array(Type.Integer({minimum: 0}))),
         kind: Type.Union([Type.Literal("term"), Type.Literal("qna"), Type.Literal("frontier")]),
         action: Type.Union([Type.Literal("create"), Type.Literal("update"), Type.Literal("delete")]),
         fields: Type.Optional(Type.Record(Type.String(), Type.Unknown())),

@@ -1,3 +1,5 @@
+import pytest
+
 from hostrun.desktop_services.knowledge_maintenance import scan_materials, maintenance_commands
 
 
@@ -21,7 +23,8 @@ def test_workspace_scan_reads_nested_material_and_excludes_private_directories(t
     assert omitted == ['incoming/broken.txt']
 
 
-def test_maintenance_reviews_bound_collection_after_activation_changes(tmp_path, monkeypatch):
+@pytest.mark.parametrize("command", ["update-term", "initiate-term"])
+def test_maintenance_reviews_bound_collection_after_activation_changes(tmp_path, monkeypatch, command):
     from queue import Queue
     from types import SimpleNamespace
 
@@ -39,7 +42,7 @@ def test_maintenance_reviews_bound_collection_after_activation_changes(tmp_path,
     locations = PediaLocations(workspace, home)
     locations.current('archive')
     service = AgentService(home, token='test')
-    turn = service.begin_turn(dict(schema_version=1, operation_id='start', text='/update-term Alpha input',
+    turn = service.begin_turn(dict(schema_version=1, operation_id='start', text=f"/{command} Alpha input",
                                   workspace=str(workspace), draft=True, expected_version=1), token='test')
     cards = KnowledgeCardService(home, token='test', locations=locations)
     owners, entries = {}, {}
@@ -75,12 +78,24 @@ def test_maintenance_reviews_bound_collection_after_activation_changes(tmp_path,
     questions = KnowledgeQuestions(service, library, 'test')
     proposal = dict(owner=owners['Alpha'], kind='term', action='update',
                     id=entries['Alpha']['card_id'], fields={'content': 'Revised'})
-    preview = questions.start(worker.task_id, 'review', [proposal], maintenance=maintenance_context(task))
+    changes = [proposal]
+    if command == 'initiate-term':
+        changes += [
+            dict(owner=owners['Alpha'], kind='term', action='create',
+                 fields={'title': 'Independent', 'content': 'Stands alone'}),
+            dict(owner=owners['Alpha'], kind='term', action='create', depends_on=[0],
+                 fields={'title': 'Dependent', 'content': 'Requires the new Alpha definition'}),
+        ]
+    preview = questions.start(worker.task_id, 'review', changes, maintenance=maintenance_context(task))
+    if command == 'initiate-term':
+        assert len(preview['questions']) == 1
+        with locations.read_pedia(owners['Alpha']):
+            assert {card['title'] for card in cards.query(token='test')} == {'Alpha', 'Independent'}
     assert preview['questions'][0]['comparison']['after']['content'] == 'Revised'
     service.change_questions(worker.task_id, 'draft', {'id': 'review', 'index': 0,
                              'collapsed': False, 'answers': [{'selected': [0]}]}, token='test')
     applied = questions.submit(dict(schema_version=1, operation_id='apply', task_id=worker.task_id,
                                     expected_version=task['version'], question_round_id='review'))
-    assert applied['knowledge_resolution']['applied'] == 1
+    assert applied['knowledge_resolution']['applied'] == (2 if command == 'initiate-term' else 1)
     with locations.read_pedia(owners['Alpha']):
         assert cards.view(entries['Alpha']['card_id'], token='test')['content'] == 'Revised'
