@@ -1,5 +1,17 @@
 # Desktop acceptance
 
+## 2026-12-05 composer references and single-Pedia maintenance
+
+Isolated Windows sessions exercised sandboxed Electron, the Python desktop bridge and embedded Pi. Maintenance runs used a deterministic loopback model and independently read back the stored state after exit. These runs verify the desktop and runtime behavior for the recorded model responses.
+
+- Native Windows Chinese IME composition kept the reference menu closed during phonetic input. Committing “知” opened the “知识库” match. Selecting it inserted the reference and restored the saved draft and second question. The desktop smoke also covered unmatched text, explicit `@` and slash menu precedence. [Ticket 31-1 evidence](https://github.com/Moke110/horizon/issues/430#issuecomment-7422718384)
+- `/update-term` exercised command and target clarification, directory confirmation, explicit continuation with missing material, scoped review, feedback, refusal and approval. Deactivating a bound Pedia preserved the target, an unavailable target stopped writes, and a concurrent change blocked approval. [Ticket 31-2 evidence](https://github.com/Moke110/horizon/issues/431#issuecomment-7422201481)
+- Update runs covered QnA, Frontier and all entry types, including progress additions, edits and removals, resolution, reopening and suspending tracking. [Ticket 31-3 evidence](https://github.com/Moke110/horizon/issues/432#issuecomment-7422546967)
+- Term initiation wrote independent additions automatically and held dependent additions until the existing Term changes were approved. Refusal and stale-version conflict preserved the state awaiting approval. The missing-material run exercised cancellation. [Ticket 31-4 evidence](https://github.com/Moke110/horizon/issues/433#issuecomment-7422500895)
+- At `80d83ea`, four QnA and Frontier initiation runs covered sufficient proposals and shortfalls, including the checkpoints before approval. The database readback confirmed the new entries, the separately approved QnA revision and the separately approved progress on an existing Frontier. Local evidence is under `tmp/acceptance/spec31-434-{qna,frontier}-{1,2}-r2/`. [Ticket 31-5](https://github.com/Moke110/horizon/issues/434)
+
+At `2406775`, Windows desktop and embedded Pi reruns passed for Term approval, an empty proposal, and the QnA and Frontier shortfall paths. Each run passed its independent database readback. The local evidence is under `tmp/acceptance/spec31-review-{term,empty,qna-2,frontier-2}/`. The focused suite passed 269 tests with one skip. Desktop and Pi builds and desktop type checking passed.
+
 ## 2026-12-04 multiple Pedias
 
 Isolated Windows source sessions exercised Electron, the Python desktop bridge and the embedded Pi. Where a model response was needed, the sessions used a deterministic loopback provider.
