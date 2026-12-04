@@ -20,10 +20,10 @@ export function BulletinBoard({links,terms,deleted={},selected,onOpen}:{
     {([['frontier','前沿'],['question','问题'],['term','术语']] as const).map(([kind,title])=>{
       const visible=links.filter(link=>link.kind===kind);
       return <section className="tracked-section" key={kind}><SectionHeading title={title}/>
-        {visible.length?<ResultCards equalHeight label={title+'结果'}>{visible.map(link=><ResultCard key={link.kind+':'+link.id}
+        {visible.length?<ResultCards equalHeight label={title+'结果'}>{visible.map(link=><ResultCard key={JSON.stringify([link.owner, link.kind, link.id])}
       title={<>{termLinkLabels(link.title,terms,deleted)} <TestTag tags={link.tags}/></>}
       summary={termLinkLabels(link.summary||'',terms,deleted)} entry={{tracked:true,validity:link.kind==='frontier'?undefined:link.validity||'valid'}}
-      selected={selected?.kind===link.kind&&selected.id===link.id} onOpen={()=>onOpen(link)}/>)}</ResultCards>:<p>无追踪中{title}</p>}</section>;
+      selected={selected?.kind===link.kind&&selected.id===link.id&&selected.owner===link.owner} onOpen={()=>onOpen(link)}/>)}</ResultCards>:<p>无追踪中{title}</p>}</section>;
     })}
   </section>;
 }
