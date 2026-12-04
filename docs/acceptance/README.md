@@ -6,7 +6,11 @@ On Windows, the east coastal sample session `0d21307a-5c6c-4717-8e0c-09f3dc9cdad
 
 A second plan in that session asked for an integer strictly between five and six. Two pending items survived explicit desktop exit and restart through `Horizon.cmd`. The requested integer failed acceptance on four attempts. A Reviewer then proved the interval contained no integer. The downstream check ran after its dependency changed to that proof. The final summary retained the failed item and both completed checks, with reports and evidence for all three. The current plan was empty.
 
-At `f370fdc`, both runtime builds passed, the Python suite passed 1,166 tests with five skips, and all three Pi plan tests passed. Those tests exercised owner-only writes, rejected cross-session and child writes, dependency cycles, premature dispatch, report binding, retry exhaustion and terminal summaries. The restarted Electron window showed a blank content area during the subsequent live check. Strict Writer review, supplemental review and the revised read-only display still require verification in that build. [Ticket 26-5](https://github.com/Moke110/horizon/issues/393)
+At `f370fdc`, both runtime builds passed, the Python suite passed 1,166 tests with five skips, and all three Pi plan tests passed. Those tests exercised owner-only writes, rejected cross-session and child writes, dependency cycles, premature dispatch, report binding, retry exhaustion and terminal summaries.
+
+Windows UI Automation subsequently confirmed that the restored desktop displayed acceptance criteria, executor, attempt number and named prerequisites. In strict session 636f3ca6-bd55-4287-b43e-52711e108406, independent terminology review requested evidence, researched supplemental definitions and rejected revised coastal drafts whose claims remained unsupported. No draft was delivered. The operator declined the separate proposal to add the fictional term to the Library.
+
+After rebuilding Pi and Electron at 2ef15d6, Horizon restarted through Horizon.cmd. In Windows session f9983719-44d3-49a3-9ae6-e29094c23dfb, Writer returned a strict receipt and the independent Reviewer returned approval. Both items completed on their first attempt. The archived summary contained both reports and acceptance evidence, the current list was empty, and the final reply delivered the requested sentence “今天下雨了，请带伞。” [Ticket 26-5](https://github.com/Moke110/horizon/issues/393)
 
 ## 2026-12-03 workspace conversations and Writer terminology review
 
