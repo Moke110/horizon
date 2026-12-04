@@ -1,0 +1,317 @@
+"""Strict delivery candidates and read-only, version-bound encyclopedia reviews."""
+import hashlib
+import json
+import os
+from pathlib import Path
+import tempfile
+
+from cache.task_cache import MAX_ARTIFACT_BYTES, TaskCache
+from hostrun.desktop_services.term_review import ReviewRequired, _blocks, _check, writer_receipt
+from hostrun.managed_database import database_connection
+from hostrun.role_communication import assignment
+from library.pedia.knowledge_cards import KnowledgeCardService
+
+
+def _digest(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+def target_snapshot(path):
+    if path.resolve() != path:
+        raise ReviewRequired("目标文件路径已变更，请重新选择。")
+    if not path.exists():
+        return None
+    if not path.is_file():
+        raise ReviewRequired("交付目标必须是普通文件。")
+    with path.open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
+def write_reviewed(path, snapshot, data):
+    current = target_snapshot(path)
+    if current == _digest(data):
+        return
+    if current != snapshot:
+        raise ReviewRequired("目标文件已变更，已暂停交付。")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, staging = tempfile.mkstemp(dir=path.parent)
+    try:
+        with os.fdopen(fd, "wb") as stream:
+            stream.write(data)
+        if target_snapshot(path) != snapshot:
+            raise ReviewRequired("目标文件已变更，已暂停交付。")
+        os.replace(staging, path)
+    finally:
+        Path(staging).unlink(missing_ok=True)
+
+
+def _project(row, fields):
+    return {key: row[key] for key in fields if key in row}
+
+
+def _review_fragments(row, budget):
+    """Keep identity and context on each fragment of an oversized encyclopedia entry."""
+    if len(json.dumps(row, ensure_ascii=False).encode("utf-8")) <= budget:
+        yield row
+        return
+    fields = {key: value for key, value in row.items() if key in ("question", "answer", "content", "aliases", "terms")}
+    for key, value in sorted(fields.items(), key=lambda pair: len(str(pair[1])), reverse=True):
+        if isinstance(value, (str, list)) and len(value) > 1:
+            middle = len(value) // 2
+            if isinstance(value, str):
+                boundary = max(value.rfind(mark, middle // 2, middle) for mark in ("\n", "。", " "))
+                if boundary >= middle // 2 and boundary >= 0:
+                    middle = boundary + 1
+            shards = (value[:middle], value[middle:])
+        elif key == "terms" and isinstance(value, list) and value:
+            shards = ([term] for term in _review_fragments(value[0], budget // 2))
+        else:
+            continue
+        for shard in shards:
+            yield from _review_fragments({**row, key: shard}, budget)
+        return
+    raise ReviewRequired("百科条目超过审核上下文预算。")
+
+
+def review_batches(data, terms, questions, check):
+    text = data.decode("utf-8")
+    if not text.strip():
+        raise ReviewRequired("候选交付物没有可审核正文。")
+    term_fields = ("card_id", "version", "title", "aliases", "content", "certainty")
+    terms = [_project(row, term_fields) for row in terms]
+    by_id = {term["card_id"]: term for term in terms}
+    questions = [
+        {**_project(row, ("question_id", "version", "question", "answer", "certainty")),
+         "terms": [by_id[term_id] for term_id in row.get("term_ids", ())
+                   if term_id in by_id]}
+        for row in questions
+    ]
+    passages = [text[start:start + 1000] for start in range(0, len(text), 1000)]
+    known_terms = {name.casefold() for term in terms for name in (term["title"], *term.get("aliases", ()))}
+    findings = {}
+    for direction, records, key in (("term", terms, "card_id"), ("qna", questions, "question_id")):
+        budget = 10000
+        fragments = (fragment for entry in records for fragment in _review_fragments(entry, budget))
+        blocks = list(_blocks(fragments, budget)) or [[]]
+        for passage in passages:
+            for block in blocks:
+                identities = {row[key] for row in block}
+                result = check({"direction": direction, "passage": passage, "items": block})
+                if not isinstance(result, dict) or not isinstance(result.get("findings"), list):
+                    raise ReviewRequired("审核结果不完整，请重试。")
+                for item in result["findings"]:
+                    if not isinstance(item, dict):
+                        raise ReviewRequired("审核结果缺少依据。")
+                    identity, quote, reason = (item.get(field) for field in ("item_id", "quote", "reason"))
+                    if (not isinstance(quote, str) or not quote.strip() or quote not in passage
+                            or not isinstance(reason, str) or not reason.strip()
+                            or not ((isinstance(identity, str) and identity in identities)
+                                    or (identity is None and direction == "term"))):
+                        raise ReviewRequired("审核结果缺少当前候选稿或百科条目的依据。")
+                    finding = {"direction": direction, "item_id": identity, "quote": quote, "reason": reason}
+                    if identity is None:
+                        name = item.get("term")
+                        if not isinstance(name, str) or not name.strip() or name.casefold() not in quote.casefold():
+                            raise ReviewRequired("未收录术语缺少对应原句。")
+                        if name.casefold() in known_terms:
+                            continue
+                        finding["term"] = name
+                    findings[direction, identity, quote, reason] = finding
+    return list(findings.values())
+
+
+class StrictDelivery:
+    def __init__(self, worker, turn):
+        self.worker = worker
+        self.turn = turn
+
+    def _connect(self):
+        return database_connection(self.worker.home)
+
+    @staticmethod
+    def _initialize(db):
+        db.execute("""CREATE TABLE IF NOT EXISTS strict_delivery_candidates(
+            child_id TEXT PRIMARY KEY, turn_id TEXT NOT NULL, destination TEXT NOT NULL,
+            original TEXT, content BLOB NOT NULL, media TEXT NOT NULL, digest TEXT NOT NULL,
+            status TEXT NOT NULL, findings TEXT NOT NULL DEFAULT '[]')""")
+
+    def _candidate(self, child):
+        result = child["result"]
+        try:
+            payload = json.loads(result)
+        except ValueError:
+            payload = None
+        if not isinstance(payload, dict) or "delivery" not in payload:
+            payload = {"text": result}
+        else:
+            payload = payload["delivery"]
+            if not isinstance(payload, dict) or (set(payload) - {"text", "cache_ref", "target"}):
+                raise ReviewRequired("候选交付物格式无效。")
+        target = payload.get("target")
+        destination = ""
+        cache = TaskCache(self.worker.home, task=self.turn)
+        if target is not None:
+            if not isinstance(target, str) or not target or target not in self.turn.get("text", ""):
+                raise ReviewRequired("交付路径必须由探索者在本任务中指定。")
+            path = Path(target)
+            if not path.is_absolute():
+                if not self.turn.get("workspace"):
+                    raise ReviewRequired("相对交付路径需要当前工作区。")
+                path = Path(self.turn["workspace"]) / path
+            if path.resolve() != path:
+                raise ReviewRequired("交付路径不能包含重定向或父级路径。")
+            if path.is_relative_to(self.worker.home.resolve()):
+                raise ReviewRequired("交付目标不能位于智能体私有数据目录。")
+            destination = str(path)
+        article = [item["value"]["cache_ref"] for item in child.get("instances", ())
+                   if item["type"] == "article-draft"]
+        if len(article) > 1:
+            raise ReviewRequired("请分别派发每个独立作品。")
+        ref = article[0] if article else payload.get("cache_ref")
+        if ref:
+            data, media = cache.read(ref)
+        else:
+            text = payload.get("text")
+            if not isinstance(text, str):
+                raise ReviewRequired("候选交付物需提供文字或缓存引用。")
+            data, media = text.encode("utf-8"), "text/plain"
+        if not data or len(data) > MAX_ARTIFACT_BYTES:
+            raise ReviewRequired("候选交付物为空或超过缓存容量。")
+        try:
+            data.decode("utf-8")
+        except UnicodeDecodeError as error:
+            raise ReviewRequired("严格档交付需要可审核的 UTF-8 内容。") from error
+        return destination, data, media
+
+    def stage(self, child):
+        receipt = writer_receipt(child, strict=True)
+        if not receipt.get("term_review_required"):
+            return receipt
+        with self._connect() as db, db:
+            self._initialize(db)
+            if db.execute("SELECT 1 FROM strict_delivery_candidates WHERE child_id=? AND turn_id=?",
+                          (child["child_id"], self.turn["turn_id"])).fetchone():
+                return receipt
+        destination, data, media = self._candidate(child)
+        original = target_snapshot(Path(destination)) if destination else None
+        with self._connect() as db, db:
+            db.execute("BEGIN IMMEDIATE")
+            self._initialize(db)
+            if db.execute("SELECT 1 FROM strict_delivery_candidates WHERE child_id=?", (child["child_id"],)).fetchone():
+                return receipt
+            previous = assignment(child["input_text"]).get("supersedes")
+            if previous:
+                prior = db.execute("""SELECT original FROM strict_delivery_candidates
+                    WHERE turn_id=? AND destination=? AND child_id=? AND status<>'superseded'""",
+                    (self.turn["turn_id"], destination, previous)).fetchone()
+                if prior is None:
+                    raise ReviewRequired("重新构建必须对应当前候选版本。")
+                original = prior[0]
+                db.execute("UPDATE strict_delivery_candidates SET status='superseded' WHERE child_id=?", (previous,))
+            elif destination and db.execute("""SELECT 1 FROM strict_delivery_candidates
+                    WHERE turn_id=? AND destination=? AND status<>'superseded'""",
+                    (self.turn["turn_id"], destination)).fetchone():
+                raise ReviewRequired("目标已有候选版本。重新构建时请标记被替换版本。")
+            db.execute("INSERT OR IGNORE INTO strict_delivery_candidates VALUES(?,?,?,?,?,?,?,?,?)",
+                       (child["child_id"], self.turn["turn_id"], destination, original, data,
+                        media, _digest(data), "pending", "[]"))
+        return receipt
+
+    def review(self, child_id):
+        with self._connect() as db, db:
+            self._initialize(db)
+            row = db.execute("""SELECT content,digest,status,findings,media FROM strict_delivery_candidates
+                WHERE child_id=? AND turn_id=?""", (child_id, self.turn["turn_id"])).fetchone()
+        if row is None or row[2] == "superseded":
+            raise ReviewRequired("找不到当前任务的候选版本。")
+        data, digest, status, findings, media = row
+        if status == "pending":
+            worker = self.worker
+            library = KnowledgeCardService(worker.home, token=worker.service_token, locations=worker.library_locations)
+            from hostrun.librarian import Librarian
+            librarian = Librarian(library, token=worker.service_token, locations=worker.library_locations)
+            if any(card.get("status") == "pending" and card.get("entity", "term") in ("term", "question")
+                   for card in librarian.confirmations(token=worker.service_token, origin="agent:" + worker.task_id)):
+                raise ReviewRequired("先确认本任务的百科编辑，再审核交付物。")
+            with librarian.library.connect() as db, db:
+                db.execute("BEGIN")
+                from library.pedia import hpedia
+                terms = library.query_all_in_transaction(db)
+                questions = hpedia.list_questions(db)
+            if media == "text/html":
+                from hostrun.report_review import visible_text
+                review_data = visible_text(data).encode("utf-8")
+            else:
+                review_data = data
+            findings = review_batches(review_data, terms, questions, lambda request: _check(worker, request))
+            status = "differences" if findings else "approved"
+            with self._connect() as db, db:
+                changed = db.execute("""UPDATE strict_delivery_candidates SET status=?,findings=?
+                    WHERE child_id=? AND turn_id=? AND digest=? AND status='pending'""",
+                    (status, json.dumps(findings, ensure_ascii=False), child_id, self.turn["turn_id"], digest)).rowcount
+            if not changed:
+                return self.review(child_id)
+        else:
+            findings = json.loads(findings)
+        receipt = {"status": "succeeded", "writer_child_id": child_id, "candidate_digest": digest,
+                   "term_review": {"decision": status, "reviewer": "char-reviewer", "findings": findings}}
+        if status == "approved":
+            self._report_receipt(child_id, receipt)
+        return receipt
+
+    def _report_receipt(self, child_id, receipt):
+        from hostrun.report_review import initialize, record_review
+        worker = self.worker
+        child = next((row for row in worker.service.list_children(worker.task_id, token=worker.service_token)
+                      if row["child_id"] == child_id), {})
+        drafts = [item for item in child.get("instances", ()) if item["type"] == "article-draft"]
+        if not drafts:
+            return
+        draft, = drafts
+        review = {"type": "article-review", "value": {"draft_ref": draft["value"]["cache_ref"],
+                  "issues": [], "explained_terms": [], "definition_conflicts": []}}
+        with self._connect() as db, db:
+            db.execute("BEGIN IMMEDIATE")
+            initialize(db)
+            if not db.execute("SELECT 1 FROM article_reviews WHERE review_id=?", (child_id,)).fetchone():
+                record_review(db, {"instances": [draft]}, [review], child_id)
+        receipt.update(review_id=child_id, instances=[draft, review])
+
+    def require_archive_review(self, review_id=None, digest=None):
+        if isinstance(review_id, str):
+            review_id = review_id.removeprefix("agent-child:")
+        with self._connect() as db, db:
+            self._initialize(db)
+            row = db.execute("""SELECT 1 FROM strict_delivery_candidates
+                WHERE turn_id=? AND status='approved' AND media='text/html'
+                AND (? IS NULL OR child_id=?) AND (? IS NULL OR digest=?)""",
+                (self.turn["turn_id"], review_id, review_id, digest, digest)).fetchone()
+        if (not review_id and not digest) or row is None:
+            raise ReviewRequired("当前报道版本尚未通过严格档双审核。")
+
+    def result(self, fallback):
+        with self._connect() as db, db:
+            self._initialize(db)
+            rows = db.execute("""SELECT destination,original,content,status,child_id FROM strict_delivery_candidates
+                WHERE turn_id=? AND status<>'superseded' ORDER BY rowid""", (self.turn["turn_id"],)).fetchall()
+            registered = {child_id for child_id, in db.execute(
+                "SELECT child_id FROM strict_delivery_candidates WHERE turn_id=?", (self.turn["turn_id"],))}
+        for child in self.worker.service.list_children(self.worker.task_id, token=self.worker.service_token):
+            if (child["input_version"] == self.turn["input_version"] and child["child_id"] not in registered
+                    and writer_receipt(child, strict=True).get("term_review_required")):
+                raise ReviewRequired("交付候选尚未登记审核。")
+        if not rows:
+            return fallback
+        if any(row[3] not in ("approved", "released") for row in rows):
+            raise ReviewRequired("候选交付物仍在等待双审核或差异处理。")
+        for destination, original, data, _, _ in rows:
+            if destination and target_snapshot(Path(destination)) not in (original, _digest(data)):
+                raise ReviewRequired("目标文件已变更，已暂停交付。")
+        texts = []
+        for destination, original, data, _, _ in rows:
+            if destination:
+                write_reviewed(Path(destination), original, data)
+                texts.append("已写入 " + destination)
+            else:
+                texts.append(data.decode("utf-8"))
+        return "\n\n".join(texts)
