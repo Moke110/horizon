@@ -219,23 +219,23 @@ export function RichComposer({value,change,submit,message,insertCard,openCard,pe
     document.addEventListener('selectionchange',update);
     return ()=>document.removeEventListener('selectionchange',update);
   },[]);
-  const query=trigger?.marker==='@'?trigger.query:null;
-  const [localFiles,setLocalFiles]=useState<ComposerReference[]>([]);
+  const query=trigger && trigger.marker!=='/'?trigger.query:null;
+  const [localFiles,setLocalFiles]=useState<{query:string;workspace:string;files:ComposerReference[]}|null>(null);
   useEffect(()=>{
-    setLocalFiles([]);
+    setLocalFiles(null);
     if(query===null || !workspace)return;
     const id=crypto.randomUUID();
     const unsubscribe=window.horizon.subscribe(event=>{
       if(event.kind==='reference_files' && event.data.id===id){
-        setLocalFiles(event.data.files.map((row:{title:string;target:string})=>({...row,group:'本地文件',id:row.title})));
+        setLocalFiles({query,workspace,files:event.data.files.map((row:{title:string;target:string})=>({...row,group:'本地文件',id:row.title}))});
       }
     });
     const timer=setTimeout(()=>window.horizon.send({action:'reference_files',id,query}),120);
     return ()=>{clearTimeout(timer);unsubscribe();};
   },[query,workspace]);
-  const matches=query===null?[]:[...references.filter(row=>matchesQuery(row.title,query)||matchesQuery(row.id,query)),...localFiles];
-  const [choiceIndex,setChoiceIndex]=useState(0);
-  useEffect(()=>setChoiceIndex(0),[query]);
+  const matches=query===null?[]:[...references.filter(row=>matchesQuery(row.title,query)||matchesQuery(row.id,query)),...(localFiles && localFiles.query===query && localFiles.workspace===workspace?localFiles.files:[])];
+  const [choiceIndex,setChoiceIndex]=useState<number|null>(null);
+  useEffect(()=>setChoiceIndex(null),[query,trigger?.marker]);
   const referenceGroups=['knowledge','资料库','本地文件'];
   const visibleMatches=referenceGroups.flatMap(group=>matches.filter(row=>row.group===group).slice(0,40));
   const insertReference=(row:ComposerReference)=>{
@@ -250,7 +250,10 @@ export function RichComposer({value,change,submit,message,insertCard,openCard,pe
     replace(command.start,command.end,'');
     compact();
   };
-  const completing=query!==null || command!==null;
+  const explicitReference=trigger?.marker==='@';
+  const activeChoice=choiceIndex??(explicitReference?0:-1);
+  const showingReferences=explicitReference || visibleMatches.length>0;
+  const completing=showingReferences || command!==null;
   const dismissCompletion=()=>{
     if (!trigger) return;
     dismissed.current={value:current.current,caret:trigger.end};
@@ -265,9 +268,9 @@ export function RichComposer({value,change,submit,message,insertCard,openCard,pe
   }}>
     {(questionPanel || completing) && <div className="composer composer-panel">
       <div hidden={completing}>{questionPanel}</div>
-      {query!==null && <div className="composer-candidate reference-choices" role="group" aria-label="引用候选">
+      {showingReferences && <div className="composer-candidate reference-choices" role="group" aria-label="引用候选">
         {referenceGroups.map(group=><section key={group}><strong>{group==='knowledge'?knowledgeLabel():group}</strong>
-          {matches.filter(row=>row.group===group).slice(0,40).map(row=><button key={row.target} aria-current={visibleMatches[choiceIndex]?.target===row.target||undefined}
+          {matches.filter(row=>row.group===group).slice(0,40).map(row=><button key={row.target} aria-current={visibleMatches[activeChoice]?.target===row.target||undefined}
             onMouseDown={event=>event.preventDefault()} onClick={()=>insertReference(row)}>{row.title} · {row.id}</button>)}
         </section>)}
         <button onMouseDown={event=>event.preventDefault()} onClick={()=>{
@@ -282,7 +285,7 @@ export function RichComposer({value,change,submit,message,insertCard,openCard,pe
     </div>}
     <div className="composer"><div ref={editor} role="textbox" aria-label="发送消息" aria-multiline="true" data-empty={!value}
     data-placeholder="发送消息，开始你的研究…" className="rich-composer" contentEditable={!pending} suppressContentEditableWarning
-    onInput={input} onCompositionStart={()=>{composing.current=true;}} onCompositionEnd={()=>{composing.current=false;input();}}
+    onInput={input} onCompositionStart={()=>{composing.current=true;setTrigger(null);}} onCompositionEnd={()=>{composing.current=false;input();}}
     onBlur={event=>{if(!(event.relatedTarget instanceof Element && event.relatedTarget.closest('.composer-candidate')))redraw(current.current,-1);}}
     onClick={event=>{
       const anchor=(event.target as HTMLElement).closest('a');
@@ -304,11 +307,16 @@ export function RichComposer({value,change,submit,message,insertCard,openCard,pe
       const lineStart=current.current.lastIndexOf('\n',start-1)+1;
       const before=current.current.slice(lineStart,start);
       const list=/^( *)(\d+\.|-) (.*)$/.exec(before);
-      if(query!==null && visibleMatches.length && ['ArrowDown','ArrowUp','Enter'].includes(event.key) && !event.shiftKey){
+      if(showingReferences && visibleMatches.length && !event.shiftKey &&
+         (event.key==='ArrowDown' || event.key==='ArrowUp' ||
+          (event.key==='Enter' && activeChoice>=0))){
         event.preventDefault();
-        const index=Math.min(choiceIndex,visibleMatches.length-1);
+        const index=Math.min(activeChoice,visibleMatches.length-1);
         if(event.key==='Enter')insertReference(visibleMatches[index]);
-        else setChoiceIndex((index+(event.key==='ArrowDown'?1:-1)+visibleMatches.length)%visibleMatches.length);
+        else {
+          const next=event.key==='ArrowDown'?index+1:Math.max(0,index)-1;
+          setChoiceIndex((next+visibleMatches.length)%visibleMatches.length);
+        }
         return;
       }
       if(event.key==='Tab' && list) {

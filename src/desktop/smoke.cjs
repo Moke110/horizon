@@ -302,6 +302,17 @@ app.on('browser-window-created', (_, win) => win.webContents.once('did-finish-lo
         fill('/cmp');
         (await wait(command)).click();
         await wait(questionIsRestored);
+        fill('zzzz-unmatched');
+        if(menu())throw Error('Unmatched text opened reference completion');
+        const related=()=>Array.from(menu()?.querySelectorAll('button')||[]).find(button=>button.textContent.includes('Related term'));
+        const compose=type=>editor.dispatchEvent(new CompositionEvent(type,{bubbles:true}));
+        compose('compositionstart');
+        fill('read r');
+        if(menu())throw Error('Reference completion opened during text composition');
+        compose('compositionend');
+        (await wait(related)).click();
+        if(!editor.textContent.startsWith('read '))throw Error('Implicit reference replaced preceding words');
+        await wait(questionIsRestored);
         fill('@rltd');
         await wait(()=>Array.from(menu()?.querySelectorAll('button')||[]).find(button=>button.textContent.includes('Related term')));
         if(visible(question))throw Error('Question remained visible during reference completion');
