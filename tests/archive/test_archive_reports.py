@@ -563,7 +563,7 @@ def test_scoped_conflict_resumes_original_version_only_after_explorer_reply(tmp_
     selection = {"type":"article-selection", "value":{"topic":"Distances","materials":[]}}
     scope = {"type":"writing-frontier", "value":{"frontier_id":frontier}}
     def writer(instances, version, child):
-        return bind_context(tmp_path, TOKEN, "char-writer", {"instances":[selection,*instances]},
+        return bind_context(tmp_path, TOKEN, "char-executor", {"instances":[selection,*instances]},
                             child={"task_id":task["task_id"],"input_version":version,"child_id":child})
     original = writer([scope], 1, "first")
     basis = original.context({"action":"writing_references"})
@@ -574,7 +574,7 @@ def test_scoped_conflict_resumes_original_version_only_after_explorer_reply(tmp_
     question = original.context({"action":"request_choice","codeIds":ids[:2]})["instances"]
     original.validate(question)
     from hostrun.role_communication import validate_child_delivery
-    validate_child_delivery("char-writer", {"instances":[selection,scope],"requiredTypes":["article-draft"]}, question)
+    validate_child_delivery("char-executor", {"instances":[selection,scope],"requiredTypes":["article-draft"]}, question)
     with pytest.raises(CommandError):
         writer([scope], 1, "bypass")
     recovered = writer([scope], 1, "first")
@@ -615,7 +615,7 @@ def test_parallel_articles_require_unambiguous_explorer_choice(tmp_path, reply, 
         ids = [change_reference(db,"save_code",text,{"text":text})["reference_id"] for text in ("Only SI","Only imperial")]
     def bind(topic, child_id, version, extra=()):
         article = {"type":"article-selection","value":{"topic":topic,"materials":[]}}
-        return bind_context(tmp_path,TOKEN,"char-writer",{"instances":[article,*extra]},
+        return bind_context(tmp_path,TOKEN,"char-executor",{"instances":[article,*extra]},
                             child={"task_id":task["task_id"],"child_id":child_id,"input_version":version})
     for topic, child in (("A","first"),("B","second")):
         bind(topic, child, 1).context({"action":"request_choice","codeIds":ids})
@@ -641,3 +641,72 @@ def test_archive_material_identity_survives_reopen(tmp_path):
     identity = material["horizon_id"]
     assert identity.startswith("m-")
     assert librarian(tmp_path).view_source(identity, token=TOKEN) == material
+
+
+@pytest.mark.parametrize("precision", ["casual", "serious", "strict"])
+def test_report_registration_uses_submission_precision(tmp_path, precision):
+    from hostrun.agent_service import AgentService
+
+    agent = AgentService(tmp_path, token=TOKEN)
+    turn = agent.begin_turn({"schema_version":1, "operation_id":"turn", "draft":True,
+                             "precision":precision, "expected_version":1, "text":"Report"}, token=TOKEN)
+    agent.set_precision(turn["task_id"], "strict" if precision != "strict" else "casual", token=TOKEN)
+    origin = "agent:" + turn["task_id"]
+    service = librarian(tmp_path)
+    covered = document(service)
+    draft = service.stage_report(HTML, token=TOKEN, origin=origin)
+    submission = {"operation_id":"publish","draft_id":draft["draft_id"],"title":"Report","summary":"Summary",
+                  "covered_docs":[covered], "precision_turn_id":turn["turn_id"]}
+    if precision == "strict":
+        with pytest.raises(CommandError) as denied:
+            service.request_report("create", submission, token=TOKEN, origin=origin)
+        assert denied.value.code == "review_required"
+    else:
+        card = service.request_report("create", submission, token=TOKEN, origin=origin)
+        assert card["status"] == "pending"
+        result = service.decide("publish", "confirm", token=TOKEN, origin=origin)
+        assert service.open_report(result["results"][0]["report_id"], token=TOKEN)["html"] == HTML
+
+
+def test_confirmed_pedia_update_records_matching_strict_report_receipt(tmp_path):
+    import json
+    from types import SimpleNamespace
+
+    from cache.task_cache import TaskCache
+    from hostrun.agent_service import AgentService
+    from hostrun.desktop_services.strict_delivery import StrictDelivery
+    from hostrun.report_review import receipt
+
+    service = librarian(tmp_path)
+    source_id = document(service)
+    agent = AgentService(tmp_path, token=TOKEN)
+    turn = agent.begin_turn({"schema_version":1, "operation_id":"turn", "draft":True,
+                             "expected_version":1, "precision":"strict", "text":"Write report"}, token=TOKEN)
+    cached = TaskCache(tmp_path, task=turn).put(HTML.encode(), "text/html")["cache_ref"]
+    draft = {"type":"article-draft", "value":{"topic":"Report", "cache_ref":cached, "covered_materials":[source_id]}}
+    selection = {"type":"article-selection", "value":{"topic":"Report",
+                 "materials":[{"material_ref":source_id, "reason":"Evidence", "summary":"Source"}]}}
+    child = agent.start_child({"schema_version":1, "operation_id":"draft", "task_id":turn["task_id"],
+                               "input_version":turn["input_version"], "role":"char-executor",
+                               "input_text":json.dumps({"prompt":"Draft", "instances":[selection]})}, token=TOKEN)
+    child = agent.finish_child({"schema_version":1, "operation_id":"draft-finish", "child_id":child["child_id"],
+                                "expected_version":child["version"], "status":"succeeded", "candidate":True,
+                                "result":"Draft", "instances":[draft]}, token=TOKEN)
+    worker = SimpleNamespace(home=tmp_path, task_id=turn["task_id"], service=agent, service_token=TOKEN,
+                             library_locations=None)
+    library = service.library
+    term = library._cards.create({"schema_version":1, "operation_id":"term", "title":"Term",
+                                  "content":"Original"}, token=TOKEN)
+    delivery = StrictDelivery(worker, turn)
+    delivery.stage(child)
+    audit = {"decision":"requires_confirmation", "changes":[{"action":"requires_confirmation",
+             "entry":term, "proposed_content":"Expanded", "reason":"Broader context"}]}
+    with delivery._connect() as db, db:
+        db.execute("UPDATE strict_delivery_candidates SET status='requires_confirmation' WHERE child_id=?",
+                   (child["child_id"],))
+        db.execute("INSERT INTO strict_delivery_audits VALUES(?,?,?)", (child["child_id"], "{}", json.dumps(audit)))
+    card, = delivery.update_previews(library)
+    assert delivery.decide_update(library, card, "approve") == "approved"
+    report_review = receipt(tmp_path, child["child_id"])
+    assert report_review["sha256"] == hashlib.sha256(HTML.encode()).hexdigest()
+    assert report_review["coverage"] == [{"material_ref":source_id}]

@@ -92,7 +92,7 @@ class ArchiveReports:
         fields = {"operation_id", "draft_id", "title", "summary", "covered_docs"}
         if replace:
             fields.add("replaces_report_id")
-        if set(command) - {"review_id"} != fields:
+        if set(command) - {"review_id", "precision_turn_id"} != fields:
             raise CommandError("invalid_report", "报道登记需要标题、简介、缓存稿件和被报道文档")
         covered = command["covered_docs"]
         if (not isinstance(covered, list) or not covered
@@ -114,7 +114,14 @@ class ArchiveReports:
                           (old_id, origin)).fetchone():
                 raise CommandError("correction_requires_new_task", "请另起任务更正报道")
             record["replaces_report_id"] = old_id
-        record["review_id"] = require_review(db, draft_id, sources, command.get("review_id"))
+        precision_turn_id = command.get("precision_turn_id")
+        if precision_turn_id is not None:
+            from hostrun.agent_service import AgentService
+            turn = AgentService.read_turn_in_transaction(db, precision_turn_id)
+            if origin != "agent:" + turn["task_id"] or turn.get("precision") not in ("casual", "serious"):
+                raise CommandError("review_required", "当前任务需要审阅凭据。")
+        else:
+            record["review_id"] = require_review(db, draft_id, sources, command.get("review_id"))
         self.register(db, record, original, origin=origin, publish=publish)
         if publish:
             if old is not None:

@@ -9,7 +9,7 @@ export const assessmentDecisions: Record<string, string> = {
 };
 export const reportJudgments:Record<string,string> = {completed:"可信",questionable:"存疑",invalid:"弃用"};
 export const assessmentBases: Record<string, string> = {
-  methodology: '重大研究方法错位', integrity: '诚信缺陷', interpretation: 'Agent 解读错误', correction: '误判更正',
+  methodology: '重大研究方法错位', integrity: '诚信缺陷', interpretation: '智能体解读错误', correction: '误判更正',
 };
 
 export type ArchiveReport = {

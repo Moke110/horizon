@@ -80,7 +80,7 @@ export function SchedulePanel({schedules, workspace, workspaces, onCommand}: {
     }}>
       <fieldset disabled={saving}><label>计划名称<TextInput autoFocus required maxLength={200} value={title} onChange={e=>setTitle(e.target.value)}/></label>
       <label>运行工作区<select required value={runWorkspace} onChange={e=>setRunWorkspace(e.target.value)}><option value="">请选择工作区</option>{(workspaces||[]).map(path=><option key={path} value={path}>{path}</option>)}</select></label>
-      <label>主代理任务<TextInput required maxLength={16000} value={scope} onChange={e=>setScope(e.target.value)}/></label>
+      <label>主智能体任务<TextInput required maxLength={16000} value={scope} onChange={e=>setScope(e.target.value)}/></label>
       <label>下次执行（本地时间）<TextInput type="datetime-local" required step={1} value={nextAt} onChange={e=>setNextAt(e.target.value)}/></label>
       <label>执行间隔（分钟）<TextInput type="number" required min={1/60} step="any" value={minutes} onChange={e=>setMinutes(Number(e.target.value))}/></label>
       <Button type="submit">{editing?'保存修改':'创建计划'}</Button>

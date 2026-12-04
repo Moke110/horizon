@@ -85,10 +85,7 @@
   },
   "characters": [
     "main",
-    "retriever",
-    "editor",
-    "writer",
-    "reviewer",
-    "librarian"
+    "executor",
+    "reviewer"
   ]
 }

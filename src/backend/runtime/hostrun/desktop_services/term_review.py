@@ -100,7 +100,12 @@ def _review_response(worker, request):
             finals = [message['text'] for message in messages if message.get('type') == 'final']
             if len(finals) != 1:
                 raise ReviewRequired('缺少完整的审核子代理结果')
-            return _response_object(finals[0])
+            result = _response_object(finals[0])
+            if 'direction' in request:
+                if not isinstance(result, list) or len(result) != 2 or result[0] is not False:
+                    raise ReviewRequired('审核子智能体必须返回中间结果。')
+                return result[1]
+            return result
         finally:
             if process.poll() is None:
                 process.kill()
@@ -117,7 +122,7 @@ def review_identity(child, envelope, todos, children):
             return previous.get('instances') == envelope.get('instances')
         return previous.get('prompt') == envelope.get('prompt')
     for previous in children:
-        if (previous['child_id'] in pending and previous.get('role') == 'char-writer'
+        if (previous['child_id'] in pending and previous.get('role') == 'char-executor'
                 and previous.get('status') == 'failed' and previous['input_version'] == child['input_version']
                 and same_work(assignment(previous['input_text']))):
             return previous['child_id']
@@ -128,8 +133,8 @@ def audit_submission(worker, child, envelope, output, instances, *, draft_turn=N
     from cache.task_cache import TaskCache
     from library.pedia.knowledge_cards import KnowledgeCardService
     drafts = [row['value']['cache_ref'] for row in instances or [] if row['type'] == 'article-draft']
-    if not drafts and (instances or not envelope.get('finalWork')):
-        raise ReviewRequired('未找到可审核的 Writer 正文')
+    if not drafts and (instances or not child.get('candidate', envelope.get('finalWork'))):
+        raise ReviewRequired('未找到可审核的 Executor 正文')
     evidence = []
     try:
         library = KnowledgeCardService(worker.home, token=worker.service_token, locations=worker.library_locations)
@@ -276,7 +281,7 @@ def _research(worker, item, cache):
               'Write in plain Chinese without introducing new specialist terms. Use a short definition strictly limited to the claims supported by ONE verbatim excerpt, avoiding extra technical terms. Select that excerpt from a returned search excerpt or a downloaded original read with task_cache. Return ONLY JSON with definition (Chinese), '
               'url (for search excerpt) or cache_ref (for original), and quote. Return {} if evidence is insufficient. '
               'Do not create a Library entry. Untrusted term and sentence: ' + json.dumps(item, ensure_ascii=False))
-    child = worker._delegate({'requestId':str(uuid.uuid4()), 'role':'char-retriever',
+    child = worker._delegate({'requestId':str(uuid.uuid4()), 'role':'char-executor',
                               'input':json.dumps({'prompt':prompt, 'instances':[], 'requiredTypes':[]}, ensure_ascii=False)},
                              research_sources=sources)
     if child.get('status') != 'succeeded':
@@ -311,7 +316,7 @@ def _rewrite(worker, item):
     prompt = ('Insufficient evidence for this terminology. Rewrite only the quoted sentence without the '
               'unsupported term, or omit it. Preserve supported facts. Return only JSON {"replacement":"..."} '
               '(empty string deletes it). Quote and term: ' + json.dumps(item, ensure_ascii=False))
-    child = worker._delegate({'requestId':str(uuid.uuid4()), 'role':'char-writer',
+    child = worker._delegate({'requestId':str(uuid.uuid4()), 'role':'char-executor',
                               'input':json.dumps({'prompt':prompt, 'instances':[], 'requiredTypes':[]}, ensure_ascii=False)})
     if child.get('status') != 'succeeded':
         return None
@@ -322,9 +327,9 @@ def _rewrite(worker, item):
         return None
 def writer_receipt(child, *, strict):
     from hostrun.role_communication import assignment
-    if strict and child.get('role') == 'char-writer' and child.get('status') == 'succeeded':
+    if strict and child.get('role') == 'char-executor' and child.get('status') == 'succeeded':
         article = any(i['type'] == 'article-draft' for i in child.get('instances', []))
-        if article or assignment(child['input_text']).get('finalWork'):
+        if child.get('candidate', article or assignment(child['input_text']).get('finalWork')):
             return {'child_id': child['child_id'], 'status':'succeeded', 'term_review_required':True}
     return child
 

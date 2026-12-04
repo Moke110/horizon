@@ -98,7 +98,7 @@ const server = net.createServer(socket => socket.on('data', chunk => {
         socket.write(JSON.stringify({kind:'archive_document',data:{document:doc,available:true,original}})+'\n');
       }
     }
-    if (line.includes('"action":"set_serious_mode"')) modeRequest=JSON.parse(line);
+    if (line.includes('"action":"set_precision"')) modeRequest=JSON.parse(line);
     if (line.includes('"action":"retriever_sources"') || line.includes('"action":"retriever_toggle"')) {
       const cmd = JSON.parse(line);
       socket.write(JSON.stringify({kind:'retriever_sources',data:{added:[],cards:[
@@ -231,25 +231,37 @@ app.on('browser-window-created', (_, win) => win.webContents.once('did-finish-lo
     await require('./smoke-turn-activity.cjs').verifyTurnActivity(win, libraryState);
 
     const setSessions = chats => win.webContents.send('event',{kind:'state',data:{...libraryState,chats,current:0}});
-    const checkMode = async (checked,transition) => {
-      const matches=await win.webContents.executeJavaScript("new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve(document.querySelector('.serious-switch')?.getAttribute('aria-checked')==="+JSON.stringify(String(checked))+" && (document.querySelector('.session-mark')?.dataset.transition||'')==="+JSON.stringify(transition)+"))))");
-      if(!matches)throw Error('Unexpected Serious Mode selection or animation');
+    const selector = 'select[aria-label="Precision"], select[aria-label="精准度"]';
+    const checkMode = async (value, transition) => {
+      const matches = await render(`new Promise(resolve => requestAnimationFrame(() => {
+        const field = document.querySelector(${JSON.stringify(selector)});
+        resolve(field?.value === ${JSON.stringify(value)} &&
+          Array.from(field.options, option => option.value).join(',') === 'casual,serious,strict' &&
+          (document.querySelector('.session-mark')?.dataset.transition || '') === ${JSON.stringify(transition)});
+      }))`);
+      if (!matches) throw Error('Unexpected precision selection or animation');
     };
+    const selectMode = value => render(`(() => {
+      const field = document.querySelector(${JSON.stringify(selector)});
+      field.value = ${JSON.stringify(value)};
+      field.dispatchEvent(new Event('change', {bubbles:true}));
+    })()`);
     setSessions([]);
-    await checkMode(false,'');
-    await win.webContents.executeJavaScript("document.querySelector('.serious-switch').click()");
-    for(let i=0;i<50&&!modeRequest;i++)await new Promise(resolve=>setTimeout(resolve,10));
-    if(!modeRequest?.operation_id)throw Error('Missing Serious Mode operation');
-    const created={...libraryState.chats[0],task_id:'created',operation_id:modeRequest.operation_id,serious_mode:true};
+    await checkMode('serious', '');
+    await selectMode('strict');
+    for (let i=0; i<50 && !modeRequest; i++) await tick();
+    if (modeRequest?.precision !== 'strict' || modeRequest.task_id !== null) throw Error('Missing draft precision operation');
+    const created = {...libraryState.chats[0],task_id:'created',operation_id:modeRequest.operation_id,precision:'strict'};
     setSessions([created]);
-    await checkMode(true,'enable');
-    setSessions([{...created,task_id:'other',operation_id:'different',serious_mode:false}]);
-    await checkMode(false,'');
-    modeRequest=null;
-    await win.webContents.executeJavaScript("document.querySelector('.serious-switch').click()");
-    for(let i=0;i<50&&!modeRequest;i++)await new Promise(resolve=>setTimeout(resolve,10));
+    await checkMode('strict', 'enable');
+    setSessions([{...created,task_id:'other',operation_id:'different',precision:'casual'}]);
+    await checkMode('casual', '');
+    modeRequest = null;
+    await selectMode('serious');
+    for (let i=0; i<50 && !modeRequest; i++) await tick();
+    if (modeRequest?.precision !== 'serious' || modeRequest.task_id !== 'other') throw Error('Missing session precision operation');
     win.webContents.send('event',{kind:'command_error',data:{operation_id:modeRequest.operation_id,code:'session_changed',message:'Session changed'}});
-    await checkMode(false,'');
+    await checkMode('casual', '');
     setSessions(libraryState.chats);
     await win.webContents.executeJavaScript("document.querySelector('.notice button')?.click()");
     if (process.env.HORIZON_SMOKE_TURN_ONLY) return finish('PASS turn activity', 0);
@@ -335,10 +347,10 @@ app.on('browser-window-created', (_, win) => win.webContents.once('did-finish-lo
       const message = composer.querySelector('[role=textbox]');
       if (!message) throw Error('Rich composer missing');
       const attachment = composer.querySelector('[aria-label=添加附件]');
-      const seriousSwitch = attachment.nextElementSibling;
-      if (seriousSwitch?.getAttribute('role')!=='switch' || !['严格模式','Serious Mode'].includes(seriousSwitch.textContent) ||
-          seriousSwitch.getAttribute('aria-checked')!=='false' || !seriousSwitch.querySelector('.serious-pill'))
-        throw Error('Missing initial Serious Mode controls');
+      const precisionSelect = attachment.nextElementSibling;
+      if (precisionSelect?.tagName !== 'SELECT' || precisionSelect.value !== 'serious' ||
+          Array.from(precisionSelect.options, option => option.value).join(',') !== 'casual,serious,strict')
+        throw Error('Missing initial precision selection');
 
       if (Math.abs(attachment.getBoundingClientRect().left - attachment.parentElement.getBoundingClientRect().left) > 1)
         throw Error('Attachment must align with the left edge of the composer footer');

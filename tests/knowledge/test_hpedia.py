@@ -49,6 +49,9 @@ def test_cutover_preserves_terms_and_sources_and_confirms_the_first_question(tmp
     _, result = bridge("question_confirm", operation_id="first", choice="confirm")
     question, = result["results"]
     assert re.fullmatch(r"q-[0-9a-f]{12}4[0-9a-f]{3}[89ab][0-9a-f]{15}", question["question_id"])
+    assert question["certainty"] == term["certainty"] == "probable"
+    assert question["kind"] == "qna"
+    assert question["question"] == proposal["prompt"]
     assert question["term_ids"] == [term["card_id"]]
     assert question["prompt"] == proposal["prompt"]
     assert question["answer"] == proposal["answer"]
@@ -68,8 +71,20 @@ def test_cutover_preserves_terms_and_sources_and_confirms_the_first_question(tmp
     with pytest.raises(CommandError, match="确认"):
         bridge("question_update", **{**edit, "operation_id": "overlap"})
     bridge("question_confirm", operation_id="edit", choice="reject")
+    bridge("question_update", schema_version=1, operation_id="change-qna",
+           question_id=question["question_id"], expected_version=1,
+           question="更新问答题干", certainty="open", tracked=False)
+    _, changed = bridge("question_confirm", operation_id="change-qna", choice="confirm")
+    updated, = changed["results"]
+    assert updated["question"] == "更新问答题干"
+    assert updated["answer"] == question["answer"]
+    assert updated["term_ids"] == question["term_ids"]
+    assert (updated["certainty"], updated["tracked"]) == ("open", False)
+    AgentService(tmp_path, token=TOKEN)
+    reopened = bridge("question_open", question_id=question["question_id"])[1]
+    assert reopened == updated
     bridge("question_delete", **{key: value for key, value in edit.items() if key != "prompt"} |
-           {"operation_id": "delete"})
+           {"operation_id": "delete", "expected_version": 2})
     bridge("question_confirm", operation_id="delete", choice="confirm")
     assert bridge("question_list") == ("question_list", [])
     assert librarian.request("delete", term_archive, token=TOKEN, origin="gui")["status"] == "pending"

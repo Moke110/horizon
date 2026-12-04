@@ -146,6 +146,7 @@ def bind_run(service, run, *, token):
             text = run['scope']
         task={'schema_version':1,'operation_id':task_id,'task_id':task_id,'entity_id':task_id,'session_id':session_id,'version':2,'title':f"{plan['title']} · UTC {run['from_at']}–{run['until_at']}",'messages':[{'role':'You','text':text}]}
         turn={'schema_version':1,'turn_id':turn_id,'operation_id':turn_id,'entity_id':turn_id,'task_id':task_id,'session_id':session_id,'input_version':2,'version':1,'status':'running','text':text,'result':'','error':'','attempts':[]}
+        task['precision'] = turn['precision'] = 'serious'
         if run.get('workspace'):
             fields = workspace_fields(run['workspace'], text, session_id)
             task.update(fields, last_activity=int(time.time() * 1000))

@@ -22,7 +22,7 @@ from hostrun.knowledge_history import KnowledgeHistoryService
 from hostrun.knowledge_themes import KnowledgeThemeService
 from hostrun.knowledge_workbench import KnowledgeWorkbenchService
 from hostrun.model_catalog import providers
-from hostrun.agent_service import AgentService, CommandError, desktop_home
+from hostrun.agent_service import AgentService, CommandError, desktop_home, validate_precision
 from hostrun.editor_reports import ReportService
 from hostrun.lark_adapter import LarkAdapter
 from pathlib import Path
@@ -336,7 +336,7 @@ def serve(resolved):
 
     chats, current = restore_view()
     response = ''
-    draft_serious = False
+    draft_precision = 'serious'
     lock = threading.Lock()
     dispatch_lock = threading.RLock()
     ui_ready = threading.Event()
@@ -399,19 +399,30 @@ def serve(resolved):
             if frontier_ids:
                 emit('frontier_tracking_invalidated', frontier_ids)
 
+    def pedia_updates(task_id):
+        from hostrun.desktop_services.strict_delivery import StrictDelivery
+        return [preview
+                for turn in service.list_turns(task_id, token=token)
+                if turn.get("precision") == "strict" and turn["status"] in ("recovery_required", "failed", "paused")
+                for preview in StrictDelivery(app, turn).update_previews(librarian.library)]
+
     def state():
+        from hostrun.desktop_services.pedia_suggestions import list_suggestions
         with dispatch_lock:
             task_id = chats[current]['task_id'] if chats and current >= 0 else None
+            turns = service.list_turns(task_id, token=token) if task_id else []
             facts = embedded_agent.runtime(app.home, code=code)
             grouped = {path: [] for path in registry['views']}
             for row in sorted(service.list_tasks(token=token), key=lambda task: task.get('last_activity', 0), reverse=True):
                 if row.get('workspace') in grouped:
                     grouped[row['workspace']].append({'task_id': row['task_id'], 'title': row['title'], 'archived': bool(row.get('archived'))})
             emit('state', {'workspace': registry['active'], 'workspaces': list(grouped), 'workspace_sessions': grouped,
-                           'archived_chats': [row for row in grouped.get(registry['active'], []) if row['archived']], 'chats': chats, 'current': current, 'draft_serious': draft_serious, 'busy': app.busy, 'busy_task_id': getattr(app, 'task_id', None) if app.busy else None,'materials':materials.list_summaries(token=token,include_version=True),'frontiers':librarian.list_frontiers(token=token),'cards':librarian.list(token=token),'questions':librarian.list_questions(token=token),'pedia_identity':selected_locations['pedia']['identity'], 'archive_identity':selected_locations['archive']['identity'],
+                           'archived_chats': [row for row in grouped.get(registry['active'], []) if row['archived']], 'chats': chats, 'current': current, 'draft_precision': draft_precision, 'busy': app.busy, 'busy_task_id': getattr(app, 'task_id', None) if app.busy else None,'materials':materials.list_summaries(token=token,include_version=True),'frontiers':librarian.list_frontiers(token=token),'cards':librarian.list(token=token),'questions':librarian.list_questions(token=token),'pedia_identity':selected_locations['pedia']['identity'], 'archive_identity':selected_locations['archive']['identity'],
                            'bulletin_links':[{**card,'owner':selected_locations['pedia']['identity']} for card in librarian.bulletin_links(token=token)],'themes':knowledge_themes.list(token=token),
                             'term_confirmations':librarian.confirmations(token=token,origin='agent:'+task_id) if task_id else [],
                             'migration_reviews':librarian.migration_reviews(token=token),
+                            'pedia_updates':pedia_updates(task_id) if task_id else [],
+                            'pedia_suggestions':list_suggestions(librarian.library, turns),
                             'hpedia_deleted':librarian.deleted_entries(token=token),
                            'archive_sources':librarian.list_sources(token=token),
                            'archive_reports':librarian.list_reports(token=token),
@@ -419,7 +430,7 @@ def serve(resolved):
                            'gui_term_confirmations':[card for origin in ('gui', 'gui:hpedia')
                                 for card in librarian.confirmations(token=token,origin=origin)
                                 if card['status']=='pending'],
-                           'deliveries':deliveries.list(task_id,token=token) if task_id else [], 'delivery_enabled':deliveries.channel is not None, 'schedules':service.list_schedules(token=token), 'configuring': configuring.is_set(), 'model': facts['model'], 'provider': facts['provider'], 'configured': facts['configured'], 'models': facts.get('models', []), 'providers': providers(), 'trace': service.list_trace(task_id, token=token) if task_id else [], 'turns': service.list_turns(task_id, token=token) if task_id else [], 'children': service.list_children(task_id, token=token) if task_id else []})
+                           'deliveries':deliveries.list(task_id,token=token) if task_id else [], 'delivery_enabled':deliveries.channel is not None, 'schedules':service.list_schedules(token=token), 'configuring': configuring.is_set(), 'model': facts['model'], 'provider': facts['provider'], 'configured': facts['configured'], 'models': facts.get('models', []), 'providers': providers(), 'trace': service.list_trace(task_id, token=token) if task_id else [], 'turns': turns, 'children': service.list_children(task_id, token=token) if task_id else []})
     def start_turn(turn):
         nonlocal current, response
         refresh_chats()
@@ -464,7 +475,7 @@ def serve(resolved):
     }
 
     def commands():
-        nonlocal current, response, draft_serious, chats
+        nonlocal current, response, draft_precision, chats
         reference_search = threading.Event()
         for line in incoming:
             with dispatch_lock:
@@ -493,7 +504,7 @@ def serve(resolved):
                         cache_root.mkdir(exist_ok=True)
                         registry['active'] = next((old for old in registry['views'] if Path(old) == directory), str(directory))
                         chats, current = restore_view()
-                        draft_serious = False
+                        draft_precision = 'serious'
                         remember_view()
                     elif action == 'remove_workspace':
                         directory = cmd.get('path')
@@ -502,7 +513,7 @@ def serve(resolved):
                             if directory == registry['active']:
                                 registry['active'] = next(iter(registry['views']), '')
                                 chats, current = restore_view()
-                                draft_serious = False
+                                draft_precision = 'serious'
                             save_registry()
                     elif action in ('archive_session', 'restore_session'):
                         directory = cmd.get('workspace', registry['active'])
@@ -818,14 +829,35 @@ def serve(resolved):
                             schedule_request = {**schedule_request, 'workspace': schedule_request.get('workspace') or registry['active']}
                         service.schedule_command(schedule_request,token=token)
                         emit('schedule_saved', {'operation_id': schedule_request['operation_id']})
-                    elif action == 'set_serious_mode':
+                    elif action == 'pedia_suggestion_decide':
+                        from hostrun.desktop_services.pedia_suggestions import decide_suggestion
+                        task_id = chats[current]['task_id'] if current >= 0 else None
+                        turns = service.list_turns(task_id, token=token) if task_id else []
+                        target = next((turn for turn in turns if turn['turn_id'] == cmd.get('turn_id')), None)
+                        if target is None:
+                            raise CommandError('session_changed', '术语建议所在的会话已切换。')
+                        if decide_suggestion(librarian.library, target, cmd, cmd.get('choice'), token=token) == 'refreshed':
+                            emit('notice', '条目已变化，请核对更新后的新增预览。')
+                    elif action == 'pedia_update_decide':
+                        from hostrun.desktop_services.strict_delivery import StrictDelivery
+                        task_id = chats[current]['task_id'] if current >= 0 else None
+                        turns = service.list_turns(task_id, token=token) if task_id else []
+                        target = turns[-1] if turns else None
+                        if (not target or target['turn_id'] != cmd.get('turn_id')
+                                or target['status'] not in ('failed', 'recovery_required', 'paused')):
+                            raise CommandError('session_changed', '待确认的候选任务已变更。')
+                        decision = StrictDelivery(app, target).decide_update(librarian.library, cmd, cmd.get('choice'))
+                        if decision in ('approved', 'rebuild', 'reassess'):
+                            service.transition_turn({'schema_version': 1, 'operation_id': str(uuid.uuid4()),
+                                'turn_id': target['turn_id'], 'expected_version': target['version'], 'action': 'resume'}, token=token)
+                    elif action == 'set_precision':
                         task_id = cmd.get('task_id')
                         if task_id is None:
                             if current >= 0:
-                                raise CommandError('session_changed', '会话已切换，请重新选择严格模式。')
-                            draft_serious = cmd.get('enabled') is True
+                                raise CommandError('session_changed', '会话已切换，请重新选择精准度。')
+                            draft_precision = validate_precision(cmd.get('precision'))
                         else:
-                            service.set_serious_mode(task_id, cmd.get('enabled'), token=token)
+                            service.set_precision(task_id, cmd.get('precision'), token=token)
                             refresh_chats()
                     elif action == 'ready':
                         ui_ready.set()
@@ -873,11 +905,11 @@ def serve(resolved):
                                 raise CommandError('invalid_session', '会话不可用。')
                             registry['active'] = directory
                             chats, current = restore_view()
-                            draft_serious = False
+                            draft_precision = 'serious'
                         if action == 'new':
                             current = -1
                             if registry['active']: remember_view()
-                            draft_serious = False
+                            draft_precision = 'serious'
                         elif action == 'select':
                             index = next((i for i,t in enumerate(chats) if t['task_id']==cmd['task_id']),-1) if 'task_id' in cmd else int(cmd['index'])
                             if not 0 <= index < len(chats): raise ValueError('Invalid session')
@@ -937,7 +969,7 @@ def serve(resolved):
                                 extras['attachments'] = stage(service.home,files)
                                 if not text: text = ' '.join(item['name'] for item in files)
                             if not text: continue
-                            target = {'draft': True, 'serious_mode': draft_serious, 'workspace': registry['active']} if current < 0 or cmd.get('draft') is True else {'task_id': chats[current]['task_id']}
+                            target = {'draft': True, 'precision': draft_precision, 'workspace': registry['active']} if current < 0 or cmd.get('draft') is True else {'task_id': chats[current]['task_id']}
                             turn = service.begin_turn({'schema_version':1,'operation_id':cmd['operation_id'],**target,'expected_version':cmd['expected_version'],'text':text,**extras},token=token)
                             if files: emit('attachments_accepted',cmd['operation_id'])
                             latest = next(t for t in service.list_turns(turn['task_id'],token=token) if t['turn_id'] == turn['turn_id'])
@@ -957,7 +989,7 @@ def serve(resolved):
                         emit('command_error', error)
                         emit('notice', str(exc))
                 except Exception as exc:
-                    if cmd.get('action') in ('schedule_command', 'send', 'set_serious_mode'):
+                    if cmd.get('action') in ('schedule_command', 'send', 'set_precision'):
                         emit('command_error', {'operation_id': cmd.get('operation_id'), 'message': str(exc)})
                     emit('document_intake_error' if cmd.get('action') in ('source_register_file', 'source_register_content') else 'notice', str(exc))
     state()

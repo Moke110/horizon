@@ -55,7 +55,11 @@ def read(db, question_id):
     if row is None:
         raise CommandError("not_found", "百科问题不存在")
     question = json.loads(row[0])
-    return {**question, **attributes(question)}
+    return _project(question)
+
+
+def _project(question):
+    return {**question, **attributes(question), "kind": "qna", "question": question["prompt"]}
 
 
 def referenced_terms(*texts):
@@ -65,7 +69,7 @@ def referenced_terms(*texts):
 def list_questions(db):
     rows = pedia_execute(db, "SELECT result FROM {pedia}.hpedia_questions ORDER BY rowid DESC").fetchall()
     questions = [json.loads(encoded) for (encoded,) in rows]
-    return [{**question, **attributes(question)} for question in questions]
+    return [_project(question) for question in questions]
 
 
 def _text(value, label):
@@ -92,7 +96,7 @@ def apply(db, action, command, *, read_term, check_question_lock, now, import_id
         mark_deleted(db, identity, question["version"] + 1)
         pedia_execute(db, "DELETE FROM {pedia}.hpedia_questions WHERE question_id=?", (identity,))
         return {**question, "status": "deleted"}
-    prompt = _text(command.get("prompt", question.get("prompt")), "题干")
+    prompt = _text(command.get("question", command.get("prompt", question.get("prompt"))), "题干")
     answer = _text(command.get("answer", question.get("answer")), "解答")
     term_ids = referenced_terms(prompt, answer)
     if not term_ids:
@@ -105,7 +109,7 @@ def apply(db, action, command, *, read_term, check_question_lock, now, import_id
         if term["status"] != "active":
             raise CommandError("invalid_question", "只可引用有效的词典术语")
     question.update(version=question["version"] + 1, updated_at=int(now),
-                    prompt=prompt, answer=answer, term_ids=term_ids)
+                    prompt=prompt, question=prompt, kind="qna", answer=answer, term_ids=term_ids)
     question.update(attributes(question, command))
     if "validity" in command or "tracked" in command:
         question["convergence"] = compatibility_state(question)

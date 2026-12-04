@@ -9,7 +9,7 @@ test("only the owning main agent can edit a plan that survives reopening", async
   try {
     const owner = sessionPlan(directory, "session-a", "char-main");
     await owner.apply("create-1", {action:"create", id:"collect", text:"Collect evidence",acceptance:"sources"});
-    for (const [role, target] of [["char-writer","session-a"], ["char-main","session-b"]]) {
+    for (const [role, target] of [["char-executor","session-a"], ["char-main","session-b"]]) {
       await assert.rejects(sessionPlan(directory, "session-a", role).apply("clear-1", {action:"clear", sessionId:target}));
     }
     assert.equal((await owner.read())[0].text, "Collect evidence");

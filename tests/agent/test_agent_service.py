@@ -157,7 +157,7 @@ def test_existing_tasks_gain_session_identity_without_losing_messages(tmp_path):
 def test_child_results_are_isolated_replayable_and_persistent(tmp_path):
     service = AgentService(tmp_path, token='s')
     task = service.create_task({'schema_version':1,'operation_id':'p','title':'parent'},token='s')
-    cmd = {'schema_version':1,'operation_id':'c1','task_id':task['task_id'],'role':'char-retriever','input_text':'read contract','input_version':1}
+    cmd = {'schema_version':1,'operation_id':'c1','task_id':task['task_id'],'role':'char-executor','input_text':'read contract','input_version':1}
     child = service.start_child(cmd,token='s')
     assert child['parent_session_id'] == task['session_id']
     assert child['session_id'] != task['session_id']
@@ -184,7 +184,7 @@ def test_child_commit_fault_replay_preserves_single_result(tmp_path,phase,commit
     def interrupt(point):
         if point==phase: raise RuntimeError('interrupted')
     faulty=AgentService(tmp_path,token='s',transaction_observer=interrupt)
-    command={'schema_version':1,'operation_id':'c','task_id':task['task_id'],'role':'char-retriever','input_text':'read','input_version':1}
+    command={'schema_version':1,'operation_id':'c','task_id':task['task_id'],'role':'char-executor','input_text':'read','input_version':1}
     with pytest.raises(RuntimeError): faulty.start_child(command,token='s')
     reopened=AgentService(tmp_path,token='s')
     assert len(reopened.list_children(task['task_id'],token='s'))==int(committed)
@@ -249,7 +249,7 @@ def test_turn_dto_and_unfinished_child_snapshot_refresh(tmp_path):
     observed=service.attempt_turn(attempt,token='s')
     assert observed['operation_id']=='attempt' and observed['entity_id']=='turn'
     assert service.attempt_turn(attempt,token='s')==observed
-    child=service.start_child({'schema_version':1,'operation_id':'child','task_id':task['task_id'],'input_version':2,'role':'char-retriever','input_text':'read','snapshots':{'knowledge':{'version':1}}},token='s')
+    child=service.start_child({'schema_version':1,'operation_id':'child','task_id':task['task_id'],'input_version':2,'role':'char-executor','input_text':'read','snapshots':{'knowledge':{'version':1}}},token='s')
     child=service.attempt_child({'schema_version':1,'operation_id':'retry','child_id':child['child_id'],'expected_version':1,'snapshots':{'knowledge':{'version':2}}},token='s')
     assert child['operation_id']=='retry'
     assert service.attempt_child({'schema_version':1,'operation_id':'retry','child_id':child['child_id'],'expected_version':1,'snapshots':{'knowledge':{'version':2}}},token='s') == child
@@ -268,7 +268,7 @@ def test_pause_resume_cancel_persist_and_reject_late_results(tmp_path):
     service=AgentService(tmp_path,token='s')
     task=service.create_task({'schema_version':1,'operation_id':'p','title':'p'},token='s')
     turn=service.begin_turn({'schema_version':1,'operation_id':'t','task_id':task['task_id'],'expected_version':1,'text':'work'},token='s')
-    child=service.start_child({'schema_version':1,'operation_id':'c','task_id':task['task_id'],'input_version':2,'role':'char-retriever','input_text':'read'},token='s')
+    child=service.start_child({'schema_version':1,'operation_id':'c','task_id':task['task_id'],'input_version':2,'role':'char-executor','input_text':'read'},token='s')
     paused=service.transition_turn({'schema_version':1,'operation_id':'pause','turn_id':'t','expected_version':1,'action':'pause'},token='s')
     assert not AgentService(tmp_path,token='new').recoverable_turns(token='new')
     with pytest.raises(ValueError): service.finish_child({'schema_version':1,'operation_id':'late','child_id':child['child_id'],'expected_version':1,'status':'succeeded','result':'late'},token='s')
@@ -287,7 +287,7 @@ def test_manual_resume_keeps_completed_child_and_retries_failed_child(tmp_path):
     turn=service.begin_turn({'schema_version':1,'operation_id':'t','task_id':task['task_id'],'expected_version':1,'text':'work'},token='s')
     children=[]
     for index,status in enumerate(('succeeded','failed')):
-        c=service.start_child({'schema_version':1,'operation_id':f'c{index}','task_id':task['task_id'],'input_version':2,'role':'char-retriever','input_text':str(index)},token='s')
+        c=service.start_child({'schema_version':1,'operation_id':f'c{index}','task_id':task['task_id'],'input_version':2,'role':'char-executor','input_text':str(index)},token='s')
         children.append(service.finish_child({'schema_version':1,'operation_id':f'f{index}','child_id':c['child_id'],'expected_version':1,'status':status,'result':'retained' if index==0 else ''},token='s'))
     failed=service.commit_turn({'schema_version':1,'operation_id':'fail','turn_id':'t','expected_version':1,'status':'recovery_required','error':'quota','failure':{'category':'quota','retryable':False,'attempts':1,'message':'quota'}},token='s')
     assert failed['failure']['category']=='quota'
@@ -301,7 +301,7 @@ def test_manual_resume_keeps_completed_child_and_retries_failed_child(tmp_path):
 def test_retriever_assignments_with_same_prompt_keep_distinct_results(tmp_path):
     service = AgentService(tmp_path, token='s')
     parent = service.create_task({'schema_version': 1, 'operation_id': 'p', 'title': 'parent'}, token='s')
-    assignment = {'schema_version': 1, 'task_id': parent['task_id'], 'role': 'char-retriever',
+    assignment = {'schema_version': 1, 'task_id': parent['task_id'], 'role': 'char-executor',
                   'input_text': 'same search', 'input_version': 1}
     children = [service.start_child({**assignment, 'operation_id': key}, token='s') for key in ('a', 'b')]
     for child in reversed(children):
@@ -318,7 +318,7 @@ def test_required_child_delivery_rejects_text_and_wrong_typed_values(tmp_path):
     parent = service.create_task({'schema_version': 1, 'operation_id': 'p', 'title': 'parent'}, token='s')
     envelope = {'prompt':'find the material', 'instances':[], 'requiredTypes':['material-list']}
     child = service.start_child({'schema_version':1, 'operation_id':'find', 'task_id':parent['task_id'],
-                                 'input_version':1, 'role':'char-retriever', 'input_text':json.dumps(envelope)}, token='s')
+                                 'input_version':1, 'role':'char-executor', 'input_text':json.dumps(envelope)}, token='s')
     finish = {'schema_version':1,'operation_id':'return','expected_version':1,'child_id':child['child_id'],
               'status':'succeeded','result':'Found it'}
     for instances in ([], [{'type':'material-list','value':{'ids':[1]}}]):
@@ -332,7 +332,7 @@ def test_unsolicited_reconciliation_cannot_be_committed_as_a_librarian_delivery(
     service = AgentService(tmp_path, token='s')
     parent = service.create_task({'schema_version':1,'operation_id':'p','title':'parent'}, token='s')
     child = service.start_child({'schema_version':1,'operation_id':'child','task_id':parent['task_id'],
-        'input_version':1,'role':'char-librarian','input_text':json.dumps({'prompt':'Read a term','instances':[]})},token='s')
+        'input_version':1,'role':'char-executor','input_text':json.dumps({'prompt':'Read a term','instances':[]})},token='s')
     data = {'report_id':'r-sample','outcome':'no_match','matches':[]}
     with pytest.raises(ValueError, match='assigned'):
         service.finish_child({'schema_version':1,'operation_id':'f','expected_version':1,'child_id':child['child_id'],
@@ -345,7 +345,7 @@ def test_mutually_exclusive_writer_outcomes_are_rejected_before_child_creation(t
     item = {'type':'article-selection', 'value':{'topic':'One','materials':[]}}
     envelope = {'prompt':'Write', 'instances':[item], 'requiredTypes':['article-draft','evidence-gap']}
     cmd = {'schema_version':1,'operation_id':'child','task_id':parent['task_id'],
-           'input_version':1,'role':'char-writer','input_text':json.dumps(envelope)}
+           'input_version':1,'role':'char-executor','input_text':json.dumps(envelope)}
     with pytest.raises(ValueError, match="article-draft or evidence-gap"):
         service.start_child(cmd,token='s')
     assert service.list_children(parent['task_id'], token='s') == []
@@ -357,8 +357,8 @@ def test_dispatch_rejects_reserved_result_without_its_context(tmp_path):
     import json
     service = AgentService(tmp_path, token="s")
     task = service.create_task({"schema_version":1,"operation_id":"p","title":"Parent"},token="s")
-    for role, result, required_input in [("char-writer","article-draft","article-selection"),
-                                         ("char-editor","article-review","char-reviewer.*article-draft")]:
+    for role, result, required_input in [("char-executor","article-draft","article-selection"),
+                                         ("char-executor","article-review","char-reviewer.*article-draft")]:
         envelope = {"prompt":"Deliver the result","instances":[],"requiredTypes":[result]}
         with pytest.raises(ValueError, match=required_input):
             service.start_child({"schema_version":1,"operation_id":role,"task_id":task["task_id"],
@@ -367,9 +367,9 @@ def test_dispatch_rejects_reserved_result_without_its_context(tmp_path):
 
 
 @pytest.mark.parametrize("role,instance,output", [
-    ("char-editor", {"type":"material-list","value":{"ids":[]}}, "article-selection"),
+    ("char-executor", {"type":"material-list","value":{"ids":[]}}, "article-selection"),
     ("char-reviewer", {"type":"article-draft","value":{"topic":"Report","cache_ref":"cache:x","covered_materials":[]}}, "article-review"),
-    ("char-librarian", {"type":"report-reconciliation-request","value":{"report_id":"r-sample"}}, "report-reconciliation"),
+    ("char-executor", {"type":"report-reconciliation-request","value":{"report_id":"r-sample"}}, "report-reconciliation"),
 ])
 def test_bound_context_rejects_incompatible_extra_requirement(tmp_path, role, instance, output):
     import json
@@ -418,26 +418,33 @@ def test_turn_trace_survives_restart_and_keeps_child_calls_scoped_to_task(tmp_pa
     assert reopened.list_trace('other', token='s') == []
 
 
-def test_serious_mode_is_per_session_and_preserves_running_turn(tmp_path):
-    service = AgentService(tmp_path, token='s')
-    one, two = [service.create_task({'schema_version':1,'operation_id':i,'title':i}, token='s')
-                for i in ('one','two')]
-    assert not one['serious_mode']
-    # Emulate a session saved before Serious Mode existed.
+def test_precision_migration_and_running_turn_snapshot(tmp_path):
     import sqlite3
+
+    service = AgentService(tmp_path, token='s')
+    strict, casual = [service.create_task({'schema_version': 1, 'operation_id': i, 'title': i}, token='s')
+                      for i in ('strict', 'casual')]
+    assert strict['precision'] == casual['precision'] == 'serious'
     with sqlite3.connect(tmp_path / 'horizon.sqlite3') as db:
-        db.execute("UPDATE agent_tasks SET result=json_remove(result,'$.serious_mode') WHERE task_id=?", (one['task_id'],))
-    assert not next(t for t in service.list_tasks(token='s') if t['task_id']==one['task_id'])['serious_mode']
-    service.set_serious_mode(one['task_id'], True, token='s')
-    turn = service.begin_turn({'schema_version':1,'operation_id':'t','task_id':one['task_id'],
-                               'expected_version':1,'text':'hello'}, token='s')
-    service.set_serious_mode(one['task_id'], False, token='s')
-    service.set_serious_mode(two['task_id'], True, token='s')
+        for task, enabled in ((strict, 'true'), (casual, 'false')):
+            db.execute("UPDATE agent_tasks SET result=json_set(json_remove(result,'$.precision'),"
+                       "'$.serious_mode',json(?)) WHERE task_id=?", (enabled, task['task_id']))
+    service = AgentService(tmp_path, token='s')
+    assert service.read_task(casual['task_id'], token='s')['precision'] == 'casual'
+    turn = service.begin_turn({'schema_version': 1, 'operation_id': 't', 'task_id': strict['task_id'],
+                               'expected_version': 1, 'text': 'hello'}, token='s')
+    assert turn['precision'] == 'strict'
+    service.set_precision(strict['task_id'], 'casual', token='s')
     reopened = AgentService(tmp_path, token='s')
-    tasks = {t['task_id']:t for t in reopened.list_tasks(token='s')}
-    assert not tasks[one['task_id']]['serious_mode'] and tasks[two['task_id']]['serious_mode']
-    assert tasks[two['task_id']]['messages'] == []
+    assert reopened.read_task(strict['task_id'], token='s')['precision'] == 'casual'
     assert reopened.read_turn(turn['turn_id'], token='s') == turn
+    reopened.commit_turn({'schema_version': 1, 'operation_id': 'finish-t', 'turn_id': turn['turn_id'],
+                          'expected_version': 1, 'status': 'completed', 'result': 'done'}, token='s')
+    task = reopened.read_task(strict['task_id'], token='s')
+    next_turn = reopened.begin_turn({'schema_version': 1, 'operation_id': 'next', 'task_id': task['task_id'],
+                                    'expected_version': task['version'], 'text': 'next'}, token='s')
+    assert next_turn['precision'] == 'casual'
+
 
 def test_first_draft_message_creates_session_atomically(tmp_path):
     from hostrun.agent_service import CommandError

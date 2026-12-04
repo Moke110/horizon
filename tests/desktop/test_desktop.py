@@ -286,14 +286,14 @@ def test_child_handoff_persists_success_and_failure(tmp_path, monkeypatch):
         def wait(self): return 0
         def poll(self): return 0
     monkeypatch.setattr(module.subprocess, 'Popen', lambda *a, **kw: Process())
-    first = app.delegate({'requestId':'one','role':'char-retriever','input':'Read contract'})
+    first = app.delegate({'requestId':'one','role':'char-executor','input':'Read contract'})
     assert first['status'] == 'succeeded' and first['result'] == 'verified'
     assert first['artifact_ref'].startswith('agent-child:')
     def fail(*a, **kw): raise RuntimeError('spawn failed')
     monkeypatch.setattr(module.subprocess, 'Popen', fail)
     second = app.delegate({'requestId':'two','role':'char-reviewer','input':'Summarize'})
     assert second['status'] == 'failed'
-    assert app.delegate({'requestId':'one','role':'char-retriever','input':'Read contract'}) == first
+    assert app.delegate({'requestId':'one','role':'char-executor','input':'Read contract'}) == first
     restored = AgentService(tmp_path, token='new')
     assert len(restored.list_children(task['task_id'], token='new')) == 2
 
@@ -311,7 +311,7 @@ def test_child_empty_result_is_failed_and_retains_prior_results(tmp_path, monkey
         def wait(self): return 0
         def poll(self): return 0
     monkeypatch.setattr(module.subprocess, 'Popen', lambda *a, **kw: Process())
-    result = app.delegate({'requestId':'empty','role':'char-retriever','input':'read'})
+    result = app.delegate({'requestId':'empty','role':'char-executor','input':'read'})
     assert result['status'] == 'failed'
     with pytest.raises(ValueError): app.delegate({'requestId':'bad','role':'keeper','input':'write'})
     assert len(app.service.list_children(app.task_id, token='launch')) == 1
@@ -331,7 +331,7 @@ def test_child_tool_ids_are_scoped_to_parent_turn(tmp_path, monkeypatch):
         def wait(self): return 0
         def poll(self): return 0
     monkeypatch.setattr(module.subprocess, 'Popen', lambda *a, **kw: Process())
-    event = {'requestId':'call_0','role':'char-retriever','input':'read'}
+    event = {'requestId':'call_0','role':'char-executor','input':'read'}
     first = app.delegate(event)
     assert app.delegate(event) == first
     task = app.service.append_message({'schema_version':1,'operation_id':'next-turn','task_id':app.task_id,'expected_version':task['version'],'role':'You','text':'again'}, token='launch')
@@ -417,8 +417,8 @@ def test_manual_continue_replays_successful_child_and_retries_failed_child(tmp_p
         spawned.append(a)
         return Process(*next(responses))
     monkeypatch.setattr(module.subprocess, 'Popen', spawn)
-    first_call = {'requestId':'entry-1:call-0','role':'char-retriever','input':'first'}
-    second_call = {'requestId':'entry-2:call-0','role':'char-retriever','input':'second'}
+    first_call = {'requestId':'entry-1:call-0','role':'char-executor','input':'first'}
+    second_call = {'requestId':'entry-2:call-0','role':'char-executor','input':'second'}
     first = app.delegate(first_call)
     failed = app.delegate(second_call)
     assert failed['status'] == 'failed' and failed['failure']['category'] == 'quota'
@@ -501,7 +501,7 @@ def test_desktop_turn_exposes_retriever_catalog_without_configuration(tmp_path, 
     assert sources["openalex"] == {"id": "openalex", "name": "OpenAlex", "enabled": True}
     assert all(set(source) == {"id", "name", "enabled"} for source in sources.values())
 
-@pytest.mark.parametrize("role", ["char-main","char-writer","char-reviewer","char-retriever","char-editor","char-librarian"])
+@pytest.mark.parametrize("role", ["char-main","char-executor","char-reviewer"])
 def test_role_library_permissions_are_bound_by_owner(tmp_path, role):
     from hostrun.agent_service import CommandError
     app = worker(tmp_path)
@@ -509,22 +509,26 @@ def test_role_library_permissions_are_bound_by_owner(tmp_path, role):
     app.task_id = "test"
     for request in ("term_request","source_request","report_request","writer_reference_request"):
         assert app._role_request(role, {"type":request,"action":"list"}) is not None
-        event = {"type":request,"role":"char-librarian","action":"create","fields":{},"requestId":"test"}
+        event = {"type":request,"role":"char-executor","action":"create","fields":{},"requestId":"test"}
         with pytest.raises(CommandError) as denied:
             app._role_request(role, event)
-        assert (denied.value.code == "role_forbidden") == (role != "char-librarian")
-    ref = app._role_request(role, {"type":"task_cache_request","action":"write","text":"draft","mediaType":"text/plain",
-                                  "requestId":"write"})["cache_ref"]
+        assert (denied.value.code == "role_forbidden") == (role != "char-executor")
+    write = {"type":"task_cache_request","action":"write","text":"draft","mediaType":"text/plain",
+             "requestId":"write"}
+    if role != "char-executor":
+        with pytest.raises(CommandError, match="Executor"):
+            app._role_request(role, write)
+    ref = app._role_request("char-executor", write)["cache_ref"]
     assert app._role_request(role, {"type":"task_cache_request","action":"read","cacheRef":ref})["text"] == "draft"
 
 def test_replaying_cache_clear_keeps_new_work(tmp_path):
     app = worker(tmp_path)
     reset = {"type":"task_cache_request", "action":"clear", "requestId":"clear-once"}
-    assert app._role_request("char-main", reset) == {"cleared":0}
-    ref = app._role_request("char-writer", {"type":"task_cache_request", "action":"write","requestId":"later",
+    assert app._role_request("char-executor", reset) == {"cleared":0}
+    ref = app._role_request("char-executor", {"type":"task_cache_request", "action":"write","requestId":"later",
                             "text":"new draft","mediaType":"text/plain"})["cache_ref"]
-    assert app._role_request("char-main", reset) == {"cleared":0}
-    assert app._role_request("char-editor", {"type":"task_cache_request","action":"read","cacheRef":ref})["text"] == "new draft"
+    assert app._role_request("char-executor", reset) == {"cleared":0}
+    assert app._role_request("char-executor", {"type":"task_cache_request","action":"read","cacheRef":ref})["text"] == "new draft"
 
 def test_librarian_writes_each_module_and_reviewers_read_results(tmp_path):
     from library.pedia.knowledge_cards import KnowledgeCardService
@@ -535,36 +539,36 @@ def test_librarian_writes_each_module_and_reviewers_read_results(tmp_path):
     def call(role, kind, action, **args):
         return app._role_request(role, {"type":kind, "action":action, **args})
 
-    original = call("char-retriever", "task_cache_request", "write", mediaType="text/html",
+    original = call("char-executor", "task_cache_request", "write", mediaType="text/html",
                text="<p>Shared source</p>", requestId="temporary")["file_path"]
     for kind, key, fields in [
         ("term_request", "term", {"title":"Sample term", "content":"Definition"}),
         ("source_request", "source", {"title":"Sample source", "summary":"Summary", "file_path":original}),
     ]:
-        assert call("char-librarian", kind, "create", requestId=key, fields=fields)["status"] == "pending"
+        assert call("char-executor", kind, "create", requestId=key, fields=fields)["status"] == "pending"
         owner.decide(key, "confirm", token=app.service_token, origin="agent:role-test")
         assert len(call("char-reviewer", kind, "list")) == 1
-    call("char-librarian", "writer_reference_request", "save_code", requestId="pref",
+    call("char-executor", "writer_reference_request", "save_code", requestId="pref",
          fields={"text":"Give the result first."})
     from hostrun.agent_service import CommandError
     from library.pedia.frontier import FrontierService
     from tests.knowledge.test_frontier import frontier_command
     frontier = FrontierService(tmp_path, token="desktop").create(frontier_command(), token="desktop")
-    scoped = call("char-librarian", "writer_reference_request", "save_code", requestId="scoped",
+    scoped = call("char-executor", "writer_reference_request", "save_code", requestId="scoped",
                   fields={"text":"Keep all units.", "frontier_id":frontier["frontier_id"]})
-    for role in ("char-main", "char-retriever", "char-editor", "char-writer", "char-reviewer", "char-librarian"):
+    for role in ("char-main", "char-executor", "char-reviewer"):
         codes = call(role, "writer_reference_request", "list")["codes"]
         assert [(row["text"], row["frontier_id"]) for row in codes] == [
             ("Give the result first.", None), ("Keep all units.", frontier["frontier_id"])]
     with pytest.raises(CommandError) as denied:
-        call("char-writer", "writer_reference_request", "delete_code", requestId="wrong-role",
+        call("char-reviewer", "writer_reference_request", "delete_code", requestId="wrong-role",
              fields={"reference_id":scoped["reference_id"], "expected_version":1})
     assert denied.value.code == "role_forbidden"
     with pytest.raises(CommandError):
-        call("char-librarian", "writer_reference_request", "save_code", requestId="bad-frontier",
+        call("char-executor", "writer_reference_request", "save_code", requestId="bad-frontier",
              fields={"text":"Invalid scope.", "frontier_id":"unknown"})
     with pytest.raises(CommandError) as stale:
-        call("char-librarian", "writer_reference_request", "delete_code", requestId="old-version",
+        call("char-executor", "writer_reference_request", "delete_code", requestId="old-version",
              fields={"reference_id":scoped["reference_id"], "expected_version":0})
     assert stale.value.code == "version_conflict"
 
@@ -575,13 +579,13 @@ def test_only_main_can_maintain_timers_and_every_role_can_read_them(tmp_path):
     worker_instance.service = AgentService(tmp_path, token='s')
     event = {'type':'schedule_request','action':'create','requestId':'timer','fields':{
         'title':'Check updates','scope':'Summarize reports','interval_seconds':600,'next_at':3000}}
-    for role in ('char-writer','char-librarian','char-reviewer','char-editor','char-retriever'):
+    for role in ('char-executor','char-reviewer'):
         with pytest.raises(CommandError) as denied:
             worker_instance._role_request(role, {**event, 'role':'char-main'})
         assert denied.value.code == 'role_forbidden'
     plan = worker_instance._role_request('char-main', event)
     assert plan['scope_kind'] == 'main_task'
-    assert worker_instance._role_request('char-editor', {'type':'workspace_view_request','module':'schedules'}) == [plan]
+    assert worker_instance._role_request('char-executor', {'type':'workspace_view_request','module':'schedules'}) == [plan]
     edit = {**event, 'action':'edit','requestId':'edit','fields':{'schedule_id':plan['schedule_id'],
             'expected_version':plan['version'], 'scope':'Review new sources','next_at':4000}}
     changed = worker_instance._role_request('char-main', edit)
@@ -597,20 +601,20 @@ def test_same_original_is_independent_writing_example_for_writer_and_reviewer(tm
     def call(role, kind, action, **args):
         return app._role_request(role, {"type":kind, "action":action, **args})
 
-    cached = call("char-writer","task_cache_request","write",requestId="original",
+    cached = call("char-executor","task_cache_request","write",requestId="original",
                text="First edition",mediaType="text/html")
-    call("char-librarian","source_request","create",requestId="evidence",
+    call("char-executor","source_request","create",requestId="evidence",
          fields={"title":"Evidence","summary":"First","file_path":cached["file_path"]})
     source = owner.decide("evidence","confirm",token="desktop",origin="agent:sample")["results"][0]
     fields = {"title":"Style example","summary":"Lead with findings","html":"<b>First edition</b>"}
-    example = call("char-librarian","writer_reference_request","save_doc",requestId="example",fields=fields)
-    call("char-librarian", "writer_reference_request", "save_code", requestId="style",
+    example = call("char-executor","writer_reference_request","save_doc",requestId="example",fields=fields)
+    call("char-executor", "writer_reference_request", "save_code", requestId="style",
          fields={"text":"Give the result first."})
     Path(source["file_path"]).write_text("Updated original", encoding="utf-8")
-    call("char-main","task_cache_request","clear",requestId="clear")
+    call("char-executor","task_cache_request","clear",requestId="clear")
     assert not Path(cached["file_path"]).exists()
-    assert call("char-librarian","writer_reference_request","save_doc",requestId="example",fields=fields) == example
-    for role in ("char-writer","char-reviewer"):
+    assert call("char-executor","writer_reference_request","save_doc",requestId="example",fields=fields) == example
+    for role in ("char-executor","char-reviewer"):
         listed = call(role,"writer_reference_request","list")
         assert listed["examples"] == [example]
         assert listed["codes"][0]["text"] == "Give the result first."
@@ -619,7 +623,7 @@ def test_same_original_is_independent_writing_example_for_writer_and_reviewer(tm
     assert example["reference_id"] != source["source_id"]
     from hostrun.agent_service import CommandError
     with pytest.raises(CommandError) as denied:
-        call("char-writer","writer_reference_request","save_doc",requestId="denied",fields=fields)
+        call("char-main","writer_reference_request","save_doc",requestId="denied",fields=fields)
     assert denied.value.code == "role_forbidden"
     from tests.support.reviewed_draft import review_draft
     review_draft(tmp_path, "<p>Report.</p>", [source["source_id"]])
@@ -644,20 +648,20 @@ def test_same_original_is_independent_writing_example_for_writer_and_reviewer(tm
         "reference_id": edited["reference_id"], "expected_version": 2
     }, token="desktop")
     assert removed["deleted"]
-    assert not call("char-editor", "writer_reference_request", "list")["examples"]
+    assert not call("char-executor", "writer_reference_request", "list")["examples"]
     assert owner.open_report(report["report_id"], token="desktop")["html"] == "<p>Report.</p>"
 
 def test_bound_librarian_cannot_open_other_reports_or_mutate_hpedia(tmp_path):
     from hostrun.role_communication import bind_context
     app = worker(tmp_path)
     app.service_token = 's'
-    context = bind_context(tmp_path, 's', 'char-librarian', {'instances':[
+    context = bind_context(tmp_path, 's', 'char-executor', {'instances':[
         {'type':'report-reconciliation-request','value':{'report_id':'r-'+'0'*32}}]})
     for event in [{'type':'term_request','action':'create'}, {'type':'report_request','action':'open'},
                   {'type':'writer_reference_request','action':'save'}]:
-        result = app._role_result('char-librarian', event, context=context)
+        result = app._role_result('char-executor', event, context=context)
         assert result['error_code'] == 'role_forbidden'
-    assert app._role_result('char-librarian', {'type':'assignment_context_request'}, context=context)['status'] == 'returned'
+    assert app._role_result('char-executor', {'type':'assignment_context_request'}, context=context)['status'] == 'returned'
 
 @pytest.mark.parametrize("case", ["missing", "changed", "outside", "url", "text", "json", "cache_ref"])
 def test_librarian_requires_the_issued_local_original(tmp_path, case):
@@ -666,7 +670,7 @@ def test_librarian_requires_the_issued_local_original(tmp_path, case):
 
     app = worker(tmp_path)
     app.service_token, app.task_id = "desktop", "handoff-test"
-    cached = app._role_request("char-retriever", {
+    cached = app._role_request("char-executor", {
         "type":"task_cache_request", "action":"write", "mediaType":"text/html",
         "text":"<p>Evidence</p>", "requestId":"fixture",
     })
@@ -685,7 +689,7 @@ def test_librarian_requires_the_issued_local_original(tmp_path, case):
     else:
         fields.update({"url":{"file_path":"https://example.com/source.html"}, "text":{"text":"body"},
                        "json":{}, "cache_ref":{"cache_ref":cached["cache_ref"]}}[case])
-    result = app._role_result("char-librarian", {"type":"source_request", "action":"create",
+    result = app._role_result("char-executor", {"type":"source_request", "action":"create",
                                                 "fields":fields, "requestId":"register"})
     assert result["status"] == "returned"
     owner = Librarian(KnowledgeCardService(tmp_path, token="desktop"), token="desktop")
@@ -701,18 +705,18 @@ def test_agent_file_handoff_replays_its_original_receipt_after_cache_clear(tmp_p
 
     app = worker(tmp_path)
     app.service_token, app.task_id = "token", "task"
-    file = app._role_request("char-retriever", {"type":"task_cache_request", "action":"write",
+    file = app._role_request("char-executor", {"type":"task_cache_request", "action":"write",
                              "mediaType":"text/html", "text":"<p>source</p>", "requestId":"cache"})
     fields = {"title":"Original", "summary":"Evidence", "file_path":file["file_path"]}
     cmd = {"type":"source_request", "action":"create", "requestId":"add", "fields":fields}
-    assert app._role_request("char-librarian", cmd)["status"] == "pending"
+    assert app._role_request("char-executor", cmd)["status"] == "pending"
     service = Librarian(KnowledgeCardService(tmp_path, token="token"), token="token")
     receipt = service.decide("add", choice, token="token", origin="agent:task")
-    app._role_request("char-librarian", {"type":"task_cache_request", "action":"clear", "requestId":"clear"})
-    assert app._role_request("char-librarian", cmd) == receipt
+    app._role_request("char-executor", {"type":"task_cache_request", "action":"clear", "requestId":"clear"})
+    assert app._role_request("char-executor", cmd) == receipt
     for changed in ({"file_path":str(tmp_path/"different.html")}, {"summary":"Different metadata"}):
         with pytest.raises(CommandError) as error:
-            app._role_request("char-librarian", {**cmd, "fields":{**fields, **changed}})
+            app._role_request("char-executor", {**cmd, "fields":{**fields, **changed}})
         assert error.value.code == "operation_conflict"
 
 def test_workspace_reference_excludes_cache_and_rejects_same_named_file_in_other_workspace(tmp_path):
@@ -731,3 +735,57 @@ def test_workspace_reference_excludes_cache_and_rejects_same_named_file_in_other
     from hostrun.agent_service import CommandError
     with pytest.raises(CommandError):
         referenced_files(str(second), text)
+
+
+@pytest.mark.parametrize(("precision", "lookup", "expected"), [
+    ("casual", "none", "succeeded"), ("serious", "none", "failed"),
+    ("strict", "failed", "failed"), ("strict", "committed", "succeeded"),
+])
+def test_executor_delivery_requires_observed_pedia_read(tmp_path, monkeypatch, precision, lookup, expected):
+    import json
+    from hostrun.agent_service import AgentService
+    from hostrun import desktop_worker as module
+
+    app = worker(tmp_path)
+    app.service_token = "launch"
+    app.service = AgentService(tmp_path, token=app.service_token)
+    app.library_locations = None
+    app.turn = app.service.begin_turn({"schema_version": 1, "operation_id": "turn", "draft": True,
+                                       "expected_version": 1, "precision": precision, "text": "Write"},
+                                      token=app.service_token)
+    app.task_id, app.input_version = app.turn["task_id"], app.turn["input_version"]
+    events = []
+    if lookup != "none":
+        events.append({"type":"term_request", "action":"list", "requestId":"read"})
+    events.append({"type":"final", "text":"Result", "candidate":True})
+
+    class Process:
+        stdout = io.StringIO("".join(json.dumps(item) + "\n" for item in events))
+        stderr = io.StringIO("")
+        stdin = io.StringIO()
+        def wait(self): return 0
+        def poll(self): return 0
+
+    if lookup == "failed":
+        monkeypatch.setattr(app, "_role_result", lambda *a, **kw: {"error_code":"not_found"})
+    monkeypatch.setattr(module.embedded_agent, "argv", lambda *a, **kw: ["node", "child"])
+    monkeypatch.setattr(module.subprocess, "Popen", lambda *a, **kw: Process())
+    child = app.delegate({"requestId":"draft", "role":"char-executor", "input":"Prepare final result"})
+    assert child["status"] == expected
+
+
+def test_identical_parallel_large_prompts_publish_one_complete_file(tmp_path):
+    from concurrent.futures import ThreadPoolExecutor
+    from hostrun.desktop_services.desktop_worker import _stage_prompt
+
+    task = "检查完整内容" * 10000
+    def stage_and_read(_):
+        path = _stage_prompt(tmp_path, task)
+        return path, path.read_text(encoding="utf-8")
+
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        receipts = list(pool.map(stage_and_read, range(16)))
+    assert {text for _, text in receipts} == {task}
+    path = receipts[0][0]
+    assert {candidate for candidate, _ in receipts} == {path}
+    assert list(path.parent.iterdir()) == [path]

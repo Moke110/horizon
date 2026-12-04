@@ -12,7 +12,30 @@ export type TraceEvent = {
   isError?: boolean;
 };
 
-export type ChatMessage = {role:string; text:string; turn_id?:string};
+export type AppliedPediaUpdate = {
+  entry_id: string;
+  candidate_id: string;
+  title: string;
+  original: string;
+  updated: string;
+  reason: string;
+  action: 'automatic' | 'requires_confirmation';
+};
+export type ChatMessage = {role:string; text:string; turn_id?:string; pedia_updates?:AppliedPediaUpdate[]};
+
+export function AppliedPediaUpdates({records}: {records: AppliedPediaUpdate[]}) {
+  return <details className="child-result">
+    <summary>已执行的百科更新（{records.length} 项）</summary>
+    {records.map(record=><section key={record.candidate_id+':'+record.entry_id}>
+      <h3>{record.title} · {record.action==='automatic'?'自动更新':'确认后更新'}</h3>
+      <dl>
+        <dt>原内容</dt><dd className="hpedia-text">{record.original}</dd>
+        <dt>更新后</dt><dd className="hpedia-text">{record.updated}</dd>
+        <dt>理由</dt><dd className="hpedia-text">{record.reason}</dd>
+      </dl>
+    </section>)}
+  </details>;
+}
 export type ConversationTurn = {turn_id:string; status:string; text?:string};
 export type LiveActivity = {turnId:string; text:string; actions:{id:string; label:string; done:boolean}[]};
 

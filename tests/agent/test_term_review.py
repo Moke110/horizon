@@ -90,7 +90,7 @@ def test_retry_keeps_review_identity_and_leaves_other_articles_pending():
     import json
     def draft(topic):
         return {'prompt':'write '+topic,'instances':[{'type':'article-selection','value':{'topic':topic}}],'requiredTypes':[]}
-    children=[{'child_id':topic,'role':'char-writer','status':'failed','input_version':2,'input_text':json.dumps(draft(topic))} for topic in ('tides','winds')]
+    children=[{'child_id':topic,'role':'char-executor','status':'failed','input_version':2,'input_text':json.dumps(draft(topic))} for topic in ('tides','winds')]
     todos=[{'review_id':row['child_id'],'status':'pending'} for row in children]
     revised={**draft('tides'),'prompt':'Rewrite the tides draft'}
     child={'child_id':'new','input_version':2}
@@ -100,7 +100,7 @@ def test_retry_keeps_review_identity_and_leaves_other_articles_pending():
 
 def test_strict_writer_receipt_withholds_draft_until_independent_review():
     from hostrun.desktop_services.term_review import writer_receipt
-    child = {'role':'char-writer','status':'succeeded','child_id':'w1','input_text':'{"prompt":"write","finalWork":true}','result':'secret draft','instances':[]}
+    child = {'role':'char-executor','status':'succeeded','child_id':'w1','input_text':'{"prompt":"write","finalWork":true}','result':'secret draft','instances':[]}
     receipt = writer_receipt(child, strict=True)
     assert receipt == {'child_id':'w1','status':'succeeded','term_review_required':True}
     assert child['result'] == 'secret draft'
@@ -109,7 +109,7 @@ def test_strict_writer_receipt_withholds_draft_until_independent_review():
 def test_review_dispatch_returns_only_checked_version_of_current_writer(monkeypatch):
     from types import SimpleNamespace
     from hostrun.desktop_services import term_review
-    child = {'child_id':'w1','role':'char-writer','status':'succeeded','input_version':3,
+    child = {'child_id':'w1','role':'char-executor','status':'succeeded','input_version':3,
              'input_text':'{"prompt":"write","finalWork":true}','result':'unreviewed'}
     service = SimpleNamespace(list_turns=lambda task_id, token: [{'input_version':3}], list_children=lambda task_id, token: [child] if task_id == 'session' else [])
     worker = SimpleNamespace(service=service, task_id='session', service_token='test', input_version=3)
