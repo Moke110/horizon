@@ -818,3 +818,9 @@ dialog.modal {position:fixed;inset:0;margin:auto;color:var(--text-1)}
 .knowledge-question-card mark { color:var(--on-theme); }
 .knowledge-text-removed { background:var(--warning); }
 .knowledge-text-added { background:var(--success); }
+
+.conversation-knowledge-history { min-height:0; overflow:auto; padding:12px 30px; }
+.conversation-knowledge-history article { padding:12px 0; border-bottom:1px solid var(--border-visible); }
+.conversation-knowledge-history article:focus-visible { outline:2px solid var(--theme); outline-offset:-2px; }
+.knowledge-question-card .knowledge-text-neutral { background:var(--field-active); color:var(--text-2); }
+.question-answer-message { white-space:pre-wrap; overflow-wrap:anywhere; }
