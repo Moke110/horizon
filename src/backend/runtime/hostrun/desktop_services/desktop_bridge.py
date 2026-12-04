@@ -456,7 +456,7 @@ def serve(resolved):
                             'term_confirmations':librarian.confirmations(token=token,origin='agent:'+task_id) if task_id else [],
                             'migration_reviews':librarian.migration_reviews(token=token),
                             'pedia_updates':pedia_updates(task_id) if task_id else [],
-                            'pedia_suggestions':list_suggestions(librarian.library, turns),
+                            'pedia_suggestions':list_suggestions(librarian.library, turns, workspace=registry['active']),
                             'hpedia_deleted':librarian.deleted_entries(token=token),
                            'archive_sources':librarian.list_sources(token=token),
                            'archive_reports':librarian.list_reports(token=token),
@@ -869,7 +869,7 @@ def serve(resolved):
                         target = next((turn for turn in turns if turn['turn_id'] == cmd.get('turn_id')), None)
                         if target is None:
                             raise CommandError('session_changed', '术语建议所在的会话已切换。')
-                        if decide_suggestion(librarian.library, target, cmd, cmd.get('choice'), token=token) == 'refreshed':
+                        if decide_suggestion(librarian.library, target, cmd, cmd.get('choice'), token=token, workspace=registry['active']) == 'refreshed':
                             emit('notice', '条目已变化，请核对更新后的新增预览。')
                     elif action == 'pedia_update_decide':
                         from hostrun.desktop_services.strict_delivery import StrictDelivery

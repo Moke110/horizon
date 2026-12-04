@@ -201,7 +201,7 @@ const precision=usePrecision(chat,appearance,send,state.draft_precision);
 const currentActivity=React.useMemo(()=>restoreActivity(state.turns?.find(turn=>turn.status==='running'),state.trace||[],live),[state.turns,state.trace,live]);
 const todos = chat?.todos || [];
 const currentTodo = todos.find(item=>item.status==='active') || todos.find(item=>item.status==='pending');
-const conversationOpen=Boolean(chat) && (tab==='chat' || tab==='todos');
+const conversationOpen=['chat','todos','pedia-updates'].includes(tab);
 const insertCard=useRef<((card:BulletinLink)=>void)|null>(null);
 type DraftFile={id:string;name:string;preview:string|null};
 const fileRange=useRef<{value:string;start:number;end:number}|null>(null);
@@ -404,7 +404,7 @@ return <div className={'shell'+(navCollapsed?' navigation-collapsed':'')}>
   else document.querySelector<HTMLButtonElement>('button.settings')?.focus();
 }}><label>外观模式 <select aria-label="外观模式" value={appearance} onChange={e=>send({action:'appearance_set',mode:e.target.value})}>
   <option value="system">跟随系统</option><option value="light">浅色</option><option value="dark">深色</option>
-</select></label></div></aside><div className="workzone" data-workspace={tab} ref={workzone}><main>{conversationOpen && <><ModuleHeading icon="chat" title={chat?.title||'新会话'}/><div className="tabs"><Button className={tab==='chat'?'active':''} onClick={()=>navigate('chat')}><span>对话</span></Button><Button className={tab==='todos'?'active':''} onClick={()=>navigate('todos')}>待办</Button></div></>}{notice&&<div className="notice" role="alert">{notice}<Button onClick={()=>setNotice('')}>×</Button></div>}
+</select></label></div></aside><div className="workzone" data-workspace={tab} ref={workzone}><main>{conversationOpen && <><ModuleHeading icon="chat" title={chat?.title||'新会话'}/><div className="tabs"><Button className={tab==='chat'?'active':''} onClick={()=>navigate('chat')}><span>对话</span></Button><Button className={tab==='todos'?'active':''} onClick={()=>navigate('todos')}>待办</Button><Button className={tab==='pedia-updates'?'active':''} onClick={()=>navigate('pedia-updates')}>百科变更</Button></div></>}{notice&&<div className="notice" role="alert">{notice}<Button onClick={()=>setNotice('')}>×</Button></div>}
 {state.migration_reviews?.map(review=><MigrationReviewCard key={review.id} review={review} decide={target=>send({action:'hpedia_migration_decide',review_id:review.id,target})}/>)}
 {state.gui_term_confirmations?.map(card=><TermConfirmationCard key={card.operation_id} card={card} terms={state.cards||[]} sources={state.archive_sources||[]}
   decide={choice=>send({action:card.entity==='question'?'question_confirm':card.entity==='source'?'source_confirm':card.entity==='frontier'?'frontier_confirm':card.entity==='progress'?'progress_confirm':card.entity==='test_cleanup'?'test_cleanup_confirm':'card_confirm',operation_id:card.operation_id,choice})}/>)}
@@ -418,9 +418,9 @@ return <div className={'shell'+(navCollapsed?' navigation-collapsed':'')}>
   selected={boardLink} onOpen={link=>openCard(cardTarget(link.kind,link.id,link.owner))}/>
   {boardLink?.kind==='frontier'?<div key={boardLink.id}>{renderFrontiers(()=>false,0,undefined,state.frontiers?.find(item=>item.frontier_id===boardLink.id))}</div>:
     boardLink?<HpediaPanel deleted={state.hpedia_deleted} key={boardLink.kind+boardLink.id} boardLink={boardLink} renderFrontiers={renderFrontiers} frontierRows={state.frontiers} questions={state.questions||[]} terms={state.cards||[]} send={send} closeDetail={closeDetail} cardEditor={{materials:state.materials||[],selected:cardView,viewEvent:cardViewEvent,commandError:cardError}}
-  detailHost={detail==='hpedia'?detailHost:null} openDetail={()=>setDetail('hpedia')}/>:null}</>:tab==='pedia-updates'?<PediaUpdates cards={state.pedia_updates||[]} suggestions={state.pedia_suggestions||[]} decideSuggestion={(card,choice)=>send({
-  action:'pedia_suggestion_decide', turn_id:card.turn_id, candidate_id:card.candidate_id, term_key:card.term_key, revision:card.revision, choice,
-})} back={()=>navigate('chat')} decide={(card,choice)=>send({
+  detailHost={detail==='hpedia'?detailHost:null} openDetail={()=>setDetail('hpedia')}/>:null}</>:tab==='pedia-updates'?<PediaUpdates cards={state.pedia_updates||[]} suggestions={state.pedia_suggestions||[]} decideSuggestion={(card,choice,target)=>send({
+  action:'pedia_suggestion_decide', turn_id:card.turn_id, candidate_id:card.candidate_id, term_key:card.term_key, revision:target?.revision, pedia_identity:target?.identity, choice,
+})} decide={(card,choice)=>send({
   action:'pedia_update_decide', turn_id:card.turn_id, candidate_id:card.candidate_id, digest:card.digest,
   entry_id:card.entry_id, version:card.version, choice,
 })}/>:tab==='hpedia'?<HpediaPanel key={pediaViewKey} catalog={<PediaCatalog pedias={state.pedias||[]} identity={state.pedia_identity} send={send}/>} canAdd={Boolean(state.pedias?.length)} deleted={state.hpedia_deleted} renderFrontiers={renderFrontiers} frontierRows={state.frontiers} questions={state.questions||[]} terms={state.cards||[]} send={send} closeDetail={closeDetail} cardEditor={{materials:state.materials||[],selected:cardView,viewEvent:cardViewEvent,commandError:cardError}}
@@ -430,7 +430,7 @@ return <div className={'shell'+(navCollapsed?' navigation-collapsed':'')}>
   return <article key={i} className={m.role==='You'?'user':'assistant'}>{turn&&<TurnActivity key={turn.turn_id} events={state.trace||[]} turn={turn} retry={!state.busy && turn.turn_id===state.turns.at(-1)?.turn_id && ['failed','recovery_required'].includes(turn.status)?()=>send({action:'resume_turn',turn_id:turn.turn_id,operation_id:crypto.randomUUID()}):undefined} live={currentActivity?.turnId===turn.turn_id?currentActivity:null}/>}<Markdown remarkPlugins={suggestions.length?[markSuggestedTerms(suggestions)]:[]} components={{a:({href,children})=><a href={href} title={href} onClick={event=>{event.preventDefault();if(href?.startsWith('#horizon-file/'))send({action:'open_chat_file',id:href.slice(14)});else if(href?.startsWith('#horizon-card/'))openCard(href);else if(href)send({action:'open_source_url',url:href});}}>{children}</a>}}>{m.text || (turn?.status==='running' && live?.turnId===turn.turn_id ? live.text : '')}</Markdown>{!!m.pedia_updates?.length&&<AppliedPediaUpdates records={m.pedia_updates}/>}<PediaSuggestionLinks cards={suggestions} open={()=>navigate('pedia-updates')}/></article>})}{chat&&state.term_confirmations?.map(card=><TermConfirmationCard key={card.operation_id} card={card} terms={state.cards||[]} sources={state.archive_sources||[]}
   decide={choice=>send({action:'agent_term_confirm',task_id:chat.task_id,operation_id:card.operation_id,choice})}/>)}{chat&&state.pedia_updates?.map(card=><article className="child-result" key={pediaUpdateKey(card)}>
   <p>{card.title} · {card.approved?'已同意百科更新':'需要确认百科更新'}</p>
-  <Button onClick={()=>navigate('pedia-updates')}>查看百科更新</Button>
+  <Button onClick={()=>navigate('pedia-updates')}>查看百科变更</Button>
 </article>)}<div ref={bottom}/></div><div className="compose-wrap">{draftFiles.length>0&&<div className="chat-files">{draftFiles.map(file=><div key={file.id}>
   {file.preview?<img src={file.preview} alt={file.name}/>:<span>{file.name}</span>}
   <button aria-label={'移除 '+file.name} disabled={!!fileSubmission} onClick={()=>removeFile(file)}>×</button></div>)}</div>}
