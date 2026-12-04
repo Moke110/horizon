@@ -17,14 +17,14 @@ def pedia_executemany(db, sql, parameters):
     return db.executemany(sql.replace("{pedia}", getattr(db, "pedia_schema", "main")), parameters)
 
 
-def attach_pedia(db, locations):
+def attach_pedia(db, locations, schema="library_pedia"):
     path = locations.path("pedia")
     try:
         locations.check_database(path)
-        db.execute("ATTACH DATABASE ? AS library_pedia", ((path / DATABASE).as_uri() + "?mode=rw",))
+        db.execute("ATTACH DATABASE ? AS ?", ((path / DATABASE).as_uri() + "?mode=rw", schema))
     except (OSError, ValueError, sqlite3.Error) as error:
         raise CommandError("invalid_library_location", "无法访问百科数据库") from error
-    if db.execute("PRAGMA library_pedia.journal_mode").fetchone() != ("delete",):
+    if db.execute(f"PRAGMA {schema}.journal_mode").fetchone() != ("delete",):
         raise CommandError("invalid_library_location", "图书馆事务需要 SQLite 回滚日志")
 
 

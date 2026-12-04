@@ -457,13 +457,15 @@ def serve(resolved):
 
     def state():
         selected_locations['pedia'] = locations.current('pedia')
+        from hostrun.desktop_services.conversation_knowledge_history import conversation_history
         from hostrun.desktop_services.pedia_suggestions import list_suggestions
         with dispatch_lock:
             task_id = chats[current]['task_id'] if chats and current >= 0 else None
             turns = service.list_turns(task_id, token=token) if task_id else []
             facts = embedded_agent.runtime(app.home, code=code)
             grouped = {path: [] for path in registry['views']}
-            for row in sorted(service.list_tasks(token=token), key=lambda task: task.get('last_activity', 0), reverse=True):
+            tasks = service.list_tasks(token=token)
+            for row in sorted(tasks, key=lambda task: task.get('last_activity', 0), reverse=True):
                 if row.get('workspace') in grouped:
                     grouped[row['workspace']].append({'task_id': row['task_id'], 'title': row['title'], 'archived': bool(row.get('archived'))})
             active_pedias = locations.active_pedias(registry['active'])
@@ -475,6 +477,7 @@ def serve(resolved):
                             'term_confirmations':librarian.confirmations(token=token,origin='agent:'+task_id) if task_id else [],
                             'migration_reviews':librarian.migration_reviews(token=token),
                             'pedia_updates':pedia_updates(task_id) if task_id else [],
+                            'conversation_knowledge_history':conversation_history(tasks, task_id) if task_id else [],
                             'pedia_suggestions':list_suggestions(librarian.library, turns, workspace=registry['active']),
                             'hpedia_deleted':librarian.deleted_entries(token=token),
                            'archive_sources':librarian.list_sources(token=token),
@@ -493,6 +496,15 @@ def serve(resolved):
         response = ''; app.busy = True; app.cancelled.clear()
         app.task_id, app.input_version, app.turn = turn['task_id'], turn['input_version'], turn
         prompt = conversation_card_prompt(librarian, turn['text'], token=token, pedia_identity=selected_locations['pedia']['identity'])
+        resolution = turn.get('knowledge_resolution')
+        if resolution:
+            details = {
+                'conflict': 'No Knowledge writes took place. Wait for the new question before reading and re-proposing.',
+                'waiting_for_stop': 'Concurrent editing is not confirmed stopped. Wait for confirmation.',
+                'ready_to_reread': 'Concurrent editing stopped. Read the current entries and propose fresh changes only if needed.',
+                'answered': 'Only selected approvals were written. Treat custom answers as feedback and request fresh approval for revisions.',
+            }
+            prompt = f"<horizon-knowledge-result>{details[resolution['status']]} {json.dumps(resolution, ensure_ascii=False)}</horizon-knowledge-result>\n\n{prompt}"
         prompt = library_prompt(librarian, knowledge_themes, prompt, selected_locations, token=token)
         history = [{'role': item['role'], 'text': item['text']} for item in chat['messages'][:-1]]
         threading.Thread(target=app.run_agent, args=(prompt,turn['session_id'],history),daemon=True).start()
@@ -988,12 +1000,13 @@ def serve(resolved):
                         else:
                             if app.busy:
                                 raise CommandError('busy', 'Wait until the current turn finishes')
-                            turn = service.begin_turn({
+                            from hostrun.desktop_services.knowledge_questions import KnowledgeQuestions
+                            turn = KnowledgeQuestions(service, librarian.library, token).submit({
                                 'schema_version': 1, 'task_id': task_id,
                                 'operation_id': cmd.get('operation_id'),
                                 'expected_version': cmd.get('expected_version'),
                                 'question_round_id': cmd.get('round_id'),
-                            }, token=token)
+                            })
                             if any(t['turn_id'] == turn['turn_id'] and t['status'] == 'running'
                                    for t in service.list_turns(task_id, token=token)):
                                 start_turn(turn)

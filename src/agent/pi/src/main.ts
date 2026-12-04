@@ -492,13 +492,19 @@ Ask Executor to prepare task artifacts and inspect the resulting evidence. Do no
   }, {additionalProperties:false});
   if (!childRole && values["turn-id"]) tools.push(defineTool({
     name: "conversation_questions", label: "Ask the user questions",
-    description: "Start one round when a decision or information is needed. Pause only dependent work. The user answers in the composer and the answers return as one later message. Withdraw by the pending round id.",
+    description: "Start one round when a decision or information is needed. Use propose_knowledge for one authorizable change per Knowledge entry, with the active collection owner identity and entry kind. Read current entries first. Only explicit user approval applies changes. Pause only dependent work. The user answers in the composer and the answers return as one later message. Withdraw by the pending round id.",
     parameters: Type.Union([
       Type.Object({action: Type.Literal("start"), questions: Type.Array(Type.Object({
         kind: Type.Union([Type.Literal("single"), Type.Literal("multi"), Type.Literal("text")]),
         text: Type.String(), options: Type.Optional(Type.Array(Type.String())),
       }), {minItems: 1})}),
       Type.Object({action: Type.Literal("withdraw"), id: Type.String()}),
+      Type.Object({action: Type.Literal("propose_knowledge"), changes: Type.Array(Type.Object({
+        owner: Type.String(), id: Type.Optional(Type.String()),
+        kind: Type.Union([Type.Literal("term"), Type.Literal("qna"), Type.Literal("frontier")]),
+        action: Type.Union([Type.Literal("create"), Type.Literal("update"), Type.Literal("delete")]),
+        fields: Type.Optional(Type.Record(Type.String(), Type.Unknown())),
+      }), {minItems: 1})}),
     ]),
     execute: (id, params, signal) => requestLibrary(id, {
       type: "conversation_question_request", ...params,

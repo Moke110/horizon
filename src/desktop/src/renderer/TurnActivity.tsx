@@ -21,7 +21,7 @@ export type AppliedPediaUpdate = {
   reason: string;
   action: 'automatic' | 'requires_confirmation';
 };
-export type ChatMessage = {role:string; text:string; turn_id?:string; pedia_updates?:AppliedPediaUpdate[]};
+export type ChatMessage = {role:string; text:string; turn_id?:string; question_round_id?:string; pedia_updates?:AppliedPediaUpdate[]};
 
 export function AppliedPediaUpdates({records}: {records: AppliedPediaUpdate[]}) {
   return <details className="child-result">
