@@ -403,6 +403,9 @@ class AgentService:
                         if command['candidate'] and result['role'] != 'char-executor':
                             raise CommandError('invalid_command', 'Only Executor may submit a candidate')
                         result['candidate'] = command['candidate']
+                    for field in ('task_acceptance', 'context_percent'):
+                        if field in command and result['role'] == 'char-executor':
+                            result[field] = command[field]
                     if 'instances' in command:
                         result['instances'] = command['instances']
                     event_type = 'agent.child_finished'

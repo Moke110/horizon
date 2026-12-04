@@ -89,6 +89,12 @@ async function main() {
   const roleSkill = profile ? (await Promise.all(profile.skills.map((file:string) =>
     readFile(join(horizonSkill, file), "utf8")))).join("\n") : "";
   const assignment = childRole && profile ? JSON.parse(values.task) : undefined;
+  const taskAcceptance = role === "char-executor" ? assignment?.taskAcceptance : undefined;
+  const acceptanceInstructions = taskAcceptance?.mode === "independent"
+    ? "\nThis is an independent, read-only task acceptance assignment. Inspect the actual evidence and independently compare it with the supplied criteria. Return [false,{acceptance:{status:'completed' or 'failed',evidence:'specific verification or reason'}}]. Do not send a workspace or user-facing delivery."
+    : taskAcceptance?.mode === "work"
+      ? "\nVerify your work against the supplied sub-task criteria. Return [boolean,{output:<your ordinary result>,acceptance:{status:'completed' or 'failed',evidence:'specific verification or reason'}}]. The runtime decides whether your acceptance can be used or a fresh Executor is required."
+      : "";
   const instances: any[] = [...(assignment?.instances ?? [])];
   const assignedCount = instances.length;
   if (profile) communication.delivery(role, instances);
@@ -130,9 +136,9 @@ async function main() {
   const retrievalInstructions = "Delegate searches to char-executor. Preserve named source choices. Without a named source, use enabled sources. Report missing evidence and failed downloads.";
   const loader = new DefaultResourceLoader({ cwd: code, agentDir, settingsManager: settings,
     noExtensions: true, noSkills: true, noPromptTemplates: true, noThemes: true, noContextFiles: true,
-    systemPrompt: childRole && profile ? (assignedProfile?.prompt ?? profile.prompt) + "\n" + roleSkill + (role === "char-executor" && precision ? "\n" + pediaInstruction : "") + "\nReturn a JSON array [boolean, result]. Use true only for a user-facing or workspace delivery candidate. Reviewer always uses false." + (role === "char-executor" ? deliveryInstruction + auditInstruction : "") : termReview ? reviewInstructions : judgement ? "Return only the requested intent JSON. You have no tools and must perform no actions."
+    systemPrompt: childRole && profile ? (assignedProfile?.prompt ?? profile.prompt) + "\n" + roleSkill + (role === "char-executor" && precision ? "\n" + pediaInstruction : "") + "\nReturn a JSON array [boolean, result]. Use true only for a user-facing or workspace delivery candidate. Reviewer always uses false." + (role === "char-executor" ? deliveryInstruction + auditInstruction + acceptanceInstructions : "") : termReview ? reviewInstructions : judgement ? "Return only the requested intent JSON. You have no tools and must perform no actions."
       : `${profile?.prompt ?? ""}\n${roleSkill}\nYou are Horizon's built-in research agent. Complete the current bounded task using Horizon business tools.
-In a desktop session, directly answer clarifications, plan explanations and questions about existing results. For new investigation, actions, creation or verification, only coordinate and review. Create one task per planning round using update_plan create_task with the goal and at least one sub-task. Give each a description, named Executor and acceptance criteria. Dispatch each ready sub-task with delegate and its itemId. Inspect actual reports and record evidence. Use edit_item or remove_subtask for unstarted items and append_subtask for repair work. When all sub-tasks are terminal, record the goal outcome and summarize the evidence. Use summaries to recall past results.
+In a desktop session, directly answer clarifications, plan explanations and questions about existing results. For new investigation, actions, creation or verification, only coordinate and review. Create one task per planning round using update_plan create_task with a goal and at least one sub-task. Give each a description, named Executor and acceptance criteria. Dispatch ready sub-tasks with delegate, role char-executor and itemId. A work receipt may contain its own acceptance when the runtime measures at most 25% context. If work is still in-progress after a report, delegate independently with accept:true, itemId, role char-executor and a named executorName. Record failed work with its reason and append repair tasks if needed. Use edit_item or remove_subtask for unstarted items. Wait for running items to finish if the goal is already satisfied, or stop work and retain the failure reason. When all sub-tasks are terminal, always use delegate accept:true on the goal for a fresh independent Executor. Reviewer only checks Knowledge compliance, never task acceptance. Use summaries to recall past results.
 For a Strict term_review_required receipt, create an independent Reviewer item depending on the completed draft item and dispatch with reviewOf set to that item id. The runtime reviews the same cached candidate in both directions. On differences, delegate a fresh independent Executor using verifyCandidate set to the candidate child ID. The runtime supplies every finding and the original goal. On rebuild, dispatch a new candidate with supersedes and preserve every original requirement, avoiding the verified conflicts. On user_action, stop and return the goal, repeated conflict and previous attempts. On requires_confirmation or automatic, preserve the pending candidate for the runtime's decision workflow. Approval causes the runtime to display or write the cached candidate verbatim. If the draft needs substantive changes, delegate a new Executor version with supersedes set to the old candidate child ID, then review it again. Explicit encyclopedia edits do not need a delivery candidate. For mixed tasks complete requested edits first, then produce and review the separately requested work.
 Read the workflow references before performing a workflow. Existing Python commands in references map to horizon_cli(module, args).
 Use the installed interpreter implicitly through horizon_cli; no shell or external agent is needed.
@@ -278,7 +284,10 @@ Ask Executor to prepare task artifacts and inspect the resulting evidence. Do no
     items.map(item => item.fromIndex === undefined ? item :
       {type:item.type, value:originalValue(item.fromIndex,item.path ?? [],item.type)});
   const delegate = defineTool({ name: "delegate", label: "Delegate task", executionMode: "parallel", description: "Assign a prompt and optional typed instances to a child role. Require structured return using requiredTypes. Available production roles: " + Object.keys(communication.roles).filter(name => name !== "char-main").join(", "),
-    parameters: Type.Object({ reviewOf: Type.Optional(Type.String()), verifyCandidate: Type.Optional(Type.String({description:"Strict delivery candidate child ID to verify in a fresh Executor assignment."})), supersedes: Type.Optional(Type.String({description:"Candidate child ID when rebuilding a previous Strict draft."})), itemId: Type.Optional(Type.String()), role: Type.String(), input: Type.String({ maxLength: 12000 }),
+    parameters: Type.Object({
+      accept: Type.Optional(Type.Boolean({description:"Dispatch a fresh Executor for independent acceptance of the specified sub-task or goal."})),
+      executorName: Type.Optional(Type.String({description:"Display name of the independent Executor used for acceptance."})),
+      reviewOf: Type.Optional(Type.String()), verifyCandidate: Type.Optional(Type.String({description:"Strict delivery candidate child ID to verify in a fresh Executor assignment."})), supersedes: Type.Optional(Type.String({description:"Candidate child ID when rebuilding a previous Strict draft."})), itemId: Type.Optional(Type.String()), role: Type.String(), input: Type.String({ maxLength: 12000 }),
       finalWork: Type.Optional(Type.Boolean({description:"Set true when assigning an Executor to prepare a final user-facing work."})),
       instances: Type.Optional(Type.Array(instanceArgument)),
       requiredTypes: Type.Optional(Type.Array(Type.String())) }),
@@ -297,7 +306,20 @@ Ask Executor to prepare task artifacts and inspect the resulting evidence. Do no
       if (p.role === "char-reviewer" && precision && (precision !== "strict" || !p.reviewOf))
         throw Error("Reviewer requires a registered Strict delivery receipt");
       const plan = values["turn-id"] && sessionId ? sessionPlan(agentDir,sessionId,role) : undefined;
-      const prior = plan?.read().find(item => item.id === p.itemId);
+      const planItems = plan?.read() ?? [];
+      const prior = planItems.find(item => item.id === p.itemId);
+      const accepting = p.accept === true;
+      if (accepting && (!prior || (!prior.goal && !prior.taskId) || p.role !== "char-executor" ||
+          !p.executorName?.trim() || p.finalWork || p.reviewOf || p.verifyCandidate || p.supersedes ||
+          p.instances?.length || p.requiredTypes?.length))
+        throw Error("Independent acceptance requires a named Executor, a sub-task or goal, and no delivery options");
+      const groupedWork = Boolean(prior?.taskId && !accepting);
+      const taskAcceptance = prior && (accepting || groupedWork) ? {
+        mode: accepting ? "independent" : "work",
+        description: prior.text, criteria: prior.acceptance,
+        ...(accepting && (prior.goal ? {subtasks: planItems.filter(item=>item.taskId===prior.id)
+          .map(({text,status,evidence})=>({text,status,evidence}))} : {receipt:prior.report})),
+      } : undefined;
       let writerChildId: string | undefined;
       if (p.reviewOf) {
         const items = plan?.read() ?? [];
@@ -319,30 +341,46 @@ Ask Executor to prepare task artifacts and inspect the resulting evidence. Do no
       if (p.requiredTypes?.some(type => !communication.roles["char-main"].accept.includes(type))) throw Error("Invalid required type");
       const declared = writerChildId ? undefined : communication.validateAssignment(p.role, outbound, p.requiredTypes ?? []);
       const requiredTypes = [...new Set([...(p.requiredTypes ?? []), ...(declared?.requiredTypes ?? [])])];
-      const assignmentInput = JSON.stringify({...(prior?.evidence ? {retryFeedback:prior.evidence, acceptance:prior.acceptance} : {}),prompt:p.input, instances:outbound, requiredTypes, ...(p.finalWork ? {finalWork:true} : {}), ...(p.supersedes ? {supersedes:p.supersedes} : {}), ...(p.verifyCandidate ? {verifies:p.verifyCandidate} : {})});
+      const assignmentInput = JSON.stringify({...(prior?.evidence ? {retryFeedback:prior.evidence, acceptance:prior.acceptance} : {}),prompt:p.input, instances:outbound, requiredTypes, ...(taskAcceptance ? {taskAcceptance} : {}), ...(p.finalWork ? {finalWork:true} : {}), ...(p.supersedes ? {supersedes:p.supersedes} : {}), ...(p.verifyCandidate ? {verifies:p.verifyCandidate} : {})});
       if (assignmentInput.length > 16000) throw Error("Assignment exceeds bounded context");
       if (plan) {
-        await plan.apply(requestId,{action:"dispatch",id:p.itemId,executor:p.role});
+        await plan.apply(requestId,{
+          action:accepting ? "dispatch_acceptance" : "dispatch",id:p.itemId,
+          executor:p.role,executorName:p.executorName,
+        });
         emit({type:"plan_changed"});
       }
-      const reply = await new Promise<any>((resolveReply, reject) => {
-        const abort = () => { pending.delete(requestId); reject(new Error("Delegation cancelled")); };
-        if (signal?.aborted) return abort();
-        signal?.addEventListener("abort", abort, { once: true });
-        // Bound assignments have typed inputs and a declared outcome. Free-form tasks also need the prompt.
-        const assignmentKey = JSON.stringify([p.role, outbound, requiredTypes, declared ? null : p.input, p.verifyCandidate, p.supersedes]);
-        const replaces = [...failedDelegations].find(([,failure]) => failure.assignment === assignmentKey)?.[0];
-        pending.set(requestId, { callId: _id, assignment:assignmentKey, replaces, resolve: value => { signal?.removeEventListener("abort", abort); resolveReply(value); }, reject });
-        emit({ type: writerChildId ? "term_review_request" : "delegate_request", writerChildId, requestId, toolCallId: _id, role: p.role, input: assignmentInput });
-      }).catch(async error => {
+      let reply: ReturnType<typeof result>;
+      try {
+        reply = await new Promise<ReturnType<typeof result>>((resolveReply, reject) => {
+          const abort = () => { pending.delete(requestId); reject(new Error("Delegation cancelled")); };
+          if (signal?.aborted) return abort();
+          signal?.addEventListener("abort", abort, { once: true });
+          // Bound assignments have typed inputs and a declared outcome. Free-form tasks also need the prompt.
+          const assignmentKey = JSON.stringify([p.role, outbound, requiredTypes, declared ? null : p.input, p.verifyCandidate, p.supersedes]);
+          const replaces = [...failedDelegations].find(([,failure]) => failure.assignment === assignmentKey)?.[0];
+          pending.set(requestId, { callId: _id, assignment:groupedWork || accepting ? undefined : assignmentKey, replaces, resolve: value => { signal?.removeEventListener("abort", abort); resolveReply(value); }, reject });
+          emit({ type: writerChildId ? "term_review_request" : "delegate_request", writerChildId, requestId, toolCallId: _id, role: p.role, input: assignmentInput });
+        });
+      } catch (error) {
+        const reason=error instanceof Error ? error.message : String(error);
         if (plan) {
-          await plan.apply(requestId+"-failure",{action:"report",id:p.itemId,dispatchId:requestId,unsuccessful:true,report:JSON.stringify({error:String(error)})});
+          await plan.apply(requestId+"-failure",{
+            action:accepting ? "report_acceptance" : "report",id:p.itemId,dispatchId:requestId,
+            unsuccessful:true,evidence:reason,report:JSON.stringify({error:reason}),
+          });
           emit({type:"plan_changed"});
         }
+        if (groupedWork || accepting) return result(JSON.stringify({status:"failed",error:reason}));
         throw error;
-      });
+      }
       if (plan) {
-        await plan.apply(requestId+"-report",{action:"report",id:p.itemId,dispatchId:requestId,report:JSON.stringify(reply)});
+        const receipt=JSON.parse(reply.content[0].text);
+        await plan.apply(requestId+"-report",{
+          action:accepting ? "report_acceptance" : "report",id:p.itemId,dispatchId:requestId,
+          report:JSON.stringify(reply),childId:receipt.child_id,contextPercent:receipt.context_percent,
+          decision:receipt.task_acceptance,
+        });
         emit({type:"plan_changed"});
       }
       return reply;
@@ -468,9 +506,9 @@ Ask Executor to prepare task artifacts and inspect the resulting evidence. Do no
   }));
   const plan = defineTool({
     name: "update_plan", label: "Update conversation plan",
-    description: "Maintain the current session To-do List. Use create_task with goal and subtasks, append_subtask with taskId and subtasks, edit_item or remove_subtask with id and evidence, update with id, completed or failed status, and evidence to record sub-task results, and finish_task to record a terminal goal and acceptance evidence. Legacy item operations remain available.",
+    description: "Maintain the current session To-do List. Use create_task with goal and subtasks, append_subtask with taskId and subtasks, edit_item or remove_subtask with id and evidence for unstarted work. Use delegate with accept:true for independent Executor acceptance. Legacy item operations remain available.",
     parameters: Type.Object({
-      action: Type.Union([Type.Literal("list"), Type.Literal("summaries"), Type.Literal("create"), Type.Literal("update"), Type.Literal("delete"), Type.Literal("clear"), Type.Literal("create_task"), Type.Literal("append_subtask"), Type.Literal("edit_item"), Type.Literal("remove_subtask"), Type.Literal("finish_task")]),
+      action: Type.Union([Type.Literal("list"), Type.Literal("summaries"), Type.Literal("create"), Type.Literal("update"), Type.Literal("delete"), Type.Literal("clear"), Type.Literal("create_task"), Type.Literal("append_subtask"), Type.Literal("edit_item"), Type.Literal("remove_subtask")]),
       goal:Type.Optional(taskFields), subtasks:Type.Optional(Type.Array(taskFields)), taskId:Type.Optional(Type.String()), executor:Type.Optional(Type.String()),
       sessionId: Type.Optional(Type.String()), id: Type.Optional(Type.String()),
       text: Type.Optional(Type.String()), status: Type.Optional(Type.String()), acceptance:Type.Optional(Type.String()), dependencies:Type.Optional(Type.Array(Type.String())), evidence:Type.Optional(Type.String()),
@@ -614,7 +652,17 @@ Ask Executor to prepare task artifacts and inspect the resulting evidence. Do no
         const store = sessionPlan(agentDir,sessionId,role);
         for (const item of store.read()) {
           if (["active","in-progress"].includes(item.status) && item.dispatchId && !item.report) {
-            await store.apply(item.dispatchId+"-interrupted",{action:"report",id:item.id,dispatchId:item.dispatchId,unsuccessful:true,report:"上一轮执行中断，未收到执行者的验收证据。"});
+            const reason="上一轮执行中断，未收到执行者的验收证据。";
+            await store.apply(item.dispatchId+"-interrupted",{
+              action:"report",id:item.id,dispatchId:item.dispatchId,unsuccessful:true,evidence:reason,report:reason,
+            });
+          }
+          const check=item.acceptanceCheck;
+          if (check && !check.childId && !check.error) {
+            await store.apply(check.dispatchId+"-interrupted",{
+              action:"report_acceptance",id:item.id,dispatchId:check.dispatchId,unsuccessful:true,
+              evidence:"上一轮验收中断，请重新分派。",
+            });
           }
         }
       }
@@ -762,8 +810,15 @@ Ask Executor to prepare task artifacts and inspect the resulting evidence. Do no
     if ((assignedProfile || assignment?.requiredTypes?.length) && !delivered) throw Error("Required structured delivery missing");
     const lastText = session.getLastAssistantText() || "";
     const delivery = childRole ? communication.parseChildResult(role, lastText) : undefined;
-    emit({ type: "final", ...(delivered ? {instances:delivered} : {}), ...(delivery ? {candidate:delivery[0]} : {}),
-      text: delivery ? (typeof delivery[1] === "string" ? delivery[1] : JSON.stringify(delivery[1])) : lastText });
+    const deliveredValue = delivery?.[1];
+    const payload = taskAcceptance && deliveredValue && typeof deliveredValue === "object" && !Array.isArray(deliveredValue)
+      ? deliveredValue as {acceptance?:unknown; output?:unknown} : undefined;
+    const percent = taskAcceptance ? session.getContextUsage()?.percent : undefined;
+    const output = payload && "output" in payload ? payload.output : deliveredValue;
+    emit({ type: "final",
+      ...(payload?.acceptance ? {task_acceptance:payload.acceptance} : {}),
+      ...(typeof percent==="number" && Number.isFinite(percent) ? {context_percent:percent} : {}), ...(delivered ? {instances:delivered} : {}), ...(delivery ? {candidate:delivery[0]} : {}),
+      text: delivery ? (typeof output === "string" ? output : JSON.stringify(output)) : lastText });
     emit({ type: "status", phase: "turn_end", reason: "completed" });
   } finally { streamText("", true); session.dispose(); inputReader?.close(); }
 }

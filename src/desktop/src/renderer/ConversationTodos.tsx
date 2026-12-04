@@ -3,6 +3,7 @@ import {knowledgeLabel} from './encyclopedia/knowledgeLabel';
 export type Todo = {
   id?:string; text:string; status:'pending'|'active'|'done'|'in-progress'|'completed'|'failed'|'removed';
   review_id?:string; acceptance?:string; executor?:string; dependencies?:string[]; evidence?:string;
+  acceptanceCheck?:{executor:string; childId?:string; error?:string};
   attempts?:number; goal?:true; taskId?:string; changes?:string[];
 };
 
@@ -37,6 +38,8 @@ export function ConversationTodos({items, session, expanded, setExpanded}: {
           return <div key={id}>{en ? (met ? 'Dependency met' : 'Waiting for dependency') : (met ? '已满足依赖' : '等待前置任务')} · {prerequisite?.text ?? id}</div>;
         })}
         {item.changes?.map((reason, i) => <div key={i}>{en ? 'Change reason' : '变更原因'} · {reason}</div>)}
+        {item.acceptanceCheck && <div>{en ? 'Acceptance Executor' : '验收执行者'} · {item.acceptanceCheck.executor}</div>}
+        {item.acceptanceCheck?.error && <div>{item.acceptanceCheck.error}</div>}
         {item.evidence && <div>{en ? 'Acceptance evidence' : '验收记录'} · {item.evidence}</div>}
         {children.length > 0 && <ol>{children.map((child, i) => renderItem(child, i))}</ol>}
       </details>
