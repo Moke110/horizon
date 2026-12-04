@@ -7,7 +7,7 @@
 
 Horizon (地平线) calls each person using the software an **Explorer (探索者)**. Its **Knowledge Base (知识库)** contains **Knowledge Cards (知识卡片)** and **Themes (命题)**.
 
-Horizon has four parts: retrieving original sources (papers, news, posts and blogs); managing its own Knowledge Base with automatic and manual Knowledge Card and Theme updates; writing explanations grounded in what the Explorer already knows and their accumulated preferences; and an Agent that schedules retrieval, writing and delivery.
+Horizon has four parts: retrieving original sources (papers, news, posts and blogs); managing its own Knowledge Base with automatic and manual Knowledge Card and Theme updates; writing explanations grounded in what the Explorer already knows; and an Agent that schedules retrieval, writing and delivery.
 
 Use the Horizon desktop to read archived reports and discuss interpretations and knowledge updates in a conversation. Feishu is an optional external interaction and delivery channel. Collecting a source does not mean the Explorer has mastered its knowledge.
 
@@ -63,9 +63,7 @@ Use **+** beside the conversation input to select documents or images. Remove in
 
 Ask the Agent in a conversation to research and write a report. Confirm registration of the selected originals. Executor selects materials, drafts the HTML and requests registration with the covered document IDs. In Strict, Horizon reviews the candidate before release. Confirm publication in the originating conversation. Open published reports from **资料库 → 报道** to read the original HTML, covered documents and current assessment.
 
-Open **写作参考** to maintain the examples and instructions used for writing. Give each example a title and summary, then enter formatted text or select an archived report to copy. Editing the copy preserves the archived original. Under **参照要求**, save each plain-text instruction for all reports or select a Frontier. Changes take effect on save. Deletion asks you to confirm the selected item. Older workspaces start with an empty writing reference.
 
-Executor and Reviewer use the reference documents and applicable instructions saved when writing begins. Edits made during review apply to the next version. Frontier instructions take precedence over conflicting global instructions. If instructions in the same scope conflict, reply to the numbered question in the conversation to resume that version. If several articles are waiting, use the full option shown for the article.
 
 In **资料库**, search by title to find historical Editor versions. Select a version to read its original claims and pinned citations.
 

@@ -17,7 +17,6 @@ LIBRARY_READS = {
     "tracking_request": {"list", "view"},
     "question_request": {"list", "view"},
     "test_cleanup_request": {"preview"},
-    "writer_reference_request": {"list", "open_example"},
 }
 MODULE_TOOL_EVENTS = {"assignment_context_request", "assignment_validate_request", "schedule_request", *LIBRARY_READS, "task_cache_request", "workspace_view_request", "retriever_operation_request"}
 
@@ -130,11 +129,6 @@ class DesktopWorker:
         if role not in contract()["roles"]:
             raise CommandError("role_forbidden", "此角色不能访问业务工具")
         kind, action = event.get("type"), event.get("action")
-        if kind == "writer_reference_request" and action == "resolve_choice":
-            if role != "char-main":
-                raise CommandError("role_forbidden", "只有主代理可以取得当前会话中的探索者选择")
-            from hostrun.writing_basis import resolve_choice
-            return resolve_choice(self.home, self.task_id, self.input_version)
         if kind == "schedule_request":
             if role != "char-main":
                 raise CommandError("role_forbidden", "只有主代理可以维护定时任务")
@@ -167,24 +161,6 @@ class DesktopWorker:
             raise CommandError("unknown_tool", "未知业务工具")
         if action not in LIBRARY_READS[kind] and role != "char-executor":
             raise CommandError("role_forbidden", "只有 Executor 可写入图书馆")
-        if kind == "writer_reference_request":
-            from library.writer_reference.writer_reference import list_codes, list_examples, open_example
-            if action == "list":
-                return {"codes": list_codes(self.home, locations=self.library_locations),
-                        "examples": list_examples(self.home, locations=self.library_locations)}
-            fields = event.get("fields", {})
-            if not isinstance(fields, dict):
-                raise CommandError("invalid_preference", "需要写作偏好字段")
-            if action == "open_example":
-                return open_example(self.home, fields.get("reference_id"), fields.get("offset", 0),
-                                    locations=self.library_locations)
-            if action in ("save_doc", "delete_doc", "save_code", "delete_code"):
-                from hostrun.librarian import Librarian
-                from library.pedia.knowledge_cards import KnowledgeCardService
-                owner = Librarian(KnowledgeCardService(self.home, token=self.service_token, locations=self.library_locations), token=self.service_token,
-                                  locations=self.library_locations)
-                return owner.change_reference(action, event.get("requestId"), fields, token=self.service_token)
-            raise CommandError("invalid_reference", "未知写作参考操作")
         return self._term_request(event)
 
     def _workspace_view(self, module):

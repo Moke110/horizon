@@ -488,17 +488,6 @@ Ask Executor to prepare task artifacts and inspect the resulting evidence. Do no
     }),
     execute: (id, params, signal) => requestLibrary(id, {type:"task_cache_request", ...params}, signal),
   });
-  const writerReference = defineTool({
-    name: "writer_reference", label: "Library writing reference",
-    description: "Main: on any reply to a writing question (including a number), use resolve_choice with no fields; forward both recovered instances to Executor by index. List HTML writing documents and plain-text writing instructions. Use open_example with reference_id and optional offset. Executor can save_doc (title, summary, html) or save_code (text and optional frontier_id). For edits and deletes supply reference_id and expected_version.",
-    parameters: Type.Object({
-      action: Type.Union([Type.Literal("list"),Type.Literal("open_example"),Type.Literal("resolve_choice"),Type.Literal("save_doc"),Type.Literal("delete_doc"),
-        Type.Literal("save_code"),Type.Literal("delete_code")]),
-      fields: Type.Optional(Type.String({description:"JSON object containing fields for the requested writing-reference action"})),
-    }),
-    execute: (id, params, signal) => requestLibrary(id, {type:"writer_reference_request", action:params.action,
-      fields:params.fields ? JSON.parse(params.fields) : {}}, signal),
-  });
   const libraryTestCleanup = defineTool({
     name: "library_test_cleanup", label: "Library test data cleanup",
     description: "Preview test-tagged Library records and affected references. Request Explorer confirmation for removals. A preview or pending confirmation never deletes data. Optionally pass pairs of entity kind and record ID.",
@@ -531,7 +520,7 @@ Ask Executor to prepare task artifacts and inspect the resulting evidence. Do no
     if (values["turn-id"]) tools.push(plan, scheduleTask, libraryTestCleanup);
   }
   if (profile && (childRole || values["turn-id"])) {
-    tools.push(dictionary, archiveSource, archiveReport, frontierTracking, hpediaQuestion, writerReference, taskCache, workspaceView);
+    tools.push(dictionary, archiveSource, archiveReport, frontierTracking, hpediaQuestion, taskCache, workspaceView);
   }
   if (profile && (childRole || values["turn-id"])) tools.push(defineTool({name:"communication_types", label:"Role communication types",
     description:"Read original value definitions and the types accepted by each role.", parameters:Type.Object({}),
@@ -610,7 +599,7 @@ Ask Executor to prepare task artifacts and inspect the resulting evidence. Do no
   }
   if (!childRole) {
     for (const entry of sessionManager.getBranch()) {
-      if (entry.type !== "message" || entry.message.role !== "toolResult" || !["delegate","writer_reference"].includes(entry.message.toolName)) continue;
+      if (entry.type !== "message" || entry.message.role !== "toolResult" || entry.message.toolName !== "delegate") continue;
       for (const part of entry.message.content) {
         if (part.type !== "text") continue;
         let reply;
@@ -710,7 +699,7 @@ Ask Executor to prepare task artifacts and inspect the resulting evidence. Do no
               // Older saved turns may contain a pending call to a retired main-agent search tool.
               output = result(JSON.stringify({error_code:"tool_retired",message:"Delegate retrieval to char-executor."}));
             } else {
-              if (!tool || !["read_file", "schedule_task", "update_plan", "communication_types", "instance_value", "delegate", "retriever_operation", "workspace_view", "task_cache", "writer_reference", "dictionary", "archive_source", "archive_report", "frontier_tracking", "hpedia_question", "library_test_cleanup"].includes(call.name)) throw new Error("Unsafe pending tool cannot be recovered");
+              if (!tool || !["read_file", "schedule_task", "update_plan", "communication_types", "instance_value", "delegate", "retriever_operation", "workspace_view", "task_cache", "dictionary", "archive_source", "archive_report", "frontier_tracking", "hpedia_question", "library_test_cleanup"].includes(call.name)) throw new Error("Unsafe pending tool cannot be recovered");
               output = await tool.execute(call.id, call.arguments, undefined);
             }
             sessionManager.appendMessage({ role: "toolResult", toolCallId: call.id, toolName: call.name, content: output.content, details: JSON.parse(JSON.stringify(output.details ?? {})), isError: false, timestamp: Date.now() });

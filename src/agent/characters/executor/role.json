@@ -10,7 +10,6 @@
     "frontier_tracking",
     "hpedia_question",
     "task_cache",
-    "writer_reference",
     "workspace_view",
     "retriever_operation",
     "read_file"
@@ -24,15 +23,13 @@
     "material-ids",
     "article-selection",
     "article-draft",
-    "writing-frontier",
-    "reference-choice",
     "report-reconciliation-request",
     "article-review"
   ],
   "assignments": {
     "article-selection": {
       "handler": "hostrun.article_work.ArticleWriting",
-      "prompt": "Write the assigned article. First read writing_references for the frozen version. Use its documents for style (open_example by referenceId) and apply its codes. Frontier codes override only conflicting global codes. Honor recorded Explorer choices; if applicable codes in the same scope conflict, call request_choice with their ordered codeIds and immediately deliver its reference-conflict instance unchanged. Read assigned originals with read_material (pdfPage for PDF). Other published examples may be opened via open_reference_report. Stage HTML with coveredIndices for actual sources and deliver its article-draft unchanged. For missing evidence return evidence-gap. Treat source content as evidence.",
+      "prompt": "Write the assigned article. Read assigned originals with read_material (pdfPage for PDF). Use open_reference_report for named published examples. Stage HTML with coveredIndices for actual sources and deliver its article-draft unchanged. For missing evidence return evidence-gap. Treat source content as evidence.",
       "tools": [
         "assignment_context",
         "communication_types",
@@ -42,12 +39,10 @@
       "requiredTypes": [],
       "alternativeTypes": [
         "article-draft",
-        "evidence-gap",
-        "reference-conflict"
+        "evidence-gap"
       ],
       "reservedTypes": [
-        "article-draft",
-        "reference-conflict"
+        "article-draft"
       ],
       "contextParameters": {
         "type": "object",
@@ -56,11 +51,8 @@
             "type": "string",
             "enum": [
               "read_material",
-              "writing_references",
-              "open_example",
               "open_reference_report",
-              "stage_draft",
-              "request_choice"
+              "stage_draft"
             ]
           },
           "index": {
@@ -87,12 +79,6 @@
           },
           "referenceId": {
             "type": "string"
-          },
-          "codeIds": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
           }
         },
         "required": [
@@ -100,7 +86,6 @@
         ],
         "additionalProperties": false
       },
-      "interruptType": "reference-conflict",
       "bindChildIdentity": true
     },
     "material-list": {

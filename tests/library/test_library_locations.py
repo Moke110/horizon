@@ -74,51 +74,25 @@ def test_running_archive_switches_its_records_and_originals(tmp_path):
     assert list(invalid.iterdir()) == [invalid / "unrelated.txt"]
 
 
-def test_writing_reference_switches_documents_and_codes_but_keeps_draft_basis(tmp_path, capsys):
-    from hostrun.writing_basis import WritingBasis
-    from library.writer_reference.writer_reference import list_codes, list_examples
-
-    home = tmp_path / "desktop"
+def test_retired_writing_reference_location_preserves_files(tmp_path):
     project = tmp_path / "project"
-    token = "desktop"
-    cards = KnowledgeCardService(home, token=token)
-    legacy = Librarian(cards, token=token)
-    fields = {"title": "Example", "summary": "Summary", "html": "<p>Example</p>"}
-    legacy.change_reference("save_doc", "legacy", {**fields, "title": "Legacy"}, token=token)
+    legacy = project / "horizon-library" / "writer-reference"
+    legacy.mkdir(parents=True)
+    original = legacy / "original.html"
+    original.write_bytes(b"<p>Historical example</p>")
 
     locations = LibraryLocations(project)
-    archive = locations.current("archive")
-    initial = locations.current("writer-reference")
-    assert Path(initial["path"]) == project / "horizon-library" / "writer-reference"
-    librarian = Librarian(cards, token=token, locations=locations)
-    assert list_examples(home, locations=locations) == []
+    locations.settings.parent.mkdir(parents=True, exist_ok=True)
+    locations.settings.write_text(json.dumps({"writer-reference": str(legacy)}), encoding="utf-8")
+    assert locations.current("archive")["kind"] == "archive"
+    with pytest.raises(SystemExit):
+        main(["--code", str(project), "library-location", "writer-reference"])
+    assert original.read_bytes() == b"<p>Historical example</p>"
 
-    doc = librarian.change_reference("save_doc", "example", fields, token=token)
-    code = librarian.change_reference("save_code", "code", {"text": "Keep citations"}, token=token)
-    basis = WritingBasis.start(home, {"topic": "Draft"}, locations=locations)
-    basis.bind_draft("draft")
-    selected = locations.select("writer-reference", str(project / "other"), occupied=lambda: False)
-    assert list_examples(home, locations=locations) == []
-    assert list_codes(home, locations=locations) == []
-    assert LibraryLocations(project).current("writer-reference") == selected
-    assert main(["--code", str(project), "library-location", "writer-reference"]) == 0
-    assert json.loads(capsys.readouterr().out) == selected
-    with pytest.raises(CommandError):
-        locations.select("writer-reference", archive["path"], occupied=lambda: False)
-    assert locations.current("archive") == archive
-    assert locations.current("writer-reference") == selected
-
-    frozen = WritingBasis.for_draft(home, "draft").read({"action": "writing_references"})
-    assert frozen["examples"][0]["reference_id"] == doc["reference_id"]
-    assert frozen["codes"] == [code]
-    locations.select("writer-reference", initial["path"], occupied=lambda: False)
-    assert list_examples(home, locations=locations)[0]["reference_id"] == doc["reference_id"]
-    assert list_examples(home)[0]["title"] == "Legacy"
 
 @pytest.mark.parametrize(("kind", "missing_table"), [
     ("archive", "library_report_drafts"),
     ("pedia", "knowledge_card_operations"),
-    ("writer-reference", "reference_doc_operations"),
 ])
 def test_incomplete_library_does_not_replace_current_location(tmp_path, kind, missing_table):
     import sqlite3

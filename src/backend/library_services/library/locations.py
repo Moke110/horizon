@@ -13,7 +13,7 @@ from uuid import uuid4
 from common import file_lock, write_json
 from hostrun.agent_service import CommandError
 
-KINDS = ("archive", "pedia", "writer-reference")
+KINDS = ("archive", "pedia")
 DATABASE = "library.sqlite3"
 
 
@@ -31,10 +31,6 @@ def _initialize_schema(db, kind):
         from library.pedia.database import initialize_pedia
 
         initialize_pedia(db)
-    elif kind == "writer-reference":
-        from library.writer_reference import writer_reference
-
-        writer_reference.initialize(db, legacy=False)
 
 
 def _table_columns(db, table):
@@ -62,6 +58,8 @@ class LibraryLocations:
             if self.settings.resolve() != self.settings:
                 raise ValueError("linked Library settings")
             paths = json.loads(self.settings.read_text(encoding="utf-8"))
+            if isinstance(paths, dict):
+                paths.pop("writer-reference", None)
             if not isinstance(paths, dict) or any(
                 key not in KINDS or not isinstance(value, str) or not value.strip()
                 for key, value in paths.items()

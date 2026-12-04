@@ -67,20 +67,6 @@
           "pedia_quote": "string"
         }
       ]
-    },
-    "writing-frontier": {
-      "frontier_id": "string"
-    },
-    "reference-conflict": {
-      "version_id": "string",
-      "code_ids": [
-        "string"
-      ],
-      "question": "string"
-    },
-    "reference-choice": {
-      "version_id": "string",
-      "selected_id": "string"
     }
   },
   "characters": [

@@ -101,7 +101,7 @@ def prepare_workspaces(code, home):
     token = 'workspace-sample'
     service = AgentService(home, token=token)
     locations = LibraryLocations(code)
-    for kind in ('archive','pedia','writer-reference'):
+    for kind in ('archive','pedia'):
         locations.current(kind)
     cards = KnowledgeCardService(home, token=token, locations=locations)
     owner = Librarian(cards, token=token, locations=locations)
@@ -116,8 +116,6 @@ def prepare_workspaces(code, home):
     owner.request_frontier('create', dict(schema_version=1, operation_id='workspace25-frontier',
                            question='甲湾东西岸的潮位读数如何比较？（样例）'), **gui)
     frontier = owner.decide('workspace25-frontier','confirm',**gui)['results'][0]['frontier_id']
-    owner.change_reference('save_code','workspace25-writing',dict(frontier_id=frontier,
-        text='甲湾样例：分别说明两岸的观测时刻与水位基准。'),token=token)
     article = '补充术语\n双岸差读：本篇将同一时刻两岸标尺的读数差称为双岸差读。\n\n甲湾潮位观测\n本次虚构样例的双岸差读为 0.6 米。'
     views = {}
     for i, (place, prompt) in enumerate(((places[0],'比较甲湾东西岸观测'), (places[0],'归档往期潮位记录'), (places[1],'西岸观测交接'))):

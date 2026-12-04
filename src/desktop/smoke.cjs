@@ -63,7 +63,6 @@ const libraryState = {
     {source_id:'s-url',title:'Legacy URL',url:'https://example.com/'},
   ],
   archive_reports:[{report_id:'r-html',title:'Shared title',summary:'Review',covered_docs:['d-html'],status:'completed'}],
-  reference_codes:[{reference_id:"old-rule",text:"Retired scope",frontier_id:"retired",version:1}],
   turns:[], providers:[], materials:[{material_id:'material', title:'Test source', source:{label:'Source'}}, {material_id:'pdf', title:'Test PDF', source:{label:'Source'}}],
 };
 libraryState.frontiers=['following','paused'].map(status=>({frontier_id:status,version:1,question:status,status,tracked:status==='following'}));
@@ -308,12 +307,7 @@ app.on('browser-window-created', (_, win) => win.webContents.once('did-finish-lo
           bounds.top, titleBounds.top + titleBounds.height / 2].join('|');
       }
       const openPanel = label => navigation.querySelector('button[aria-label="'+label+'"]');
-      openPanel('写作参考').click();
-      (await wait(()=>document.querySelector('[aria-label="编辑 Retired scope"]'))).click();
-      const referenceForm=await wait(()=>document.querySelector('form[aria-label="编辑参照要求"]'));
-      referenceForm.querySelector('textarea').value='Changed text';
-      referenceForm.requestSubmit();
-      await wait(()=>document.querySelector('[role="alert"]')?.textContent.includes('适用范围'));
+      if (openPanel('写作参考')) throw Error('Retired writing reference is still visible');
       const expectedHeading = await measureHeader(openPanel('百科'), 'hpedia');
       for (const [label, workspace] of [['白板','bulletin'], ['资料库','materials'], ['信息源','retriever'],
           ['自动任务','schedules'], ['Smoke','chat'], ['对话','chat']]) {
@@ -874,32 +868,12 @@ app.on('browser-window-created', (_, win) => win.webContents.once('did-finish-lo
     if (await win.webContents.executeJavaScript(`!!document.querySelector('main [role="dialog"]')`)) {
       throw Error('Native keyboard Escape did not dismiss the source dialog');
     }
-    await mouseClick('#workspace-navigation button[aria-label="写作参考"]');
-    const trigger='.library-panel .header-menu-trigger';
-    for(const title of ['新增参照文档','新增参照要求']){
-      await mouseClick(trigger);
-      const item=await renderer(`(()=>{
-        const menu=document.querySelector('.header-action-popup:popover-open');
-        const button=document.querySelector('.library-panel .header-menu-trigger');
-        if(menu.parentElement!==document.body || menu.getBoundingClientRect().top<button.getBoundingClientRect().bottom)
-          throw Error('Header menu was clipped');
-        return Array.from(menu.children).findIndex(item=>item.textContent===${JSON.stringify(title)})+1;
-      })()`);
-      await mouseClick('.header-action-popup:popover-open button:nth-child('+item+')');
-      const form=title==='新增参照文档'?'编辑参照文档':'编辑参照要求';
-      if(!await renderer(`!!document.querySelector('form[aria-label="${form}"]')`))throw Error('Missing '+form);
-    }
-    await mouseClick(trigger);
-    win.webContents.sendInputEvent({type:'keyDown',keyCode:'Escape'});
-    win.webContents.sendInputEvent({type:'keyUp',keyCode:'Escape'});
-    await new Promise(resolve=>setTimeout(resolve,80));
-    if(await renderer("!!document.querySelector('.header-action-popup:popover-open')"))throw Error('Escape did not dismiss the header menu');
     if (process.env.HORIZON_SMOKE_SCREENSHOT) {
       fs.writeFileSync(process.env.HORIZON_SMOKE_SCREENSHOT, (await win.webContents.capturePage()).toPNG());
     }
     await require('./smoke-panel-icons.cjs').verifyPanelIcons(win.webContents);
     await require('./smoke-trace.cjs').verifyTrace(win, libraryState);
-    finish(result + '; visible navigation and heading artwork in light and dark themes; Library keyword search, same-title originals, empty results, all board detail links, Frontier tracking without a retrieval action and writing reference header menu actions', 0);
+    finish(result + '; visible navigation and heading artwork in light and dark themes; Library keyword search, same-title originals, empty results, all board detail links, Frontier tracking without a retrieval action', 0);
   } catch (error) {
     finish(error.stack || String(error), 1);
   }

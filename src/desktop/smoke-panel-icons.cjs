@@ -5,7 +5,7 @@ const {nativeTheme} = require('electron');
 async function verifyPanelIcons(contents) {
   const originalTheme = nativeTheme.themeSource;
   const panels = [
-    ['materials','资料库'], ['hpedia','百科'], ['writing-reference','写作参考'],
+    ['materials','资料库'], ['hpedia','百科'],
     ['bulletin','白板'], ['retriever','信息源'], ['schedules','自动任务'],
     ['chat','Smoke'], ['feishu','飞书适配器'], ['test-cleanup','清理测试内容'],
   ];
