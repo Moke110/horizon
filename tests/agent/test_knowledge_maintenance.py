@@ -10,12 +10,12 @@ def test_maintenance_commands_match_only_at_token_boundaries():
 
 
 def test_workspace_scan_reads_nested_material_and_excludes_private_directories(tmp_path):
-    for directory in ('incoming/nested', '.horizon', 'tmp'):
+    for directory in ('incoming/nested', '.horizon', 'tmp', 'runtime'):
         (tmp_path / directory).mkdir(parents=True)
         (tmp_path / directory / 'terms.txt').write_text('材料', encoding='utf8')
     (tmp_path / 'incoming' / 'broken.txt').write_bytes(b'\xff')
 
-    materials, omitted = scan_materials(tmp_path, tmp_path, formal=True)
+    materials, omitted = scan_materials(tmp_path, tmp_path, formal=True, private_roots=[tmp_path / 'runtime'])
 
     assert materials == [{'path': 'incoming/nested/terms.txt', 'text': '材料'}]
     assert omitted == ['incoming/broken.txt']

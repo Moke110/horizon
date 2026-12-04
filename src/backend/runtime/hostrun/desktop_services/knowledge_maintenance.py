@@ -34,10 +34,12 @@ def _read_material(path):
     return path.read_text(encoding='utf-8-sig')
 
 
-def scan_materials(workspace, directory, *, formal=False):
+def scan_materials(workspace, directory, *, formal=False, private_roots=()):
     workspace = Path(workspace).resolve()
     directory = (workspace / directory).resolve()
-    if not directory.is_relative_to(workspace) or not directory.is_dir():
+    private_roots = {Path(root).resolve() for root in private_roots}
+    if (not directory.is_relative_to(workspace) or not directory.is_dir()
+            or any(directory.is_relative_to(root) for root in private_roots)):
         raise CommandError('invalid_location', '请选择工作区内可读取的目录。')
     materials = []
     omitted = []
@@ -49,7 +51,7 @@ def scan_materials(workspace, directory, *, formal=False):
         root = Path(root)
         for name in sorted(dirs):
             path = root / name
-            if formal and name.casefold() in {'.horizon', 'tmp'}:
+            if path in private_roots or (formal and name.casefold() in {'.horizon', '.horizon-agent', 'horizon-library', 'tmp'}):
                 dirs.remove(name)
             elif path.resolve() != path:
                 omitted.append(path.relative_to(workspace).as_posix())
@@ -159,7 +161,8 @@ def maintain_terms(worker, event):
     if answer == [2]:
         _save_context(worker, {**context, 'cancelled': True})
         return {'status': 'cancelled'}
-    materials, omitted = scan_materials(workspace, directory, formal=formal)
+    private_roots = [worker.home, *(item['path'] for item in locations.catalog())]
+    materials, omitted = scan_materials(workspace, directory, formal=formal, private_roots=private_roots)
     if omitted and (answer != [1] or context.get('omitted') != omitted):
         identity = event['requestId']
         _save_context(worker, {**context, 'omitted': omitted, 'omission_round': identity}, question={
