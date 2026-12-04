@@ -66,7 +66,9 @@ export function TermContents({term}:{term:KnowledgeCard}) {
   </>;
 }
 
-export function HpediaPanel({questions,terms,deleted={},detailHost,openDetail,closeDetail,cardEditor,send,renderFrontiers,frontierRows=[],boardLink}:{
+export function HpediaPanel({questions,terms,deleted={},detailHost,openDetail,closeDetail,cardEditor,send,renderFrontiers,frontierRows=[],boardLink,catalog,canAdd=true}:{
+  catalog?:React.ReactNode;
+  canAdd?:boolean;
   frontierRows?:{frontier_id:string;version:number}[];
   boardLink?:{kind:string;id:string};
   renderFrontiers:(matches:(text:string,state:string,ids:string[],tracked:boolean)=>boolean, createRequest:number, lookup?:{id:string;version:number;nonce:string})=>React.ReactNode;
@@ -267,11 +269,12 @@ export function HpediaPanel({questions,terms,deleted={},detailHost,openDetail,cl
   if(boardLink)return detailHost?createPortal(<>{deleted[deletedLookup]?<p role="status">{deletedLookup} · 条目已删除</p>:detail}{error&&<p role="alert">{error}</p>}</>,detailHost):null;
   return <section className="hpedia-panel" aria-label="百科">
     <ModuleHeading icon="hpedia" title="百科">
-      <HeaderMenu label="新增条目">
+      {catalog}
+      {canAdd&&<HeaderMenu label="新增条目">
         <Button value="term" disabled={waiting} onClick={()=>editTerm(null)}>新增术语</Button>
         <Button value="question" disabled={waiting} onClick={()=>start(null)}>新增问答</Button>
         <Button value="frontier" disabled={waiting} onClick={()=>setFrontierCreate(value=>value+1)}>新增前沿</Button>
-      </HeaderMenu>
+      </HeaderMenu>}
     </ModuleHeading>
     {deleted[deletedLookup]&&<p role="status">{deletedLookup} · 条目已删除</p>}
     {filter.controls(terms,{valid:'有效',questionable:'存疑'},entryType==='frontier'?'搜索前沿题目和范围':entryType==='term'?'搜索名称、别名和释义':'搜索题干和解答',

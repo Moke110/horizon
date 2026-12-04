@@ -13,7 +13,7 @@ import uuid
 from hostrun.diagnostics import record_event, export_report
 from hostrun.agent_delivery import DeliveryService
 from library.archive.library_materials import MaterialsService
-from library.locations import LibraryLocations
+from library.locations import PediaLocations
 from library.pedia.frontier import FrontierService
 from library.pedia.knowledge_cards import KnowledgeCardService
 from hostrun.librarian import Librarian
@@ -259,7 +259,7 @@ def serve(resolved):
     from hostrun.workspace_home import source_home
     code = Path(resolved['code'])
     home = source_home(resolved['runtime'])
-    locations = LibraryLocations(resolved.get("sample_project", code))
+    locations = PediaLocations(resolved.get("sample_project", code), desktop_home())
     selected_locations = {kind: locations.current(kind) for kind in ("archive", "pedia")}
     executable = desktop_runtime.executable(code)
     env = dict(os.environ)
@@ -416,7 +416,7 @@ def serve(resolved):
                 if row.get('workspace') in grouped:
                     grouped[row['workspace']].append({'task_id': row['task_id'], 'title': row['title'], 'archived': bool(row.get('archived'))})
             emit('state', {'workspace': registry['active'], 'workspaces': list(grouped), 'workspace_sessions': grouped,
-                           'archived_chats': [row for row in grouped.get(registry['active'], []) if row['archived']], 'chats': chats, 'current': current, 'draft_precision': draft_precision, 'busy': app.busy, 'busy_task_id': getattr(app, 'task_id', None) if app.busy else None,'materials':materials.list_summaries(token=token,include_version=True),'frontiers':librarian.list_frontiers(token=token),'cards':librarian.list(token=token),'questions':librarian.list_questions(token=token),'pedia_identity':selected_locations['pedia']['identity'], 'archive_identity':selected_locations['archive']['identity'],
+                           'archived_chats': [row for row in grouped.get(registry['active'], []) if row['archived']], 'chats': chats, 'current': current, 'draft_precision': draft_precision, 'busy': app.busy, 'busy_task_id': getattr(app, 'task_id', None) if app.busy else None,'materials':materials.list_summaries(token=token,include_version=True),'frontiers':librarian.list_frontiers(token=token),'cards':librarian.list(token=token),'questions':librarian.list_questions(token=token),'pedia_identity':selected_locations['pedia']['identity'], 'pedias':locations.catalog(), 'archive_identity':selected_locations['archive']['identity'],
                            'bulletin_links':[{**card,'owner':selected_locations['pedia']['identity']} for card in librarian.bulletin_links(token=token)],'themes':knowledge_themes.list(token=token),
                             'term_confirmations':librarian.confirmations(token=token,origin='agent:'+task_id) if task_id else [],
                             'migration_reviews':librarian.migration_reviews(token=token),
@@ -468,7 +468,6 @@ def serve(resolved):
 
     location_occupied = {
         "archive": lambda: librarian.archive_occupied(token=token),
-        "pedia": lambda: librarian.pedia_occupied(token=token),
     }
 
     def commands():
@@ -541,6 +540,21 @@ def serve(resolved):
                             save_registry()
                     elif action == 'library_locations':
                         emit('library_locations', selected_locations)
+                    elif action in ('pedia_create', 'pedia_browse'):
+                        try:
+                            if (app.busy or any(thread.is_alive() for _, thread in scheduler.workers.values())
+                                    or librarian.pedia_occupied(token=token)):
+                                raise CommandError('library_busy', '百科正在使用，请在任务结束后重试')
+                            selected_locations['pedia'] = (
+                                locations.create_pedia(cmd.get('name'), cmd.get('path'), cmd.get('visibility'))
+                                if action == 'pedia_create' else locations.browse_pedia(cmd.get('identity'))
+                            )
+                        except (CommandError, OSError) as error:
+                            emit('pedia_catalog_error', str(error))
+                        else:
+                            emit('library_locations', {**selected_locations, 'changed': 'pedia'})
+                            state()
+                            emit('pedia_catalog_saved', selected_locations['pedia'])
                     elif action == 'switch_library':
                         try:
                             kind = cmd.get('kind')
