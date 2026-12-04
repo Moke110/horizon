@@ -87,7 +87,7 @@ class KnowledgeQuestions:
     def _save(self, db, task):
         db.execute('UPDATE agent_tasks SET result=? WHERE task_id=?', (json.dumps(task), task['task_id']))
 
-    def start(self, task_id, round_id, changes):
+    def start(self, task_id, round_id, changes, *, review=None):
         self.library.authorize(self.token)
         if not isinstance(changes, list) or not changes or any(not isinstance(item, dict) for item in changes):
             raise CommandError('invalid_questions', 'At least one Knowledge change is required')
@@ -138,10 +138,21 @@ class KnowledgeQuestions:
                     entries.append(entry)
                 db.execute('ROLLBACK TO proposal')
                 db.execute('RELEASE proposal')
-                result = change_round(task, 'start', dict(id=round_id, questions=questions))
-                result.update(knowledge_changes=entries, proposal_request=changes)
-                self._save(db, task)
-                return result
+        receipt = review(questions) if review is not None else None
+        with self._transaction(owners) as (db, aliases):
+            task = self.service.read_task_in_transaction(db, task_id)
+            if task.get('knowledge_conflict'):
+                raise CommandError('knowledge_conflict', 'The Knowledge situation changed during review')
+            for entry in entries:
+                self._target(db, aliases, entry['owner'])
+                if self._read(db, entry['kind'], entry['id']) != entry['before']:
+                    raise CommandError('knowledge_conflict', 'The Knowledge proposal changed during review')
+            result = change_round(task, 'start', dict(id=round_id, questions=questions))
+            result.update(knowledge_changes=entries, proposal_request=changes)
+            if receipt is not None:
+                result['strict_review'] = receipt
+            self._save(db, task)
+            return result
 
     def submit(self, command):
         task_id = command.get('task_id')

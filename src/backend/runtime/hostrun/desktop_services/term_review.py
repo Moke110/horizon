@@ -101,7 +101,7 @@ def _review_response(worker, request):
             if len(finals) != 1:
                 raise ReviewRequired('缺少完整的审核子代理结果')
             result = _response_object(finals[0])
-            if 'direction' in request:
+            if 'direction' in request or 'release_review' in request:
                 if not isinstance(result, list) or len(result) != 2 or result[0] is not False:
                     raise ReviewRequired('审核子智能体必须返回中间结果。')
                 return result[1]

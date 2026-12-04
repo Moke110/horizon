@@ -448,20 +448,22 @@ def serve(resolved):
             if frontier_ids:
                 emit('frontier_tracking_invalidated', frontier_ids)
 
-    def pedia_updates(task_id):
-        from hostrun.desktop_services.strict_delivery import StrictDelivery
-        return [preview
-                for turn in service.list_turns(task_id, token=token)
-                if turn.get("precision") == "strict" and turn["status"] in ("recovery_required", "failed", "paused")
-                for preview in StrictDelivery(app, turn).update_previews(librarian.library)]
-
     def state():
         selected_locations['pedia'] = locations.current('pedia')
         from hostrun.desktop_services.conversation_knowledge_history import conversation_history
-        from hostrun.desktop_services.pedia_suggestions import list_suggestions
+        from hostrun.desktop_services.strict_output import public_trace
         with dispatch_lock:
             task_id = chats[current]['task_id'] if chats and current >= 0 else None
             turns = service.list_turns(task_id, token=token) if task_id else []
+            strict_ids = {turn['turn_id'] for turn in turns if turn.get('precision') == 'strict'}
+            trace = [public_trace(row) if row['turn_id'] in strict_ids and row['type'] != 'reviewed_stage' else row
+                     for row in service.list_trace(task_id, token=token)] if task_id else []
+            strict_versions = {turn['input_version'] for turn in turns if turn.get('precision') == 'strict'}
+            children = [
+                {key:value for key,value in child.items() if key not in ('input_text','result','instances','error')}
+                if child['input_version'] in strict_versions else child
+                for child in service.list_children(task_id, token=token)
+            ] if task_id else []
             facts = embedded_agent.runtime(app.home, code=code)
             grouped = {path: [] for path in registry['views']}
             tasks = service.list_tasks(token=token)
@@ -474,18 +476,17 @@ def serve(resolved):
                            'archived_chats': [row for row in grouped.get(registry['active'], []) if row['archived']], 'chats': chats, 'current': current, 'draft_precision': draft_precision, 'busy': app.busy, 'busy_task_id': getattr(app, 'task_id', None) if app.busy else None,'materials':materials.list_summaries(token=token,include_version=True),'frontiers':librarian.list_frontiers(token=token),'cards':librarian.list(token=token),'questions':librarian.list_questions(token=token),'pedia_identity':selected_locations['pedia']['identity'], 'pedias':pedias, 'other_pedia_entries':other_pedia_entries(pedias), 'active_pedia_ids':[item['identity'] for item in active_pedias],
                            'pedia_references':pedia_references(active_pedias), 'archive_identity':selected_locations['archive']['identity'],
                            'bulletin_links':bulletin_board_command(librarian, {'action': 'bulletin_list'}, token=token, locations=locations)[1],'themes':knowledge_themes.list(token=token),
-                            'term_confirmations':librarian.confirmations(token=token,origin='agent:'+task_id) if task_id else [],
+                            'term_confirmations':[card for card in librarian.confirmations(token=token,origin='agent:'+task_id)
+                                                  if card.get('entity', 'term') not in ('term','question','frontier')] if task_id else [],
                             'migration_reviews':librarian.migration_reviews(token=token),
-                            'pedia_updates':pedia_updates(task_id) if task_id else [],
                             'conversation_knowledge_history':conversation_history(tasks, task_id) if task_id else [],
-                            'pedia_suggestions':list_suggestions(librarian.library, turns, workspace=registry['active']),
                             'hpedia_deleted':librarian.deleted_entries(token=token),
                            'archive_sources':librarian.list_sources(token=token),
                            'archive_reports':librarian.list_reports(token=token),
                            'gui_term_confirmations':[card for origin in ('gui', 'gui:hpedia')
                                 for card in librarian.confirmations(token=token,origin=origin)
                                 if card['status']=='pending'],
-                           'deliveries':deliveries.list(task_id,token=token) if task_id else [], 'delivery_enabled':deliveries.channel is not None, 'schedules':service.list_schedules(token=token), 'configuring': configuring.is_set(), 'model': facts['model'], 'provider': facts['provider'], 'configured': facts['configured'], 'models': facts.get('models', []), 'providers': providers(), 'trace': service.list_trace(task_id, token=token) if task_id else [], 'turns': turns, 'children': service.list_children(task_id, token=token) if task_id else []})
+                           'deliveries':deliveries.list(task_id,token=token) if task_id else [], 'delivery_enabled':deliveries.channel is not None, 'schedules':service.list_schedules(token=token), 'configuring': configuring.is_set(), 'model': facts['model'], 'provider': facts['provider'], 'configured': facts['configured'], 'models': facts.get('models', []), 'providers': providers(), 'trace': trace, 'turns': turns, 'children': children})
     def start_turn(turn):
         nonlocal current, response
         refresh_chats()
@@ -888,8 +889,12 @@ def serve(resolved):
                         if exiting.is_set():raise CommandError('exiting','Desktop is exiting')
                         if current < 0 or not chats or cmd.get('task_id') != chats[current]['task_id']:
                             raise CommandError('not_found', '本会话没有该确认请求')
-                        card = librarian.decide(cmd.get('operation_id'),cmd.get('choice'),
-                                                token=token,origin='agent:'+chats[current]['task_id'])
+                        origin = 'agent:'+chats[current]['task_id']
+                        pending = next((card for card in librarian.confirmations(token=token, origin=origin)
+                                        if card['operation_id'] == cmd.get('operation_id')), None)
+                        if not pending or pending.get('entity', 'term') in ('term','question','frontier'):
+                            raise CommandError('retired_knowledge_approval', '知识库修订请使用会话中的逐卡提问。')
+                        card = librarian.decide(cmd.get('operation_id'),cmd.get('choice'),token=token,origin=origin)
                         show_librarian_return(card)
                         invalidate_cleaned_progress(card)
                         state()
@@ -925,27 +930,8 @@ def serve(resolved):
                             schedule_request = {**schedule_request, 'workspace': schedule_request.get('workspace') or registry['active']}
                         service.schedule_command(schedule_request,token=token)
                         emit('schedule_saved', {'operation_id': schedule_request['operation_id']})
-                    elif action == 'pedia_suggestion_decide':
-                        from hostrun.desktop_services.pedia_suggestions import decide_suggestion
-                        task_id = chats[current]['task_id'] if current >= 0 else None
-                        turns = service.list_turns(task_id, token=token) if task_id else []
-                        target = next((turn for turn in turns if turn['turn_id'] == cmd.get('turn_id')), None)
-                        if target is None:
-                            raise CommandError('session_changed', '术语建议所在的会话已切换。')
-                        if decide_suggestion(librarian.library, target, cmd, cmd.get('choice'), token=token, workspace=registry['active']) == 'refreshed':
-                            emit('notice', '条目已变化，请核对更新后的新增预览。')
-                    elif action == 'pedia_update_decide':
-                        from hostrun.desktop_services.strict_delivery import StrictDelivery
-                        task_id = chats[current]['task_id'] if current >= 0 else None
-                        turns = service.list_turns(task_id, token=token) if task_id else []
-                        target = turns[-1] if turns else None
-                        if (not target or target['turn_id'] != cmd.get('turn_id')
-                                or target['status'] not in ('failed', 'recovery_required', 'paused')):
-                            raise CommandError('session_changed', '待确认的候选任务已变更。')
-                        decision = StrictDelivery(app, target).decide_update(librarian.library, cmd, cmd.get('choice'))
-                        if decision in ('approved', 'rebuild', 'reassess'):
-                            service.transition_turn({'schema_version': 1, 'operation_id': str(uuid.uuid4()),
-                                'turn_id': target['turn_id'], 'expected_version': target['version'], 'action': 'resume'}, token=token)
+                    elif action in ('pedia_suggestion_decide', 'pedia_update_decide'):
+                        raise CommandError('retired_knowledge_approval', '知识库修订请使用会话中的逐卡提问。')
                     elif action == 'set_precision':
                         task_id = cmd.get('task_id')
                         if task_id is None:
