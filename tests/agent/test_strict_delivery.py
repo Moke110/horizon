@@ -165,3 +165,45 @@ def test_required_pedia_updates_refresh_and_commit_together(tmp_path, decline):
     assert not delivery.update_previews(library)
     for term in terms:
         assert library.view(term["card_id"], token="test")["content"] == term["title"] + " revised"
+def test_new_term_suggestions_follow_released_candidate_and_refresh_before_decision(tmp_path):
+    import json
+    from types import SimpleNamespace
+
+    from hostrun.librarian import Librarian
+    from hostrun.desktop_services.strict_delivery import StrictDelivery
+    from hostrun.desktop_services.pedia_suggestions import list_suggestions, decide_suggestion
+    from library.pedia.knowledge_cards import KnowledgeCardService
+
+    cards = KnowledgeCardService(tmp_path, token="test")
+    library = Librarian(cards, token="test").library
+    worker = SimpleNamespace(home=tmp_path, service_token="test")
+    turn = {"turn_id": "turn", "status": "completed"}
+    delivery = StrictDelivery(worker, turn)
+    omissions = [{"finding": {"term": name, "quote": f"The candidate discusses {name}."},
+                  "reason": "Unlisted term", "proposed_content": f"Definition of {name}."}
+                 for name in ("Wavefront", "Aperture", "Doppler")]
+    with delivery._connect() as db, db:
+        delivery._initialize(db)
+        db.execute("INSERT INTO strict_delivery_candidates VALUES(?,?,?,?,?,?,?,?,?)",
+                   ("candidate", "turn", "", None, b"Deliverable", "text/plain", "digest", "approved", "[]"))
+        db.execute("INSERT INTO strict_delivery_audits VALUES(?,?,?)",
+                   ("candidate", "{}", json.dumps({"decision": "approved", "omissions": omissions})))
+
+    assert list_suggestions(library, [{**turn, "status": "running"}]) == []
+    wavefront, aperture, doppler = list_suggestions(library, [turn])
+    assert all(card["certainty"] == "open" for card in (wavefront, aperture, doppler))
+    assert decide_suggestion(library, turn, wavefront, "approve", token="test") == "approved"
+    assert decide_suggestion(library, turn, wavefront, "approve", token="test") == "approved"
+    entries = {entry["title"]:entry for entry in cards.list(token="test")}
+    assert entries["Wavefront"]["certainty"] == "open"
+    assert decide_suggestion(library, turn, aperture, "skip", token="test") == "skipped"
+
+    existing = cards.create({"schema_version": 1, "operation_id": "external",
+                             "title": "Doppler", "content": "User definition"}, token="test")
+    assert decide_suggestion(library, turn, doppler, "approve", token="test") == "refreshed"
+    refreshed = list_suggestions(library, [turn])[-1]
+    assert refreshed["original"] == "User definition"
+    assert refreshed["existing_id"] == existing["card_id"]
+    assert decide_suggestion(library, turn, refreshed, "approve", token="test") == "approved"
+    assert cards.view(existing["card_id"], token="test")["content"] == "User definition"
+    assert {entry["title"] for entry in cards.list(token="test")} == {"Wavefront", "Doppler"}
