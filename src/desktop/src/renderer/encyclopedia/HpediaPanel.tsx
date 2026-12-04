@@ -1,3 +1,4 @@
+import {knowledgeLabel} from './knowledgeLabel';
 import {HeaderMenu} from '../common/elements/HeaderMenu';
 import {SegmentedChoice} from '../common/elements/SegmentedChoice';
 import './encyclopedia.css';
@@ -329,8 +330,8 @@ export function HpediaPanel({questions,terms,deleted={},detailHost,openDetail,cl
   },[boardLink]);
 
   if(boardLink)return detailHost?createPortal(<>{deleted[deletedLookup]?<p role="status">{deletedLookup} · 条目已删除</p>:detail}{error&&<p role="alert">{error}</p>}</>,detailHost):null;
-  return <section className="hpedia-panel" aria-label="百科">
-    <ModuleHeading icon="hpedia" title="百科">
+  return <section className="hpedia-panel" aria-label={knowledgeLabel()}>
+    <ModuleHeading icon="hpedia" title={knowledgeLabel()}>
       {catalog}
       <HeaderMenu label="新增条目">
         <Button value="term" disabled={waiting||!!creation||!pedias.length} onClick={()=>requestEntry('term')}>新增术语</Button>
