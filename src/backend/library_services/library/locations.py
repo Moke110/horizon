@@ -230,6 +230,22 @@ class PediaLocations(LibraryLocations):
         self.pedia_settings = self.home / "pedia-catalog.json"
         self.pedia_lock = self.home / "pedia-catalog.lock"
         self._pedia_read_scope = ContextVar("pedia_read_scope", default=None)
+        self.archive_unavailable = None
+
+    def _disconnected_archive(self):
+        return LibraryLocations(self.home / "unconnected-archive").current("archive")
+
+    def _target(self, kind, paths):
+        if kind == "archive":
+            migrated = read_json(self.home / "storage-upgrade-archive.json", {})
+            if migrated.get("path") and migrated["path"] == paths.get("archive"):
+                path = Path(migrated["path"])
+                try:
+                    if path.resolve() == path and self._read_identity(path, kind) == migrated.get("identity"):
+                        return path
+                except (OSError, ValueError, sqlite3.Error):
+                    raise CommandError("invalid_library_location", "原资料库不可用。") from None
+        return super()._target(kind, paths)
 
     @property
     def _workspace_journal(self):
@@ -502,6 +518,8 @@ class PediaLocations(LibraryLocations):
             return item
 
     def select(self, kind, directory, *, occupied):
+        if kind == "archive" and self.archive_unavailable:
+            raise CommandError("invalid_library_location", "旧资料库等待连接，恢复后再更改位置。")
         if kind == "pedia":
             raise CommandError("invalid_pedia", "请从百科目录选择要浏览的百科")
         return super().select(kind, directory, occupied=occupied)
@@ -514,9 +532,13 @@ class PediaLocations(LibraryLocations):
         return next((item for item in catalog["entries"] if item["identity"] == identity), None)
 
     def path(self, kind):
+        if kind == "archive" and self.archive_unavailable:
+            return Path(self._disconnected_archive()["path"])
         return Path(self.current(kind)["path"]) if kind == "pedia" else super().path(kind)
 
     def current(self, kind):
+        if kind == "archive" and self.archive_unavailable:
+            return self._disconnected_archive()
         if kind != "pedia":
             return super().current(kind)
         with self.guard:

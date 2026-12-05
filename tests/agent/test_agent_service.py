@@ -35,11 +35,11 @@ def test_unfinished_turn_requires_continue_or_abandon_before_new_input(tmp_path,
 def test_desktop_home_is_stable_and_independent_of_install(monkeypatch, tmp_path):
     from hostrun.agent_service import desktop_home
     monkeypatch.setenv('LOCALAPPDATA', str(tmp_path / 'local'))
-    monkeypatch.delenv('HORIZON_DATA_HOME', raising=False)
+    monkeypatch.delenv('HORIZON_HOME', raising=False)
     monkeypatch.setenv('USERPROFILE', str(tmp_path))
     monkeypatch.setenv('HOME', str(tmp_path))
     assert desktop_home() == tmp_path / '.horizon'
-    monkeypatch.setenv('HORIZON_DATA_HOME', str(tmp_path / 'custom'))
+    monkeypatch.setenv('HORIZON_HOME', str(tmp_path / 'custom'))
     assert desktop_home() == tmp_path / 'custom'
 
 
