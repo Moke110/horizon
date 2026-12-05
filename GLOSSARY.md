@@ -295,3 +295,13 @@ _Avoid_: chunk, segment, piece
 | Goal | 任务目标 | 独立 Executor 据以验收整个任务的预期结果。 |
 | Sub-task | 子任务 | 有独立说明、执行者、验收条件与状态的一项工作。 |
 | Knowledge change history | 知识库变更历史 | 当前会话已执行修改按卡片稳定标识合并后的记录。 |
+
+## 存储目录与技能
+
+| English | 中文 | Meaning |
+|---|---|---|
+| Horizon home | 应用数据目录 | 保存同一用户跨工作区共享的 Horizon 配置与登记信息的目录。 |
+| Skills root | 技能根目录 | 用户放置技能并供 Horizon 发现的目录。 |
+| Registered skill | 已登记技能 | Horizon 已登记的具名技能。可加载的已登记技能可在会话输入栏调用。 |
+| Knowledge bases root | 知识库根目录 | 集中存放该用户各个知识库的目录。每个知识库有独立身份和子目录。 |
+| Workspace data directory | 工作区数据目录 | 随工作区一起保存和移动的 Horizon 专属目录，包含会话、任务及待审交付物。 |
