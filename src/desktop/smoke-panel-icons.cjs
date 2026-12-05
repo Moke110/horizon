@@ -11,6 +11,7 @@ async function verifyPanelIcons(contents) {
     ['chat','Smoke'], ['feishu','飞书适配器'], ['test-cleanup','清理测试内容'],
   ];
   try {
+    await contents.executeJavaScript('('+verifyNavigationGeometry.toString()+')()');
     for (const theme of ['light','dark']) {
       nativeTheme.themeSource = theme;
       for (const [panel,label] of panels) {
@@ -30,6 +31,34 @@ async function verifyPanelIcons(contents) {
     }
   } finally {
     nativeTheme.themeSource = originalTheme;
+  }
+}
+
+async function verifyNavigationGeometry() {
+  const aside = document.getElementById('workspace-navigation');
+  const toggle = document.querySelector('button[aria-controls="workspace-navigation"]');
+  const measure = async expanded => {
+    if ((toggle.getAttribute('aria-expanded') === 'true') !== expanded) toggle.click();
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    const bounds = el => {
+      const {x,y,width,height} = el.getBoundingClientRect();
+      return [x + width / 2, y + height / 2, width, height];
+    };
+    return {
+      brand: bounds(aside.querySelector('.brand .session-mark')),
+      icons: Array.from(aside.querySelectorAll(':is(.new,.nav button,.settings) .panel-icon'), bounds),
+    };
+  };
+  const expanded = await measure(true);
+  const collapsed = await measure(false);
+  await measure(true);
+  if (expanded.brand[2] !== 48 || expanded.brand[3] !== 48 ||
+      collapsed.brand[2] !== 32 || collapsed.brand[3] !== 32 ||
+      collapsed.brand[0] >= expanded.brand[0]) {
+    throw Error('Unexpected brand dimensions or position '+JSON.stringify([expanded.brand, collapsed.brand]));
+  }
+  if (expanded.icons.length < 3 || JSON.stringify(expanded.icons) !== JSON.stringify(collapsed.icons)) {
+    throw Error('Navigation icons moved or resized '+JSON.stringify([expanded.icons, collapsed.icons]));
   }
 }
 
@@ -63,8 +92,21 @@ async function openPanel({panel,label,theme}) {
         if (!gear || Math.abs(rect(gear).x + rect(gear).width / 2 - rect(aside).width / 2) > 1)
           throw Error('Collapsed options gear must be centered '+JSON.stringify({gear:rect(gear),aside:rect(aside),button:rect(gear.parentElement)}));
       }
-      if (panel === 'hpedia' && zone.querySelector('h1').textContent !== label)
-        throw Error('Expected Knowledge heading matching its navigation label');
+      if (panel === 'hpedia') {
+        if (zone.querySelector('h1').textContent !== label)
+          throw Error('Expected Knowledge heading matching its navigation label');
+        const group = zone.querySelector('[role="radiogroup"][aria-label="类型"]');
+        const checked = group?.querySelector('input:checked + span');
+        if (!checked) throw Error('Knowledge type has no selected segment');
+        const selectedStyle = getComputedStyle(checked);
+        const primaryStyle = getComputedStyle(aside.querySelector('.new'));
+        if (selectedStyle.backgroundColor !== primaryStyle.backgroundColor ||
+            selectedStyle.color !== primaryStyle.color ||
+            checked.getBoundingClientRect().height !== checked.parentElement.getBoundingClientRect().height ||
+            Array.from(group.querySelectorAll('label span')).some(span => getComputedStyle(span).whiteSpace !== 'nowrap')) {
+          throw Error('Expected full-height, single-line theme selection in '+theme+' mode');
+        }
+      }
       const nav = opener.querySelector('.panel-icon');
       return nav?{navigation:rect(nav),heading:rect(heading)}:{heading:rect(heading)};
     }
