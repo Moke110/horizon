@@ -1,3 +1,4 @@
+import {FixedSelect} from '../common/elements/ChoiceElements';
 import {Button} from '../common/elements/Button';
 import {ModuleHeading} from '../common/ModuleHeading';
 import {ConfigurationCard} from './ConfigurationCard';
@@ -85,10 +86,10 @@ export function SchedulePanel({schedules, workspace, workspaces, onCommand}: {
       {saveError && <p role="alert">{saveError}</p>}
       <fieldset className="schedule-fields" disabled={saving}>
         <label>任务名称<TextInput autoFocus required maxLength={200} value={title} onChange={e=>setTitle(e.target.value)}/></label>
-        <label>运行工作区<select required value={runWorkspace} onChange={e=>setRunWorkspace(e.target.value)}>
+        <label>运行工作区<FixedSelect required value={runWorkspace} onChange={e=>setRunWorkspace(e.target.value)}>
           <option value="">请选择工作区</option>
           {availableWorkspaces.map(path=><option key={path} value={path}>{path}</option>)}
-        </select></label>
+        </FixedSelect></label>
         <label>主智能体任务<MultilineInput required maxLength={16000} value={scope} onChange={e=>setScope(e.target.value)}/></label>
         <label>下次执行（本地时间）<TextInput type="datetime-local" required step={1} value={nextAt} onChange={e=>setNextAt(e.target.value)}/></label>
         <label>执行间隔（分钟）<TextInput type="number" required min={1/60} step="any" value={minutes} onChange={e=>setMinutes(Number(e.target.value))}/></label>

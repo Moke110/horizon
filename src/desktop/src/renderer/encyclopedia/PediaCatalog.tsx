@@ -1,6 +1,7 @@
 import {knowledgeText} from './knowledgeLabel';
 import {useEffect, useId, useRef, useState} from 'react';
 import {Button} from '../common/elements/Button';
+import {MainPanelDialog} from '../common/elements/FormElements';
 import {FixedSelect} from '../common/elements/ChoiceElements';
 
 export type PediaRecord = {identity:string; name:string; path:string};
@@ -22,12 +23,16 @@ export function PediaCatalog({pedias,scope,onScope,send}:{
     if(event.kind==='library_directory_selected' && event.data.kind==='pedia-create'){
       setPath(event.data.path);
     }
+    if(event.kind==='pedia_catalog_saved' && saving){
+      setOpen(false);
+      setSaving(false);
+    }
     if(event.kind==='pedia_catalog_error'){
       setError(event.data);
       setSaving(false);
     }
     if(event.kind==='library_location_error' && open) setError(event.data);
-  }),[open]);
+  }),[open,saving]);
 
   function showForm(){
     setName('');
@@ -51,15 +56,16 @@ export function PediaCatalog({pedias,scope,onScope,send}:{
       <Button type="button" onClick={()=>{menu.current?.hidePopover();showForm();}}>{createLabel}</Button>
     </div></>:<Button type="button" className="pedia-scope-trigger" onClick={showForm}>{createLabel}</Button>}
     {!open&&error&&<span role="alert">{error}</span>}
-    {open&&<dialog className="modal" aria-label={createLabel} ref={node=>{if(node&&!node.open)node.showModal();}}
-      onCancel={event=>{event.preventDefault();if(!saving)setOpen(false);}}>
-      <form onSubmit={event=>{
-        event.preventDefault();
+    {open&&<MainPanelDialog title={createLabel}
+      closeLabel={knowledgeText('关闭','Close')}
+      saveLabel={knowledgeText('确认','Confirm')}
+      saveDisabled={!name.trim()||!path||saving}
+      onCancel={()=>{if(!saving)setOpen(false);}}
+      onSave={()=>{
         setSaving(true);
         setError('');
         send({action:'pedia_create',name,path,visibility:'private'});
       }}>
-        <h2>{createLabel}</h2>
         <label>{knowledgeText('名称','Name')}<input autoFocus required value={name} onChange={event=>setName(event.target.value)}/></label>
         <label>存储<FixedSelect value="local" aria-label="存储"><option value="local">本地</option></FixedSelect></label>
         <Button type="button" onClick={()=>send({action:'choose_library_directory',kind:'pedia-create'})}>{knowledgeText('选择文件夹','Choose folder')}</Button>
@@ -69,11 +75,6 @@ export function PediaCatalog({pedias,scope,onScope,send}:{
           <option value="private">私人</option>
         </FixedSelect></label>
         {error&&<p role="alert">{error}</p>}
-        <div className="workspace-remove-actions">
-          <Button type="button" disabled={saving} onClick={()=>setOpen(false)}>取消</Button>
-          <Button type="submit" disabled={!name.trim()||!path||saving}>确认</Button>
-        </div>
-      </form>
-    </dialog>}
+    </MainPanelDialog>}
   </>;
 }

@@ -33,6 +33,39 @@ const verify = async phase => {
   reports.push('Library persisted original opened');
   material.querySelector('[aria-label="关闭详情"]').click();
   await go('知识库');
+  const scope = await wait(() => document.querySelector('.pedia-scope-trigger'));
+  const openCreate = async () => {
+    scope.click();
+    const options = [...document.querySelectorAll('.pedia-scope-popup:popover-open button')];
+    options.at(-1).click();
+    return wait(() => document.querySelector('dialog[open]'));
+  };
+  const create = await openCreate();
+  const name = create.querySelector('input[required]');
+  const closeCreate = create.querySelector('.gui-dialog-heading button');
+  const confirm = create.querySelector('button[type=submit]');
+  if (!closeCreate || getComputedStyle(closeCreate).borderTopWidth !== '0px' ||
+      !confirm || create.querySelector('.gui-dialog-actions').children.length !== 1 ||
+      getComputedStyle(create, '::backdrop').backgroundColor !== 'rgba(0, 0, 0, 0)')
+    throw Error('Knowledge creation must use the shared undimmed dialog with just Confirm in its footer');
+  closeCreate.focus({focusVisible:true});
+  if (document.activeElement !== closeCreate || getComputedStyle(closeCreate).outlineStyle === 'none')
+    throw Error('Dialog close lost its keyboard focus indicator');
+  if ([...create.querySelectorAll('select')].some(select =>
+      getComputedStyle(select).whiteSpace !== 'nowrap' ||
+      getComputedStyle(select, '::picker-icon').display === 'none'))
+    throw Error('Expected single-line native selects with a disclosure indicator');
+  input(name, 'Discard this draft');
+  create.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape', bubbles: true}));
+  await wait(() => !create.isConnected);
+  const reopened = await openCreate();
+  if (reopened.querySelector('input[required]').value) throw Error('Escape retained the draft');
+  reopened.click();
+  await wait(() => !reopened.isConnected);
+  const closedFromHeading = await openCreate();
+  closedFromHeading.querySelector('.gui-dialog-heading button').click();
+  await wait(() => !closedFromHeading.isConnected);
+  reports.push('Knowledge creation dialog kept backdrop bright, shared native selects and discarded drafts on dismissal');
   await choose('term');
   (await wait(() => [...document.querySelectorAll('[data-result]')]
     .find(el => el.querySelector('.workbench-result-title')?.textContent.trim() === '甲湾标尺'))).click();
@@ -104,11 +137,23 @@ const verify = async phase => {
     throw Error('Saved schedule fields were not restored');
   reports.push('Schedule workspace, local date and interval read back');
   close(editor);
-  if (phase === 'write' && schedule.querySelector('[role=switch]').getAttribute('aria-checked') === 'true') {
-    schedule.querySelector('[role=switch]').click();
+  const checkSwitch = (control, active) => {
+    const pill = control.querySelector('.serious-pill');
+    const track = pill.getBoundingClientRect();
+    const thumb = pill.firstElementChild.getBoundingClientRect();
+    const onRight = thumb.left + thumb.width / 2 > track.left + track.width / 2;
+    const white = getComputedStyle(pill).backgroundColor === 'rgb(255, 255, 255)';
+    if (onRight !== active || white === active)
+      throw Error('Schedule switch capsule does not reflect its state');
+  };
+  const scheduleSwitch = schedule.querySelector('[role=switch]');
+  if (phase === 'write' && scheduleSwitch.getAttribute('aria-checked') === 'true') {
+    checkSwitch(scheduleSwitch, true);
+    scheduleSwitch.click();
   }
   await wait(() => result(title, 'main article').querySelector('[role=switch]').getAttribute('aria-checked') === 'false');
-  reports.push('Schedule paused');
+  checkSwitch(result(title, 'main article').querySelector('[role=switch]'), false);
+  reports.push('Schedule switch reflected active and paused states');
   return reports;
 };
 
