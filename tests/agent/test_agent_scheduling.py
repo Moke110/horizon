@@ -290,3 +290,27 @@ def test_missing_schedule_workspace_leaves_claim_recoverable(tmp_path):
     runtime._start_worker = lambda identity, turn: launched.append(turn)
     runtime.step(now=160)
     assert [turn['workspace'] for turn in launched] == [str(directory)]
+
+def test_workspace_schedule_claim_and_conversation_reopen_together(tmp_path):
+    from automation.agent_scheduling import bind_run, tick
+    from hostrun.agent.workspace_agent_service import WorkspaceAgentService
+
+    home = tmp_path / "profile"
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    application = AgentService(home, token="s")
+    conversations = WorkspaceAgentService(application, lambda: [workspace])
+    application.schedule_command({
+        "schema_version": 1, "operation_id": "create", "title": "Workspace plan",
+        "scope": "bounded topic", "interval_seconds": 60, "start_at": 100,
+        "next_at": 160, "workspace": str(workspace),
+    }, token="s")
+    [run] = tick(application, now=160, token="s")
+
+    first = bind_run(application, run, token="s", conversations=conversations)
+
+    reopened_application = AgentService(home, token="s")
+    reopened = WorkspaceAgentService(reopened_application, lambda: [workspace])
+    assert bind_run(reopened_application, run, token="s", conversations=reopened) == first
+    assert not reopened_application.list_tasks(token="s")
+    assert AgentService(workspace / ".horizon", token="s").list_turns(token="s") == [first]

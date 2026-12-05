@@ -9,7 +9,7 @@ from hostrun.agent_service import CommandError
 from hostrun.conversation_questions import change_round
 from hostrun.desktop_services.knowledge_maintenance import QUANTITY_COMMANDS, maintenance_context
 from library.pedia import hpedia
-from library.pedia.database import attach_pedia, pedia_execute
+from library.pedia.database import attach_pedia, pedia_connection, pedia_execute
 
 
 ENTRY_FIELDS = {
@@ -37,7 +37,7 @@ class KnowledgeQuestions:
     @contextmanager
     def _transaction(self, owners, *, permit_unavailable=False):
         locations = self.library.locations
-        with self.library.connect() as db, db:
+        with pedia_connection(self.service.home, locations) as db, db:
             current_id = db.execute('SELECT identity FROM library_pedia.library_identity').fetchone()[0]
             aliases = {current_id: 'library_pedia'}
             for owner in sorted(set(owners) - aliases.keys()):

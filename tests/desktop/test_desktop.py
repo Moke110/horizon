@@ -238,7 +238,7 @@ def test_authenticated_bridge_replayed_send_runs_model_once(tmp_path, monkeypatc
                     assert created['workspace_sessions'][str(named)] == []
                     send({'action': 'select_workspace', 'path': str(tmp_path)})
                     wait_state(lambda s: s['workspace'] == str(tmp_path))
-                    owner=AgentService(tmp_path,token='test-control')
+                    owner=AgentService(tmp_path / '.horizon',token='test-control')
                     active=owner.list_tasks(token='test-control')[-1]
                     historical=owner.create_task({'schema_version':1,'operation_id':'historical','title':'old'},token='test-control')
                     old=owner.begin_turn({'schema_version':1,'operation_id':'old','task_id':historical['task_id'],'expected_version':1,'text':'old'},token='test-control')
@@ -275,7 +275,8 @@ def test_authenticated_bridge_replayed_send_runs_model_once(tmp_path, monkeypatc
     assert calls[1][0] == 'Continue'
     assert calls[0][2] == []
     assert calls[1][2] == [{'role': 'You', 'text': 'Hello'}, {'role': 'Horizon', 'text': 'Answer'}]
-    reopened = AgentService(tmp_path, token='new-launch')
+    assert not AgentService(tmp_path, token='new-launch').list_tasks(token='new-launch')
+    reopened = AgentService(tmp_path / '.horizon', token='new-launch')
     assert sorted(len(task['messages']) for task in reopened.list_tasks(token='new-launch')) == [1, 6 if complete_during_exit else 5]
 
 

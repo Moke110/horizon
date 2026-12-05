@@ -239,6 +239,23 @@ const owner=JSON.stringify([state.workspace,chat?.task_id??null]);
 const draftOwner=useRef(owner);
 const savedDrafts=useRef(new Map<string,{text:string;files:DraftFile[]}>());
 const filePicker=useRef('');
+const draftLoad=useRef('');
+const [loadedDraft,setLoadedDraft]=useState('');
+const savedDraft=useRef<{owner:string;text:string;files:string}>({owner:'',text:'',files:''});
+useEffect(()=>{
+  if(!state.workspace)return;
+  const id=crypto.randomUUID();
+  draftLoad.current=id;
+  send({action:'load_composer_draft',workspace:state.workspace,task_id:chat?.task_id??null,id});
+},[owner]);
+useEffect(()=>{
+  if(!state.workspace || loadedDraft!==owner)return;
+  const files=draftFiles.map(file=>file.id);
+  const fingerprint=JSON.stringify(files);
+  if(savedDraft.current.owner===owner && savedDraft.current.text===text && savedDraft.current.files===fingerprint)return;
+  savedDraft.current={owner,text,files:fingerprint};
+  send({action:'save_composer_draft',workspace:state.workspace,task_id:chat?.task_id??null,text,attachmentIds:files});
+},[owner,loadedDraft,text,draftFiles]);
 const chooseFiles=()=>{
   filePicker.current=crypto.randomUUID();
   send({action:'choose_chat_files',requestId:filePicker.current,workspace:state.workspace,task_id:chat?.task_id??null});
@@ -255,6 +272,15 @@ React.useLayoutEffect(()=>{
 },[owner]);
 const fileMarkup=(file:DraftFile)=>'['+file.name.replace(/([\\\[\]])/g,'\\$1')+'](#horizon-file/'+file.id+')';
 useEffect(()=>window.horizon.subscribe(event=>{
+  if(event.kind==='composer_draft'){
+    if(event.data.id!==draftLoad.current)return;
+    const {workspace,task_id,text,files}=event.data as {workspace:string;task_id:string|null;text:string;files:DraftFile[]};
+    const key=JSON.stringify([workspace,task_id]);
+    if(key!==draftOwner.current)return;
+    savedDraft.current={owner:key,text,files:JSON.stringify(files.map(file=>file.id))};
+    setText(text);setDraftFiles(files);setLoadedDraft(key);
+    return;
+  }
   if(event.kind==='chat_files_selected'){
     const added=event.data as DraftFile[];
     if(!filePicker.current || event.requestId!==filePicker.current){
