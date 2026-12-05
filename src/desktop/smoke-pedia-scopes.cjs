@@ -33,7 +33,7 @@ async function exercisePediaScopes(wait) {
   const menu=()=>document.querySelector('button[aria-label="新建条目"]');
   const addBounds=menu().getBoundingClientRect();
   const panelBounds=menu().parentElement.getBoundingClientRect();
-  if(!menu().querySelector('svg') || Math.abs(panelBounds.bottom-addBounds.bottom-36)>1 ||
+  if(!menu().querySelector('svg') || addBounds.width!==36 || addBounds.height!==36 || Math.abs(panelBounds.bottom-addBounds.bottom-36)>1 ||
       Math.abs((panelBounds.left+panelBounds.right)-(addBounds.left+addBounds.right))>2)
     throw Error('Expected a centered SVG add button 36px above the content bottom');
   menu().click();
@@ -48,6 +48,14 @@ async function exercisePediaScopes(wait) {
   if(document.querySelector('dialog[open]'))throw Error('Canceled Pedia selection opened a draft');
   await choose('other');
   if(!menu())throw Error('Selected second Pedia removed the Add entry menu');
+  const reopenLocalTerm = async () => {
+    search.querySelector('[aria-label="类型"] input[value=term]').click();
+    await choose('local');
+    cards()[0].click();
+    const editor=await wait(()=>document.querySelector('dialog[aria-label="编辑术语"][open]'));
+    editor.querySelector('button[aria-label="关闭"]').click();
+    await wait(()=>!editor.isConnected);
+  };
   for(const [kind,detail] of [['term','Second term detail'],['question','Second question detail'],['frontier','Second frontier detail']]){
     search.querySelector('[aria-label="类型"] input[value='+kind+']').click();
     await choose('');
@@ -60,18 +68,18 @@ async function exercisePediaScopes(wait) {
     const ownerCard=cards()[0];
     ownerCard.focus();
     ownerCard.click();
-    const titles={frontier:'前沿详情',term:'术语详情',question:'问答详情'};
+    const titles={frontier:'前沿详情',term:'编辑术语',question:'编辑问答'};
     const host='dialog[aria-label="'+titles[kind]+'"][open]';
-    const owned=await wait(()=>document.querySelector(host)?.textContent.includes(detail)&&document.querySelector(host));
-    if(!owned.textContent.includes('Second Pedia'))throw Error('Detail lost Pedia ownership');
-    if(kind==='question'){
-      owned.querySelector('button.hpedia-term-link').click();
-      const linked=await wait(()=>document.querySelector('dialog[aria-label="术语详情"][open]'));
-      if(!linked.textContent.includes('Second term detail'))throw Error('Wrong linked foreign term');
-      linked.querySelector('button[aria-label="关闭详情"]').click();
-    }else owned.querySelector('button[aria-label="关闭详情"]').click();
+    const owned=await wait(()=>{
+      const dialog=document.querySelector(host);
+      return dialog&&(dialog.textContent.includes(detail)||
+        [...dialog.querySelectorAll('textarea')].some(field=>field.value===detail))&&dialog;
+    });
+    if(kind==='frontier'&&!owned.textContent.includes('Second Pedia'))throw Error('Detail lost Pedia ownership');
+    owned.querySelector('button[aria-label="'+(kind==='frontier'?'关闭详情':'关闭')+'"]').click();
     await wait(()=>!document.querySelector('dialog[open]'));
-    await wait(()=>document.activeElement===ownerCard);
+    if(kind==='frontier')await wait(()=>document.activeElement===ownerCard);
+    else await reopenLocalTerm();
   }
   await choose('local');
   for(const [kind,field] of [['term','释义'],['question','题干'],['frontier','前沿题目']]){
@@ -95,10 +103,11 @@ async function exercisePediaScopes(wait) {
   query.dispatchEvent(new Event('input',{bubbles:true}));
   await new Promise(resolve=>setTimeout(resolve,0));
   search.requestSubmit();
-  const found=await wait(()=>document.querySelector('dialog[aria-label="术语详情"][open]'));
-  if(!found.textContent.includes('Second term detail'))throw Error('Wrong term from exact ID lookup');
-  found.querySelector('button[aria-label="关闭详情"]').click();
+  const found=await wait(()=>document.querySelector('dialog[aria-label="编辑术语"][open]')?.textContent.includes('Second term detail')&&
+    document.querySelector('dialog[aria-label="编辑术语"][open]'));
+  found.querySelector('button[aria-label="关闭"]').click();
   await wait(()=>!found.isConnected);
+  await reopenLocalTerm();
   await choose('');
   menu().click();
   (await wait(()=>document.querySelector('.pedia-create-popup:popover-open button[value=question]'))).click();
