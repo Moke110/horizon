@@ -33,3 +33,65 @@
   display:block;overflow:visible;-webkit-line-clamp:unset;
 }
 .term-list-actions {margin-block:8px}
+
+.workzone[data-workspace="hpedia"] > main { position:relative; }
+.hpedia-panel { padding-bottom:90px; }
+.hpedia-panel .dictionary-heading { justify-content:flex-start; gap:16px; }
+.shell .workzone[data-workspace="hpedia"] button.pedia-scope-trigger {
+  display:inline-flex;
+  align-items:center;
+  gap:8px;
+  min-width:0;
+  border:0;
+  background:var(--border-none);
+  white-space:nowrap;
+  anchor-name:--pedia-scope-trigger;
+}
+.shell .workzone[data-workspace="hpedia"] button.pedia-create-trigger {
+  position:absolute;
+  left:50%;
+  bottom:36px;
+  translate:-50%;
+  display:grid;
+  place-items:center;
+  width:44px;
+  height:44px;
+  padding:0;
+  border:0;
+  border-radius:50%;
+  background:var(--theme);
+  color:var(--on-theme);
+  anchor-name:--pedia-create-trigger;
+}
+:is(.pedia-scope-popup,.pedia-create-popup) {
+  inset:auto;
+  margin:0;
+  padding:4px;
+  max-width:calc(100vw - 16px);
+  max-height:50vh;
+  overflow:auto;
+  border:1px solid var(--border-visible);
+  border-radius:8px;
+  background:var(--surface-1);
+  color:var(--text-2);
+}
+:is(.pedia-scope-popup,.pedia-create-popup):popover-open { display:grid; }
+.pedia-scope-popup {
+  position-anchor:--pedia-scope-trigger;
+  top:calc(anchor(bottom) + 4px);
+  left:anchor(left);
+}
+.pedia-create-popup {
+  position-anchor:--pedia-create-trigger;
+  bottom:calc(anchor(top) + 8px);
+  left:anchor(center);
+  translate:-50%;
+}
+.shell .workzone[data-workspace="hpedia"] :is(.pedia-scope-popup,.pedia-create-popup) button {
+  border:0;
+  text-align:start;
+  background:var(--surface-1);
+}
+.shell .workzone[data-workspace="hpedia"] :is(.pedia-scope-popup,.pedia-create-popup) button:is(:hover,[aria-current="true"]) {
+  background:var(--action-active);
+}

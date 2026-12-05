@@ -1,5 +1,4 @@
 import {knowledgeLabel,knowledgeText} from './knowledgeLabel';
-import {HeaderMenu} from '../common/elements/HeaderMenu';
 import {SegmentedChoice} from '../common/elements/SegmentedChoice';
 import './encyclopedia.css';
 import {FrontierResult} from './FrontierTracking';
@@ -11,9 +10,9 @@ import {Button} from '../common/elements/Button';
 import {MultilineInput} from '../common/elements/FormElements';
 import {FixedSelect} from '../common/elements/ChoiceElements';
 import {TestTag} from '../library/TestCleanupPanel';
-import React, {useEffect, useRef, useState} from 'react';
+import React, {useEffect, useId, useRef, useState} from 'react';
 import {createPortal} from 'react-dom';
-import type {PediaRecord} from './PediaCatalog';
+import {PediaCatalog,type PediaRecord} from './PediaCatalog';
 import type {FrontierSummary} from './KnowledgePanel';
 import {KnowledgeCardPanel,type CardSummary,type KnowledgeCard} from './KnowledgeCardPanel';
 
@@ -75,8 +74,7 @@ export type PediaEntries = {terms:CardSummary[]; questions:Question[]; frontiers
 export type PediaEntryType = 'term'|'question'|'frontier';
 type PediaCreation = {kind:PediaEntryType;owner:string};
 
-export function HpediaPanel({questions,terms,deleted={},detailHost,openDetail,closeDetail,cardEditor,send,renderFrontiers,frontierRows=[],boardLink,catalog,scope='',setScope,requestCreation,creation,consumeCreation,pedias=[],pediaIdentity,otherPediaEntries={},openOwnedEntry}:{
-  catalog?:React.ReactNode;
+export function HpediaPanel({questions,terms,deleted={},detailHost,openDetail,closeDetail,cardEditor,send,renderFrontiers,frontierRows=[],boardLink,scope:requestedScope='',setScope,requestCreation,creation,consumeCreation,pedias=[],pediaIdentity,otherPediaEntries={},openOwnedEntry}:{
   pedias?:PediaRecord[];
   pediaIdentity?:string;
   otherPediaEntries?:Record<string,PediaEntries>;
@@ -119,6 +117,9 @@ export function HpediaPanel({questions,terms,deleted={},detailHost,openDetail,cl
   const termToRead=useRef('');
   const promptInput=useRef<HTMLTextAreaElement>(null);
   const answerInput=useRef<HTMLTextAreaElement>(null);
+  const createMenuId=useId();
+  const createMenu=useRef<HTMLDivElement>(null);
+  const scope=pedias.some(pedia=>pedia.identity===requestedScope)?requestedScope:'';
 
   useEffect(()=>{
     const unsubscribe=window.horizon.subscribe(event=>{
@@ -220,7 +221,7 @@ export function HpediaPanel({questions,terms,deleted={},detailHost,openDetail,cl
     send({action:'card_open',card_id:id,operation_id:crypto.randomUUID()});
   };
 
-  const showLocal=!scope||scope===pediaIdentity;
+  const showLocal=pedias.some(pedia=>pedia.identity===pediaIdentity)&&(!scope||scope===pediaIdentity);
   const pediaName=pedias.find(pedia=>pedia.identity===pediaIdentity)?.name;
   const localOwner=scope?undefined:pediaName;
   const otherPedias=pedias.filter(pedia=>(!scope||scope===pedia.identity)&&otherPediaEntries[pedia.identity]);
@@ -330,14 +331,13 @@ export function HpediaPanel({questions,terms,deleted={},detailHost,openDetail,cl
   },[boardLink]);
 
   if(boardLink)return detailHost?createPortal(<>{deleted[deletedLookup]?<p role="status">{deletedLookup} · 条目已删除</p>:detail}{error&&<p role="alert">{error}</p>}</>,detailHost):null;
-  return <section className="hpedia-panel" aria-label={knowledgeLabel()}>
+  return <><section className="hpedia-panel" aria-label={knowledgeLabel()}>
     <ModuleHeading icon="hpedia" title={knowledgeLabel()}>
-      {catalog}
-      <HeaderMenu label="新增条目">
-        <Button value="term" disabled={waiting||!!creation||!pedias.length} onClick={()=>requestEntry('term')}>新增术语</Button>
-        <Button value="question" disabled={waiting||!!creation||!pedias.length} onClick={()=>requestEntry('question')}>新增问答</Button>
-        <Button value="frontier" disabled={waiting||!!creation||!pedias.length} onClick={()=>requestEntry('frontier')}>新增前沿</Button>
-      </HeaderMenu>
+      <PediaCatalog pedias={pedias} scope={scope} send={send} onScope={next=>{
+        setScope?.(next);
+        setDeletedLookup('');
+        closeDetail();
+      }}/>
     </ModuleHeading>
     {creationKind&&<dialog className="modal" aria-label={knowledgeText('选择目标知识库','Select destination Knowledge collection')}
       ref={node=>{if(node&&!node.open)node.showModal();}}
@@ -363,15 +363,7 @@ export function HpediaPanel({questions,terms,deleted={},detailHost,openDetail,cl
     {filter.controls(relatedTerms,{valid:'有效',questionable:'存疑'},entryType==='frontier'?'搜索前沿题目和范围':entryType==='term'?'搜索名称、别名和释义':'搜索题干和解答',
       <label>追踪中<FixedSelect aria-label="追踪中" value={tracking} onChange={event=>setTracking(event.target.value)}>
         <option value="all">全部</option><option value="yes">是</option><option value="no">否</option></FixedSelect></label>,
-      <><SegmentedChoice label="类型" value={entryType} options={[['term','术语'],['question','问答'],['frontier','前沿']]} onChange={value=>{setEntryType(value);closeDetail();}}/>
-      <label>{knowledgeLabel()}<FixedSelect aria-label={knowledgeLabel()} value={scope} onChange={event=>{
-        setScope?.(event.target.value);
-        setDeletedLookup('');
-        closeDetail();
-      }}>
-        <option value="">{knowledgeText('全部知识库','All Knowledge collections')}</option>
-        {pedias.map(pedia=><option key={pedia.identity} value={pedia.identity}>{pedia.name}</option>)}
-      </FixedSelect></label></>,entryType==='frontier')}
+      <SegmentedChoice label="类型" value={entryType} options={[['term','术语'],['question','问答'],['frontier','前沿']]} onChange={value=>{setEntryType(value);closeDetail();}}/>,entryType==='frontier')}
     <div hidden={entryType!=='frontier'}>{renderFrontiers((text,status,ids,tracked)=>matchesTracking(tracked)&&filter.matches(text,status,ids,true),frontierCreate,frontierLookup,showLocal,localOwner)}</div>
     {entryType==='frontier'?otherPedias.length>0&&<ResultCards wide label={knowledgeText('其他知识库前沿结果','Frontiers in other Knowledge collections')}>
       {otherPedias.flatMap(pedia=>{
@@ -400,5 +392,19 @@ export function HpediaPanel({questions,terms,deleted={},detailHost,openDetail,cl
           onOpen={()=>openOwnedEntry?.('question',row.question_id,pedia.identity)}/>);
     })}</ResultCards>}
     {detailHost&&createPortal(<>{detail&&pediaName&&<p>{pediaName}</p>}{detail}{error&&<p role="alert">{error}</p>}</>,detailHost)}
-  </section>;
+  </section>
+  {pedias.length>0&&<>
+    <Button type="button" variant="primary" aria-label="新建条目" title="新建条目" className="pedia-create-trigger"
+      popoverTarget={createMenuId} disabled={waiting||!!creation}>
+      <svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M12 5v14M5 12h14"/></svg>
+    </Button>
+    <div id={createMenuId} ref={createMenu} popover="auto" className="pedia-create-popup">
+      {([['term','新建术语'],['question','新建问答'],['frontier','新建前沿']] as const).map(([kind,label])=>
+        <Button key={kind} type="button" value={kind} onClick={()=>{
+          createMenu.current?.hidePopover();
+          requestEntry(kind);
+        }}>{label}</Button>)}
+    </div>
+  </>}
+  </>;
 }
