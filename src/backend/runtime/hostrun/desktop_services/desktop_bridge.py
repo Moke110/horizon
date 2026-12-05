@@ -373,9 +373,9 @@ def serve(resolved):
         registry['views'][active] = chats[current]['task_id'] if current >= 0 else None
         save_registry()
 
-    def save_registry():
+    def save_registry(value=None):
         staged = registry_path.with_suffix('.tmp')
-        staged.write_text(json.dumps(registry), encoding='utf8')
+        staged.write_text(json.dumps(registry if value is None else value), encoding='utf8')
         staged.replace(registry_path)
 
     def restore_view():
@@ -473,6 +473,7 @@ def serve(resolved):
             active_pedias = locations.active_pedias(registry['active'])
             pedias = locations.catalog()
             emit('state', {'workspace': registry['active'], 'workspaces': list(grouped), 'workspace_sessions': grouped,
+                           'workspace_names': registry.get('names', {}),
                            'archived_chats': [row for row in grouped.get(registry['active'], []) if row['archived']], 'chats': chats, 'current': current, 'draft_precision': draft_precision, 'busy': app.busy, 'busy_task_id': getattr(app, 'task_id', None) if app.busy else None,'materials':materials.list_summaries(token=token,include_version=True),'frontiers':librarian.list_frontiers(token=token),'cards':librarian.list(token=token),'questions':librarian.list_questions(token=token),'pedia_identity':selected_locations['pedia']['identity'], 'pedias':pedias, 'other_pedia_entries':other_pedia_entries(pedias), 'active_pedia_ids':[item['identity'] for item in active_pedias],
                            'pedia_references':pedia_references(active_pedias), 'archive_identity':selected_locations['archive']['identity'],
                            'bulletin_links':bulletin_board_command(librarian, {'action': 'bulletin_list'}, token=token, locations=locations)[1],'themes':knowledge_themes.list(token=token),
@@ -582,10 +583,56 @@ def serve(resolved):
                         chats, current = restore_view()
                         draft_precision = 'serious'
                         remember_view()
+                    elif action == 'create_workspace':
+                        name = cmd.get('name')
+                        path = cmd.get('path')
+                        if not isinstance(name, str) or not name.strip() or not isinstance(path, str) or not Path(path).is_absolute():
+                            raise CommandError('invalid_workspace', '请输入工作区名称并选择目录。')
+                        try:
+                            directory = Path(path).resolve(strict=True)
+                            if not directory.is_dir():
+                                raise ValueError('workspace is not a directory')
+                            if any(Path(old).resolve() == directory for old in registry['views']):
+                                raise CommandError('workspace_exists', '该目录已登记为工作区。')
+                            pedia_path = cmd.get('pedia_path')
+                            if pedia_path is not None:
+                                if not isinstance(pedia_path, str) or not Path(pedia_path).is_absolute():
+                                    raise CommandError('invalid_pedia', '请选择知识库存储目录。')
+                                pedia_directory = Path(pedia_path).resolve()
+                                if directory.is_relative_to(pedia_directory) or pedia_directory.is_relative_to(directory):
+                                    raise CommandError('invalid_pedia', '请选择与工作区分开的知识库存储目录。')
+                            cache_root = directory / '.horizon-agent'
+                            if cache_root.resolve() != cache_root:
+                                raise CommandError('invalid_cache_path', '工作区缓存路径不可用。')
+                            cache_root.mkdir(exist_ok=True)
+                            workspace = str(directory)
+                            proposed = {
+                                **registry, 'active': workspace,
+                                'views': {**registry['views'], workspace: None},
+                                'names': {**registry.get('names', {}), workspace: name.strip()},
+                            }
+                            locations.provision_workspace(
+                                workspace, cmd.get('active_pedia_ids'), name=name, pedia_path=pedia_path,
+                                register=lambda: save_registry(proposed),
+                            )
+                        except CommandError:
+                            raise
+                        except (OSError, RuntimeError, ValueError) as error:
+                            raise CommandError('invalid_workspace', '无法保存工作区，请检查所选目录后重试。') from error
+                        registry.update(proposed)
+                        chats, current = restore_view()
+                        draft_precision = 'serious'
+                        app.notify_pedia_scope(workspace)
+                        for worker, _ in list(scheduler.workers.values()):
+                            worker.notify_pedia_scope(workspace)
+                        state()
+                        emit('workspace_created', cmd.get('operation_id'))
+                        continue
                     elif action == 'remove_workspace':
                         directory = cmd.get('path')
                         if directory in registry['views']:
                             del registry['views'][directory]
+                            registry.get('names', {}).pop(directory, None)
                             if directory == registry['active']:
                                 registry['active'] = next(iter(registry['views']), '')
                                 chats, current = restore_view()

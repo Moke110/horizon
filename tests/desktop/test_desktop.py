@@ -229,6 +229,15 @@ def test_authenticated_bridge_replayed_send_runs_model_once(tmp_path, monkeypatc
                     send({'action': 'select_workspace', 'path': str(tmp_path)})
                     reopened = wait_state(lambda s: s['workspace'] == str(tmp_path))
                     assert reopened['chats'][0]['task_id'] == original_id
+                    named = tmp_path / 'named-workspace'
+                    named.mkdir()
+                    send({'action': 'create_workspace', 'path': str(named), 'name': 'Research desk',
+                          'active_pedia_ids': [], 'operation_id': 'new-workspace'})
+                    created = wait_state(lambda s: s['workspace'] == str(named))
+                    assert created['workspace_names'] == {str(named): 'Research desk'}
+                    assert created['workspace_sessions'][str(named)] == []
+                    send({'action': 'select_workspace', 'path': str(tmp_path)})
+                    wait_state(lambda s: s['workspace'] == str(tmp_path))
                     owner=AgentService(tmp_path,token='test-control')
                     active=owner.list_tasks(token='test-control')[-1]
                     historical=owner.create_task({'schema_version':1,'operation_id':'historical','title':'old'},token='test-control')

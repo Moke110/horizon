@@ -3,7 +3,7 @@ import json
 import os
 import sqlite3
 import tempfile
-from contextlib import closing, contextmanager
+from contextlib import ExitStack, closing, contextmanager
 from contextvars import ContextVar
 from functools import cache
 from pathlib import Path
@@ -263,47 +263,78 @@ class PediaLocations(LibraryLocations):
             self._pedia_read_scope.reset(scope)
 
     def create_pedia(self, name, directory, visibility):
+        self.home.mkdir(parents=True, exist_ok=True)
+        with self.guard, file_lock(self.pedia_lock):
+            catalog = self._catalog()
+            with self._new_pedia(catalog, name, directory, visibility) as item:
+                write_json(self.pedia_settings, {
+                    **catalog, "entries": [*catalog["entries"], item], "selected": item["identity"],
+                })
+                return item
+
+    def provision_workspace(self, workspace, identities, *, name, pedia_path, register):
+        """Apply scope and register the workspace, restoring the catalog if registration fails."""
+        self.home.mkdir(parents=True, exist_ok=True)
+        with self.guard, file_lock(self.pedia_lock), ExitStack() as pending:
+            catalog = self._catalog()
+            if (not isinstance(identities, list)
+                    or any(not isinstance(identity, str) for identity in identities)
+                    or not set(identities) <= {item["identity"] for item in catalog["entries"]}):
+                raise CommandError("invalid_pedia", "请选择有效的知识库")
+            entries = list(catalog["entries"])
+            selected = set(identities)
+            if pedia_path is not None:
+                item = pending.enter_context(self._new_pedia(catalog, name, pedia_path, "private"))
+                entries.append(item)
+                selected.add(item["identity"])
+            write_json(self.pedia_settings, {
+                **catalog, "entries": entries,
+                "workspaces": {**catalog.get("workspaces", {}), workspace: sorted(selected)},
+            })
+            try:
+                register()
+            except OSError:
+                write_json(self.pedia_settings, catalog)
+                raise
+
+    @contextmanager
+    def _new_pedia(self, catalog, name, directory, visibility):
         if not isinstance(name, str) or not name.strip() or visibility != "private":
             raise CommandError("invalid_pedia", "请输入百科名称并选择私人")
         if not isinstance(directory, str) or not Path(directory).is_absolute():
             raise CommandError("invalid_pedia", "请选择本地目录")
         try:
             path = Path(directory).resolve()
-            self.home.mkdir(parents=True, exist_ok=True)
-            with self.guard, file_lock(self.pedia_lock):
-                catalog = self._catalog()
-                if any((parent / DATABASE).exists() for parent in path.parents):
-                    raise ValueError("nested Library directory")
-                if self.home.is_relative_to(path) or any(
-                    Path(item["path"]).is_relative_to(path) or path.is_relative_to(item["path"])
-                    for item in catalog["entries"]
-                ):
-                    raise ValueError("directory overlaps an existing encyclopedia")
-                path.mkdir(parents=True, exist_ok=True)
-                if any(path.iterdir()):
-                    raise ValueError("directory is not empty")
-                identity = uuid4().hex
-                handle, stage = tempfile.mkstemp(prefix=".pedia-", dir=path)
-                os.close(handle)
-                try:
-                    with closing(sqlite3.connect(stage)) as db, db:
-                        db.execute("BEGIN IMMEDIATE")
-                        _initialize_schema(db, "pedia")
-                        db.execute("INSERT INTO library_identity VALUES (?, ?)", ("pedia", identity))
-                    destination = path / DATABASE
-                    os.rename(stage, destination)
-                    item = {"kind": "pedia", "name": name.strip(), "path": str(path),
-                            "identity": identity, "visibility": visibility}
-                    try:
-                        write_json(self.pedia_settings, {**catalog, "entries": [*catalog["entries"], item], "selected": identity})
-                    except OSError:
-                        destination.unlink()
-                        raise
-                    return item
-                finally:
-                    Path(stage).unlink(missing_ok=True)
+            if any((parent / DATABASE).exists() for parent in path.parents):
+                raise ValueError("nested Library directory")
+            if self.home.is_relative_to(path) or any(
+                Path(item["path"]).is_relative_to(path) or path.is_relative_to(item["path"])
+                for item in catalog["entries"]
+            ):
+                raise ValueError("directory overlaps an existing encyclopedia")
+            path.mkdir(parents=True, exist_ok=True)
+            if any(path.iterdir()):
+                raise ValueError("directory is not empty")
+            identity = uuid4().hex
+            handle, stage = tempfile.mkstemp(prefix=".pedia-", dir=path)
+            os.close(handle)
+            try:
+                with closing(sqlite3.connect(stage)) as db, db:
+                    db.execute("BEGIN IMMEDIATE")
+                    _initialize_schema(db, "pedia")
+                    db.execute("INSERT INTO library_identity VALUES (?, ?)", ("pedia", identity))
+                destination = path / DATABASE
+                os.rename(stage, destination)
+            finally:
+                Path(stage).unlink(missing_ok=True)
         except (OSError, RuntimeError, ValueError, sqlite3.Error) as error:
             raise CommandError("invalid_pedia", "请选择空目录，且目录不能与已有图书馆重叠") from error
+        try:
+            yield {"kind": "pedia", "name": name.strip(), "path": str(path),
+                   "identity": identity, "visibility": visibility}
+        except Exception:
+            destination.unlink()
+            raise
 
     def browse_pedia(self, identity):
         with self.guard, file_lock(self.pedia_lock):
