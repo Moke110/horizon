@@ -12,9 +12,11 @@ import {MainPanelDialog,MultilineInput} from '../common/elements/FormElements';
 import {FixedSelect} from '../common/elements/ChoiceElements';
 import {TestTag} from '../library/TestCleanupPanel';
 import React, {useEffect, useId, useRef, useState} from 'react';
+import {HpediaTransfer} from './HpediaTransfer';
 import {PediaCatalog,type PediaRecord} from './PediaCatalog';
 import type {FrontierSummary} from './KnowledgePanel';
 import {KnowledgeCardPanel,type CardSummary,type KnowledgeCard} from './KnowledgeCardPanel';
+import {useWritingRules,WritingCount} from './writingRules';
 
 import {ConvergenceSelect,entryState,entryStateLabel,type Certainty,type Convergence,type EntryState} from './ConvergenceSelect';
 
@@ -24,6 +26,7 @@ export type Question = {
   version:number;
   prompt:string;
   answer:string;
+  legacy_sources?:string;
   term_ids:string[];
   status?:'deleted';
   certainty?:Certainty;validity?:"valid"|"questionable";tracked?:boolean;convergence?:Convergence;
@@ -47,7 +50,7 @@ function filterState(item: Parameters<typeof entryState>[0]) {
 }
 
 function questionAnswer(text:string){
-  const sourceSection=/^[ \t]*(?:#{1,6}[ \t]+)?(?:\*\*)?(?:资料来源|参考资料|参考来源|参考文献|Sources|References)(?:\*\*)?[ \t]*(?:[:：](?:\*\*)?|(?=\r?$))/im.exec(text);
+  const sourceSection=/^[ \t]*(?:#{1,6}[ \t]+)?(?:\*\*)?(?:资料来源|参考资料|参考来源|参考文献|来源|Sources?|References?)(?:\*\*)?[ \t]*(?:[:：](?:\*\*)?|(?=\r?$))/im.exec(text);
   if(!sourceSection)return {body:text,sources:''};
   return {body:text.slice(0,sourceSection.index).trimEnd(),sources:text.slice(sourceSection.index)};
 }
@@ -62,7 +65,7 @@ export function QuestionContents({question,terms,openTerm,deleted}:{deleted:Reco
     <h2 className="hpedia-text">{termLinkLabels(question.prompt,terms,deleted)} <TestTag tags={question.tags}/></h2>
     <CopyEntryId id={question.question_id}/>
     <p className="hpedia-text">{body}</p>
-    <QuestionSources sources={sources}/>
+    <QuestionSources sources={termLinkLabels(question.legacy_sources??sources,terms,deleted)}/>
     <div aria-label="关联术语">{questionTermIds(question).map(id=>{
       const term=terms.find(candidate=>candidate.card_id===id);
       if(!term&&!deleted[id])return <span key={id}>{id}（待确认）</span>;
@@ -109,6 +112,7 @@ export function HpediaPanel({questions,terms,deleted={},dismissBoard,closeDetail
   dismissBoard?:()=>void;
   send:(command:unknown)=>void;
 }) {
+  const [transferOwner,setTransferOwner]=useState<PediaRecord>();
   const [deletedLookup,setDeletedLookup]=useState('');
   const [frontierCreate,setFrontierCreate]=useState(0);
   const [frontierLookup,setFrontierLookup]=useState<{id:string;version:number;nonce:string;edit?:boolean}>();
@@ -120,6 +124,10 @@ export function HpediaPanel({questions,terms,deleted={},dismissBoard,closeDetail
   const [editing,setEditing]=useState(false);
   const [prompt,setPrompt]=useState('');
   const [answer,setAnswer]=useState('');
+  const [originalAnswer,setOriginalAnswer]=useState<string|null>(null);
+  const writing=useWritingRules('qna','answer',answer.trim());
+  const answerUnchanged=answer===originalAnswer;
+  const answerOverLimit=writing.overLimit&&!answerUnchanged;
   const [convergence,setConvergence]=useState<EntryState>(()=>entryState());
   const [questionTerms,setQuestionTerms]=useState<string[]>([]);
   const [selectedTerm,setSelectedTerm]=useState<KnowledgeCard|null>(null);
@@ -181,7 +189,9 @@ export function HpediaPanel({questions,terms,deleted={},dismissBoard,closeDetail
     setTermRequest(null);
     setQuestion(selected);
     setPrompt(selected?termLinkLabels(selected.prompt,terms,deleted):'');
-    setAnswer(selected?questionAnswer(termLinkLabels(selected.answer,terms,deleted)).body:'');
+    const body=selected?questionAnswer(termLinkLabels(selected.answer,terms,deleted)).body:'';
+    setAnswer(body);
+    setOriginalAnswer(selected?body:null);
     setQuestionTerms(selected?questionTermIds(selected):[]);
     setConvergence(entryState(selected??undefined));
     setSelectedTerm(null);
@@ -189,16 +199,16 @@ export function HpediaPanel({questions,terms,deleted={},dismissBoard,closeDetail
     setEditing(true);
     if(!boardLink)closeDetail();
   };
-  const legacySources=question?questionAnswer(question.answer).sources:'';
+  const legacySources=question?(question.legacy_sources??questionAnswer(question.answer).sources):'';
 
   const sendChange=(action:'question_create'|'question_update'|'question_delete')=>{
-    if(waiting)return;
+    if(waiting||(action!=='question_delete'&&answerOverLimit))return;
     operation.current=crypto.randomUUID();
     setWaiting(true);
     setError('');
     send({action,schema_version:1,operation_id:operation.current,
       ...(question?{question_id:question.question_id,expected_version:question.version}:{}),
-      ...(action!=='question_delete'?{question:prompt,answer:legacySources?[answer.trimEnd(),legacySources].filter(Boolean).join('\n\n'):answer,term_ids:questionTerms,...convergence}:{})});
+      ...(action!=='question_delete'?{question:prompt,...(!answerUnchanged?{answer}:{}),term_ids:questionTerms,...convergence}:{})});
   };
 
   const openTerm=(id:string)=>{
@@ -298,11 +308,16 @@ export function HpediaPanel({questions,terms,deleted={},dismissBoard,closeDetail
   const questionEditor=editing&&<MainPanelDialog title={question?'编辑问答':'新建问答'}
     onCancel={()=>{setEditing(false);setError('');}}
     onSave={()=>sendChange(question?'question_update':'question_create')}
-    saveDisabled={waiting||questionTerms.length===0}>
+    saveDisabled={waiting||questionTerms.length===0||answerOverLimit}>
     <div className="hpedia-form">
       <label>题干<MultilineInput value={prompt} required onChange={event=>setPrompt(event.target.value)}/></label>
-      <label>解答<MultilineInput value={answer} required={!legacySources} onChange={event=>setAnswer(event.target.value)}/></label>
+      {writing.fields.prompt&&<small>{writing.fields.prompt}</small>}
+      <label>解答<MultilineInput value={answer} required={originalAnswer!==''||!legacySources||!answerUnchanged}
+        aria-invalid={answerOverLimit||undefined} aria-describedby={writing.id}
+        onChange={event=>setAnswer(event.target.value)}/></label>
+      <WritingCount fieldLabel="解答" status={writing} unchanged={answerUnchanged}/>
       <QuestionSources sources={termLinkLabels(legacySources,terms,deleted)}/>
+      {writing.fields.term_ids&&<small>{writing.fields.term_ids}</small>}
       <TermPicker cards={activeTerms} selected={questionTerms} onChange={setQuestionTerms} disabled={waiting}/>
       <ConvergenceSelect value={convergence} onChange={setConvergence}/>
       {question&&<Button variant="warning" type="button" disabled={waiting} onClick={()=>sendChange('question_delete')}>删除问答</Button>}
@@ -346,7 +361,12 @@ export function HpediaPanel({questions,terms,deleted={},dismissBoard,closeDetail
         setDeletedLookup('');
         closeDetail();
       }}/>
+      {pediaIdentity&&<Button type="button" onClick={()=>setTransferOwner(pedias.find(pedia=>pedia.identity===(scope||pediaIdentity)))}>导入与备份</Button>}
     </ModuleHeading>
+    {transferOwner&&<MainPanelDialog title="导入与备份" onCancel={()=>setTransferOwner(undefined)}>
+      <p>目标知识库：{transferOwner.name}</p>
+      <HpediaTransfer key={transferOwner.identity} owner={transferOwner.identity}/>
+    </MainPanelDialog>}
     {creationKind&&<dialog className="modal" aria-label={knowledgeText('选择目标知识库','Select destination Knowledge collection')}
       ref={node=>{if(node&&!node.open)node.showModal();}}
       onCancel={event=>{event.preventDefault();setCreationKind(null);}}>

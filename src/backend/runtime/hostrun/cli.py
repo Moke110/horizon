@@ -293,9 +293,13 @@ def main(argv: list[str] | None = None) -> int:
         args = build_parser().parse_args(_normalize(raw))
         if args.cmd == "library-location":
             from hostrun.agent_service import CommandError
-            from library.locations import LibraryLocations
+            from library.locations import LibraryLocations, PediaLocations
             try:
-                emit(LibraryLocations(args.code or layout_mod.repo_root()).current(args.kind))
+                resolved = layout_mod.resolve_for_cli(args)
+                locations = PediaLocations(resolved["code"], resolved["runtime"])
+                if args.kind == "pedia" and not locations.pedia_settings.exists() and locations.legacy_settings.exists():
+                    locations = LibraryLocations(resolved["code"])
+                emit(locations.current(args.kind))
                 return 0
             except CommandError as exc:
                 raise HostRunError(str(exc)) from exc

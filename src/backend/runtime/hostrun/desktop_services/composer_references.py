@@ -14,12 +14,15 @@ FILE_TYPES = {'.pdf', '.html', '.htm', '.md', '.txt', '.csv', '.json', '.png', '
 
 
 def workspace_key(directory):
-    return hashlib.sha256(os.path.normcase(str(directory)).encode()).hexdigest()[:24]
+    from hostrun.desktop_services.workspace_identity import inspect_workspace
+
+    data = inspect_workspace(Path(directory).resolve())
+    return data.get("id") or hashlib.sha256(os.path.normcase(str(directory)).encode()).hexdigest()[:24]
 
 
 def _private_artifact_path(relative):
     parts = [part.casefold() for part in relative.parts]
-    return ('.horizon-agent' in parts or (
+    return (any(part in ('.horizon', '.horizon-agent') for part in parts) or (
         len(parts) >= 2 and parts[0] == 'tmp'
         and bool(re.fullmatch(r'[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}',parts[1]))
     ))

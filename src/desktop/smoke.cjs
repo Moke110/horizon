@@ -154,8 +154,18 @@ function scopedEntries(identity) {
     : libraryState.other_pedia_entries[identity];
 }
 let pediaActivationRequests = 0;
+const composerDrafts = new Map();
 const server = net.createServer(socket => socket.on('data', chunk => {
   for (const line of chunk.toString().trim().split('\n')) {
+    if(line.includes('"action":"save_composer_draft"')){
+      const {workspace,task_id,text,files}=JSON.parse(line);
+      composerDrafts.set(JSON.stringify([workspace,task_id]),{text,files});
+    }
+    if(line.includes('"action":"load_composer_draft"')){
+      const {workspace,task_id,id}=JSON.parse(line);
+      const draft=composerDrafts.get(JSON.stringify([workspace,task_id])) ?? {text:'',files:[]};
+      socket.write(JSON.stringify({kind:'composer_draft',data:{workspace,task_id,id,...draft}})+'\n');
+    }
     if(line.includes('"action":"send"') && JSON.parse(line).text.includes('](#horizon-card/term/related-term)')){
       socket.write(JSON.stringify({kind:'notice',data:'Card-only command received'})+'\n');
     }
@@ -354,6 +364,12 @@ const server = net.createServer(socket => socket.on('data', chunk => {
       web:{url:'https://example.com/',metadata:{},status:'available',anchors:[{id:'body',start:0,end:22}]},
     }}) + '\n');
   }
+  if (chunk.toString().includes('"action":"ready"') || chunk.toString().includes('"action":"skills_get"')) {
+    socket.write(JSON.stringify({kind:'skill_registry',data:{
+      root:'fixture',registered:[{name:'update-term',description:'Update terms'}],
+      available:[],conflicts:[],unavailable:[],error:'',
+    }})+'\n');
+  }
   if (!chunk.toString().includes('"action":"ready"')) return;
   socket.write(JSON.stringify({kind:'state',data:libraryState}) + '\n');
 }));
@@ -405,7 +421,7 @@ app.on('browser-window-created', (_, win) => win.webContents.once('did-finish-lo
       return finish('PASS library modal geometry, edit footer, draft dismissal and focus restoration', 0);
     }
     await win.webContents.executeJavaScript(`(async () => {
-      for (let i = 0; i < 100 && !document.querySelector('.rich-composer'); i++)
+      for (let i = 0; i < 100 && !document.querySelector('.rich-composer[contenteditable=true]'); i++)
         await new Promise(resolve => setTimeout(resolve, 20));
       const editor = document.querySelector('.rich-composer');
       editor.focus();
@@ -424,11 +440,18 @@ app.on('browser-window-created', (_, win) => win.webContents.once('did-finish-lo
     const showWorkspace = workspace => win.webContents.send('event',{kind:'state',data:{...libraryState,workspace}});
     const render = code => win.webContents.executeJavaScript(code);
     const tick = () => render("new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done)))");
-    showWorkspace('A'); await tick();
+    const awaitComposer = async () => {
+      for(let i=0;i<50;i++){
+        if(await render("!!document.querySelector('.rich-composer[contenteditable=true]')"))return;
+        await tick();
+      }
+      throw Error('Composer draft was not loaded');
+    };
+    showWorkspace('A'); await tick(); await awaitComposer();
     await render("document.querySelector('[aria-label=添加附件]').click()");
     for(let i=0;i<50 && !(await render("!!document.querySelector('.chat-files')"));i++) await tick();
     if(!(await render("!!document.querySelector('.chat-files')")))throw Error('Test attachment missing');
-    showWorkspace('B'); await tick();
+    showWorkspace('B'); await tick(); await awaitComposer();
     if(await render("!!document.querySelector('.chat-files') || !!document.querySelector('.rich-composer').textContent"))throw Error('Draft attachment followed workspace switch');
     let finishPicker;
     delayPicker = done=>{finishPicker=done;};
@@ -437,9 +460,9 @@ app.on('browser-window-created', (_, win) => win.webContents.once('did-finish-lo
     showWorkspace('C'); await tick(); finishPicker(); delayPicker=null;
     for(let i=0;i<5;i++)await tick();
     if(await render("!!document.querySelector('.chat-files')"))throw Error('Late file picker populated another workspace');
-    showWorkspace('A'); await tick();
+    showWorkspace('A'); await tick(); await awaitComposer();
     if(!(await render("!!document.querySelector('.chat-files')")))throw Error('Original workspace lost its draft file');
-    win.webContents.send('event',{kind:'state',data:libraryState}); await tick();
+    win.webContents.send('event',{kind:'state',data:libraryState}); await tick(); await awaitComposer();
     if (process.env.HORIZON_SMOKE_COMPOSER_PANEL_ONLY) {
       await win.webContents.executeJavaScript(`(async()=>{
         const wait = async find => {

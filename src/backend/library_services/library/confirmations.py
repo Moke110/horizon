@@ -3,8 +3,23 @@
 from library.locations import LibraryLocations
 
 
+CONFIRMATION_DATABASE = "library-confirmations.sqlite3"
+CONFIRMATION_TABLES = ("bound_requests", "bound_locks")
+
+
+def initialize_confirmation_database(db, *, schema="main"):
+    db.execute(f"""CREATE TABLE IF NOT EXISTS {schema}.bound_requests(
+        id TEXT NOT NULL, origin TEXT NOT NULL, request TEXT NOT NULL,
+        expires_at REAL NOT NULL, result TEXT NOT NULL,
+        archive_id TEXT NOT NULL, pedia_id TEXT NOT NULL,
+        PRIMARY KEY (id, archive_id, pedia_id))""")
+    db.execute(f"""CREATE TABLE IF NOT EXISTS {schema}.bound_locks(
+        term_id TEXT NOT NULL, request_id TEXT NOT NULL, pedia_id TEXT NOT NULL,
+        PRIMARY KEY (term_id, pedia_id))""")
+
+
 def attach_confirmations(db, locations, *, archive=False):
-    path = locations.settings.parent / "library-confirmations.sqlite3"
+    path = locations.settings.parent / CONFIRMATION_DATABASE
     if path.parent.resolve() != path.parent:
         raise ValueError("linked Library settings directory")
     LibraryLocations.check_database(path.parent, name=path.name, missing_ok=True)
@@ -18,14 +33,7 @@ def attach_confirmations(db, locations, *, archive=False):
     db.create_function("active_archive_identity", 0, lambda: archive_id)
     db.create_function("active_pedia_identity", 0, lambda: getattr(db, "bound_pedia_id", pedia_id))
 
-    db.execute("""CREATE TABLE IF NOT EXISTS library_confirmations.bound_requests(
-        id TEXT NOT NULL, origin TEXT NOT NULL, request TEXT NOT NULL,
-        expires_at REAL NOT NULL, result TEXT NOT NULL,
-        archive_id TEXT NOT NULL, pedia_id TEXT NOT NULL,
-        PRIMARY KEY (id, archive_id, pedia_id))""")
-    db.execute("""CREATE TABLE IF NOT EXISTS library_confirmations.bound_locks(
-        term_id TEXT NOT NULL, request_id TEXT NOT NULL, pedia_id TEXT NOT NULL,
-        PRIMARY KEY (term_id, pedia_id))""")
+    initialize_confirmation_database(db, schema="library_confirmations")
     db.execute("""CREATE TEMP VIEW librarian_term_requests AS
         SELECT id, origin, request, expires_at, result FROM library_confirmations.bound_requests
         WHERE archive_id IN ('', active_archive_identity())

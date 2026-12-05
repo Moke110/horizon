@@ -1,8 +1,9 @@
 import {Button} from '../common/elements/Button';
-import {TextInput} from '../common/elements/FormElements';
+import {MultilineInput,TextInput} from '../common/elements/FormElements';
 import {DataTable} from '../common/elements/DataTable';
 import {Collapsible} from '../common/elements/Collapsible';
 import React,{useEffect,useRef,useState} from 'react';
+import {useWritingRules,WritingCount} from './writingRules';
 
 export type HistoryKind='card'|'theme'|'frontier';
 export type HistoryRecord={version?:number;[key:string]:unknown};
@@ -39,6 +40,7 @@ type UndoPreview={
   code?:string|null;
   message?:string;
   changes?:UndoChange[];
+  writing?:{description?:{tokens:number;limit:number;error?:string}};
 };
 type UndoResult={operation_id:string;kind:HistoryKind;id:string;record:HistoryRecord;current_version?:number};
 
@@ -152,10 +154,11 @@ function DiffCell({field,value}:{field:string;value:unknown}){
  * separate confirm action, and never retries or forces a conflicting restore.
  */
 export function KnowledgeHistoryPanel({
-  kind,id,currentVersion,onCommand,onUndoApplied,onClose,
+  kind,id,owner,currentVersion,onCommand,onUndoApplied,onClose,
 }:{
   kind:HistoryKind;
   id:string;
+  owner?:string;
   currentVersion?:number;
   onCommand:(command:unknown)=>void;
   onUndoApplied:(kind:HistoryKind,id:string,record:HistoryRecord)=>void;
@@ -169,6 +172,11 @@ export function KnowledgeHistoryPanel({
   const [previewing,setPreviewing]=useState(false);
   const [undoing,setUndoing]=useState(false);
   const [undoReason,setUndoReason]=useState('');
+  const [summaryDraft,setSummaryDraft]=useState('');
+  const writing=preview?.writing?.description;
+  const correction=useWritingRules('frontier','description',summaryDraft,Boolean(writing?.error));
+  const requiresCorrection=Boolean(writing?.error);
+  const correctionReady=!requiresCorrection||Boolean(summaryDraft.trim()&&correction.count!==undefined&&!correction.overLimit);
   const [message,setMessage]=useState('');
   const [lastTarget,setLastTarget]=useState<number|null>(null);
   const historyPending=useRef<HistoryPending|null>(null);
@@ -183,7 +191,7 @@ export function KnowledgeHistoryPanel({
   const successHeading=useRef<HTMLParagraphElement>(null);
 
   const send=(action:string,operation_id:string,extra:Record<string,unknown>={})=>{
-    command.current({action,schema_version:1,kind,id,operation_id,...extra});
+    command.current({action,schema_version:1,kind,id,owner,operation_id,...extra});
   };
   const requestHistory=(nextOffset:number)=>{
     const operation_id=crypto.randomUUID();
@@ -220,6 +228,8 @@ export function KnowledgeHistoryPanel({
         if(!work||data.operation_id!==work.operation_id||data.kind!==work.kind||data.id!==work.id||data.target_version!==work.target_version)return;
         previewPending.current=null;
         setPreviewing(false);
+        const summary=Array.isArray(data.changes)?data.changes.find((change:UndoChange)=>change.field==='description')?.proposed:null;
+        setSummaryDraft(typeof summary==='string'?summary:'');
         setPreview({
           ...(data as UndoPreview),
           changes:Array.isArray(data.changes)?data.changes:[],
@@ -252,7 +262,12 @@ export function KnowledgeHistoryPanel({
           return;
         }
         if(undoPending.current?.operation_id===data.operation_id){
-          undoPending.current=null;setUndoing(false);setPreview(null);
+          undoPending.current=null;setUndoing(false);
+          if(data.code==='writing_limit'||data.code==='invalid_frontier_writing'){
+            setMessage(data.message);
+            return;
+          }
+          setPreview(null);
           const details=data.details;
           const conflict=data.code==='undo_conflict'||data.code==='preview_conflict'||data.code==='version_conflict';
           if(conflict&&details&&Array.isArray(details.changes)&&typeof details.target_version==='number'){
@@ -301,7 +316,7 @@ export function KnowledgeHistoryPanel({
     const changes=preview.changes||[];
     const hasConflict=changes.some(change=>!!change.conflict);
     const token=preview.preview_token||'';
-    if(preview.can_undo!==true||hasConflict||!token)return;
+    if(preview.can_undo!==true||hasConflict||!token||!correctionReady)return;
     const operation_id=crypto.randomUUID();
     undoPending.current={
       operation_id,kind,id,target_version:preview.target_version,
@@ -315,6 +330,7 @@ export function KnowledgeHistoryPanel({
       expected_version:preview.current_version,
       preview_token:token,
       ...(reason?{reason}:{}),
+      ...(requiresCorrection?{corrections:{description:summaryDraft}}:{}),
     });
   };
 
@@ -390,12 +406,19 @@ export function KnowledgeHistoryPanel({
           </tr>)}</tbody>
         </DataTable>
       </div>:<p className="knowledge-history-note">预览没有返回字段差异；确认前请核对当前版本。</p>}
+      {writing&&<p role="status">拟恢复的前沿摘要：{writing.tokens} / {writing.limit} tokens</p>}
+      {requiresCorrection&&<div className="knowledge-history-form">
+        <p role="alert">{writing?.error}</p>
+        <label>修正拟恢复的前沿摘要<MultilineInput value={summaryDraft}
+          onChange={event=>setSummaryDraft(event.target.value)} aria-describedby={correction.id}/></label>
+        <WritingCount fieldLabel="前沿摘要" status={correction}/>
+      </div>}
       {canConfirm?<>
         <div className="knowledge-history-form">
           <label>撤销理由（可选）<TextInput maxLength={500} value={undoReason} onChange={event=>setUndoReason(event.target.value)} placeholder="例如：恢复此前的判断"/></label>
         </div>
         <div className="knowledge-history-actions">
-          <Button type="button" disabled={undoing} onClick={confirmUndo}>{undoing?'正在撤销…':'确认撤销并创建新版本'}</Button>
+          <Button type="button" disabled={undoing||!correctionReady} onClick={confirmUndo}>{undoing?'正在撤销…':'确认撤销并创建新版本'}</Button>
           <Button type="button" disabled={undoing} onClick={()=>{setPreview(null);setLastTarget(null);setUndoReason('');setMessage('已取消本次撤销；没有写入任何版本。');}}>取消撤销</Button>
         </div>
         <p className="knowledge-history-note">确认后会重新载入编辑器。未保存的表单修改会丢失。</p>

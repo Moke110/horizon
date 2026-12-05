@@ -4,6 +4,7 @@ import json
 import re
 from library.pedia.database import pedia_execute, pedia_executemany
 from library.pedia.hpedia_identity import allocate, import_version, mark_deleted
+from library.pedia.writing import SOURCE_SECTION, validate_qna
 
 from hostrun.agent_service import CommandError
 from hostrun.library_tags import new_test_tags
@@ -79,12 +80,12 @@ def list_questions(db):
     return [_project(question) for question in questions]
 
 
-def _text(value, label):
+def _text(value, label, *, preserve=False):
     if not isinstance(value, str) or not value.strip() or len(value.encode("utf-8")) > 24000:
         raise CommandError("invalid_question", f"{label}必填且最多 24000 字节")
-    if "[[question:" in value.casefold():
+    if not preserve and "[[question:" in value.casefold():
         raise CommandError("invalid_question", "只有白板可以链接百科问题")
-    return value.strip()
+    return value if preserve else value.strip()
 
 
 def _question_terms(command, question, prompt, answer):
@@ -98,7 +99,8 @@ def _question_terms(command, question, prompt, answer):
     return referenced_terms(prompt, answer) if supplied_links else question.get("term_ids", referenced_terms(prompt, answer))
 
 
-def apply(db, action, command, *, read_term, check_question_lock, now, import_id=None):
+def apply(db, action, command, *, read_term, check_question_lock, now, import_id=None,
+          preserve_historical_content=False):
     if type(command.get("schema_version")) is not int or command["schema_version"] != 1:
         raise CommandError("unsupported_schema", "需使用版本 1 的百科问题命令")
     if action == "create":
@@ -114,8 +116,13 @@ def apply(db, action, command, *, read_term, check_question_lock, now, import_id
         mark_deleted(db, identity, question["version"] + 1)
         pedia_execute(db, "DELETE FROM {pedia}.hpedia_questions WHERE question_id=?", (identity,))
         return {**question, "status": "deleted"}
-    prompt = _text(command.get("question", command.get("prompt", question.get("prompt"))), "题干")
-    answer = _text(command.get("answer", question.get("answer")), "解答")
+    prompt = _text(command.get("question", command.get("prompt", question.get("prompt"))), "题干",
+                   preserve=preserve_historical_content)
+    previous_answer = question.get("answer")
+    input_answer = command.get("answer", previous_answer)
+    answer_changed = input_answer != previous_answer
+    answer = (_text(input_answer, "解答", preserve=preserve_historical_content)
+              if answer_changed or action == "create" else previous_answer)
     term_ids = _question_terms(command, question, prompt, answer)
     if not term_ids:
         raise CommandError("invalid_question", "问答需关联至少一个有效术语")
@@ -137,8 +144,22 @@ def apply(db, action, command, *, read_term, check_question_lock, now, import_id
         except CommandError:
             return term_id
 
-    prompt = _text(plain_question_text(prompt, title_for_term), "题干")
-    answer = _text(plain_question_text(answer, title_for_term), "解答")
+    if not preserve_historical_content:
+        prompt = _text(plain_question_text(prompt, title_for_term), "题干")
+        if answer_changed or action == "create":
+            answer = _text(plain_question_text(answer, title_for_term), "解答")
+            validate_qna({"answer": answer}, question)
+            old_sources = SOURCE_SECTION.search(previous_answer or "")
+            if old_sources is not None:
+                question["legacy_sources"] = previous_answer[old_sources.start():]
+        elif term_ids != question.get("term_ids", []) and referenced_terms(answer):
+            # An intentional relation edit must not reintroduce removed IDs from old inline markup.
+            answer = plain_question_text(answer, title_for_term)
+    if preserve_historical_content and "legacy_sources" in command:
+        sources = command["legacy_sources"]
+        if not isinstance(sources, str) or len(sources.encode("utf-8")) > 24000:
+            raise CommandError("invalid_question", "历史资料来源格式无效。")
+        question["legacy_sources"] = sources
     question.update(version=question["version"] + 1, updated_at=int(now),
                     prompt=prompt, question=prompt, kind="qna", answer=answer, term_ids=term_ids)
     question.update(attributes(question, command))

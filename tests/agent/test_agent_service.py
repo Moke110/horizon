@@ -35,9 +35,11 @@ def test_unfinished_turn_requires_continue_or_abandon_before_new_input(tmp_path,
 def test_desktop_home_is_stable_and_independent_of_install(monkeypatch, tmp_path):
     from hostrun.agent_service import desktop_home
     monkeypatch.setenv('LOCALAPPDATA', str(tmp_path / 'local'))
-    monkeypatch.delenv('HORIZON_DATA_HOME', raising=False)
-    assert desktop_home() == tmp_path / 'local' / 'Horizon' / 'data'
-    monkeypatch.setenv('HORIZON_DATA_HOME', str(tmp_path / 'custom'))
+    monkeypatch.delenv('HORIZON_HOME', raising=False)
+    monkeypatch.setenv('USERPROFILE', str(tmp_path))
+    monkeypatch.setenv('HOME', str(tmp_path))
+    assert desktop_home() == tmp_path / '.horizon'
+    monkeypatch.setenv('HORIZON_HOME', str(tmp_path / 'custom'))
     assert desktop_home() == tmp_path / 'custom'
 
 
@@ -518,3 +520,153 @@ def test_workspace_archive_survives_restart_and_preserves_history(tmp_path):
     reopened.set_archived(identity, str(tmp_path), False, token='s')
     tasks,_ = task_snapshot(reopened,None,workspace=str(tmp_path),token='s')
     assert tasks[0]['messages'][0]['text'] == '潮位'
+
+def test_workspace_state_reopens_two_independent_same_name_conversations(tmp_path):
+    from hostrun.agent_service import AgentService
+    from hostrun.agent.workspace_agent_service import WorkspaceAgentService
+
+    home = tmp_path / "profile"
+    workspaces = [tmp_path / "workspace A", tmp_path / "workspace B"]
+    for workspace in workspaces:
+        workspace.mkdir()
+
+    def open_service():
+        return WorkspaceAgentService(AgentService(home, token="launch"), lambda: [str(workspace) for workspace in workspaces])
+
+    service = open_service()
+    turns = [
+        service.begin_turn({"schema_version": 1, "operation_id": f"start-{index}",
+                            "draft": True, "workspace": str(workspace), "expected_version": 1,
+                            "text": "Same conversation"}, token="launch")
+        for index, workspace in enumerate(workspaces)
+    ]
+    for index, turn in enumerate(turns):
+        service.commit_turn({"schema_version": 1, "operation_id": "complete", "turn_id": turn["turn_id"],
+                             "expected_version": 1, "status": "completed", "result": f"Workspace {index}"},
+                            token="launch")
+    service.set_archived(turns[0]["task_id"], str(workspaces[0]), True, token="launch")
+
+    reopened = open_service()
+    assert len(reopened.list_tasks(token="launch")) == 2
+    assert len(reopened.list_tasks(token="launch")) == 2
+    assert not AgentService(home, token="launch").list_tasks(token="launch")
+    for index, workspace in enumerate(workspaces):
+        [task] = AgentService(workspace / ".horizon", token="launch").list_tasks(token="launch")
+        assert reopened.read_task(task["task_id"], token="launch") == task
+        assert task["messages"][-1]["text"] == f"Workspace {index}"
+        assert task.get("archived", False) == (index == 0)
+
+def test_workspace_identity_distinguishes_a_move_from_an_independent_copy(tmp_path):
+    import shutil
+    from hostrun.agent.workspace_agent_service import WorkspaceAgentService
+    from hostrun.desktop_services.workspace_identity import open_workspace
+    from hostrun.agent_service import CommandError
+
+    home = tmp_path / "profile"
+    original, moved, copied = [tmp_path / name for name in ("Original", "Moved", "Copied")]
+    original.mkdir()
+    registry = {"active": "", "views": {}}
+    service = WorkspaceAgentService(AgentService(home, token="launch"), lambda: registry["views"])
+    registry = open_workspace(service, registry, original, token="launch")
+    first = registry["identities"][str(original)]
+    turn = service.begin_turn({"schema_version": 1, "operation_id": "pending-turn", "draft": True,
+                               "workspace": str(original), "expected_version": 1,
+                               "text": "Portable history"}, token="launch")
+
+    shutil.move(original, moved)
+    registry = open_workspace(service, registry, moved, token="launch")
+    assert str(original) not in registry["views"]
+    assert registry["identities"][str(moved)] == first
+    assert service.read_turn(turn["turn_id"], token="launch")["status"] == "recovery_required"
+
+    shutil.copytree(moved, copied)
+    with pytest.raises(CommandError, match="副本"):
+        open_workspace(service, registry, copied, token="launch")
+    registry = open_workspace(service, registry, copied, decision="fork", token="launch")
+    assert registry["identities"][str(copied)] != first
+    assert registry["identities"][str(moved)] == first
+    tasks = service.list_tasks(token="launch")
+    assert {task["workspace"] for task in tasks} == {str(moved), str(copied)}
+    assert len({task["task_id"] for task in tasks}) == 2
+    assert all(task["messages"][0]["text"] == "Portable history" for task in tasks)
+
+def test_workspace_copy_preserves_independent_strict_drafts_and_portable_file_links(tmp_path):
+    import shutil
+    import json
+    from types import SimpleNamespace
+    from hostrun.agent.workspace_agent_service import WorkspaceAgentService
+    from hostrun.desktop_services.composer_references import file_candidates, referenced_files
+    from hostrun.desktop_services.strict_delivery import StrictDelivery
+    from hostrun.desktop_services.strict_output import StrictOutput
+    from hostrun.desktop_services.term_review import ReviewRequired
+    from hostrun.desktop_services.workspace_identity import inspect_workspace, open_workspace
+
+    profile = tmp_path / "profile"
+    original = tmp_path / "Original"
+    original.mkdir()
+    registry = {"active": "", "views": {}}
+    conversations = WorkspaceAgentService(AgentService(profile, token="launch"), lambda: registry["views"])
+    pedia = {"identity": "0" * 32, "name": "Portable knowledge"}
+    registry = open_workspace(conversations, registry, original, token="launch", pedias=[pedia])
+    document = original / "notes.txt"
+    document.write_text("reference content", encoding="utf-8")
+    [reference] = list(file_candidates(str(original), "notes"))
+    message = f"[notes]({reference['target']})"
+    turn = conversations.begin_turn({"schema_version": 1, "operation_id": "first", "draft": True,
+                                     "precision": "strict", "workspace": str(original), "expected_version": 1,
+                                     "text": message + f" Deliver to {original / 'formal.txt'}."}, token="launch")
+    child = conversations.start_child({
+        "schema_version": 1, "operation_id": "writer", "task_id": turn["task_id"],
+        "input_version": turn["input_version"], "role": "char-executor",
+        "input_text": json.dumps({"prompt": "Stage a formal file"}),
+    }, token="launch")
+    candidate = conversations.finish_child({
+        "schema_version": 1, "operation_id": "proposal", "child_id": child["child_id"],
+        "expected_version": child["version"], "status": "succeeded", "candidate": True,
+        "result": json.dumps({"delivery": {"text": "awaiting review", "target": str(original / "formal.txt")}}),
+    }, token="launch")
+    source_worker = SimpleNamespace(home=profile, service=conversations, service_token="launch", task_id=turn["task_id"],
+                                    library_locations=None)
+    StrictDelivery(source_worker, turn).stage(candidate)
+    source_pending = StrictOutput(None, turn).stage(b"awaiting review")
+    conversations.draft(str(original), turn["task_id"], token="launch", value={"text": message, "files": []})
+    assert not (original / "formal.txt").exists()
+
+    fork = tmp_path / "Fork"
+    shutil.copytree(original, fork)
+    registry = open_workspace(conversations, registry, fork, token="launch", decision="fork")
+    [copy_turn] = AgentService(fork / ".horizon", token="launch").list_turns(token="launch")
+    assert copy_turn["status"] == "recovery_required"
+    assert inspect_workspace(fork)["pedias"] == [pedia]
+    copy_pending = StrictOutput(None, copy_turn).stage(b"awaiting review")
+    assert copy_pending.read_bytes() == source_pending.read_bytes()
+    assert copy_pending.is_relative_to(fork) and source_pending.is_relative_to(original)
+    assert not (fork / "formal.txt").exists()
+    copy_worker = SimpleNamespace(home=profile, service=conversations, service_token="launch",
+                                  task_id=copy_turn["task_id"], library_locations=None)
+    copy_delivery = StrictDelivery(copy_worker, copy_turn)
+    assert copy_delivery.has_registered_delivery()
+    with pytest.raises(ReviewRequired, match="仍在等待"):
+        copy_delivery.result("")
+    restored_target, _, _ = copy_delivery._candidate(candidate)
+    assert restored_target == str(fork / "formal.txt")
+
+    draft = conversations.draft(str(fork), copy_turn["task_id"], token="launch")
+    assert draft["text"] != message
+    [file] = referenced_files(str(fork), draft["text"])
+    assert file["path"] == str(fork / "notes.txt")
+    conversations.draft(str(fork), copy_turn["task_id"], token="launch", value={"text": "", "files": []})
+    assert conversations.draft(str(fork), copy_turn["task_id"], token="launch")["text"] == ""
+    assert conversations.draft(str(original), turn["task_id"], token="launch")["text"] == message
+    second_fork = tmp_path / "Second fork"
+    shutil.copytree(fork, second_fork)
+    registry = open_workspace(conversations, registry, second_fork, token="launch", decision="fork")
+    [new_turn] = AgentService(second_fork / ".horizon", token="launch").list_turns(token="launch")
+    assert conversations.draft(str(second_fork), new_turn["task_id"], token="launch")["text"] == ""
+    resumed = conversations.transition_turn({
+        "schema_version": 1, "operation_id": "resume-copy", "turn_id": new_turn["turn_id"],
+        "expected_version": new_turn["version"], "action": "resume",
+    }, token="launch")
+    assert resumed["status"] == "running"
+    assert conversations.read_turn(copy_turn["turn_id"], token="launch")["status"] == "recovery_required"
+    assert conversations.draft(str(original), turn["task_id"], token="launch")["text"] == message

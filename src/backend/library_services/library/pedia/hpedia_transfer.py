@@ -6,17 +6,18 @@ import uuid
 from library.pedia.database import pedia_execute, pedia_executemany
 from library.pedia import hpedia
 from hostrun.agent_service import CommandError
+from library.pedia.writing import requirements, token_count, validate_frontier, validate_qna, validate_term
 
 
 KINDS = {
     "term": ("t", "card_id", ("title", "content", "aliases", "relations", "validity", "tracked", "certainty", "status")),
-    "question": ("q", "question_id", ("prompt", "answer", "term_ids", "validity", "tracked", "certainty")),
+    "question": ("q", "question_id", ("prompt", "answer", "term_ids", "validity", "tracked", "certainty", "legacy_sources")),
     "frontier": ("f", "frontier_id", ("question", "description", "relations", "status")),
 }
 IDENTITY = re.compile(r"[tqf]-[0-9a-f]{32}")
 
 
-def _question_content(content, term_titles):
+def _question_content(content, term_titles, *, preserve=False):
     if not all(isinstance(content.get(field), str) for field in ("prompt", "answer")):
         return content
     prompt, answer = content["prompt"], content["answer"]
@@ -24,11 +25,11 @@ def _question_content(content, term_titles):
         return term_titles.get(term_id, term_id)
 
     return {**content, "term_ids": content.get("term_ids", hpedia.referenced_terms(prompt, answer)),
-            "prompt": hpedia.plain_question_text(prompt, title_for_term),
-            "answer": hpedia.plain_question_text(answer, title_for_term)}
+            "prompt": prompt if preserve else hpedia.plain_question_text(prompt, title_for_term),
+            "answer": answer if preserve else hpedia.plain_question_text(answer, title_for_term)}
 
 
-def _entries(db, library):
+def _entries(db, library, *, preserve=False):
     entries = []
     terms = library.query_all_in_transaction(db)
     titles = {term["card_id"]:term["title"] for term in terms}
@@ -41,13 +42,13 @@ def _entries(db, library):
                 continue
             content = {key: row[key] for key in fields if key in row}
             if kind == "question":
-                content = _question_content(content, titles)
+                content = _question_content(content, titles, preserve=preserve)
             entries.append({"kind": kind, "id": row[id_field], "content": content})
     return entries
 
 
 def export(db, library):
-    entries = _entries(db, library)
+    entries = _entries(db, library, preserve=True)
     blocked = {key for key, in pedia_execute(db, """
         SELECT DISTINCT json_extract(details,'$.key') FROM {pedia}.hpedia_reference_reviews
         WHERE json_extract(details,'$.table') IN ('knowledge_cards','hpedia_questions','frontiers')
@@ -73,8 +74,54 @@ def invalid(message):
     return CommandError("invalid_import", message)
 
 
+def _writing_errors(kind, content, previous):
+    from library.pedia.frontier import _validate_question, frontier_description
+    from library.pedia.knowledge_cards import KnowledgeCardService
+
+    kind = "qna" if kind == "question" else kind
+    limit = requirements(kind)["token_limits"]
+    rules = {"term": validate_term, "qna": validate_qna, "frontier": validate_frontier}
+    required = {"term": ("title", "content"), "qna": ("prompt", "answer", "term_ids"),
+                "frontier": ("question", "description")}
+    fields = {**previous, **content}
+    changed = [field for field in (*required[kind], "aliases")
+               if field in fields and (field not in previous or fields[field] != previous[field])]
+    changed.extend(field for field in required[kind] if field not in fields)
+    issues = {}
+    for field in changed:
+        value = fields.get(field)
+        try:
+            if kind == "term":
+                if field not in fields:
+                    raise invalid("必填字段")
+                value = KnowledgeCardService._fields({field: value})[field]
+            elif kind == "qna":
+                if field == "term_ids":
+                    if not isinstance(value, list) or not value or any(
+                        not isinstance(ref, str) or not ref.strip() for ref in value
+                    ):
+                        raise invalid("至少关联一个有效术语")
+                else:
+                    value = hpedia._text(value, "题干" if field == "prompt" else "解答")
+            elif field == "question":
+                _validate_question(value)
+            elif field == "description":
+                frontier_description({field: value})
+            rules[kind]({field: value}, previous)
+        except (CommandError, UnicodeError) as error:
+            issue = {"message": str(error)}
+            if field in limit and isinstance(value, str):
+                try:
+                    issue.update(tokens=token_count(value), limit=limit[field])
+                except (UnicodeError, ValueError):
+                    pass
+            issues[field] = issue
+    return issues
+
+
 def review(db, librarian, package):
-    current = {row["id"]: row for row in _entries(db, librarian.library)}
+    preserve = package.get("mode") == "restore"
+    current = {row["id"]: row for row in _entries(db, librarian.library, preserve=preserve)}
     titles = {row["id"]:row["content"]["title"] for row in current.values() if row["kind"] == "term"}
     for entry in package["entries"]:
         if isinstance(entry, dict) and entry.get("kind") == "term" and isinstance(entry.get("content"), dict):
@@ -98,7 +145,7 @@ def review(db, librarian, package):
             content.pop("sources")
             entry = {**entry, "content": content}
         if kind == "question":
-            entry = {**entry, "content": _question_content(entry["content"], titles)}
+            entry = {**entry, "content": _question_content(entry["content"], titles, preserve=preserve)}
         if kind == "frontier" and ("scope" in entry["content"] or "hard_constraints" in entry["content"]):
             from library.pedia.frontier import frontier_description
             content = dict(entry["content"])
@@ -123,6 +170,13 @@ def review(db, librarian, package):
                 entry["content"].get("status") == "archived" or
                 local and local["content"].get("status") == "archived"):
             item.update(status="blocked", reason="历史归档术语仅供读取")
+        if not preserve and item["status"] in ("create", "restore", "different"):
+            previous = local["content"] if local and item["status"] == "different" else {}
+            issues = _writing_errors(kind, item["content"], previous)
+            if kind == "question" and "legacy_sources" in item["content"]:
+                issues["legacy_sources"] = {"message": "历史资料来源需要通过恢复百科备份保留，或清除此字段后导入。"}
+            if issues:
+                item.update(status="invalid", writing_issues=issues)
         grouped.setdefault(identity[2:], []).append(item)
         items.append(item)
     for group in grouped.values():
@@ -130,15 +184,26 @@ def review(db, librarian, package):
             for item in group:
                 item.update(status="conflict", reason="导入文件中出现重复的 ID 主体")
 
-    available = set(current) | {item["id"] for item in items}
-    available.difference_update(item["id"] for item in items if item["status"] in ("blocked", "conflict"))
+    declared = set(current) | {item["id"] for item in items}
+    available = declared.copy()
+    archived = {identity for identity, entry in current.items()
+                if entry["kind"] == "term" and entry["content"].get("status") == "archived"}
+    available.difference_update(item["id"] for item in items if item["status"] in ("blocked", "conflict", "invalid"))
     # Drop blocked dependents to a fixed point; valid cycles of term links remain importable.
     while True:
         before = len(available)
         for item in items:
-            if item["status"] in ("conflict", "blocked"):
+            if item["status"] in ("conflict", "blocked", "skip"):
                 continue
-            if dependencies(item) - available:
+            refs = item["content"].get("term_ids")
+            if (not preserve and item["kind"] == "question" and isinstance(refs, list)
+                    and any(isinstance(ref, str) and
+                            (not ref.startswith("t-") or ref not in declared or ref in archived)
+                            for ref in refs)):
+                item["status"] = "invalid"
+                item.setdefault("writing_issues", {})["term_ids"] = {"message": "关联术语不可用，请选择有效术语。"}
+                available.discard(item["id"])
+            elif item["status"] != "invalid" and dependencies(item) - available:
                 item.update(status="blocked", reason="依赖的条目有冲突或尚未导入")
                 available.discard(item["id"])
         if len(available) == before:
@@ -164,6 +229,9 @@ def request(db, librarian, request_id, package, origin, token):
         raise invalid("导入需要请求标识和来源")
     if not isinstance(package, dict) or package.get("schema_version") != 1 or not isinstance(package.get("entries"), list):
         raise invalid("需要版本 1 的百科导出文件")
+    mode = package.get("mode", "import")
+    if mode not in ("import", "restore") or (mode == "restore" and origin != "gui"):
+        raise invalid("恢复备份需要在桌面中确认")
     initialize(db)
     encoded = json.dumps(package, sort_keys=True)
     row = pedia_execute(db, "SELECT origin, package, card FROM {pedia}.hpedia_imports WHERE id=?", (request_id,)).fetchone()
@@ -171,13 +239,14 @@ def request(db, librarian, request_id, package, origin, token):
         if row[:2] != (origin, encoded):
             raise invalid("导入请求标识已使用")
         return json.loads(row[2])
-    card = {"operation_id": request_id, "status": "pending", "items": review(db, librarian, package),
+    card = {"operation_id": request_id, "status": "pending", "mode": mode,
+            "items": review(db, librarian, package),
             "expires_at": librarian.clock() + librarian.confirmation_lifetime}
     pedia_execute(db, "INSERT INTO {pedia}.hpedia_imports VALUES(?,?,?,?)", (request_id, origin, encoded, json.dumps(card)))
     return card
 
 
-def write(db, librarian, item, token):
+def write(db, librarian, item, token, *, preserve):
     library = librarian.library
     kind, identity = item["kind"], item["id"]
     content = item["content"].copy()
@@ -185,7 +254,7 @@ def write(db, librarian, item, token):
         content.pop("status", None)
     command = {**content, "operation_id": str(uuid.uuid4()), "schema_version": 1}
     action = "update" if item["status"] == "different" else "create"
-    kwargs = {"now": librarian.clock(), "import_id": identity if action == "create" else None}
+    kwargs = {"now": librarian.clock(), "import_id": identity, "preserve_historical_content": preserve}
     if action == "update":
         if kind == "term":
             current = library.read_in_transaction(db, identity)
@@ -195,7 +264,7 @@ def write(db, librarian, item, token):
             current = hpedia.read(db, identity)
         command.update({KINDS[kind][1]: identity, "expected_version": current["version"]})
     if kind == "term":
-        library.apply(db, action, command, token=token, now=kwargs["now"], import_id=identity)
+        library.apply(db, action, command, token=token, **kwargs)
     elif kind == "frontier":
         library.apply_frontier(db, action, command, token=token, **kwargs)
     else:
@@ -217,8 +286,12 @@ def decide(db, librarian, request_id, choices, origin, token):
     else:
         if not isinstance(choices, dict):
             raise invalid("导入确认选项无效")
-        if card["items"] != review(db, librarian, json.loads(row[1])):
+        package = json.loads(row[1])
+        preserve = package.get("mode") == "restore" and origin == "gui"
+        if card["items"] != review(db, librarian, package):
             raise invalid("本地条目已有变更，请重新导入并核对差异")
+        if any(item["status"] == "invalid" for item in card["items"]):
+            raise invalid("请先修正预检指出的字段")
         selected = []
         withheld = set()
         for item in card["items"]:
@@ -251,13 +324,13 @@ def decide(db, librarian, request_id, choices, origin, token):
         for item in selected:
             if item["status"] in ("create", "restore") and item["kind"] == "term":
                 content = item["content"]
-                write(db, librarian, {**item, "content": {**content, "relations": [], "status": "active"}}, token)
+                write(db, librarian, {**item, "content": {**content, "relations": [], "status": "active"}}, token, preserve=preserve)
                 if content.get("relations"):
                     deferred.append({**item, "status": "different"})
             else:
                 deferred.append(item)
         for item in deferred:
-            write(db, librarian, item, token)
+            write(db, librarian, item, token, preserve=preserve)
         pedia_executemany(db, "DELETE FROM {pedia}.hpedia_deleted WHERE id=?", [(item["id"],) for item in restored])
         for item in card["items"]:
             if item["id"] in withheld:

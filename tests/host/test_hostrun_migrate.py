@@ -393,17 +393,20 @@ def test_layout_record_survives_later_flagless_commands(tmp_path):
     assert Path(other["archive"]) == (tmp_path / "other").parent / layout.ARCHIVE_DIRNAME
 
 
-def test_cli_persists_a_custom_archive(tmp_path, capsys):
+def test_cli_persists_a_custom_archive(tmp_path, capsys, monkeypatch):
     code = tmp_path / "checkout"
     code.mkdir()
     archive = tmp_path / "papers"
+    home = tmp_path / "application"
+    monkeypatch.setenv("HORIZON_HOME", str(home))
 
     assert cli.main(["--code", str(code), "--archive", str(archive), "install", "status"]) == 0
     capsys.readouterr()
-    record = json.loads(Path(layout.record_path(code)).read_text(encoding="utf-8"))
+    record = json.loads((home / "layout.json").read_text(encoding="utf-8"))
 
     assert Path(record["archive"]) == archive
-    assert layout.resolve(code=str(code))["archive"] == str(archive)
+    assert cli.main(["--code", str(code), "install", "status"]) == 0
+    assert layout.resolve(code=str(code), runtime=home)["archive"] == str(archive)
 
 
 # ------------------------------------------------------------------- CLI seam

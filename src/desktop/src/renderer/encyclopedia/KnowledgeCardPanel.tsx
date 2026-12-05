@@ -9,6 +9,7 @@ import {TestTag} from '../library/TestCleanupPanel';
 
 import {ConvergenceSelect,entryState,entryStateLabel,type Certainty,type Convergence,type EntryState} from './ConvergenceSelect';
 
+import {useWritingRules,WritingCount} from './writingRules';
 export type CardSummary={content?:string;aliases?:string[];tags?:string[];card_id:string;version:number;title:string;status:string;questionable?:boolean;certainty?:Certainty;validity?:"valid"|"questionable";tracked?:boolean;convergence?:Convergence;updated_at:number};
 export type KnowledgeCard={tags?:string[];schema_version:number;operation_id:string;read_operation_id?:string;card_id:string;version:number;title:string;content:string;aliases:string[];relations:string[];questionable:boolean;certainty?:Certainty;validity?:"valid"|"questionable";tracked?:boolean;convergence?:Convergence;known:boolean;status:string;created_at:number;updated_at:number};
 export type CardConflictDetails={expected_version?:number;current_version?:number;current?:KnowledgeCard;submitted?:Record<string,unknown>;changed?:string[]};
@@ -48,6 +49,9 @@ type OpenRequest={kind:'create';nonce:string}|{kind:'open';nonce:string;id:strin
 
 export function KnowledgeCardPanel({cards,selected,viewEvent,commandError,onCommand,embedded=false,showList=true,openRequest=null,onCommitted,termMode=false,onDismiss}:{cards:CardSummary[];selected:KnowledgeCard|null;viewEvent:CardViewEvent|null;commandError:CardCommandError|null;onCommand:(c:unknown)=>void;embedded?:boolean;showList?:boolean;openRequest?:OpenRequest|null;termMode?:boolean;onDismiss?:()=>void;onCommitted?:(card_id:string,version:number)=>void}){
   const [title,setTitle]=useState(''),[content,setContent]=useState(''),[aliases,setAliases]=useState('');
+  const [originalContent,setOriginalContent]=useState<string|null>(null);
+  const writing=useWritingRules('term','content',content);
+  const overLimit=writing.overLimit && content!==originalContent;
   const [relations,setRelations]=useState<string[]>([]),[convergence,setConvergence]=useState<EntryState>(()=>entryState());
   const [editing,setEditing]=useState<{card_id:string;version:number}|null>(null);
   const [latest,setLatest]=useState<KnowledgeCard|null>(null);
@@ -59,8 +63,8 @@ export function KnowledgeCardPanel({cards,selected,viewEvent,commandError,onComm
   dismiss.current=onDismiss;
   const send=(operation_id:string,action:string,extra:object={})=>onCommand({action,schema_version:1,operation_id,...extra});
   const draft=():CardDraft=>({title,content,aliases,relations,convergence});
-  const clearDraft=()=>{setEditing(null);setLatest(null);setTitle('');setContent('');setAliases('');setRelations([]);setConvergence(entryState());};
-  const populate=(card:KnowledgeCard)=>{const next=draftFrom(card);setEditing({card_id:card.card_id,version:card.version});setTitle(next.title);setContent(next.content);setAliases(next.aliases);setRelations(next.relations);setConvergence(next.convergence);setLatest(null);};
+  const clearDraft=()=>{setEditing(null);setLatest(null);setTitle('');setContent('');setOriginalContent(null);setAliases('');setRelations([]);setConvergence(entryState());};
+  const populate=(card:KnowledgeCard)=>{const next=draftFrom(card);setEditing({card_id:card.card_id,version:card.version});setTitle(next.title);setContent(next.content);setOriginalContent(next.content);setAliases(next.aliases);setRelations(next.relations);setConvergence(next.convergence);setLatest(null);};
   const load=(card:Pick<CardSummary,'card_id'>)=>{
     const operation_id=crypto.randomUUID();
     pending.current={kind:'load',card_id:card.card_id,operation_id};
@@ -84,7 +88,7 @@ export function KnowledgeCardPanel({cards,selected,viewEvent,commandError,onComm
   const creating=openRequest?.kind==='create';
   const staleDraft=!!openId&&editing?.card_id!==openId;
   const save=()=>{
-    if(loading||saving||latest)return;
+    if(loading||saving||latest||overLimit)return;
     if(staleDraft){setMessage('当前草稿属于另一条知识卡片；请重新载入本记录后再保存。');return;}
     const payload={title,content,aliases:lines(aliases),relations,...convergence};
     const operation_id=crypto.randomUUID();
@@ -116,6 +120,7 @@ export function KnowledgeCardPanel({cards,selected,viewEvent,commandError,onComm
     if(work.card_id&&work.card_id!==selected.card_id)return;
     pending.current=null;setSaving(false);setLatest(null);
     setEditing({card_id:selected.card_id,version:selected.version});
+    setOriginalContent(selected.content);
     setMessage(work.card_id?'已保存。':'已创建。');
     committed.current?.(selected.card_id,selected.version);
   },[viewEvent,selected]);
@@ -157,15 +162,23 @@ export function KnowledgeCardPanel({cards,selected,viewEvent,commandError,onComm
   const cardName=(id:string)=>cards.find(c=>c.card_id===id)?.title||id;
   const conflict=latest?cardDiff(draft(),latest,cardName):[];
   const locked=!creating&&isFullCard(selected)&&selected.status==='archived'&&!editing;
+  const definition=<>
+    <label>{termMode?'释义':'内容'}<MultilineInput required value={content}
+      aria-invalid={overLimit||undefined} aria-describedby={writing.id}
+      onChange={e=>setContent(e.target.value)}/></label>
+    <WritingCount fieldLabel="释义" status={writing} unchanged={content===originalContent}/>
+  </>;
   const fields=<fieldset className={termMode?"term-editor-fields":undefined} disabled={loading||saving}>
   {termMode?<><label>标题<TextInput required value={title} onChange={e=>setTitle(e.target.value)}/></label>
+  {writing.fields.title&&<small>{writing.fields.title}</small>}
   <InlineAliases aliases={lines(aliases)} onChange={values=>setAliases(values.join('\n'))}/>
-  <label>释义<MultilineInput required value={content} onChange={e=>setContent(e.target.value)}/></label>
+  {writing.fields.aliases&&<small>{writing.fields.aliases}</small>}
+  {definition}
   <TermPicker cards={cards.filter(card=>card.card_id!==editing?.card_id)}
     selected={relations} onChange={setRelations} disabled={loading||saving}/>
   </>:<>
   <label>标题<TextInput required disabled={loading} value={title} onChange={e=>setTitle(e.target.value)}/></label>
-  <label>{termMode?'释义':'内容'}<MultilineInput required disabled={loading} value={content} onChange={e=>setContent(e.target.value)}/></label>
+  {definition}
   <label>别名（每行一个）<MultilineInput disabled={loading} value={aliases} onChange={e=>setAliases(e.target.value)}/></label>
   <label>{termMode?'关联术语':'关联知识卡片'}<FixedSelect multiple value={relations} onChange={e=>setRelations(Array.from(e.target.selectedOptions,option=>option.value))}>
     {cards.filter(card=>card.card_id!==editing?.card_id).map(card=><option key={card.card_id} value={card.card_id}>{card.title}{card.status==='archived'?'（已归档）':''}</option>)}
@@ -178,7 +191,7 @@ export function KnowledgeCardPanel({cards,selected,viewEvent,commandError,onComm
   {message&&<p role="status">{message}</p>}
   {latest&&<section className="child-result" role="alert"><h3>草稿与当前内容的差异</h3>
   {conflict.length===0?<p>当前草稿与已提交内容一致；可直接重新保存。</p>:<ul>{conflict.map(row=><li key={row.field}><strong>{row.label}</strong><br/>你的草稿：{row.mine}<br/>当前内容：{row.theirs}</li>)}</ul>}
-  <Button type="button" disabled={loading||saving||latest.status==='archived'} onClick={()=>{setEditing({card_id:latest.card_id,version:latest.version});setLatest(null);setMessage('草稿已保留。请核对后保存。');}}>保留草稿并重试</Button>
+  <Button type="button" disabled={loading||saving||latest.status==='archived'} onClick={()=>{setEditing({card_id:latest.card_id,version:latest.version});setOriginalContent(latest.content);setLatest(null);setMessage('草稿已保留。请核对后保存。');}}>保留草稿并重试</Button>
   <Button type="button" disabled={loading||saving} onClick={()=>{if(latest.status==='archived'){clearDraft();setMessage('该卡片已归档，已放弃草稿。');}else{populate(latest);setMessage('已重新载入术语。');}}}>重新载入术语</Button>
   </section>}
   {!creating&&isFullCard(selected)&&(!openId||selected.card_id===openId)&&<div className="term-editor-actions">
@@ -194,14 +207,14 @@ export function KnowledgeCardPanel({cards,selected,viewEvent,commandError,onComm
   const canSave=!locked&&!staleDraft;
   if(termMode&&onDismiss)return <MainPanelDialog title={creating?'新建术语':'编辑术语'}
     onCancel={onDismiss} onSave={canSave?()=>save():undefined}
-    saveDisabled={loading||saving||!!latest}>
+    saveDisabled={loading||saving||!!latest||overLimit}>
     <div className="term-editor">{canSave&&fields}{status}</div>
   </MainPanelDialog>;
   return <div className={`trace${termMode?" term-editor":""}${embedded?' workbench-panel':''}`}>
   {!embedded&&<h2>知识卡片</h2>}
   {canSave&&<form onSubmit={e=>{e.preventDefault();save();}}>
     {fields}
-    <Button type="submit" disabled={loading||saving||!!latest}>{editing?'保存修改':'创建知识卡片'}</Button>
+    <Button type="submit" disabled={loading||saving||!!latest||overLimit}>{editing?'保存修改':'创建知识卡片'}</Button>
     {editing&&<Button type="button" disabled={saving} onClick={()=>load(editing)}>取消修改并重新读取</Button>}
   </form>}
   {status}

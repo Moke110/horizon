@@ -21,26 +21,30 @@ def main():
     from hostrun.workspace_home import source_home
     if args.sample:
         home = Path(args.code).resolve() / "tmp" / "development-sample" / "runtime"
-        os.environ["HORIZON_DATA_HOME"] = str(home)
-    _run(args, source_home(desktop_home()))
+    else:
+        home = desktop_home()
+    _run(args, source_home(home))
 
 
 def _run(args, home):
+    os.environ['HORIZON_HOME'] = str(home)
     resolved = {'code': str(Path(args.code).resolve()), 'runtime': str(home)}
     desktop_processes.install()
     with desktop_lock(home) as acquired:
         if not acquired:
             signal_activation(home)
             return
-        retire_legacy_feedback(home)
         record_event(home,'desktop_started',pid=os.getpid())
         try:
             if getattr(args, "sample", False):
+                retire_legacy_feedback(home)
                 from hostrun.development_sample import prepare_sample
                 prepare_sample(home.parent)
                 from hostrun.desktop_services.workspace_upgrade import prepare_workspaces
                 prepare_workspaces(home.parent, home)
                 resolved["sample_project"] = str(home.parent)
+            else:
+                resolved["production_upgrade"] = True
             serve(resolved)
         except Exception as exc:
             record_event(home,'error',code=type(exc).__name__,pid=os.getpid())

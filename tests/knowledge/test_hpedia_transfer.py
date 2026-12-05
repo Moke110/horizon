@@ -73,7 +73,7 @@ def test_roundtrip_cyclic_term_relations_and_full_question_reference(tmp_path):
     source.request_question("create", {"operation_id": "ask", "schema_version": 1,
         "prompt": "什么是甲？", "answer": f"[[term:{a}]]"}, **GUI)
     question = source.decide("ask", "confirm", **GUI)["results"][0]["question_id"]
-    source.request_frontier("create", {"operation_id":"front", "question":"前沿"}, **GUI)
+    source.request_frontier("create", {"operation_id":"front", "question":"前沿", "description":"关注的问题及范围。"}, **GUI)
     frontier = source.decide("front", "confirm", **GUI)["results"][0]["frontier_id"]
     card = dest.request_import("batch", source.export_entries(**AUTH), **GUI)
     assert all(item["status"] == "create" for item in card["items"])
@@ -108,7 +108,7 @@ def test_deleted_ids_require_explicit_individual_restoration(tmp_path):
     lib.request_question("create", {"operation_id": "ask", "schema_version": 1,
         "prompt": "问题", "answer": f"[[term:{term}]]"}, **GUI)
     question = lib.decide("ask", "confirm", **GUI)["results"][0]["question_id"]
-    lib.request_frontier("create", {"operation_id": "front", "question": "前沿"}, **GUI)
+    lib.request_frontier("create", {"operation_id": "front", "question": "前沿", "description": "关注的问题及范围。"}, **GUI)
     frontier = lib.decide("front", "confirm", **GUI)["results"][0]["frontier_id"]
     package = lib.export_entries(**AUTH)
     for identity, field, request in [(term,"card_id",lib.request),(question,"question_id",lib.request_question),
@@ -160,3 +160,70 @@ def test_import_discards_legacy_term_citations(tmp_path):
     dest.decide_import("batch", {}, **GUI)
     assert {term["card_id"] for term in dest.list(**AUTH)} == {bad,good}
     assert all("sources" not in entry["content"] for entry in dest.export_entries(**AUTH)["entries"])
+
+def test_import_flags_fields_but_explicit_backup_restore_preserves_legacy_text(tmp_path):
+    source, dest = [workspace(tmp_path / name) for name in ("source", "dest")]
+    term = add_term(source, "reference", "示例术语")
+    long_term = " a" * 101
+    long_answer = " a" * 501
+    qna = "q-" + "1" * 32
+    frontier = "f-" + "2" * 32
+    package = {"schema_version":1, "entries":[
+        {"kind":"term","id":term,"content":{"title":"示例术语","content":long_term,"aliases":[]}},
+        {"kind":"question","id":qna,"content":{"prompt":"示例问题","answer":long_answer,"term_ids":[term]}},
+        {"kind":"frontier","id":frontier,"content":{"question":"示例关注问题","description":""}},
+    ]}
+    review = dest.request_import("ordinary", package, **GUI)
+    errors = {item["id"]:item["writing_issues"] for item in review["items"]}
+    assert errors[term]["content"]["limit"] == 100
+    assert errors[qna]["answer"]["limit"] == 500
+    assert "description" in errors[frontier]
+    assert not dest.list(**AUTH)
+    dest.decide_import("ordinary", None, **GUI)
+
+    restore = dest.request_import("backup", {**package,"mode":"restore"}, **GUI)
+    assert all(item["status"]=="create" for item in restore["items"])
+    dest.decide_import("backup", {}, **GUI)
+    assert dest.view(term, **AUTH)["content"] == long_term
+    assert dest.view_question(qna, **AUTH)["answer"] == long_answer
+    assert dest.view_frontier(frontier, **AUTH)["description"] == ""
+
+    exported = {item["id"]:item["content"] for item in dest.export_entries(**AUTH)["entries"]}
+    assert exported[qna]["answer"] == long_answer
+    assert exported[frontier]["description"] == ""
+
+    corrected = workspace(tmp_path / "corrected")
+    corrected_fields = [{**entry, "content": {**entry["content"], **fields}}
+                        for entry, fields in zip(package["entries"], (
+                            {"content":" a" * 100}, {"answer":"a" + " a" * 499}, {"description":"短摘要。"}
+                        ), strict=True)]
+    result = corrected.request_import("ordinary-fixed", {**package,"entries":corrected_fields}, **GUI)
+    assert all(item["status"]=="create" for item in result["items"])
+    corrected.decide_import("ordinary-fixed", {}, **GUI)
+    assert corrected.view(term, **AUTH)["content"] == " a" * 100
+    assert corrected.view_question(qna, **AUTH)["answer"] == "a" + " a" * 499
+    assert corrected.view_frontier(frontier, **AUTH)["description"] == "短摘要。"
+
+def test_import_identifies_unavailable_term_and_detached_source_fields(tmp_path):
+    dest = workspace(tmp_path / "dest")
+    term = add_term(dest, "existing", "有效术语")
+    qna = "q-" + "9" * 32
+    entry = {"kind":"question","id":qna,"content":{
+        "prompt":"说明是什么？","answer":"简短说明。","term_ids":["t-" + "8"*32],
+        "legacy_sources":"参考资料：应由备份恢复保存",
+    }}
+    package = {"schema_version":1,"entries":[entry]}
+    first = dest.request_import("detached-source", package, **GUI)
+    assert set(first["items"][0]["writing_issues"]) == {"legacy_sources", "term_ids"}
+    del entry["content"]["legacy_sources"]
+    second = dest.request_import("missing-term", package, **GUI)
+    assert "term_ids" in second["items"][0]["writing_issues"]
+    entry["content"]["term_ids"] = [term]
+    third = dest.request_import("corrected", package, **GUI)
+    assert third["items"][0]["status"] == "create"
+    dest.decide_import("corrected", {}, **GUI)
+    assert dest.view_question(qna, **AUTH)["term_ids"] == [term]
+    wrong_kind = {**entry, "id":"q-"+"a"*32,
+                  "content":{**entry["content"], "term_ids":[qna]}}
+    wrong = dest.request_import("wrong-kind", {**package,"entries":[wrong_kind]}, **GUI)
+    assert "term_ids" in wrong["items"][0]["writing_issues"]

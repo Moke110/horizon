@@ -1,5 +1,30 @@
 # Desktop acceptance
 
+## 2026-12-06 Spec 34 storage, recovery and skills
+
+Windows 10 x64 build 19045, CPython 3.13.13, Node 24.16.0 and Electron 45.2.3 were used for this acceptance. The regular source `Horizon.cmd` CLI resolved the default application home from an isolated Windows user directory. An explicit absolute `HORIZON_HOME` containing Chinese text and a space resolved a separate Pedia location and returned the same identity after a second launch. The Electron check runners used Horizon's Windows process owner, Electron main, renderer and Python bridge with isolated profiles. Embedded Pi called a deterministic loopback model.
+
+| Windows workflow | Observed behavior and evidence |
+| --- | --- |
+| Application, workspace and Pedia paths | Default and custom CLI paths survived process restart. Windows Electron wrote and reopened a custom home, rejected a workspace whose data directory resolved to the application home, and created stable Pedia directories for standalone and workspace creation. Renames retained the original ID. [#453](https://github.com/Moke110/horizon/issues/453) · [#454](https://github.com/Moke110/horizon/issues/454) |
+| Root migration and reconnect | Settings migrated and verified existing Pedias, previewed another root, resolved two copies of one ID, kept both copies and restored references after restart. The acceptance runner supplied the selected directory to the Electron dialog callback. [#455](https://github.com/Moke110/horizon/issues/455) |
+| Prior data migration | Startup preview and exit left source data intact. Explicit confirmation migrated available items, including pending Librarian approvals. Disconnected Archive, Pedia and workspace entries remained listed. Reconnection and retry after restart preserved the original Archive ID, records, task state and references. The resumed Librarian approval completed once. [#458](https://github.com/Moke110/horizon/issues/458) |
+| Workspace recovery | Opening a moved workspace retained its original identity. An independent fork received a new identity and recovered history, plans and pending drafts. Formal outputs stayed absent while drafts awaited review. The check used a fresh application profile to simulate another installation and reconnected the original Pedia identity. [#456](https://github.com/Moke110/horizon/issues/456) · [#457](https://github.com/Moke110/horizon/issues/457) |
+| Strict release | A real Pi run sent a dependent file group to Reviewer. Reviewer returned the first version before either file was written. The revised bytes passed review and both files reached their formal paths. A separate knowledge change awaited explicit approval. [#456](https://github.com/Moke110/horizon/issues/456) |
+| Skills and approvals | The native directory picker changed the root. External skill discovery displayed a duplicate-name conflict, registered a chosen skill and passed its file and arguments through the composer to Pi. The seven bundled maintenance routes loaded their matching writing rules, and dependent additions remained pending until approval. [#459](https://github.com/Moke110/horizon/issues/459) · [#463](https://github.com/Moke110/horizon/issues/463) |
+| Writing and historical values | Term (100/101 tokens), QnA (500/501 tokens), Frontier summary (100/101 tokens) and the 12,000-byte progress limit exercised validation and corrected writes. Foreign Pedia import showed field errors and accepted corrections. Explicit backup restore preserved old wording and empty summaries. Frontier undo let the user correct a value before saving. [#460](https://github.com/Moke110/horizon/issues/460) · [#461](https://github.com/Moke110/horizon/issues/461) · [#462](https://github.com/Moke110/horizon/issues/462) · [#464](https://github.com/Moke110/horizon/issues/464) |
+
+Integrated Windows receipts are under `tmp/tests/s34465/`, including the CLI, maintenance, import/restore/undo, and Strict release runs. The final migration and reconnect receipts are under `tmp/tests/s34re/live/`. The integrated Python suite passed 1,226 tests with five skips and two dependency warnings. Electron type checking, the Electron build and the Pi build passed. The linked tickets contain the per-workflow acceptance records. The [English guide](../../README.md) and [简体中文指南](../../README.zh-CN.md) document configuration, registration, switching and recovery.
+
+### Deferred macOS and Linux acceptance
+
+| Platform | Pending native checks |
+| --- | --- |
+| macOS | Default and custom GUI and CLI paths, migration, reconnect and offline retry, workspace transfer and recovery, composer skill registration and invocation, name conflicts, writing boundaries and Strict-mode draft review with embedded Pi. A native host and a production desktop launcher that satisfies the process ownership and cleanup contract are needed. |
+| Linux | The same native GUI, CLI and Pi workflows remain pending. Prior WSL CLI observations only cover path resolution. A production Linux desktop launcher and process ownership and cleanup verification are still needed. |
+
+The user approved reporting Windows acceptance and deferring both platform rows. [#465](https://github.com/Moke110/horizon/issues/465#issuecomment-7440757674)
+
 ## 2026-12-05 Spec 33 desktop integration
 
 Windows Electron with the production Python bridge verified the conversation home and navigation, shared inputs and dialogs, owning-Pedia editing and deletion, inline aliases and related Terms, and read-only legacy Term history. The integrated write and restart checks read back Term edits and separated inline and leading QnA sources from the answer while preserving source text on save. The Term tests also covered a retired history receipt after deletion. Evidence is under `tmp/tests/t446-live5/` and `tmp/tests/t33fix-live2/`. [Spec 33](https://github.com/Moke110/horizon/issues/445)

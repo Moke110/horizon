@@ -58,3 +58,7 @@ description: "Horizon built-in Pi agent workflow for bounded source retrieval, p
 - 状态如实区分可用、阻塞与未实测。模块契约在 [contracts](../../../../contracts/README.md)。
 
 角色指派和结构化返回遵循 [通信约定](references/communication.md)。通过 communication_types 读取由工具共享的类型定义。
+
+
+新增或改写单条问答前，读取 `src/agent/skills/write-horizon-qna/SKILL.md`，按其中的字段规范使用现有问答操作。
+改写前沿或单条进展前，读取 `src/agent/skills/write-horizon-frontier/SKILL.md`，按其说明分别维护问题、摘要、进展和解决状态。

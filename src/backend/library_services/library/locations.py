@@ -48,16 +48,21 @@ def _required_schema(kind):
 
 
 class LibraryLocations:
-    def __init__(self, project):
+    def __init__(self, project, *, settings_home=None):
         self.project = Path(project).resolve()
-        self.settings = self.project / ".horizon" / "library-locations.json"
+        settings_home = Path(settings_home).resolve() if settings_home is not None else self.project / ".horizon"
+        self.settings = settings_home / "library-locations.json"
+        self.legacy_settings = self.project / ".horizon" / "library-locations.json"
         self.guard = RLock()
 
     def _configured(self):
         try:
-            if self.settings.resolve() != self.settings:
+            settings = self.settings
+            if not settings.exists() and not settings.is_symlink():
+                settings = self.legacy_settings
+            if settings.resolve() != settings:
                 raise ValueError("linked Library settings")
-            paths = json.loads(self.settings.read_text(encoding="utf-8"))
+            paths = json.loads(settings.read_text(encoding="utf-8"))
             if isinstance(paths, dict):
                 paths.pop("writer-reference", None)
             if not isinstance(paths, dict) or any(
@@ -176,7 +181,10 @@ class LibraryLocations:
 
     def current(self, kind):
         with self._locked():
-            path = self._target(kind, self._configured())
+            configured = self._configured()
+            path = self._target(kind, configured)
+            if kind in configured and not (path / DATABASE).is_file():
+                raise CommandError("invalid_library_location", "已登记的图书馆等待连接。")
             return {"kind": kind, "path": str(path), "identity": self._open(path, kind)}
 
     def select(self, kind, directory, *, occupied):
@@ -220,11 +228,42 @@ class PediaLocations(LibraryLocations):
     """User-level catalog and browsing selection for desktop encyclopedias."""
 
     def __init__(self, project, home):
-        super().__init__(project)
+        super().__init__(project, settings_home=home)
         self.home = Path(home).resolve()
         self.pedia_settings = self.home / "pedia-catalog.json"
         self.pedia_lock = self.home / "pedia-catalog.lock"
         self._pedia_read_scope = ContextVar("pedia_read_scope", default=None)
+        self.archive_unavailable = None
+        receipt = read_json(self.home / "storage-upgrade.json", {})
+        imported = read_json(self.home / "storage-upgrade-archive.json", {})
+        waiting = next((item["waiting_for"] for item in receipt.get("descriptors", [])
+                        if item["id"] == "library-locations.json" and item.get("waiting_for")), None)
+        if waiting or imported.get("path"):
+            registered = self._configured().get("archive")
+            completed = receipt.get("items", {}).get("library-locations.json", {}).get("status") == "complete"
+            if waiting and not completed and (not registered or registered == waiting):
+                self.archive_unavailable = waiting
+            if registered and imported.get("path") == registered and not self.matches_archive_receipt(imported):
+                self.archive_unavailable = registered
+
+    def _disconnected_archive(self):
+        return LibraryLocations(self.home / "unconnected-archive").current("archive")
+
+    def matches_archive_receipt(self, migrated):
+        path = Path(migrated["path"])
+        try:
+            return path.resolve() == path and self._read_identity(path, "archive") == migrated.get("identity")
+        except (OSError, ValueError, sqlite3.Error):
+            return False
+
+    def _target(self, kind, paths):
+        if kind == "archive":
+            migrated = read_json(self.home / "storage-upgrade-archive.json", {})
+            if migrated.get("path") and migrated["path"] == paths.get("archive"):
+                if not self.matches_archive_receipt(migrated):
+                    raise CommandError("invalid_library_location", "原资料库不可用。")
+                return Path(migrated["path"])
+        return super()._target(kind, paths)
 
     @property
     def _workspace_journal(self):
@@ -252,9 +291,20 @@ class PediaLocations(LibraryLocations):
                 identity = None
             if identity == item["identity"]:
                 destination.unlink()
+        from library.pedia_roots import METADATA
+        metadata = path / METADATA
+        if path == self.pedia_root / item["identity"] and metadata.is_file() and not metadata.is_symlink():
+            value = read_json(metadata, {})
+            if isinstance(value, dict) and value.get("identity") == item["identity"]:
+                metadata.unlink()
         stage = path / (".pedia-" + item["identity"])
         stage.unlink(missing_ok=True)
         stage.with_name(stage.name + "-journal").unlink(missing_ok=True)
+        self._remove_empty_managed_directory(path, item["identity"])
+
+    def _remove_empty_managed_directory(self, path, identity):
+        if path == self.pedia_root / identity and path.is_dir() and not any(path.iterdir()):
+            path.rmdir()
 
     def _catalog(self, *, writing=False):
         transaction = read_json(self._workspace_journal)
@@ -279,6 +329,15 @@ class PediaLocations(LibraryLocations):
             identities = catalog.get("workspaces", {}).get(workspace, [])
             return [item for item in catalog["entries"] if item["identity"] in identities]
 
+    def restore_workspace_pedias(self, workspace, pedias):
+        identities = sorted({item["identity"] for item in pedias})
+        with self.guard, file_lock(self.pedia_lock):
+            catalog = self._catalog(writing=True)
+            workspaces = catalog.setdefault("workspaces", {})
+            if workspaces.get(workspace, []) != identities:
+                workspaces[workspace] = identities
+                write_json(self.pedia_settings, catalog)
+
     def set_pedia_active(self, workspace, identity, active):
         with self.guard, file_lock(self.pedia_lock):
             catalog = self._catalog(writing=True)
@@ -301,7 +360,32 @@ class PediaLocations(LibraryLocations):
         finally:
             self._pedia_read_scope.reset(scope)
 
-    def create_pedia(self, name, directory, visibility):
+    @property
+    def pedia_root(self):
+        root = read_json(self.pedia_settings, {}).get("root")
+        return Path(root) if root else self.home / "horizon-knowledge-bases"
+
+    def migrate_pedia_root(self, directory):
+        from library.pedia_roots import migrate
+
+        with self.guard, file_lock(self.pedia_lock):
+            return migrate(self, self._catalog(writing=True), directory)
+
+    def preview_pedia_root(self, directory):
+        from library.pedia_roots import connect
+
+        with self.guard, file_lock(self.pedia_lock):
+            return connect(self, self._catalog(), directory)
+
+    def connect_pedia_root(self, directory, revision, choices):
+        from library.pedia_roots import connect
+
+        if not isinstance(revision, str):
+            raise CommandError("pedia_root_changed", "请先预览知识库目录。")
+        with self.guard, file_lock(self.pedia_lock):
+            return connect(self, self._catalog(writing=True), directory, revision=revision, choices=choices)
+
+    def create_pedia(self, name, directory=None, visibility="private"):
         self.home.mkdir(parents=True, exist_ok=True)
         with self.guard, file_lock(self.pedia_lock):
             catalog = self._catalog(writing=True)
@@ -311,7 +395,7 @@ class PediaLocations(LibraryLocations):
                 })
                 return item
 
-    def provision_workspace(self, workspace, identities, *, name, pedia_path, register):
+    def provision_workspace(self, workspace, identities, *, name, pedia_path=None, create_pedia=False, register):
         """Use the workspace registry replacement as the commit marker for the catalog."""
         self.home.mkdir(parents=True, exist_ok=True)
         with self.guard, file_lock(self.pedia_lock):
@@ -330,7 +414,7 @@ class PediaLocations(LibraryLocations):
             entries = list(catalog["entries"])
             selected = set(identities)
             try:
-                if pedia_path is None:
+                if not create_pedia and pedia_path is None:
                     prepare()
                 else:
                     with self._new_pedia(catalog, name, pedia_path, "private", prepare=prepare) as item:
@@ -359,10 +443,17 @@ class PediaLocations(LibraryLocations):
     def _new_pedia(self, catalog, name, directory, visibility, *, prepare=None):
         if not isinstance(name, str) or not name.strip() or visibility != "private":
             raise CommandError("invalid_pedia", "请输入百科名称并选择私人")
+        identity = uuid4().hex
+        managed = directory is None
+        if managed:
+            directory = str(self.pedia_root / identity)
         if not isinstance(directory, str) or not Path(directory).is_absolute():
             raise CommandError("invalid_pedia", "请选择本地目录")
+        directory_created = False
         try:
             path = Path(directory).resolve()
+            if managed and path != Path(directory):
+                raise ValueError("linked managed encyclopedia directory")
             if any((parent / DATABASE).exists() for parent in path.parents):
                 raise ValueError("nested Library directory")
             if self.home.is_relative_to(path) or any(
@@ -370,10 +461,10 @@ class PediaLocations(LibraryLocations):
                 for item in catalog["entries"]
             ):
                 raise ValueError("directory overlaps an existing encyclopedia")
-            path.mkdir(parents=True, exist_ok=True)
+            path.mkdir(parents=True, exist_ok=not managed)
+            directory_created = managed
             if any(path.iterdir()):
                 raise ValueError("directory is not empty")
-            identity = uuid4().hex
             item = {"kind": "pedia", "name": name.strip(), "path": str(path),
                     "identity": identity, "visibility": visibility}
             if prepare is not None:
@@ -387,15 +478,48 @@ class PediaLocations(LibraryLocations):
                     db.execute("INSERT INTO library_identity VALUES (?, ?)", ("pedia", identity))
                 destination = path / DATABASE
                 os.rename(stage, destination)
+                if managed:
+                    from library.pedia_roots import record_metadata
+                    try:
+                        record_metadata(item)
+                    except OSError:
+                        self._discard_unregistered_pedia(item)
+                        raise
             finally:
                 Path(stage).unlink(missing_ok=True)
         except (OSError, RuntimeError, ValueError, sqlite3.Error) as error:
-            raise CommandError("invalid_pedia", "请选择空目录，且目录不能与已有图书馆重叠") from error
+            if directory_created:
+                self._remove_empty_managed_directory(path, identity)
+            message = "无法在知识库根目录创建知识库" if managed else "请选择空目录，且目录不能与已有图书馆重叠"
+            raise CommandError("invalid_pedia", message) from error
         try:
             yield item
         except Exception:
-            destination.unlink()
+            self._discard_unregistered_pedia(item)
             raise
+
+    def rename_pedia(self, identity, name):
+        if not isinstance(name, str) or not name.strip():
+            raise CommandError("invalid_pedia", "请输入百科名称")
+        with self.guard, file_lock(self.pedia_lock):
+            catalog = self._catalog(writing=True)
+            item = next((entry for entry in catalog["entries"] if entry["identity"] == identity), None)
+            if item is None:
+                raise CommandError("invalid_pedia", "原百科条目不可用")
+            old = {**item}
+            item["name"] = name.strip()
+            path = Path(item["path"])
+            managed = path.name == identity and path.is_dir() and path.resolve() == path
+            if managed:
+                from library.pedia_roots import record_metadata
+                record_metadata(item)
+            try:
+                write_json(self.pedia_settings, catalog)
+            except OSError:
+                if managed:
+                    record_metadata(old)
+                raise
+            return item
 
     def browse_pedia(self, identity):
         with self.guard, file_lock(self.pedia_lock):
@@ -412,9 +536,18 @@ class PediaLocations(LibraryLocations):
             return item
 
     def select(self, kind, directory, *, occupied):
+        if kind == "archive" and self.archive_unavailable:
+            migrated = read_json(self.home / "storage-upgrade-archive.json", {})
+            previous = migrated.get("path")
+            if (not previous or Path(previous) != Path(self.archive_unavailable)
+                    or not isinstance(directory, (str, Path)) or self._path({"archive": directory}, "archive") == Path(previous)):
+                raise CommandError("invalid_library_location", "旧资料库等待连接，恢复后再更改位置。")
         if kind == "pedia":
             raise CommandError("invalid_pedia", "请从百科目录选择要浏览的百科")
-        return super().select(kind, directory, occupied=occupied)
+        selected = super().select(kind, directory, occupied=occupied)
+        if kind == "archive":
+            self.archive_unavailable = None
+        return selected
 
     def _selected_pedia(self):
         with file_lock(self.pedia_lock):
@@ -424,9 +557,13 @@ class PediaLocations(LibraryLocations):
         return next((item for item in catalog["entries"] if item["identity"] == identity), None)
 
     def path(self, kind):
+        if kind == "archive" and self.archive_unavailable:
+            return Path(self._disconnected_archive()["path"])
         return Path(self.current(kind)["path"]) if kind == "pedia" else super().path(kind)
 
     def current(self, kind):
+        if kind == "archive" and self.archive_unavailable:
+            return self._disconnected_archive()
         if kind != "pedia":
             return super().current(kind)
         with self.guard:

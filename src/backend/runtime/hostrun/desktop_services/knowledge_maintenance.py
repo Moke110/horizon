@@ -92,10 +92,25 @@ def maintenance_context(task):
             if task.get('knowledge_maintenance', {}).get('origin') == origin['turn_id'] else {})}
 
 
+def selected_maintenance_command(task, context):
+    commands = context['commands']
+    if len(commands) == 1:
+        return commands[0]
+    round_id = context.get('command_round')
+    result = next((item for item in reversed(task.get('question_round_history', []))
+                   if item['id'] == round_id and item['status'] == 'answered'), None)
+    selection = result['answers'][0].get('selected', []) if result else []
+    if len(selection) == 1 and type(selection[0]) is int and 0 <= selection[0] < len(commands):
+        return commands[selection[0]]
+    return None
+
+
 def _save_context(worker, context, *, question=None):
-    with database_connection(worker.home) as db, db:
+    locate = getattr(worker.service, 'locate', None)
+    owner = locate('task', worker.task_id, token=worker.service_token) if locate else worker.service
+    with database_connection(owner.home) as db, db:
         db.execute('BEGIN IMMEDIATE')
-        task = worker.service.read_task_in_transaction(db, worker.task_id)
+        task = owner.read_task_in_transaction(db, worker.task_id)
         current = maintenance_context(task)
         if not current or current['origin'] != context['origin']:
             raise CommandError('session_changed', '知识维护轮次已切换。')
@@ -122,22 +137,15 @@ def maintain_knowledge(worker, event):
     locations = worker.library_locations
     if context.get('cancelled'):
         return {'status': 'cancelled'}
-    commands = context['commands']
-    command = commands[0] if len(commands) == 1 else None
+    command = selected_maintenance_command(task, context)
     if command is None:
-        round_id = context.get('command_round')
-        result = next((item for item in reversed(task.get('question_round_history', []))
-                       if item['id'] == round_id and item['status'] == 'answered'), None)
-        selection = result['answers'][0].get('selected', []) if result else []
-        if len(selection) != 1:
-            identity = event['requestId']
-            _save_context(worker, {**context, 'command_round': identity}, question={
-                'id': identity, 'questions': [{'kind': 'single', 'text': '请选择本轮要运行的一条指令。',
-                                             'options': ['/' + name for name in commands]}],
-            })
-            worker.events.put(('plan_changed', worker.task_id))
-            return {'status': 'waiting_for_command'}
-        command = commands[selection[0]]
+        identity = event['requestId']
+        _save_context(worker, {**context, 'command_round': identity}, question={
+            'id': identity, 'questions': [{'kind': 'single', 'text': '请选择本轮要运行的一条指令。',
+                                         'options': ['/' + name for name in context['commands']]}],
+        })
+        worker.events.put(('plan_changed', worker.task_id))
+        return {'status': 'waiting_for_command'}
     kinds = MAINTENANCE_KINDS.get(command)
     if not kinds:
         raise CommandError('invalid_maintenance', '该知识维护指令暂不可运行。')

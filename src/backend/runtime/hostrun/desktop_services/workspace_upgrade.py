@@ -114,7 +114,8 @@ def prepare_workspaces(code, home):
     cards.create(dict(schema_version=1, operation_id='workspace25-term', title='甲湾潮位标尺（样例）',
                       content='在同一基准面读取虚构甲湾水位的观测标尺。'),token=token)
     owner.request_frontier('create', dict(schema_version=1, operation_id='workspace25-frontier',
-                           question='甲湾东西岸的潮位读数如何比较？（样例）'), **gui)
+                           question='甲湾东西岸的潮位读数如何比较？（样例）',
+                           description='关注在同一基准和时刻比较甲湾两岸潮位的方法。'), **gui)
     frontier = owner.decide('workspace25-frontier','confirm',**gui)['results'][0]['frontier_id']
     article = '补充术语\n双岸差读：本篇将同一时刻两岸标尺的读数差称为双岸差读。\n\n甲湾潮位观测\n本次虚构样例的双岸差读为 0.6 米。'
     views = {}

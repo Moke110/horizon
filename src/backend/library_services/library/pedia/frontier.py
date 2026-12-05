@@ -10,6 +10,7 @@ from contextlib import contextmanager
 from pathlib import Path
 
 from library.pedia.hpedia import referenced_terms
+from library.pedia.writing import validate_frontier
 from hostrun.agent_service import CommandError
 from hostrun.library_tags import new_test_tags, visible_tags
 from hostrun.knowledge_history import set_path, validate_reason
@@ -87,6 +88,7 @@ class FrontierService:
 
     HISTORY = {
         "kind": "frontier",
+        "location": "pedia",
         "table": "frontiers",
         "operations": "frontier_operations",
         "events": "frontier_events",
@@ -181,7 +183,11 @@ class FrontierService:
         return record.get("status") in ("following", "paused", "resolved")
 
     def check_write_lock(self, db, frontier_id, *, now=None):
-        if not db.execute("SELECT 1 FROM sqlite_master WHERE name='librarian_term_locks'").fetchone():
+        if not db.execute("""
+            SELECT 1 FROM sqlite_temp_master WHERE name='librarian_term_locks'
+            UNION ALL
+            SELECT 1 FROM sqlite_master WHERE name='librarian_term_locks'
+        """).fetchone():
             return
         if db.execute("""SELECT 1 FROM librarian_term_locks AS lock
             JOIN librarian_term_requests AS request ON request.id = lock.request_id
@@ -208,7 +214,8 @@ class FrontierService:
             self.notify_committed(frontier)
         return frontier
 
-    def apply_in_transaction(self, db, action, command, *, token, origin="manual", lock_clock=None, import_id=None):
+    def apply_in_transaction(self, db, action, command, *, token, origin="manual", lock_clock=None,
+                             import_id=None, preserve_historical_content=False):
         """Apply one Frontier write on the caller's open transaction.
 
         The caller owns BEGIN, COMMIT and notification. Replays return their
@@ -241,6 +248,8 @@ class FrontierService:
                 "created_at": now,
                 "updated_at": now,
             }
+            if not preserve_historical_content:
+                validate_frontier({"description": frontier["description"]})
             if frontier["status"] == "resolved":
                 frontier["resolved_at"] = now
             _project(frontier)
@@ -269,6 +278,8 @@ class FrontierService:
                 updated["question"] = _validate_question(command["question"])
             if "description" in command:
                 updated["description"] = frontier_description(command)
+                if not preserve_historical_content:
+                    validate_frontier({"description": updated["description"]}, frontier)
             if "status" in command or "tracked" in command:
                 updated["status"] = _tracking_status(command, frontier["status"])
             if "relations" in command:

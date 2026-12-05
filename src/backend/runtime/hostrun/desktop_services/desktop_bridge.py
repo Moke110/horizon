@@ -8,8 +8,10 @@ import subprocess
 import sys
 import threading
 import socket
+import sqlite3
 import secrets
 import uuid
+from common import read_json, write_json
 from hostrun.diagnostics import record_event, export_report
 from hostrun.agent_delivery import DeliveryService
 from library.archive.library_materials import MaterialsService
@@ -21,7 +23,7 @@ from hostrun.knowledge_history import KnowledgeHistoryService
 from hostrun.knowledge_themes import KnowledgeThemeService
 from hostrun.knowledge_workbench import KnowledgeWorkbenchService
 from hostrun.model_catalog import providers
-from hostrun.agent_service import AgentService, CommandError, desktop_home, validate_precision
+from hostrun.agent_service import AgentService, CommandError, validate_precision
 from hostrun.editor_reports import ReportService
 from hostrun.lark_adapter import LarkAdapter
 from pathlib import Path
@@ -269,13 +271,54 @@ def knowledge_history_command(services, command, *, token):
     raise CommandError("invalid_command", "Unknown knowledge history action")
 
 
+def _storage_upgrade_gate(incoming, outgoing, upgrade):
+    plan = upgrade.preview()
+    if not plan["items"] or plan["complete"]:
+        return True
+
+    def write(kind, data):
+        outgoing.write(json.dumps({"kind": kind, "data": data}, ensure_ascii=False) + "\n")
+        outgoing.flush()
+
+    write("storage_upgrade_preview", plan)
+    for line in incoming:
+        try:
+            command = json.loads(line)
+        except ValueError:
+            continue
+        if not isinstance(command, dict):
+            continue
+        action = command.get("action")
+        if action == "storage_upgrade_apply":
+            try:
+                plan = upgrade.apply(command.get("revision"))
+            except (CommandError, OSError, ValueError) as error:
+                write("storage_upgrade_error", str(error))
+                write("storage_upgrade_preview", upgrade.preview())
+            else:
+                write("storage_upgrade_result", plan)
+        elif action in ("ready", "storage_upgrade_refresh"):
+            write("storage_upgrade_preview", upgrade.preview())
+        elif action == "storage_upgrade_continue":
+            if not plan["confirmed"]:
+                write("exit_ready", None)
+                return False
+            return True
+        elif action == "exit":
+            write("exit_ready", None)
+            return False
+    return False
+
+
 def serve(resolved):
     from hostrun.desktop_worker import DesktopWorker
-    from hostrun.workspace_home import source_home
+    from hostrun.workspace_home import check_workspace_home, source_home
+    from hostrun.desktop_services.workspace_identity import inspect_workspace, open_workspace, relocate_path, update_workspace
+    from hostrun.skill_registry import SkillRegistry
     code = Path(resolved['code'])
     home = source_home(resolved['runtime'])
-    locations = PediaLocations(resolved.get("sample_project", code), desktop_home())
-    selected_locations = {kind: locations.current(kind) for kind in ("archive", "pedia")}
+    skill_registry = SkillRegistry(home, code)
+    locations = PediaLocations(resolved.get("sample_project", code), home)
     executable = desktop_runtime.executable(code)
     env = dict(os.environ)
     env.pop('ELECTRON_RUN_AS_NODE', None)
@@ -291,8 +334,7 @@ def serve(resolved):
     env['ELECTRON_ENABLE_LOGGING'] = '1'
     with log_path.open('w', encoding='utf-8') as error_log:
         argv = [str(executable), str(code / 'src/desktop')]
-        if "sample_project" in resolved:
-            argv.append("--user-data-dir=" + str(home / "electron-profile"))
+        argv.append("--user-data-dir=" + str(home / "electron-profile"))
         child = desktop_processes.GuiProcess(argv, stdin=subprocess.DEVNULL,
             stdout=subprocess.DEVNULL, stderr=error_log, env=env)
     try:
@@ -309,16 +351,38 @@ def serve(resolved):
         raise
     finally:
         listener.close()
+    pending_workspace_upgrades = set()
+    if resolved.get("production_upgrade"):
+        from hostrun.desktop_services.storage_upgrade import StorageUpgrade
+        upgrade = StorageUpgrade(home, code)
+        if not _storage_upgrade_gate(incoming, outgoing, upgrade):
+            outgoing.close()
+            incoming.close()
+            connection.close()
+            return
+        pending_workspace_upgrades = {item["source"] for item in upgrade.preview()["items"]
+                                      if item["kind"] == "workspace" and item["status"] != "complete"}
+        current_archive = read_json(home / "library-locations.json", {}).get("archive")
+        offline_archive = upgrade.unavailable_archive()
+        if offline_archive and (not current_archive or current_archive == str(offline_archive)):
+            locations.archive_unavailable = offline_archive
+    selected_locations = {kind: locations.current(kind) for kind in ("archive", "pedia")}
     app = DesktopWorker()
     app.library_locations = locations
     app.resolved, app.home = resolved, Path(resolved['runtime'])
     app.events, app.answers = queue.Queue(), queue.Queue()
     app.closed, app.busy, app.process = False, False, None
     app.cancelled = threading.Event()
-    service = AgentService(desktop_home(), token=token)
+    from hostrun.agent.workspace_agent_service import WorkspaceAgentService
+    application_service = AgentService(home, token=token)
+    registry_path = home / 'workspaces.json'
+    registry = json.loads(registry_path.read_text(encoding='utf8')) if registry_path.exists() else {'active': '', 'views': {}}
+    service = WorkspaceAgentService(application_service, lambda: registry['views'])
     app.home = service.home
     app.service, app.service_token = service, token
-    deliveries = DeliveryService(service)
+    deliveries = DeliveryService(application_service)
+    def task_deliveries(task_id):
+        return DeliveryService(service.locate("task", task_id, token=token))
     materials = MaterialsService(service.home,token=token)
     reports = ReportService(service.home, token=token)
     frontier = FrontierService(service.home,token=token,locations=locations,on_change=lambda event:app.events.put(('frontier_changed',event['frontier_id'])))
@@ -330,9 +394,40 @@ def serve(resolved):
     app.version_provider = query_versions
     from automation.schedule_runtime import ScheduleRuntime
     from automation import agent_scheduling
-    scheduler = ScheduleRuntime(service, token, resolved, app.version_provider, library_locations=locations)
-    registry_path = service.home / 'workspaces.json'
-    registry = json.loads(registry_path.read_text(encoding='utf8')) if registry_path.exists() else {'active': '', 'views': {}}
+    scheduler = ScheduleRuntime(application_service, token, resolved, app.version_provider,
+                                library_locations=locations, conversations=service)
+    def local_workspace_data(directory):
+        if not directory:
+            return {}
+        try:
+            return inspect_workspace(Path(directory))
+        except (OSError, RuntimeError, sqlite3.Error):
+            return {}
+
+    def sync_workspace_pedias(directory):
+        data = local_workspace_data(directory)
+        if "pedias" in data:
+            locations.restore_workspace_pedias(directory, data["pedias"])
+        elif directory:
+            local = service.for_workspace(directory)
+            if local:
+                update_workspace(local, pedias=locations.active_pedias(directory))
+
+    initial_workspace = registry['active']
+    if (initial_workspace and initial_workspace not in pending_workspace_upgrades
+            and Path(initial_workspace).is_dir() and not local_workspace_data(initial_workspace).get('id')):
+        try:
+            registry.update(open_workspace(service, registry, initial_workspace, token=token,
+                                           pedias=locations.active_pedias(initial_workspace)))
+            write_json(registry_path, registry)
+        except CommandError:
+            pass
+    if initial_workspace and initial_workspace not in pending_workspace_upgrades and Path(initial_workspace).is_dir():
+        try:
+            sync_workspace_pedias(initial_workspace)
+        except CommandError:
+            pass
+
     def pedia_references(active_pedias):
         references = []
         for pedia in active_pedias:
@@ -370,7 +465,11 @@ def serve(resolved):
 
     def remember_view():
         active = registry['active']
-        registry['views'][active] = chats[current]['task_id'] if current >= 0 else None
+        selected = chats[current]['task_id'] if current >= 0 else None
+        registry['views'][active] = selected
+        local = service.for_workspace(active) if active and Path(active).is_dir() else None
+        if local:
+            update_workspace(local, selected=selected)
         save_registry()
 
     def save_registry(value=None):
@@ -472,8 +571,11 @@ def serve(resolved):
                     grouped[row['workspace']].append({'task_id': row['task_id'], 'title': row['title'], 'archived': bool(row.get('archived'))})
             active_pedias = locations.active_pedias(registry['active'])
             pedias = locations.catalog()
+            available_pedias = {item['identity'] for item in active_pedias if (Path(item['path']) / 'library.sqlite3').is_file()}
+            unconnected_pedias = [item for item in local_workspace_data(registry['active']).get('pedias', [])
+                                  if item['identity'] not in available_pedias]
             emit('state', {'workspace': registry['active'], 'workspaces': list(grouped), 'workspace_sessions': grouped,
-                           'workspace_names': registry.get('names', {}),
+                           'workspace_names': registry.get('names', {}), 'unconnected_pedias': unconnected_pedias,
                            'archived_chats': [row for row in grouped.get(registry['active'], []) if row['archived']], 'chats': chats, 'current': current, 'draft_precision': draft_precision, 'busy': app.busy, 'busy_task_id': getattr(app, 'task_id', None) if app.busy else None,'materials':materials.list_summaries(token=token,include_version=True),'frontiers':librarian.list_frontiers(token=token),'cards':librarian.list(token=token),'questions':librarian.list_questions(token=token),'pedia_identity':selected_locations['pedia']['identity'], 'pedias':pedias, 'other_pedia_entries':other_pedia_entries(pedias), 'active_pedia_ids':[item['identity'] for item in active_pedias],
                            'pedia_references':pedia_references(active_pedias), 'archive_identity':selected_locations['archive']['identity'],
                            'bulletin_links':bulletin_board_command(librarian, {'action': 'bulletin_list'}, token=token, locations=locations)[1],'themes':knowledge_themes.list(token=token),
@@ -487,7 +589,7 @@ def serve(resolved):
                            'gui_term_confirmations':[card for origin in ('gui', 'gui:hpedia')
                                 for card in librarian.confirmations(token=token,origin=origin)
                                 if card['status']=='pending'],
-                           'deliveries':deliveries.list(task_id,token=token) if task_id else [], 'delivery_enabled':deliveries.channel is not None, 'schedules':service.list_schedules(token=token), 'configuring': configuring.is_set(), 'model': facts['model'], 'provider': facts['provider'], 'configured': facts['configured'], 'models': facts.get('models', []), 'providers': providers(), 'trace': trace, 'turns': turns, 'children': children})
+                           'deliveries':task_deliveries(task_id).list(task_id,token=token) if task_id else [], 'delivery_enabled':deliveries.channel is not None, 'schedules':service.list_schedules(token=token), 'configuring': configuring.is_set(), 'model': facts['model'], 'provider': facts['provider'], 'configured': facts['configured'], 'models': facts.get('models', []), 'providers': providers(), 'trace': trace, 'turns': turns, 'children': children})
     def start_turn(turn):
         nonlocal current, response
         refresh_chats()
@@ -530,7 +632,10 @@ def serve(resolved):
 
     def delivery_command(command):
         try:
-            deliveries.handle(command,token=token)
+            entity = "turn" if command.get("turn_id") else "delivery"
+            identity = command.get("turn_id") or command.get("delivery_id")
+            target = service.locate(entity, identity, token=token) if identity else application_service
+            DeliveryService(target, channel=deliveries.channel).handle(command, token=token)
         except CommandError as exc:
             emit('command_error',{'schema_version':1,'operation_id':command.get('operation_id'),'code':exc.code,'message':str(exc)})
         except Exception:
@@ -561,6 +666,22 @@ def serve(resolved):
                         raise CommandError('invalid_pedia', '请先选择可用的百科。')
                     if configuring.is_set() and action in ('configure', 'refresh_models', 'select_model', 'send'):
                         raise CommandError('configuration_busy', '正在查询模型，请稍后重试')
+                    if action in ('save_composer_draft', 'load_composer_draft'):
+                        workspace, task_id = cmd.get('workspace'), cmd.get('task_id')
+                        if action == 'save_composer_draft':
+                            text, files = cmd.get('text'), cmd.get('files', [])
+                            if not isinstance(text, str) or not isinstance(files, list):
+                                raise CommandError('invalid_draft', '会话草稿格式无效。')
+                            if len(text) > 1_000_000 or len(files) > 32:
+                                raise CommandError('invalid_draft', '会话草稿过大。')
+                            service.draft(workspace, task_id, token=token, value={'text': text, 'files': files})
+                        else:
+                            try:
+                                draft = service.draft(workspace, task_id, token=token)
+                            except (OSError, ValueError):
+                                draft = {'text': '', 'files': [], 'error': '无法读取工作区会话草稿。'}
+                            emit('composer_draft', {'workspace': workspace, 'task_id': task_id, 'id': cmd.get('id'), **draft})
+                        continue
                     if action == 'reference_files':
                         from itertools import islice
                         reference_search.set()
@@ -571,18 +692,49 @@ def serve(resolved):
                             emit('reference_files', {'id': request_id, 'files': rows})
                         threading.Thread(target=search, args=(registry['active'], str(cmd.get('query', '')), cmd.get('id'), reference_search), daemon=True).start()
                         continue
-                    if action == 'select_workspace':
-                        directory = Path(cmd.get('path', '')).resolve()
-                        if not cmd.get('path') or not directory.is_dir():
-                            raise CommandError('invalid_workspace', '请选择工作区目录。')
-                        cache_root = directory / '.horizon-agent'
-                        if cache_root.resolve() != cache_root:
-                            raise CommandError('invalid_cache_path', '工作区缓存路径不可用。')
-                        cache_root.mkdir(exist_ok=True)
-                        registry['active'] = next((old for old in registry['views'] if Path(old) == directory), str(directory))
+                    if action in ('select_workspace', 'workspace_copy_resolve'):
+                        supplied = cmd.get('path')
+                        if isinstance(supplied, str) and str(Path(supplied).resolve()) in pending_workspace_upgrades:
+                            raise CommandError('workspace_upgrade_pending', '该旧工作区尚未迁移。重新启动 Horizon 后可重试。')
+                        decision = cmd.get('decision') if action == 'workspace_copy_resolve' else None
+                        if decision == 'switch' and (app.busy or any(thread.is_alive() for _, thread in scheduler.workers.values())):
+                            raise CommandError('workspace_busy', '工作区有运行中的任务，请等待完成后切换位置。')
+                        try:
+                            proposed = open_workspace(service, registry, supplied, decision=decision, token=token)
+                        except CommandError as error:
+                            if error.code != 'workspace_copy':
+                                raise
+                            emit('workspace_copy_detected', error.details)
+                            continue
+                        workspace = proposed['active']
+                        sync_workspace_pedias(workspace)
+                        save_registry(proposed)
+                        registry.update(proposed)
                         chats, current = restore_view()
                         draft_precision = 'serious'
-                        remember_view()
+                    elif action == 'knowledge_writing':
+                        from library.pedia.writing import field_counts, requirements
+
+                        kind, values = cmd.get('kind'), cmd.get('values')
+                        try:
+                            if not isinstance(kind, str) or not isinstance(values, dict) or len(values) > 8 or any(
+                                not isinstance(value, str) or len(value.encode("utf-8")) > 100_000
+                                for value in values.values()
+                            ):
+                                raise ValueError("无效的写作字段。")
+                            emit('knowledge_writing', {'id': cmd.get('id'), **requirements(kind),
+                                                       'counts': field_counts(kind, values)})
+                        except (OSError, ImportError, ValueError) as error:
+                            emit('knowledge_writing', {'id': cmd.get('id'), 'error': str(error)})
+                    elif action in ('skills_get', 'skills_register', 'skills_switch'):
+                        try:
+                            if action == 'skills_register':
+                                skill_registry.register(cmd.get('name'))
+                            elif action == 'skills_switch':
+                                skill_registry.switch(cmd.get('path'))
+                            emit('skill_registry', skill_registry.snapshot())
+                        except (OSError, ValueError) as error:
+                            emit('skill_registry_error', str(error))
                     elif action == 'create_workspace':
                         name = cmd.get('name')
                         path = cmd.get('path')
@@ -592,15 +744,12 @@ def serve(resolved):
                             directory = Path(path).resolve(strict=True)
                             if not directory.is_dir():
                                 raise ValueError('workspace is not a directory')
+                            check_workspace_home(directory, home)
                             if any(Path(old).resolve() == directory for old in registry['views']):
                                 raise CommandError('workspace_exists', '该目录已登记为工作区。')
-                            pedia_path = cmd.get('pedia_path')
-                            if pedia_path is not None:
-                                if not isinstance(pedia_path, str) or not Path(pedia_path).is_absolute():
-                                    raise CommandError('invalid_pedia', '请选择知识库存储目录。')
-                                pedia_directory = Path(pedia_path).resolve()
-                                if directory.is_relative_to(pedia_directory) or pedia_directory.is_relative_to(directory):
-                                    raise CommandError('invalid_pedia', '请选择与工作区分开的知识库存储目录。')
+                            create_pedia = cmd.get('create_pedia', False)
+                            if not isinstance(create_pedia, bool):
+                                raise CommandError('invalid_pedia', '请选择是否新建知识库。')
                             cache_root = directory / '.horizon-agent'
                             if cache_root.resolve() != cache_root:
                                 raise CommandError('invalid_cache_path', '工作区缓存路径不可用。')
@@ -611,12 +760,17 @@ def serve(resolved):
                                 'views': {**registry['views'], workspace: None},
                                 'names': {**registry.get('names', {}), workspace: name.strip()},
                             }
-                            def register_workspace(token):
-                                proposed['provision_token'] = token
+                            def register_workspace(provision_token):
+                                catalog = read_json(locations.pedia_settings, {})
+                                active_ids = catalog.get('workspaces', {}).get(workspace, [])
+                                entries = [item for item in catalog.get('entries', []) if item['identity'] in active_ids]
+                                proposed.update(open_workspace(service, proposed, workspace, token=token,
+                                                               name=name.strip(), pedias=entries))
+                                proposed['provision_token'] = provision_token
                                 save_registry(proposed)
 
                             locations.provision_workspace(
-                                workspace, cmd.get('active_pedia_ids'), name=name, pedia_path=pedia_path,
+                                workspace, cmd.get('active_pedia_ids'), name=name, create_pedia=create_pedia,
                                 register=register_workspace,
                             )
                         except CommandError:
@@ -637,6 +791,7 @@ def serve(resolved):
                         if directory in registry['views']:
                             del registry['views'][directory]
                             registry.get('names', {}).pop(directory, None)
+                            registry.get('identities', {}).pop(directory, None)
                             if directory == registry['active']:
                                 registry['active'] = next(iter(registry['views']), '')
                                 chats, current = restore_view()
@@ -677,20 +832,48 @@ def serve(resolved):
                         workspace = registry['active']
                         before = locations.active_pedias(workspace)
                         locations.set_pedia_active(workspace, cmd.get('identity'), cmd['active'])
+                        local = service.for_workspace(workspace)
+                        if local:
+                            active = locations.active_pedias(workspace)
+                            known = {item['identity'] for item in active}
+                            missing = [item for item in local_workspace_data(workspace).get('pedias', [])
+                                       if item['identity'] not in known and
+                                       not any(entry['identity'] == item['identity'] for entry in locations.catalog())]
+                            update_workspace(local, pedias=[*active, *missing])
                         if locations.active_pedias(workspace) != before:
                             app.notify_pedia_scope(workspace)
                             for worker, _ in list(scheduler.workers.values()):
                                 worker.notify_pedia_scope(workspace)
                         state()
-                    elif action in ('pedia_create', 'pedia_browse'):
+                    elif action in ('pedia_root_get', 'pedia_root_preview', 'pedia_root_migrate', 'pedia_root_connect'):
+                        try:
+                            if action == 'pedia_root_preview':
+                                emit('pedia_root_preview', locations.preview_pedia_root(cmd.get('path')))
+                            elif action == 'pedia_root_get':
+                                emit('pedia_root', {'root': str(locations.pedia_root)})
+                            else:
+                                if (app.busy or any(thread.is_alive() for _, thread in scheduler.workers.values())
+                                        or librarian.pedia_occupied(token=token)):
+                                    raise CommandError('library_busy', '知识库正在使用，请在任务结束后重试。')
+                                if action == 'pedia_root_migrate':
+                                    locations.migrate_pedia_root(cmd.get('path'))
+                                else:
+                                    locations.connect_pedia_root(cmd.get('path'), cmd.get('revision'), cmd.get('choices'))
+                                emit('pedia_root', {'root': str(locations.pedia_root), 'saved': True})
+                        except (CommandError, OSError) as error:
+                            emit('pedia_root_error', {'message': str(error), 'code': getattr(error, 'code', None)})
+                    elif action in ('pedia_create', 'pedia_browse', 'pedia_rename'):
                         try:
                             if (app.busy or any(thread.is_alive() for _, thread in scheduler.workers.values())
                                     or librarian.pedia_occupied(token=token)):
                                 raise CommandError('library_busy', '百科正在使用，请在任务结束后重试')
-                            selected_locations['pedia'] = (
-                                locations.create_pedia(cmd.get('name'), cmd.get('path'), cmd.get('visibility'))
-                                if action == 'pedia_create' else locations.browse_pedia(cmd.get('identity'))
-                            )
+                            if action == 'pedia_create':
+                                locations.create_pedia(cmd.get('name'), visibility=cmd.get('visibility'))
+                            elif action == 'pedia_rename':
+                                locations.rename_pedia(cmd.get('identity'), cmd.get('name'))
+                            else:
+                                locations.browse_pedia(cmd.get('identity'))
+                            selected_locations['pedia'] = locations.current('pedia')
                         except (CommandError, OSError) as error:
                             emit('pedia_catalog_error', str(error))
                         else:
@@ -843,16 +1026,21 @@ def serve(resolved):
                     elif action in ('hpedia_export', 'hpedia_import', 'hpedia_import_decide', 'hpedia_import_pending'):
                         if exiting.is_set():
                             raise CommandError('exiting', 'Desktop is exiting')
-                        if action == 'hpedia_export':
-                            emit('hpedia_export', librarian.export_entries(token=token))
-                        elif action == 'hpedia_import_pending':
-                            emit('hpedia_import_pending', librarian.pending_imports(token=token, origin='gui'))
-                        elif action == 'hpedia_import':
-                            emit('hpedia_import_review', librarian.request_import(
-                                cmd.get('operation_id'), cmd.get('package'), token=token, origin='gui'))
-                        else:
-                            emit('hpedia_import_review', librarian.decide_import(
-                                cmd.get('operation_id'), cmd.get('choices'), token=token, origin='gui'))
+                        owner = cmd.get('owner')
+                        with locations.read_pedia(owner):
+                            if action == 'hpedia_export':
+                                emit('hpedia_export', librarian.export_entries(token=token))
+                            elif action == 'hpedia_import_pending':
+                                reviews = librarian.pending_imports(token=token, origin='gui')
+                                emit('hpedia_import_pending', {'owner': owner, 'reviews': reviews} if owner else reviews)
+                            else:
+                                operation_id = cmd.get('operation_id')
+                                if action == 'hpedia_import':
+                                    review = librarian.request_import(operation_id, cmd.get('package'), token=token, origin='gui')
+                                else:
+                                    review = librarian.decide_import(operation_id, cmd.get('choices'), token=token, origin='gui')
+                                emit('hpedia_import_review', {**review, 'owner': owner} if owner else review)
+                        if action == 'hpedia_import_decide':
                             state()
                     elif action in ('question_list' ,'question_open','question_create',
                                     'question_update','question_delete','question_confirm'):
@@ -965,10 +1153,13 @@ def serve(resolved):
                         emit(kind,data)
                     elif action in ('knowledge_history','knowledge_undo_preview','knowledge_undo'):
                         if exiting.is_set():raise CommandError('exiting','Desktop is exiting')
-                        kind,data=knowledge_history_command(
-                            {'card': knowledge_cards, 'theme': knowledge_themes,
-                             'frontier': frontier}, cmd, token=token)
+                        with locations.read_pedia(cmd.get('owner') if cmd.get('kind') != 'theme' else None):
+                            kind,data=knowledge_history_command(
+                                {'card': knowledge_cards, 'theme': knowledge_themes,
+                                 'frontier': frontier}, cmd, token=token)
                         emit(kind,data)
+                        if kind == 'knowledge_undo':
+                            state()
                     elif action in ('materials_open','materials_pdf_resolve'):
                         if exiting.is_set():raise CommandError('exiting','Desktop is exiting')
                         package = material_command(materials,cmd,token=token)
@@ -998,6 +1189,10 @@ def serve(resolved):
                             refresh_chats()
                     elif action == 'ready':
                         ui_ready.set()
+                        try:
+                            emit('skill_registry', skill_registry.snapshot())
+                        except (OSError, ValueError) as error:
+                            emit('skill_registry_error', str(error))
                     elif action == 'export_diagnostics':
                         report = export_report(service.home, code=code, tasks=service.list_turns(token=token))
                         emit('notice', '诊断报告已导出：' + str(report))
@@ -1042,7 +1237,8 @@ def serve(resolved):
                             if app.busy:
                                 raise CommandError('busy', 'Wait until the current turn finishes')
                             from hostrun.desktop_services.knowledge_questions import KnowledgeQuestions
-                            turn = KnowledgeQuestions(service, librarian.library, token).submit({
+                            owner = service.locate('task', task_id, token=token)
+                            turn = KnowledgeQuestions(owner, librarian.library, token).submit({
                                 'schema_version': 1, 'task_id': task_id,
                                 'operation_id': cmd.get('operation_id'),
                                 'expected_version': cmd.get('expected_version'),
@@ -1092,9 +1288,14 @@ def serve(resolved):
                             for turn in service.list_turns(chats[current]['task_id'],token=token) if chats and current >= 0 else []:
                                 digest = turn.get('attachments')
                                 if not digest: continue
-                                manifest = service.home / 'agent' / 'attachments' / (digest+'.json')
+                                turn_home = service.turn_home(turn['turn_id'], token=token)
+                                manifest = turn_home / 'agent' / 'attachments' / (digest+'.json')
                                 files = json.loads(manifest.read_text(encoding='utf8'))
                                 selected = next((item for item in files if item['id']==identity), None)
+                                if selected:
+                                    target_workspace = turn.get('workspace')
+                                    data = local_workspace_data(target_workspace)
+                                    selected = {**selected, 'path': relocate_path(selected['path'], data.get('origins', []), target_workspace)}
                                 if selected:
                                     emit('open_selected_chat_path', selected['path'])
                                     break
@@ -1109,12 +1310,15 @@ def serve(resolved):
                                 raise CommandError('session_changed', '会话已切换，请核对后重新发送。')
                             if not registry['active']:
                                 raise CommandError('workspace_required', '请先选择工作区。')
+                            if registry['active'] in pending_workspace_upgrades:
+                                raise CommandError('workspace_upgrade_pending', '该旧工作区尚未迁移。重新启动 Horizon 后可重试。')
                             if not isinstance(cmd.get('operation_id'), str) or not cmd['operation_id'].strip() or type(cmd.get('expected_version')) is not int:
                                 raise CommandError('invalid_command', 'operation_id and expected_version are required')
                             text = str(cmd['text']).strip()
                             files = (cmd.get('files') or []) + referenced_files(registry['active'], text)
                             files.extend(library_images(librarian, text, selected_locations['archive']['identity'], token=token))
                             extras = {}
+                            target = {'draft': True, 'precision': draft_precision, 'workspace': registry['active']} if current < 0 or cmd.get('draft') is True else {'task_id': chats[current]['task_id']}
                             if files:
                                 from hostrun.desktop_services.conversation_files import stage
                                 if any(item['mime'].startswith('image/') for item in files):
@@ -1124,10 +1328,10 @@ def serve(resolved):
                                         creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
                                     if check.returncode or not json.loads(check.stdout).get('images'):
                                         raise CommandError('unsupported_images','请切换支持图片的模型或移除图片。')
-                                extras['attachments'] = stage(service.home,files)
+                                owner = service.for_workspace(registry['active'], create=True) if target.get('draft') else service.locate("task", target['task_id'], token=token)
+                                extras['attachments'] = stage(owner.home, files)
                                 if not text: text = ' '.join(item['name'] for item in files)
                             if not text: continue
-                            target = {'draft': True, 'precision': draft_precision, 'workspace': registry['active']} if current < 0 or cmd.get('draft') is True else {'task_id': chats[current]['task_id']}
                             turn = service.begin_turn({'schema_version':1,'operation_id':cmd['operation_id'],**target,'expected_version':cmd['expected_version'],'text':text,**extras},token=token)
                             if files: emit('attachments_accepted',cmd['operation_id'])
                             latest = next(t for t in service.list_turns(turn['task_id'],token=token) if t['turn_id'] == turn['turn_id'])
@@ -1151,6 +1355,8 @@ def serve(resolved):
                         emit('command_error', {'operation_id': cmd.get('operation_id'), 'message': str(exc)})
                     emit('document_intake_error' if cmd.get('action') in ('source_register_file', 'source_register_content') else 'notice', str(exc))
     state()
+    if locations.archive_unavailable:
+        emit('notice', '旧资料库暂未连接。重新连接后重启 Horizon 并重试迁移。')
     threading.Thread(target=commands, daemon=True).start()
     emit('console_done', None)
     from hostrun.managed_desktop import consume_activation

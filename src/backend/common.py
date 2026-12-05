@@ -48,18 +48,28 @@ def checkout_root() -> Path:
     return Path(__file__).resolve().parents[2]
 
 
+def application_home() -> Path:
+    """Resolve the user-level data directory for every entry point."""
+    override = os.environ.get("HORIZON_HOME")
+    if override:
+        path = Path(override).expanduser()
+        if not path.is_absolute():
+            raise ValueError("HORIZON_HOME must be absolute")
+        return path.resolve()
+    return (Path.home() / RUNTIME_DIRNAME).resolve()
+
+
 def runtime_root() -> Path:
     """The runtime area for helpers called without an explicit root.
 
     Commands resolve the two locations through ``hostrun.layout`` and export
     this path, so in-process helpers such as :func:`recorded_lark_cli` read the
-    same area the command was given.  The fallback is this checkout's own
-    ``.horizon``, which is also what the resolver defaults to.
+    same area the command was given. The fallback is the user-level data directory.
     """
     override = os.environ.get(RUNTIME_ENV)
     if override:
         return Path(override).expanduser().resolve()
-    return checkout_root() / RUNTIME_DIRNAME
+    return application_home()
 
 
 def recorded_lark_cli() -> str:

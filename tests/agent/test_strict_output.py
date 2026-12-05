@@ -26,7 +26,7 @@ def test_group_is_reviewed_before_any_release_and_versions_are_independent(tmp_p
                         {'target':'settings.txt','text':'conflicting'}])
     assert not (workspace / 'settings.txt').exists()
     assert (workspace / 'main.txt').read_text(encoding='utf8') == 'original'
-    assert list((workspace/'tmp'/'test-task').iterdir())
+    assert list((workspace / '.horizon' / 'strict' / 'test-task').iterdir())
     result = output.release([{'target':'main.txt','text':'new contents'},
                              {'target':'settings.txt','text':'revised'}])
     assert result['status'] == 'released'
@@ -76,7 +76,7 @@ def test_proposal_requires_reference_change_and_impact_review():
         ]})
 
 
-def test_strict_cache_stages_file_backed_candidates_under_task_tmp(tmp_path):
+def test_strict_cache_stages_file_backed_candidates_under_workspace_state(tmp_path):
     from cache.task_cache import TaskCache
     from pathlib import Path
     workspace = tmp_path/'workspace'
@@ -85,7 +85,7 @@ def test_strict_cache_stages_file_backed_candidates_under_task_tmp(tmp_path):
     cache = TaskCache(tmp_path/'runtime',task=task)
     receipt = cache.put(b'pending bytes','text/plain')
     artifact = Path(receipt['file_path'])
-    assert artifact.parent == workspace/'tmp'/'owner'/'cache'
+    assert artifact.parent == workspace / '.horizon' / 'strict' / 'owner' / 'cache'
     assert artifact.read_bytes() == b'pending bytes'
     assert not (workspace/'.horizon-agent').exists()
     assert cache.read(receipt['cache_ref']) == (b'pending bytes','text/plain')

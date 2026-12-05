@@ -1,11 +1,12 @@
 from contextlib import nullcontext
 from types import SimpleNamespace
 
-from hostrun import console_gate
+from hostrun import console_gate, development_sample
 from hostrun.desktop_services import desktop
+from hostrun.desktop_services import workspace_upgrade
 
 
-def test_source_startup_removes_legacy_feedback_without_touching_knowledge(tmp_path, monkeypatch):
+def test_source_startup_preserves_production_data_and_retires_sample_feedback(tmp_path, monkeypatch):
     retired = {
         "ratings.jsonl": '{"rating_id":"rating-1"}',
         "queue/state.json": '{"items":[{"id":"answer-1","answer":{"verdict":"good"}}]}',
@@ -29,9 +30,16 @@ def test_source_startup_removes_legacy_feedback_without_touching_knowledge(tmp_p
 
     monkeypatch.setattr(desktop.desktop_processes, "install", lambda: None)
     monkeypatch.setattr(desktop, "desktop_lock", lambda home: nullcontext(True))
-    monkeypatch.setattr(desktop, "serve", lambda resolved: None)
+    monkeypatch.setattr(development_sample, "prepare_sample", lambda root: None)
+    monkeypatch.setattr(workspace_upgrade, "prepare_workspaces", lambda project, home: None)
+    launches = []
+    monkeypatch.setattr(desktop, "serve", launches.append)
+    desktop._run(SimpleNamespace(code=tmp_path), tmp_path)
+    assert launches[-1]["production_upgrade"] is True
+    assert {name: (tmp_path / name).read_text(encoding="utf-8") for name in retired | kept} == retired | kept
+
     for _ in range(2):
-        desktop._run(SimpleNamespace(code=tmp_path), tmp_path)
+        desktop._run(SimpleNamespace(code=tmp_path, sample=True), tmp_path)
         assert all(not (tmp_path / name).exists() for name in retired)
         assert console_gate.knowledge_gate(tmp_path)["source"] == "legacy_initialization"
         assert {

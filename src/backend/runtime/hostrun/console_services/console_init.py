@@ -1262,7 +1262,7 @@ def _apply_archive(
     if not path:
         return {"ok": True, "path": "", "note": "未记录资料目录，沿用当前解析结果"}
     try:
-        resolved = layout.resolve(code=str(code), archive=path)
+        resolved = layout.resolve(code=str(code), archive=path, runtime=home)
         # Step 1 probed a write once; the directory can become unwritable before
         # finalization, so re-check before the layout is persisted and the first
         # push depends on it (S5).
