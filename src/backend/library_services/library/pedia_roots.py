@@ -14,6 +14,7 @@ from hostrun.agent_service import CommandError
 from library.locations import DATABASE
 
 METADATA = "pedia.json"
+TRANSFER = ".horizon-root-transfer.json"
 IDENTITY = re.compile(r"[0-9a-f]{32}")
 
 
@@ -59,20 +60,27 @@ def _verified_snapshot(locations, directory, expected):
         yield _digest(database)
 
 
-def _copy(locations, item, root, expected):
+def _copy(locations, item, root, expected, token):
     identity = item["identity"]
     destination = root / identity
     result = {**item, "path": str(destination)}
     if destination.exists() or destination.is_symlink():
         with _verified_snapshot(locations, destination, identity) as digest:
-            if digest != expected:
+            if digest == expected:
+                return result
+            marker = destination / TRANSFER
+            receipt = read_json(marker, {}) if marker.resolve() == marker else {}
+            if receipt != {"token": token, "digest": digest}:
                 raise CommandError("pedia_root_conflict", f"目标目录已有内容不同的知识库：{item['name']}")
-        return result
+        # This unchanged copy belongs to the interrupted migration. Keep it
+        # out of the new catalog while refreshing from the current source.
+        os.rename(destination, root / (".horizon-previous-" + uuid4().hex))
     staging = root / (".horizon-copy-" + uuid4().hex)
     staging.mkdir()
     try:
         shutil.copyfile(Path(item["path"]) / DATABASE, staging / DATABASE)
         record_metadata({**item, "path": str(staging)})
+        write_json(staging / TRANSFER, {"token": token, "digest": expected})
         with _verified_snapshot(locations, staging, identity) as digest:
             if digest != expected:
                 raise ValueError("copied encyclopedia contents failed verification")
@@ -81,6 +89,7 @@ def _copy(locations, item, root, expected):
         if staging.is_dir() and staging.resolve() == staging:
             (staging / DATABASE).unlink(missing_ok=True)
             (staging / METADATA).unlink(missing_ok=True)
+            (staging / TRANSFER).unlink(missing_ok=True)
             staging.rmdir()
     return result
 
@@ -90,6 +99,11 @@ def migrate(locations, catalog, target):
     try:
         root.mkdir(parents=True, exist_ok=True)
         entries = catalog["entries"]
+        transfers = dict(catalog.get("root_transfers", {}))
+        token = transfers.get(str(root))
+        if token is None:
+            token = transfers[str(root)] = uuid4().hex
+            write_json(locations.pedia_settings, {**catalog, "root_transfers": transfers})
         if any(not IDENTITY.fullmatch(item["identity"]) for item in entries):
             raise ValueError("invalid encyclopedia identity")
         with ExitStack() as locks:
@@ -99,12 +113,15 @@ def migrate(locations, catalog, target):
                 )
                 for item in entries
             }
-            copied = [_copy(locations, item, root, digests[item["identity"]]) for item in entries]
+            copied = [_copy(locations, item, root, digests[item["identity"]], token) for item in entries]
             for item in copied:
                 snapshot = locks.enter_context(_verified_snapshot(locations, Path(item["path"]), item["identity"]))
                 if snapshot != digests[item["identity"]]:
                     raise ValueError("copied encyclopedia contents changed")
-            write_json(locations.pedia_settings, {**catalog, "root": str(root), "entries": copied})
+            del transfers[str(root)]
+            write_json(locations.pedia_settings, {
+                **catalog, "root": str(root), "entries": copied, "root_transfers": transfers,
+            })
         return str(root)
     except CommandError:
         raise

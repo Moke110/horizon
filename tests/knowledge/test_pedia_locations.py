@@ -291,7 +291,7 @@ def test_pedia_root_connection_requires_current_preview_and_conflict_choice(tmp_
     assert catalog[1] == second
     assert (Path(first["path"]) / "library.sqlite3").read_bytes() != replacement.read_bytes()
 
-def test_failed_copy_keeps_registered_root_and_retry_reuses_verified_copy(tmp_path, monkeypatch):
+def test_failed_copy_keeps_original_root_and_retry_refreshes_edited_source(tmp_path, monkeypatch):
     from library import pedia_roots
 
     home = tmp_path / "profile"
@@ -315,7 +315,13 @@ def test_failed_copy_keeps_registered_root_and_retry_reuses_verified_copy(tmp_pa
     assert locations.catalog() == entries
     assert (target / entries[0]["identity"]).is_dir()
     assert not (target / entries[1]["identity"]).exists()
+    import sqlite3
+    source = Path(entries[0]["path"]) / "library.sqlite3"
+    with sqlite3.connect(source) as db:
+        db.execute("PRAGMA user_version=7")
     locations.migrate_pedia_root(str(target))
+    verified = target / entries[0]["identity"] / "library.sqlite3"
+    assert verified.read_bytes() == source.read_bytes()
     assert locations.pedia_root == target
     assert all((Path(item["path"]) / "library.sqlite3").is_file() for item in entries)
 
@@ -344,3 +350,27 @@ def test_invalid_copy_never_switches_root_and_retry_preserves_references(tmp_pat
     after = KnowledgeCardService(home, token="test", locations=reopened)
     assert after.view(linked["card_id"], token="test")["relations"] == [source["card_id"]]
     assert after.view(source["card_id"], token="test")["content"] == "Stable text"
+
+def test_migrated_target_stays_read_locked_until_catalog_publication(tmp_path, monkeypatch):
+    import sqlite3
+    from library import pedia_roots
+
+    locations = PediaLocations(tmp_path / "code", tmp_path / "profile")
+    entry = locations.create_pedia("Original")
+    target = tmp_path / "Replacement"
+    destination = target / entry["identity"] / "library.sqlite3"
+    original_write = pedia_roots.write_json
+    locked = []
+
+    def check_publication(path, value):
+        if path == locations.pedia_settings and value.get("root") == str(target):
+            with sqlite3.connect(destination, timeout=0) as separate_writer:
+                with pytest.raises(sqlite3.OperationalError, match="locked"):
+                    separate_writer.execute("PRAGMA user_version=8")
+                locked.append(True)
+        return original_write(path, value)
+
+    monkeypatch.setattr(pedia_roots, "write_json", check_publication)
+    locations.migrate_pedia_root(str(target))
+    assert locked == [True]
+    assert locations.pedia_root == target
