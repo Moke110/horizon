@@ -17,7 +17,7 @@ import {PanelIcon, type PanelName} from './common/PanelIcon';
 import {Button} from './common/elements/Button';
 import {RichComposer} from './RichComposer';
 import {cardTarget} from './cardReference';
-import {TextInput} from './common/elements/FormElements';
+import {MainPanelDialog,MultilineInput,TextInput} from './common/elements/FormElements';
 import {FixedSelect} from './common/elements/ChoiceElements';
 import React,{useEffect,useState,useRef} from 'react';
 import {createRoot} from 'react-dom/client';
@@ -124,6 +124,7 @@ const requestedSource=useRef<string|null>(null);
 const requestedReport=useRef<string|null>(null);
 const [archiveReport,setArchiveReport]=useState<ArchiveReportOriginal|null>(null);
 const [sourceUrl,setSourceUrl]=useState<string|null>(null);
+const [editingArchiveDocument,setEditingArchiveDocument]=useState(false);
 const [archiveDocument,setArchiveDocument]=useState<ArchiveDocument|null>(null);
 const [selectedMaterial,setSelectedMaterial]=useState<MaterialPackage|null>(null);
 const [detailHost,setDetailHost]=useState<HTMLDivElement|null>(null);
@@ -134,10 +135,11 @@ const dragStart=useRef<{x:number;width:number}|null>(null);
 const requestedMaterial=useRef<string|null>(null);
 const resizeDetail=(width:number)=>setDetailWidth(Math.max(240,Math.min(width,(workzone.current?.clientWidth||900)-320)));
 const detailLauncher=useRef<HTMLElement|null>(null);
-const dismissDetail=()=>{closeDetail();detailLauncher.current?.focus();};
+const dismissDetail=()=>{closeDetail();requestAnimationFrame(()=>detailLauncher.current?.focus());};
 const closeDetail=()=>{
+  setEditingArchiveDocument(false);
   const active=document.activeElement;
-  if(active instanceof HTMLElement && active.matches('button,a,[role=button]') && !active.closest('.workspace-detail')){
+  if(active instanceof HTMLElement && active.matches('button,a,[role=button]') && !active.closest('.workspace-detail, .gui-dialog-layer')){
     detailLauncher.current=active;
   }
   pendingPediaLink.current=null;setOwnedPediaLink(null);setBoardLink(null);setSelectedVersion(null);requestedMaterial.current=null;requestedSource.current=null;requestedReport.current=null;setArchiveReport(null);setDetail(null);setSourceUrl(null);setArchiveDocument(null);};
@@ -476,20 +478,31 @@ return <div className={'shell'+(navCollapsed?' navigation-collapsed':'')}>
   selectedReport={detail==='archive-report'?archiveReport?.report.report_id:undefined}
   openDocument={openArchiveSource} openReport={openArchiveReport}/>}
 <MaterialsPanel selectedPackage={detail==='material'?selectedMaterial:null} detailHost={detailHost} onCommand={send}/></main>
-  {detail && <>
-    <div className="detail-resize" role="separator" tabIndex={0} aria-label="调整详情宽度" aria-orientation="vertical"
-      onPointerDown={event=>{dragStart.current={x:event.clientX,width:event.currentTarget.nextElementSibling!.getBoundingClientRect().width};event.currentTarget.setPointerCapture(event.pointerId);}}
-      onPointerMove={event=>{const drag=dragStart.current;if(drag)resizeDetail(drag.width+drag.x-event.clientX);}}
-      onLostPointerCapture={()=>{dragStart.current=null;}}
-      onKeyDown={event=>{if(event.key==='ArrowLeft'||event.key==='ArrowRight'){
-        event.preventDefault();resizeDetail(event.currentTarget.nextElementSibling!.getBoundingClientRect().width+(event.key==='ArrowLeft'?24:-24));
-      }}}/>
-    <section className="workspace-detail" aria-label="工作区详情" style={{width:detailWidth}}>
-      <div className="detail-toolbar"><Button aria-label="关闭详情" onClick={dismissDetail}>×</Button></div>
-      <div className="detail-body" ref={setDetailHost}>
+  {detail && ['report','archive-document','archive-report','source-url'].includes(detail) &&
+    <MainPanelDialog key={editingArchiveDocument?'edit':'view'} title={editingArchiveDocument?'编辑资料':archiveDocument?.document.title ?? archiveReport?.report.title ?? selectedVersion?.title ?? '原始来源链接'}
+      closeLabel={editingArchiveDocument?'关闭':'关闭详情'}
+      onCancel={editingArchiveDocument?()=>setEditingArchiveDocument(false):dismissDetail}
+      onSave={editingArchiveDocument && archiveDocument ? event=>{
+        const values=new FormData(event.currentTarget);
+        send({action:'source_update',operation_id:crypto.randomUUID(),source_id:archiveDocument.document.source_id,
+          expected_version:archiveDocument.document.version,title:values.get('title'),summary:values.get('summary'),
+          citation:values.get('citation')||null,judgment:values.get('judgment')});
+        dismissDetail();
+      }:undefined}>
+      <div aria-label="资料详情">
         {detail==='report' && selectedVersion && <EditorReportView key={selectedVersion.report_id+':'+selectedVersion.version}
           entry={selectedVersion}/>}
-        {detail==='archive-document'&&archiveDocument&&<ArchiveDocumentView entry={archiveDocument} send={send}/>}
+        {detail==='archive-document' && archiveDocument && (editingArchiveDocument ? <>
+          <label>标题<TextInput name="title" defaultValue={archiveDocument.document.title} required maxLength={500}/></label>
+          <label>摘要<MultilineInput name="summary" defaultValue={archiveDocument.document.summary} required maxLength={2000}/></label>
+          <label>学术引用<TextInput name="citation" defaultValue={archiveDocument.document.citation??''} maxLength={2000}/></label>
+          <label>状态<FixedSelect name="judgment" defaultValue={archiveDocument.document.judgment??'trusted'}>
+            <option value="trusted">可信</option><option value="questionable">存疑</option><option value="retired">弃用</option>
+          </FixedSelect></label>
+        </> : <>
+          <Button type="button" onClick={()=>setEditingArchiveDocument(true)}>编辑资料</Button>
+          <ArchiveDocumentView entry={archiveDocument} send={send}/>
+        </>)}
         {detail==='archive-report'&&archiveReport&&(state.archive_reports?.some(row=>row.report_id===archiveReport.report.report_id)===false
           ? <p role="status">报道已删除</p>
           : <ArchiveReportView entry={archiveReport} sources={state.archive_sources||[]} onOpenSource={openArchiveSource}
@@ -504,11 +517,21 @@ return <div className={'shell'+(navCollapsed?' navigation-collapsed':'')}>
           <Button type="button" onClick={()=>send({action:'open_source_url',url:sourceUrl})}>在浏览器打开原文</Button>
         </section>}
       </div>
+    </MainPanelDialog>}
+  {detail && !['report','archive-document','archive-report','source-url'].includes(detail) && <>
+    <div className="detail-resize" role="separator" tabIndex={0} aria-label="调整详情宽度" aria-orientation="vertical"
+      onPointerDown={event=>{dragStart.current={x:event.clientX,width:event.currentTarget.nextElementSibling!.getBoundingClientRect().width};event.currentTarget.setPointerCapture(event.pointerId);}}
+      onPointerMove={event=>{const drag=dragStart.current;if(drag)resizeDetail(drag.width+drag.x-event.clientX);}}
+      onLostPointerCapture={()=>{dragStart.current=null;}}
+      onKeyDown={event=>{if(event.key==='ArrowLeft'||event.key==='ArrowRight'){
+        event.preventDefault();resizeDetail(event.currentTarget.nextElementSibling!.getBoundingClientRect().width+(event.key==='ArrowLeft'?24:-24));
+      }}}/>
+    <section className="workspace-detail" aria-label="工作区详情" style={{width:detailWidth}}>
+      <div className="detail-toolbar"><Button aria-label="关闭详情" onClick={dismissDetail}>×</Button></div>
+      <div className="detail-body" ref={setDetailHost}/>
     </section>
   </>}
-</div>{librarySettings&&<dialog className="modal" aria-label="图书馆目录"
-  ref={node=>{if(node&&!node.open)node.showModal();}} onClose={()=>setLibrarySettings(false)}>
-  <h2>图书馆目录</h2>
+</div>{librarySettings&&<MainPanelDialog title="图书馆目录" onCancel={()=>setLibrarySettings(false)}>
   {libraryRows.map(([kind,label])=><form key={kind} onSubmit={event=>{
     event.preventDefault();setLibraryLocationError('');send({action:'switch_library',kind,path:libraryDirectories[kind]});
   }}>
@@ -518,8 +541,13 @@ return <div className={'shell'+(navCollapsed?' navigation-collapsed':'')}>
     <Button type="submit">切换{label}</Button>
   </form>)}
   {libraryLocationError&&<p role="alert">{libraryLocationError}</p>}
-  <Button type="button" onClick={()=>setLibrarySettings(false)}>关闭</Button>
-</dialog>}{settings&&<dialog className="modal" aria-label="模型设置" ref={node=>{if(node&&!node.open)node.showModal();}}
-  onCancel={event=>{event.preventDefault();if(!configuring)setSettings(false);}}><form onSubmit={e=>{e.preventDefault();const d=new FormData(e.currentTarget);setConfiguring(true);setConfigError('');send({action:'configure',provider,url:d.get('url')||'',key:d.get('key')});}}><h2>模型设置</h2><p>选择提供商并输入 API Key，查询该凭据可见的模型。</p><label>模型提供商<FixedSelect name="provider" value={provider} disabled={configuring} onChange={e=>setProvider(e.target.value)}>{state.providers.map(p=><option key={p.id} value={p.id}>{p.label}</option>)}</FixedSelect></label>{provider==='custom'&&<label>API 地址<TextInput name="url" required type="url" placeholder="https://example.com/v1" disabled={configuring}/></label>}<label>API Key<TextInput name="key" type="password" required autoComplete="off" disabled={configuring}/></label><p className="hint">查询成功后，在对话框右下角选择模型。模型是否可调用还取决于账户权限与额度。</p>{configError&&<p role="alert">{configError}</p>}<div className="modal-actions"><Button type="button" disabled={configuring} onClick={()=>setSettings(false)}>取消</Button><Button disabled={state.busy||state.configuring||configuring}>{configuring?'正在查询…':'确认并查询模型'}</Button></div></form></dialog>}</div>;
+</MainPanelDialog>}{settings&&<MainPanelDialog title="模型设置" onCancel={()=>{if(!configuring)setSettings(false);}}
+  saveDisabled={state.busy||state.configuring||configuring} saveLabel={configuring?'正在查询…':'确认并查询模型'}
+  onSave={event=>{
+    const values=new FormData(event.currentTarget);
+    setConfiguring(true);
+    setConfigError('');
+    send({action:'configure',provider,url:values.get('url')||'',key:values.get('key')});
+  }}><p>选择提供商并输入 API Key，查询该凭据可见的模型。</p><label>模型提供商<FixedSelect name="provider" value={provider} disabled={configuring} onChange={e=>setProvider(e.target.value)}>{state.providers.map(p=><option key={p.id} value={p.id}>{p.label}</option>)}</FixedSelect></label>{provider==='custom'&&<label>API 地址<TextInput name="url" required type="url" placeholder="https://example.com/v1" disabled={configuring}/></label>}<label>API Key<TextInput name="key" type="password" required autoComplete="off" disabled={configuring}/></label><p className="hint">查询成功后，在对话框右下角选择模型。模型是否可调用还取决于账户权限与额度。</p>{configError&&<p role="alert">{configError}</p>}</MainPanelDialog>}</div>;
 }
 createRoot(document.getElementById('root')!).render(<App/>);
