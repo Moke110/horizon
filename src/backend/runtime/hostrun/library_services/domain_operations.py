@@ -26,6 +26,21 @@ def _read_confirmation(encoded):
     return card
 
 
+def _confirmation_snapshot(storage, origins, *, token, now):
+    storage.authorize(token)
+    grouped = {origin: [] for origin in origins}
+    placeholders = ",".join("?" for _ in grouped)
+    with storage.connect() as db:
+        db.execute("BEGIN IMMEDIATE")
+        _Confirmations._expire(db, now)
+        for origin, encoded in db.execute(
+            f"SELECT origin,result FROM librarian_term_requests WHERE origin IN ({placeholders})",
+            tuple(grouped),
+        ):
+            grouped[origin].append(_read_confirmation(encoded))
+    return grouped
+
+
 class _Confirmations:
     confirmation_lifetime = 72 * 60 * 60
 
@@ -50,13 +65,7 @@ class _Confirmations:
             WHERE json_extract(result,'$.status')='expired')""")
 
     def confirmations(self, *, token, origin):
-        self.library.authorize(token)
-        with self.library.connect() as db:
-            db.execute("BEGIN IMMEDIATE")
-            self._expire(db, self.clock())
-            rows = db.execute("SELECT result FROM librarian_term_requests WHERE origin=?",
-                              (origin,)).fetchall()
-        cards = [_read_confirmation(row[0]) for row in rows]
+        cards = _confirmation_snapshot(self.library, (origin,), token=token, now=self.clock())[origin]
         return [card for card in cards if card.get("entity", "term") in self.entities]
 
     def _clean_test_records(self, db, card, *, token, now):

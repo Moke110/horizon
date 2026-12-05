@@ -17,7 +17,7 @@ from library import base as base_mod
 from library import config as config_mod
 from library import setup as setup_mod
 from library.drive import DriveError
-from library.service import NO_SOURCE, Library, LibraryError
+from archive._source_store import NO_SOURCE, _SourceStore, LibraryError
 
 
 def _size(value: str) -> int:
@@ -28,7 +28,7 @@ def _size(value: str) -> int:
     return int(float(text))
 
 
-def _offline_library(root: Path) -> tuple[Library, object, object]:
+def _offline_library(root: Path) -> tuple[_SourceStore, object, object]:
     from library.offline import BASE_REL, DRIVE_REL, JsonBase, JsonDrive
 
     config = base_mod.load_base_config(root)
@@ -38,7 +38,7 @@ def _offline_library(root: Path) -> tuple[Library, object, object]:
     config_id = tables.get(base_mod.CONFIG)
     row = base.record(config_id, "键", "config") if config_id else None
     settings = config_mod.settings_from_row(row, tables)
-    return Library(root, drive=drive, base=base, settings=settings), base, drive
+    return _SourceStore(root, drive=drive, base=base, settings=settings), base, drive
 
 
 def _offline_setup(root: Path, *, dry_run: bool = False) -> dict:
@@ -61,7 +61,7 @@ def _offline_setup(root: Path, *, dry_run: bool = False) -> dict:
     return setup(root, dry_run=dry_run, client=base, drive=drive)
 
 
-def _report_path(lib: Library, name: str) -> Path:
+def _report_path(lib: _SourceStore, name: str) -> Path:
     path = lib.home / "library" / "reports" / f"{name}-{now().replace(':', '')}.json"
     return path
 
@@ -70,7 +70,7 @@ def _manifest_paper_id(path: str) -> str:
     return f"pdf_{slug(Path(path).stem).replace('-', '_')}"
 
 
-def _backfill(lib: Library, manifest: Path, *, limit: int | None, dry_run: bool) -> dict:
+def _backfill(lib: _SourceStore, manifest: Path, *, limit: int | None, dry_run: bool) -> dict:
     rows = read_jsonl(manifest)
     if limit:
         rows = rows[:limit]
@@ -216,7 +216,7 @@ def main(argv: list[str] | None = None) -> int:
         if args.offline:
             lib, _, _ = _offline_library(root)
         else:
-            lib = Library(root)
+            lib = _SourceStore(root)
 
         if args.cmd == "config":
             emit(config_mod.load(root, force=True) if not args.offline else lib.settings)

@@ -9,7 +9,7 @@
 | [config.py](config.py) | Runtime settings: Base 「配置」 row is the only source of truth. |
 | [drive.py](drive.py) | Drive abstraction: a real lark-cli drive and an in-memory fixture. |
 | [offline.py](offline.py) | Persisted offline Drive + Base for ``--offline`` and local demos. |
-| [service.py](service.py) | Archive source service: source PDFs and push artifacts in Drive, registered in Base. |
+| [Archive source storage](../archive/_source_store.py) | Archive source service: source PDFs and push artifacts in Drive, registered in Base. |
 | [setup.py](setup.py) | Create the 原文 / 推送日志 / 决定 / 配置 tables and the two Drive folders. |
 
 ## Verification

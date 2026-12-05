@@ -195,9 +195,9 @@ def _copy_verified(source: Path, target: Path, expected: str) -> str:
 # ------------------------------------------------------------------- upload
 def _default_upload(runtime: str | Path, paper_id_value: str, path: str | Path) -> dict:
     """Upload one PDF through the existing library flow (live Feishu call)."""
-    from library.service import Library
+    from archive._source_store import _SourceStore
 
-    library = Library(Path(runtime))
+    library = _SourceStore(Path(runtime))
     record = {"title": Path(path).stem, "source": "update-kb"}
     return library.put_source(paper_id_value, Path(path), record=record)
 

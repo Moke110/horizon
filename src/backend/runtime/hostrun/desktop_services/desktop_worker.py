@@ -376,20 +376,18 @@ class DesktopWorker:
             if pedias is not None:
                 return self._scoped_pedia_read(event, pedias)
         token = self.service_token
-        domain = {"report_request": ArchiveOperations, "source_request": ArchiveOperations,
-                  "test_cleanup_request": MaintenanceOperations}.get(event.get("type"), KnowledgeOperations)
-        operations = domain(KnowledgeCardService(self.home, token=token, locations=self.library_locations), token=token, locations=self.library_locations)
+        domain, handler = {
+            "report_request": (ArchiveOperations, self._report_request),
+            "source_request": (ArchiveOperations, self._source_request),
+            "tracking_request": (KnowledgeOperations, self._tracking_request),
+            "question_request": (KnowledgeOperations, self._question_request),
+            "test_cleanup_request": (MaintenanceOperations, self._test_cleanup_request),
+        }.get(event["type"], (KnowledgeOperations, None))
+        cards = KnowledgeCardService(self.home, token=token, locations=self.library_locations)
+        operations = domain(cards, token=token, locations=self.library_locations)
         operation = event.get("action")
-        if event.get("type") == "report_request":
-            return self._report_request(operations, operation, event, token=token)
-        if event.get("type") == "source_request":
-            return self._source_request(operations, operation, event, token=token)
-        if event.get("type") == "tracking_request":
-            return self._tracking_request(operations, operation, event, token=token)
-        if event.get("type") == "question_request":
-            return self._question_request(operations, operation, event, token=token)
-        if event.get("type") == "test_cleanup_request":
-            return self._test_cleanup_request(operations, operation, event, token=token)
+        if handler:
+            return handler(operations, operation, event, token=token)
         if operation == "list":
             return operations.list(token=token)
         if operation == "view":
