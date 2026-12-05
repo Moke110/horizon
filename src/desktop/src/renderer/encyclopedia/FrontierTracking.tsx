@@ -40,7 +40,7 @@ type Pending = {id:string; entity:'frontier'|'progress'; confirmed?:boolean};
 
 export function FrontierTracking({frontiers,terms,deleted={},matches,createRequest,sources,reports,opened,openDetail,closeDetail,
   send,openSource,openReport,lookup,boardFrontier,ownerName,detailOwner,renderReview}:{
-  lookup?:{id:string;version:number;nonce:string};
+  lookup?:{id:string;version:number;nonce:string;edit?:boolean};
   boardFrontier?:FrontierSummary;
   ownerName?:string;
   detailOwner?:string;
@@ -68,7 +68,7 @@ export function FrontierTracking({frontiers,terms,deleted={},matches,createReque
   const [message,setMessage]=useState('');
   const [reviewId,setReviewId]=useState('');
   const selectedId=selection?.kind==='open'?selection.id:null;
-  const read=useRef<{id:string;operationId:string}|null>(null);
+  const read=useRef<{id:string;operationId:string;edit?:boolean}|null>(null);
   const pending=useRef<Pending|null>(null);
   const sending=useRef(send);
   sending.current=send;
@@ -86,6 +86,11 @@ export function FrontierTracking({frontiers,terms,deleted={},matches,createReque
       if(result?.frontier_id===request?.id && result?.read_operation_id===request?.operationId){
         setView(result);
         setMessage('');
+        if(request?.edit&&result.status!=='deleted'){
+          request.edit=false;
+          setStatus(result.status);
+          setMode('edit');
+        }
       }
       if(work?.entity==='frontier' && result?.operation_id===work.id){
         clearPending();
@@ -123,7 +128,7 @@ export function FrontierTracking({frontiers,terms,deleted={},matches,createReque
   useEffect(()=>{
     if(!opened || !selectedId)return;
     const operationId=crypto.randomUUID();
-    read.current={id:selectedId,operationId};
+    read.current={id:selectedId,operationId,edit:lookup?.nonce===selection?.nonce&&lookup?.edit};
     sending.current({action:'frontier_open',operation_id:operationId,frontier_id:selectedId});
     sending.current({action:'frontier_tracking',frontier_id:selectedId});
     return ()=>{read.current=null;};
@@ -225,9 +230,6 @@ export function FrontierTracking({frontiers,terms,deleted={},matches,createReque
           {view.was_resolved&&<p>解决记录 · {view.resolved_at!=null?new Date(view.resolved_at*1000).toLocaleString():'已标记解决'}</p>}
           {view.status!=='deleted'&&<>
             <Button type="button" disabled={!!reviewId} onClick={()=>{setStatus(view.status);changeMode('edit');}}>编辑前沿</Button>
-            <Button type="button" disabled={!!reviewId} onClick={()=>submit('frontier','frontier_delete',{
-              frontier_id:view.frontier_id,expected_version:view.version,
-            })}>删除前沿</Button>
           </>}
           <section aria-label="前沿进展">
             <h3>进展</h3>
@@ -262,6 +264,8 @@ export function FrontierTracking({frontiers,terms,deleted={},matches,createReque
             <span aria-hidden="true" className="serious-pill"><span/></span><span>追踪中</span>
           </Button>
           {mode==='edit'&&<label>保存理由（可选）<TextInput name="reason" maxLength={500}/></label>}
+          {mode==='edit'&&view&&<Button variant="warning" type="button" disabled={!!reviewId}
+            onClick={()=>submit('frontier','frontier_delete',{frontier_id:view.frontier_id,expected_version:view.version})}>删除前沿</Button>}
         </fieldset>}
         {mode==='progress'&&<fieldset className="frontier-fields" disabled={!!reviewId}>
           <label>进展内容<MultilineInput name="content" required maxLength={12000} defaultValue={draft?.content??''}/></label>
