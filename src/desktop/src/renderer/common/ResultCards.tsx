@@ -32,21 +32,22 @@ export function useMasonry(listRef:RefObject<HTMLUListElement|null>,enabled:bool
   }, [listRef,enabled,content,sizeToContent]);
 }
 
-export function ResultCards({children,label,equalHeight=false}:{children:ReactNode;label:string;equalHeight?:boolean}) {
+export function ResultCards({children,label,equalHeight=false,wide=false}:{children:ReactNode;label:string;equalHeight?:boolean;wide?:boolean}) {
   const ref=useRef<HTMLUListElement>(null);
   useMasonry(ref,!equalHeight,children,true);
-  return <div className="module-card-container"><ul ref={ref} className="module-card-list" aria-label={label}>{children}</ul></div>;
+  return <div className="module-card-container"><ul ref={ref} className={wide ? "module-card-list knowledge-wide-cards" : "module-card-list"} aria-label={label}>{children}</ul></div>;
 }
 
-export function ResultCard({title,summary,status,entry,selected,onOpen,action}:{title:ReactNode;summary:string;status?:string;entry?:{validity?:string;tracked:boolean};selected:boolean;onOpen:()=>void;action?:ReactNode}) {
+export function ResultCard({title,summary,status,entry,selected,onOpen,action}:{title:ReactNode;summary:string;status?:string;entry?:{validity?:string;status?:string;tracked:boolean};selected:boolean;onOpen:()=>void;action?:ReactNode}) {
+  const stateLabel=entry?.validity ? (entry.validity==='valid'?'有效':'存疑') : entry?.status;
   const description=entry && [
-    entry.validity && ('状态：'+(entry.validity==='valid'?'有效':'存疑')),
+    stateLabel && ('状态：'+stateLabel),
     '追踪中：'+(entry.tracked?'是':'否')
   ].filter(Boolean).join('，');
   return <li><Button type="button" title={description} aria-description={description} data-tracked={entry?.tracked} data-result aria-current={selected||undefined} onClick={onOpen}>
     <span className="entry-heading"><span className="workbench-result-title">{title}</span></span>
     {entry && <span className="entry-states">
-      {entry.validity && <span className="entry-validity">{entry.validity==='valid'?'有效':'存疑'}</span>}
+      {stateLabel && <span className="entry-validity">{stateLabel}</span>}
       {entry.tracked && <span className="entry-tracking"><svg aria-hidden="true" width="14" height="16" viewBox="0 0 14 16" fill="currentColor"><path d="M2 1h10v14l-5-3-5 3z"/></svg>追踪中</span>}
     </span>}
     {summary&&<span className="module-card-summary">{summary}</span>}

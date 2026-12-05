@@ -81,6 +81,14 @@ if (schedulePanelOnly) {
       status:'paused', next_at:170, interval_seconds:60},
   ];
 }
+if (process.env.HORIZON_SMOKE_KNOWLEDGE_CARDS_ONLY) {
+  const longTitle = 'UnbrokenTitle'.repeat(12);
+  for (let i = 0; i < 5; i++) {
+    const title = i === 0 ? longTitle : 'Card ' + i;
+    libraryState.questions.push({question_id:'card-question-'+i, version:1, prompt:title, answer:'Card summary', validity:'valid', tracked:true});
+    libraryState.frontiers.push({frontier_id:'card-frontier-'+i, version:1, question:title, description:'Card summary', status:'following', tracked:true});
+  }
+}
 if(process.env.HORIZON_SMOKE_PEDIA_SCOPE_ONLY) {
   libraryState.pedias.push({identity:'other',name:'Second Pedia'});
   libraryState.other_pedia_entries={other:{
@@ -324,6 +332,63 @@ app.on('browser-window-created', (_, win) => win.webContents.once('did-finish-lo
         await wait(() => !edit.isConnected && card('Edited timer'));
       })()`);
       return finish('PASS shared source and schedule cards, legacy controls retired, timer create/edit/reopen and pause/resume', 0);
+    }
+    if (process.env.HORIZON_SMOKE_KNOWLEDGE_CARDS_ONLY) {
+      win.setMinimumSize(800, 620);
+      for (const [width, columns] of [[840, 2], [1050, 3], [1320, 4]]) {
+        win.setContentSize(width, 760);
+        await win.webContents.executeJavaScript(`(async () => {
+          async function wait(find) {
+            for (let i = 0; i < 100; i++) {
+              const result = find();
+              if (result) return result;
+              await new Promise(resolve => setTimeout(resolve, 20));
+            }
+            throw Error('Missing UI ' + find);
+          }
+          if (!document.querySelector('.hpedia-panel')) {
+            (await wait(() => document.querySelector('button:is([aria-label="知识库"],[aria-label="Knowledge"])'))).click();
+          }
+          const panel = await wait(() => document.querySelector('.hpedia-panel'));
+          const choose = kind => panel.querySelector('[aria-label="类型"] input[value="' + kind + '"]').click();
+          const visibleCards = () => [...panel.querySelectorAll('[data-result]')].filter(card => card.checkVisibility());
+          let questionWidth;
+          for (const kind of ['question', 'frontier', 'term']) {
+            choose(kind);
+            await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+            const cards = await wait(() => visibleCards().length && visibleCards());
+            for (const card of cards) {
+              const title = card.querySelector('.workbench-result-title');
+              const style = getComputedStyle(title);
+              if (style.fontSize !== '18px' || style.fontWeight !== '700')
+                throw Error(kind + ' title typography: ' + style.fontSize + ', ' + style.fontWeight);
+            }
+            if (kind === 'term') continue;
+            const card = cards.find(candidate => candidate.textContent.includes('UnbrokenTitle'));
+            const list = card.closest('ul');
+            const inset = list.getBoundingClientRect().left - panel.getBoundingClientRect().left;
+            if (Math.abs(inset - 18) > 1) throw Error(kind + ' inset ' + inset);
+            const lefts = new Set(cards.map(candidate => Math.round(candidate.getBoundingClientRect().left)));
+            if (lefts.size !== ${columns}) throw Error(kind + ': expected ${columns} columns at width ${width}, saw ' + lefts.size);
+            const bounds = card.getBoundingClientRect();
+            if (kind === 'question') questionWidth = bounds.width;
+            else if (Math.abs(bounds.width - questionWidth) > 1) throw Error('Frontier and QnA card widths differ at ' + innerWidth + ': ' + bounds.width + ' vs ' + questionWidth + '; list width=' + list.clientWidth + '; panel width=' + panel.clientWidth + '; panel overflow=' + panel.scrollHeight + '/' + panel.clientHeight);
+            const title = card.querySelector('.workbench-result-title');
+            if (title.scrollWidth > title.clientWidth || title.getBoundingClientRect().height < parseFloat(getComputedStyle(title).lineHeight) * 2)
+              throw Error('Long ' + kind + ' title did not wrap');
+            if (!card.querySelector('.entry-tracking') || !card.textContent.includes('First Pedia'))
+              throw Error('Missing tracking marker or owning Pedia');
+            const summary = card.querySelector('.module-card-summary').getBoundingClientRect();
+            const owner = card.querySelector('.workbench-result-meta').getBoundingClientRect();
+            const state = card.querySelector('.entry-states').getBoundingClientRect();
+            if (!(title.getBoundingClientRect().bottom <= summary.top && summary.bottom <= owner.top && owner.bottom <= state.top))
+              throw Error('Unexpected ' + kind + ' card field order');
+            card.focus();
+            if (document.activeElement !== card) throw Error('Cannot focus ' + kind + ' card');
+          }
+        })()`);
+      }
+      return finish('PASS Knowledge card typography, focus, tracking and matching 2/3/4-column widths', 0);
     }
     if (process.env.HORIZON_SMOKE_LIBRARY_ONLY) {
       await win.webContents.executeJavaScript(`(async () => {
