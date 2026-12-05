@@ -36,7 +36,7 @@ def test_legacy_frontier_summary_is_kept_through_unrelated_edit(tmp_path, old_te
         db.execute("BEGIN IMMEDIATE")
         old, _ = lib.library.apply_frontier(
             db, "create", command("restored", question="Original question?", description=old_text),
-            token="owner", now=1, import_id="f-5d0134537890a1234567890000000012",
+            token="owner", now=1, import_id="f-5d0134537890a1234567890000000012", preserve_historical_content=True,
         )
     lib.request_frontier("update", command("resolve", frontier_id=old["frontier_id"], expected_version=1,
                                            question="Improved question?", status="resolved",

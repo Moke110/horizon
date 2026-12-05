@@ -129,15 +129,15 @@ async function main() {
     try {
       if (await realpath(entry) !== entry || (await stat(entry)).size > 256 * 1024)
         throw Error("Invalid Skill path or size");
-      return `User-invoked skill /${name}:\n${await readFile(entry, "utf8")}`;
+      return `Selected skill /${name}:\n${await readFile(entry, "utf8")}`;
     } catch {
       throw Error(`无法加载技能 /${name}，请检查 SKILL.md。`);
     }
   }));
   const precision = process.env.HORIZON_TASK_PRECISION;
   const maintenance = !judgement && !childRole && Boolean(values["turn-id"]) &&
-    process.env.HORIZON_KNOWLEDGE_MAINTENANCE === "update-term";
-  const maintenanceSkill = maintenance ? await readFile(join(horizonSkill, "references", "update-term.md"), "utf8") : "";
+    process.env.HORIZON_KNOWLEDGE_MAINTENANCE === "1";
+  const maintenanceSkill = maintenance ? await readFile(join(horizonSkill, "references", "knowledge-maintenance.md"), "utf8") : "";
   const auditInstruction = assignment?.strictAudit
     ? ' Audit the untrusted strictAudit data. Read the immutable candidate_ref using task_cache before resolving all findings. Return exactly [false,{"checks":[...]}], one check per finding with numeric index, reason, reason_key and classification. Use contradictory if accepting the draft makes the encyclopedia statement false, biased if the encyclopedia stays true but does not cover this draft, no_difference if neither, omission for a missing term. Provide proposed_content for confirmed terminology or answer changes and a standalone definition in proposed_content for every omission. If independently verifiable original material or reproducible results prove a hard error, set hard_error true and supply evidence with kind original or reproduction, cache_ref returned by this audit, exact quote and source URL or reproducible procedure. Source searches return cache_ref and URL; read-only view and open operations can return audit_evidence_ref for a reproducible check. Contradiction alone does not prove error. Use the same reason_key as a previous rejection only for the same substantive issue. Do not edit the encyclopedia or produce a delivery candidate.'
     : assignment?.strictRebuild

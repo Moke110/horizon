@@ -51,7 +51,7 @@ def test_legacy_qna_answer_preserved_until_direct_body_is_actually_rewritten(tmp
         db.execute("BEGIN IMMEDIATE")
         old = librarian.library.apply_question(
             db, "create", command("restored", prompt="Old prompt?", answer=original, term_ids=[term]),
-            import_id="q-5d0134537890a1234567890000000012", now=1,
+            import_id="q-5d0134537890a1234567890000000012", preserve_historical_content=True, now=1,
         )
     gui = {"token": "owner", "origin": "gui"}
     librarian.request_question("update", command("rename", question_id=old["question_id"],

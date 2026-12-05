@@ -39,6 +39,8 @@ def test_registered_skill_is_shared_by_discovery_and_invocation(tmp_path, monkey
 def test_switching_root_revalidates_bundled_and_requires_new_registration(tmp_path):
     home, code = tmp_path / "app", tmp_path / "code"
     builtin = write_skill(code / "src" / "agent", "horizon-run")
+    for name in (*EXPECTED_MAINTENANCE, "write-horizon-term", "write-horizon-qna", "write-horizon-frontier"):
+        write_skill(code / "src" / "agent", name)
     first, second = tmp_path / "first", tmp_path / "second"
     write_skill(first,"field-note")
     write_skill(second,"field-note")
@@ -53,3 +55,44 @@ def test_switching_root_revalidates_bundled_and_requires_new_registration(tmp_pa
     registry.switch(second)
     assert registry.invocations("/field-note args") == []
     assert registry.snapshot()["available"][0]["name"] == "field-note"
+    (code / "src" / "agent" / "skills" / "write-horizon-frontier" / "SKILL.md").unlink()
+    with pytest.raises(ValueError, match="write-horizon-frontier"):
+        registry.switch(first)
+    assert registry.snapshot()["root"] == str(second)
+    assert "update-frontier" in registry.snapshot()["unavailable"]
+    with pytest.raises(ValueError, match="update-frontier"):
+        registry.invocations("/update-frontier")
+
+EXPECTED_MAINTENANCE = {
+    "update-term": ["term"],
+    "update-qna": ["qna"],
+    "update-frontier": ["frontier"],
+    "update-knowledge": ["term", "qna", "frontier"],
+    "initiate-term": ["term"],
+    "initiate-qna": ["qna"],
+    "initiate-frontier": ["frontier"],
+}
+
+
+def test_bundled_maintenance_registration_loads_the_exact_writing_skills(tmp_path):
+    from common import checkout_root
+
+    home = tmp_path / "app"
+    external = tmp_path / "chosen root"
+    write_skill(external, "update-term")
+    registry = SkillRegistry(home, checkout_root())
+    registry.switch(external)
+    reopened = SkillRegistry(home, checkout_root())
+    records = reopened.snapshot()
+    assert records["root"] == str(external)
+    assert records["conflicts"] == ["update-term"]
+    registered = {item["name"]: item["description"] for item in records["registered"]}
+    for command, kinds in EXPECTED_MAINTENANCE.items():
+        expected = [command, *("write-horizon-" + kind for kind in kinds)]
+        assert command in registered
+        assert "知识库维护" != registered[command]
+        paths = reopened.maintenance_paths(command)
+        assert [file.parent.name for file in paths] == expected
+        assert all(file.name == "SKILL.md" and file.is_file() for file in paths)
+        assert reopened.invocations(f"/{command} args") == [paths[0]]
+    assert reopened.maintenance_paths(None) == []

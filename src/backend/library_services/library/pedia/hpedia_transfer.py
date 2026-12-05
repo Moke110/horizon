@@ -195,11 +195,11 @@ def write(db, librarian, item, token):
             current = hpedia.read(db, identity)
         command.update({KINDS[kind][1]: identity, "expected_version": current["version"]})
     if kind == "term":
-        library.apply(db, action, command, token=token, now=kwargs["now"], import_id=identity)
+        library.apply(db, action, command, token=token, now=kwargs["now"], import_id=identity, preserve_historical_content=True)
     elif kind == "frontier":
-        library.apply_frontier(db, action, command, token=token, now=kwargs["now"], import_id=identity)
+        library.apply_frontier(db, action, command, token=token, now=kwargs["now"], import_id=identity, preserve_historical_content=True)
     else:
-        library.apply_question(db, action, command, now=kwargs["now"], import_id=identity)
+        library.apply_question(db, action, command, now=kwargs["now"], import_id=identity, preserve_historical_content=True)
 
 
 def decide(db, librarian, request_id, choices, origin, token):

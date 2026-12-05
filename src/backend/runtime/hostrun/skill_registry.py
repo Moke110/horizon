@@ -54,9 +54,15 @@ class SkillRegistry:
                 valid[folder.name] = self._load(folder)
             except ValueError:
                 invalid.append(folder.name)
-        if "horizon-run" not in valid and "horizon-run" not in invalid:
-            invalid.append("horizon-run")
-        return valid, invalid
+        maintained = self._maintained_names()
+        expected = {"horizon-run", *maintained}
+        expected.update(f"write-horizon-{kind}" for kinds in maintained.values() for kind in kinds)
+        invalid.extend(expected.difference(valid, invalid))
+        for command, kinds in maintained.items():
+            if command in valid and any(f"write-horizon-{kind}" not in valid for kind in kinds):
+                valid.pop(command)
+                invalid.append(command)
+        return valid, sorted(invalid)
 
     @staticmethod
     def _maintained_names():
@@ -93,10 +99,8 @@ class SkillRegistry:
         except (OSError, ValueError) as failure:
             external, conflicts, invalid = {}, [], []
             error = str(failure)
-        maintained = [{"name": name, "description": "知识库维护"}
-                      for name in self._maintained_names() if name not in bundled and name not in invalid_bundled]
         return {"root": str(root),
-                "registered": [*bundled.values(), *maintained, *(external[name] for name in registered if name in external)],
+                "registered": [*bundled.values(), *(external[name] for name in registered if name in external)],
                 "available": [entry for name, entry in external.items() if name not in registered],
                 "conflicts": conflicts,
                 "unavailable": sorted(set(invalid_bundled + invalid) | (set(registered) - external.keys())),
@@ -135,7 +139,9 @@ class SkillRegistry:
         bundled, invalid = self._bundled()
         entries = []
         for name in names:
-            if name in bundled or name in invalid:
+            if name in invalid:
+                raise ValueError(f"无法加载内置技能 /{name}，请检查其入口和所需写作技能。")
+            if name in bundled:
                 folder = self.bundled / name
             elif name in external and name not in self._maintained_names() and name not in HOST_COMMANDS:
                 folder = root / "skills" / name
@@ -144,3 +150,13 @@ class SkillRegistry:
             self._load(folder)
             entries.append(folder / "SKILL.md")
         return entries
+
+
+    def maintenance_paths(self, command):
+        if command is None:
+            return []
+        kinds = self._maintained_names()[command]
+        folders = [self.bundled / name for name in (command, *(f"write-horizon-{kind}" for kind in kinds))]
+        for folder in folders:
+            self._load(folder)
+        return [folder / "SKILL.md" for folder in folders]

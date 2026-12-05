@@ -29,7 +29,7 @@ def test_grandfathered_long_term_can_update_an_unrelated_field(tmp_path):
         db.execute("BEGIN IMMEDIATE")
         old, _ = cards.apply_in_transaction(
             db, "create", term("restored", title="Original", content=definition),
-            token="owner", import_id="t-ffe01234567890000000000000000000",
+            token="owner", import_id="t-ffe01234567890000000000000000000", preserve_historical_content=True,
         )
     changed = cards.update(term("rename", card_id=old["card_id"], expected_version=1,
                                 title="New name", content=definition), token="owner")
