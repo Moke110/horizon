@@ -147,6 +147,12 @@ let termEditFixture = {...libraryState.cards[0], known:true, relations:[]};
 let pendingTermEdit;
 let pendingQuestionEdit;
 const pediaBrowseRequests = [];
+let scopedPedia = libraryState.pedia_identity;
+function scopedEntries(identity) {
+  return identity===libraryState.pedia_identity
+    ? {terms:libraryState.cards,questions:libraryState.questions,frontiers:libraryState.frontiers}
+    : libraryState.other_pedia_entries[identity];
+}
 let pediaActivationRequests = 0;
 const server = net.createServer(socket => socket.on('data', chunk => {
   for (const line of chunk.toString().trim().split('\n')) {
@@ -173,17 +179,20 @@ const server = net.createServer(socket => socket.on('data', chunk => {
     }
     if(line.includes('"action":"pedia_link_open"')){
       const {owner,kind,id,request}=JSON.parse(line);
-      const {terms,questions,frontiers}=libraryState.other_pedia_entries[owner];
+      const {terms,questions,frontiers}=scopedEntries(owner);
       const entry={term:terms[0],question:questions[0],frontier:frontiers[0]}[kind];
       socket.write(JSON.stringify({kind:'pedia_link',data:{owner,kind,id,request,entry,terms,progress:[]}})+'\n');
     }
     if(process.env.HORIZON_SMOKE_PEDIA_SCOPE_ONLY && line.includes('"action":"pedia_browse"')){
       const {identity}=JSON.parse(line);
       pediaBrowseRequests.push(identity);
-      const owned=libraryState.other_pedia_entries[identity];
+      scopedPedia=identity;
+      const owned=scopedEntries(identity);
+      const other=Object.fromEntries(libraryState.pedias.filter(pedia=>pedia.identity!==identity)
+        .map(pedia=>[pedia.identity,scopedEntries(pedia.identity)]));
       socket.write(JSON.stringify({kind:'library_locations',data:{changed:'pedia',pedia:{path:'isolated'}}})+'\n');
       socket.write(JSON.stringify({kind:'state',data:{...libraryState,pedia_identity:identity,
-        cards:owned.terms,questions:owned.questions,frontiers:owned.frontiers,other_pedia_entries:{}}})+'\n');
+        cards:owned.terms,questions:owned.questions,frontiers:owned.frontiers,other_pedia_entries:other}})+'\n');
     }
     if(line.includes('"action":"pedia_set_active"'))pediaActivationRequests++;
     if (line.includes('"action":"set_precision"')) modeRequest=JSON.parse(line);
@@ -277,7 +286,8 @@ const server = net.createServer(socket => socket.on('data', chunk => {
     const view = command.action === 'question_open'
       ? {kind:'question_view',data:libraryState.questions.find(row=>row.question_id===command.question_id)}
       : {kind:'card_view',data:{
-        ...(process.env.HORIZON_SMOKE_TERM_ONLY?termEditFixture:libraryState.cards[0]),
+        ...(process.env.HORIZON_SMOKE_TERM_ONLY?termEditFixture:
+          process.env.HORIZON_SMOKE_PEDIA_SCOPE_ONLY?scopedEntries(scopedPedia).terms.find(term=>term.card_id===command.card_id):libraryState.cards[0]),
         questionable:true,sources:[{title:'Retired source fixture'}],relations:termEditFixture.relations,known:true,read_operation_id:command.operation_id,
       }};
     socket.write(JSON.stringify(view)+'\n');
@@ -556,7 +566,8 @@ app.on('browser-window-created', (_, win) => win.webContents.once('did-finish-lo
     await win.webContents.executeJavaScript("document.querySelector('.notice button')?.click()");
     if (process.env.HORIZON_SMOKE_PEDIA_SCOPE_ONLY) {
       await require('./smoke-pedia-scopes.cjs').verifyPediaScopes(win.webContents);
-      if(pediaBrowseRequests.join()!=='other')throw Error('Scope changes requested a backend collection change');
+      if(pediaBrowseRequests.join()!=='other,local,other,local,other,local,other')
+        throw Error('Unexpected owner browsing from editor and creation actions: '+pediaBrowseRequests.join());
       if(pediaActivationRequests)throw Error('Browsing or creating entries changed workspace activation');
       win.webContents.send('event',{kind:'state',data:{...libraryState,pedias:[],pedia_identity:null,other_pedia_entries:{}}});
       await require('./smoke-pedia-scopes.cjs').verifyEmptyPedia(win.webContents);

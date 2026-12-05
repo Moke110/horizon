@@ -37,7 +37,7 @@ import {FrontierTracking} from './encyclopedia/FrontierTracking';
 import {BulletinBoard,type BulletinLink} from './encyclopedia/BulletinBoard';
 import {convergenceLabel,type Convergence} from './encyclopedia/ConvergenceSelect';
 import type {PediaEntries} from './encyclopedia/HpediaPanel';
-import {type PediaEntryType,HpediaPanel,QuestionContents,TermContents,type Question} from './encyclopedia/HpediaPanel';
+import {type PediaEditorRequest,HpediaPanel,QuestionContents,TermContents,type Question} from './encyclopedia/HpediaPanel';
 import {KnowledgeWorkbench} from './encyclopedia/KnowledgeWorkbench';
 import {EditorReportView,type ReportVersion} from './library/EditorReports';
 import {CleanupEntries,TestCleanupPanel,TestTag,type CleanupPlan} from './library/TestCleanupPanel';
@@ -170,9 +170,9 @@ const [libraryDirectories,setLibraryDirectories]=useState<Record<string,string>>
 const [libraryLocationError,setLibraryLocationError]=useState('');
 const [pediaViewKey,setPediaViewKey]=useState(0);
 const [pediaScope,setPediaScope]=useState('');
-const [pediaCreation,setPediaCreation]=useState<{kind:PediaEntryType;owner:string}|null>(null);
+const [pediaCreation,setPediaCreation]=useState<PediaEditorRequest|null>(null);
 const browsingForCreation=useRef(false);
-const requestPediaCreation=(request:{kind:PediaEntryType;owner:string})=>{
+const requestPediaCreation=(request:PediaEditorRequest)=>{
   closeDetail();
   setPediaCreation(request);
   if(request.owner!==state.pedia_identity){
@@ -181,6 +181,10 @@ const requestPediaCreation=(request:{kind:PediaEntryType;owner:string})=>{
   }
 };
 useEffect(()=>window.horizon.subscribe(event=>{
+  if(event.kind==='pedia_catalog_error'&&browsingForCreation.current){
+    browsingForCreation.current=false;
+    setPediaCreation(null);
+  }
   if(event.kind==='library_locations'){
     setLibraryDirectories(Object.fromEntries(libraryRows.map(([kind])=>[kind,event.data[kind].path])));
     setLibraryLocationError('');
@@ -308,6 +312,10 @@ const composerMessage=useRef<(()=>string)|null>(null);
 const submit=()=>{if((!text.trim()&&!draftFiles.length)||state.busy||state.configuring||fileSubmission)return;setLive(null);const operation_id=crypto.randomUUID();pending.current[operation_id]=text;if(draftFiles.length){fileRequest.current.set(operation_id,{owner,files:draftFiles});setFileSubmission(operation_id);}send({action:'send',workspace:state.workspace,task_id:chat?.task_id??null,draft:!chat,attachmentIds:draftFiles.map(file=>file.id),text:composerMessage.current?.()??text,operation_id,expected_version:state.chats[state.current]?.version||1});if(!draftFiles.length)setText('');};
 const navigate=(next:string)=>{closeDetail();setTab(next);};
 const requestOwnedEntry=(kind:string,id:string,owner:string,panel:'bulletin'|'hpedia')=>{
+  if(panel==='hpedia'&&(kind==='term'||kind==='question')){
+    requestPediaCreation({kind,id,owner});
+    return;
+  }
   closeDetail();
   const request=crypto.randomUUID();
   pendingPediaLink.current={request,panel};
@@ -513,6 +521,9 @@ return <div className={'shell'+(navCollapsed?' navigation-collapsed':'')}>
         <h3>{ownedPediaLink.entry.question}</h3>
         <p>{state.pedias?.find(pedia=>pedia.identity===ownedPediaLink.owner)?.name} · 版本 {ownedPediaLink.entry.version}</p>
         <p className="frontier-description">{ownedPediaLink.entry.description}</p>
+        {tab==='hpedia'&&<Button type="button" onClick={()=>requestPediaCreation({
+          kind:'frontier',id:ownedPediaLink.id,owner:ownedPediaLink.owner,
+        })}>编辑前沿</Button>}
         {ownedPediaLink.progress.map(update=><article key={update.progress_id}>
           <p>{update.title} {update.content || update.summary}</p>
           {Boolean(update.source_ids?.length)&&<ul aria-label="进展来源">{update.source_ids?.map(id=><li key={id}>{id}</li>)}</ul>}

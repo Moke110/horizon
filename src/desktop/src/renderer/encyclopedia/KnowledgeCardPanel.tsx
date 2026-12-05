@@ -42,7 +42,7 @@ const cardDiff=(draft:CardDraft,committed:KnowledgeCard,cardName:(id:string)=>st
 
 const isFullCard=(value:KnowledgeCard|null|undefined):value is KnowledgeCard=>!!value&&typeof value.card_id==='string'&&Array.isArray(value.aliases)&&Array.isArray(value.relations);
 
-type Pending={kind:'load';card_id:string;operation_id:string}|{kind:'save';operation_id:string;card_id?:string}|{kind:'conflict';card_id:string;operation_id:string};
+type Pending={kind:'load';card_id:string;operation_id:string}|{kind:'save'|'delete';operation_id:string;card_id?:string}|{kind:'conflict';card_id:string;operation_id:string};
 type OpenRequest={kind:'create';nonce:string}|{kind:'open';nonce:string;id:string;version:number};
 
 export function KnowledgeCardPanel({cards,selected,viewEvent,commandError,onCommand,embedded=false,showList=true,openRequest=null,onCommitted,termMode=false,onDismiss}:{cards:CardSummary[];selected:KnowledgeCard|null;viewEvent:CardViewEvent|null;commandError:CardCommandError|null;onCommand:(c:unknown)=>void;embedded?:boolean;showList?:boolean;openRequest?:OpenRequest|null;termMode?:boolean;onDismiss?:()=>void;onCommitted?:(card_id:string,version:number)=>void}){
@@ -142,7 +142,7 @@ export function KnowledgeCardPanel({cards,selected,viewEvent,commandError,onComm
         }
       }
       pending.current=null;setLoading(false);setSaving(false);
-      setMessage(`${work.kind==='load'?'读取':work.kind==='conflict'?'读取最新版本':'保存'}未完成：${commandError.message||commandError.code||'请检查后重试'}${work.kind==='save'?'；草稿已保留。':'。'}`);
+      setMessage(`${work.kind==='load'?'读取':work.kind==='conflict'?'读取最新版本':work.kind==='delete'?'删除':'保存'}未完成：${commandError.message||commandError.code||'请检查后重试'}${work.kind==='save'?'；草稿已保留。':'。'}`);
       return;
     }
   },[commandError]);
@@ -190,7 +190,12 @@ export function KnowledgeCardPanel({cards,selected,viewEvent,commandError,onComm
   <p>{selected.title} <TestTag tags={selected.tags}/> · {statusLabel[selected.status]} · 版本 {selected.version}</p><p>{selected.content}</p>
   <p>别名：{selected.aliases.join('、')||'无'} · 关联：{selected.relations.map(cardName).join('、')||'无'}</p>
   <p>{entryStateLabel(entryState(selected))} · {selected.known?'已知':'未计入已知'}</p>
-  {termMode&&selected.status!=='deleted'&&<Button disabled={loading||saving} onClick={()=>send(crypto.randomUUID(),'card_delete',{card_id:selected.card_id,expected_version:selected.version})}>删除术语</Button>}
+  {termMode&&selected.status!=='deleted'&&<Button variant="warning" type="button" disabled={loading||saving} onClick={()=>{
+    const operation_id=crypto.randomUUID();
+    pending.current={kind:'delete',operation_id,card_id:selected.card_id};
+    setSaving(true);
+    send(operation_id,'card_delete',{card_id:selected.card_id,expected_version:selected.version});
+  }}>删除术语</Button>}
   </section>}
   </>;
   const canSave=!locked&&!staleDraft;

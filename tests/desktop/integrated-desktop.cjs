@@ -34,6 +34,15 @@ const verify = async phase => {
   material.querySelector('[aria-label="关闭详情"]').click();
   await go('知识库');
   const scope = await wait(() => document.querySelector('.pedia-scope-trigger'));
+  const addEntry = await wait(() => document.querySelector('button[aria-label="新建条目"]'));
+  const addSize = addEntry.getBoundingClientRect();
+  if (addSize.width !== 36 || addSize.height !== 36 || addEntry.textContent.trim() ||
+      addEntry.children.length !== 1 || addEntry.firstElementChild.localName !== 'svg' ||
+      getComputedStyle(addEntry).borderRadius !== '50%')
+    throw Error('Expected a circular 36px SVG Add Entry button');
+  if (getComputedStyle(scope, '::after').content !== 'none' ||
+      scope.querySelectorAll('.disclosure-indicator').length !== 1)
+    throw Error('Expected one collection disclosure indicator');
   const openCreate = async () => {
     scope.click();
     const options = [...document.querySelectorAll('.pedia-scope-popup:popover-open button')];
@@ -154,6 +163,76 @@ const verify = async phase => {
   await wait(() => result(title, 'main article').querySelector('[role=switch]').getAttribute('aria-checked') === 'false');
   checkSwitch(result(title, 'main article').querySelector('[role=switch]'), false);
   reports.push('Schedule switch reflected active and paused states');
+
+  await go('知识库');
+  const reopenPrimary = async () => {
+    await choose('term');
+    (await wait(() => [...document.querySelectorAll('.hpedia-panel [data-result]')]
+      .find(el => el.querySelector('.workbench-result-title')?.textContent.trim() === '甲湾标尺'))).click();
+    close(await wait(() => modal('编辑术语')?.textContent.includes('甲湾标尺') && modal('编辑术语')));
+  };
+  const warning = (editor, caption) => {
+    const control = button(editor, caption);
+    if (!control || getComputedStyle(control).color !== getComputedStyle(control).borderTopColor ||
+        !control.classList.contains('gui-button-warning'))
+      throw Error('Missing shared warning treatment for ' + caption);
+    return control;
+  };
+  const confirmation = label => document.querySelector('article[aria-label="' + label + '"]');
+  if (phase === 'write') {
+    await choose('term');
+    const foreignTerm = await wait(() => result('外湾标尺原始释义'));
+    if (!foreignTerm.textContent.includes('同义词 外湾尺')) throw Error('Term card omitted its synonym');
+    foreignTerm.click();
+    const termEditor = await wait(() => modal('编辑术语')?.textContent.includes('外湾标尺原始释义') && modal('编辑术语'));
+    warning(termEditor, '删除术语').click();
+    const termReview = await wait(() => confirmation('术语变更确认'));
+    button(termReview, '取消').click();
+    await wait(() => !confirmation('术语变更确认') && result('外湾标尺原始释义'));
+    await reopenPrimary();
+
+    await choose('question');
+    const foreignQuestion = await wait(() => result('外湾标尺怎样校准'));
+    if (foreignQuestion.textContent.includes('外湾原始风浪记录')) throw Error('Question card included legacy sources');
+    foreignQuestion.click();
+    const foreignQnaEditor = await wait(() => modal('编辑问答'));
+    if (foreignQnaEditor.querySelectorAll('textarea')[1].value !== '外湾校准正文。' ||
+        !foreignQnaEditor.querySelector('[aria-label="资料来源"]')?.textContent.includes('外湾原始风浪记录'))
+      throw Error('Legacy sources mixed with the answer field or became unavailable');
+    warning(foreignQnaEditor, '删除问答').click();
+    button(await wait(() => confirmation('知识库问题变更确认')), '确认').click();
+    await wait(() => !result('外湾标尺怎样校准'));
+
+    await choose('term');
+    (await wait(() => result('外湾标尺原始释义'))).click();
+    const deleteTerm = await wait(() => modal('编辑术语')?.textContent.includes('外湾标尺原始释义') && modal('编辑术语'));
+    warning(deleteTerm, '删除术语').click();
+    button(await wait(() => confirmation('术语变更确认')), '确认').click();
+    await wait(() => !result('外湾标尺原始释义'));
+    await reopenPrimary();
+
+    await choose('frontier');
+    (await wait(() => result('外湾风浪会改变读数'))).click();
+    const foreignFrontier = await wait(() => modal('前沿详情')?.textContent.includes('外部验收知识库') && modal('前沿详情'));
+    button(foreignFrontier, '编辑前沿').click();
+    const foreignEditor = await wait(() => modal('编辑前沿'));
+    warning(foreignEditor, '删除前沿').click();
+    button(await wait(() => confirmation('前沿变更确认')), '确认').click();
+    const removed = await wait(() => modal('前沿详情')?.textContent.includes('外湾风浪会改变读数') && modal('前沿详情'));
+    removed.querySelector('[aria-label="关闭详情"]').click();
+    await wait(() => !result('外湾风浪会改变读数'));
+  }
+  for (const [kind, deletedEntry, existingEntry] of [
+    ['term', '外湾标尺原始释义', '甲湾标尺'],
+    ['question', '外湾标尺怎样校准', '甲湾读数怎样校准'],
+    ['frontier', '外湾风浪会改变读数', '静潮窗会改变甲湾读数'],
+  ]) {
+    await choose(kind);
+    await wait(() => result(existingEntry));
+    if (result(deletedEntry)) throw Error('Foreign entry reappeared: ' + deletedEntry);
+  }
+  await reopenPrimary();
+  reports.push('Foreign entry editors used the owning Pedia, preserved legacy sources and confirmed or canceled deletions');
   return reports;
 };
 

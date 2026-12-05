@@ -54,14 +54,22 @@
   translate:-50%;
   display:grid;
   place-items:center;
-  width:44px;
-  height:44px;
+  width:36px;
+  height:36px;
+  min-width:36px;
+  min-height:36px;
   padding:0;
   border:0;
   border-radius:50%;
   background:var(--theme);
   color:var(--on-theme);
   anchor-name:--pedia-create-trigger;
+}
+.pedia-scope-trigger[popovertarget]::after,
+.pedia-create-trigger[popovertarget]::after { content:none; }
+.shell .workzone:is([data-workspace="hpedia"],[data-workspace="bulletin"]) button.gui-button-warning {
+  color:var(--warning);
+  border-color:var(--warning);
 }
 :is(.pedia-scope-popup,.pedia-create-popup) {
   inset:auto;

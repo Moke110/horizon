@@ -46,11 +46,23 @@ function filterState(item: Parameters<typeof entryState>[0]) {
   return {validity:certainty==='open'?'questionable' as const:'valid' as const,tracked};
 }
 
+function questionAnswer(text:string){
+  const sourceSection=/^\s*(?:#{1,6}[ \t]+)?(?:\*\*)?(?:资料来源|参考资料|参考来源|参考文献|Sources|References)(?:\*\*)?[ \t]*[:：]?[ \t]*(?:\r?\n|$)/im.exec(text);
+  if(!sourceSection||sourceSection.index===0)return {body:text,sources:''};
+  return {body:text.slice(0,sourceSection.index).trimEnd(),sources:text.slice(sourceSection.index).trim()};
+}
+
+function QuestionSources({sources}:{sources:string}){
+  return sources?<section className="hpedia-text" aria-label="资料来源">{sources}</section>:null;
+}
+
 export function QuestionContents({question,terms,openTerm,deleted}:{deleted:Record<string,string>;question:Question;terms:CardSummary[];openTerm:(id:string)=>void}) {
+  const {body,sources}=questionAnswer(termLinkLabels(question.answer,terms,deleted));
   return <>
     <h2 className="hpedia-text">{termLinkLabels(question.prompt,terms,deleted)} <TestTag tags={question.tags}/></h2>
     <CopyEntryId id={question.question_id}/>
-    <p className="hpedia-text">{termLinkLabels(question.answer,terms,deleted)}</p>
+    <p className="hpedia-text">{body}</p>
+    <QuestionSources sources={sources}/>
     <div aria-label="关联术语">{questionTermIds(question).map(id=>{
       const term=terms.find(candidate=>candidate.card_id===id);
       if(!term&&!deleted[id])return <span key={id}>{id}（待确认）</span>;
@@ -74,7 +86,7 @@ export function TermContents({term}:{term:KnowledgeCard}) {
 export type PediaEntries = {terms:CardSummary[]; questions:Question[]; frontiers:FrontierSummary[]};
 
 export type PediaEntryType = 'term'|'question'|'frontier';
-type PediaCreation = {kind:PediaEntryType;owner:string};
+export type PediaEditorRequest = {kind:PediaEntryType;owner:string;id?:string};
 
 export function HpediaPanel({questions,terms,deleted={},dismissBoard,closeDetail,cardEditor,send,renderFrontiers,frontierRows=[],boardLink,scope:requestedScope='',setScope,requestCreation,creation,consumeCreation,pedias=[],pediaIdentity,otherPediaEntries={},openOwnedEntry}:{
   pedias?:PediaRecord[];
@@ -83,12 +95,12 @@ export function HpediaPanel({questions,terms,deleted={},dismissBoard,closeDetail
   openOwnedEntry?:(kind:string,id:string,owner:string)=>void;
   scope?:string;
   setScope?:(scope:string)=>void;
-  requestCreation?:(request:PediaCreation)=>void;
-  creation?:PediaCreation|null;
+  requestCreation?:(request:PediaEditorRequest)=>void;
+  creation?:PediaEditorRequest|null;
   consumeCreation?:()=>void;
-  frontierRows?:{frontier_id:string;version:number}[];
+  frontierRows?:FrontierSummary[];
   boardLink?:{kind:string;id:string};
-  renderFrontiers:(matches:(text:string,state:string,ids:string[],tracked:boolean)=>boolean, createRequest:number, lookup?:{id:string;version:number;nonce:string}, showLocal?:boolean, localOwner?:string)=>React.ReactNode;
+  renderFrontiers:(matches:(text:string,state:string,ids:string[],tracked:boolean)=>boolean, createRequest:number, lookup?:{id:string;version:number;nonce:string;edit?:boolean}, showLocal?:boolean, localOwner?:string)=>React.ReactNode;
   closeDetail:()=>void;
   cardEditor:Pick<React.ComponentProps<typeof KnowledgeCardPanel>,'selected'|'viewEvent'|'commandError'>;
   deleted?:Record<string,string>;
@@ -99,7 +111,7 @@ export function HpediaPanel({questions,terms,deleted={},dismissBoard,closeDetail
 }) {
   const [deletedLookup,setDeletedLookup]=useState('');
   const [frontierCreate,setFrontierCreate]=useState(0);
-  const [frontierLookup,setFrontierLookup]=useState<{id:string;version:number;nonce:string}>();
+  const [frontierLookup,setFrontierLookup]=useState<{id:string;version:number;nonce:string;edit?:boolean}>();
   const [creationKind,setCreationKind]=useState<PediaEntryType|null>(null);
   const [creationOwner,setCreationOwner]=useState('');
   const [entryType,setEntryType]=useState('question');
@@ -169,7 +181,7 @@ export function HpediaPanel({questions,terms,deleted={},dismissBoard,closeDetail
     setTermRequest(null);
     setQuestion(selected);
     setPrompt(selected?termLinkLabels(selected.prompt,terms,deleted):'');
-    setAnswer(selected?termLinkLabels(selected.answer,terms,deleted):'');
+    setAnswer(selected?questionAnswer(termLinkLabels(selected.answer,terms,deleted)).body:'');
     setQuestionTerms(selected?questionTermIds(selected):[]);
     setConvergence(entryState(selected??undefined));
     setSelectedTerm(null);
@@ -177,6 +189,7 @@ export function HpediaPanel({questions,terms,deleted={},dismissBoard,closeDetail
     setEditing(true);
     if(!boardLink)closeDetail();
   };
+  const legacySources=question?questionAnswer(termLinkLabels(question.answer,terms,deleted)).sources:'';
 
   const sendChange=(action:'question_create'|'question_update'|'question_delete')=>{
     if(waiting)return;
@@ -185,7 +198,7 @@ export function HpediaPanel({questions,terms,deleted={},dismissBoard,closeDetail
     setError('');
     send({action,schema_version:1,operation_id:operation.current,
       ...(question?{question_id:question.question_id,expected_version:question.version}:{}),
-      ...(action!=='question_delete'?{question:prompt,answer,term_ids:questionTerms,...convergence}:{})});
+      ...(action!=='question_delete'?{question:prompt,answer:legacySources?answer+'\n\n'+legacySources:answer,term_ids:questionTerms,...convergence}:{})});
   };
 
   const openTerm=(id:string)=>{
@@ -257,6 +270,17 @@ export function HpediaPanel({questions,terms,deleted={},dismissBoard,closeDetail
   useEffect(()=>{
     if(!creation||creation.owner!==pediaIdentity)return;
     consumeCreation?.();
+    if(creation.id){
+      const term=creation.kind==='term'&&terms.find(row=>row.card_id===creation.id&&row.status==='active');
+      const question=creation.kind==='question'&&questions.find(row=>row.question_id===creation.id&&row.status!=='deleted');
+      const frontier=creation.kind==='frontier'&&frontierRows.find(row=>row.frontier_id===creation.id&&row.status!=='deleted');
+      setEntryType(creation.kind);
+      if(term)editTerm(term);
+      else if(question)start(question);
+      else if(frontier)setFrontierLookup({id:frontier.frontier_id,version:frontier.version,nonce:crypto.randomUUID(),edit:true});
+      else setError(knowledgeText('原知识库条目不可用。','The original Knowledge entry is unavailable.'));
+      return;
+    }
     if(creation.kind==='term')editTerm(null);
     if(creation.kind==='question')start(null);
     if(creation.kind==='frontier'){
@@ -278,9 +302,10 @@ export function HpediaPanel({questions,terms,deleted={},dismissBoard,closeDetail
     <div className="hpedia-form">
       <label>题干<MultilineInput value={prompt} required onChange={event=>setPrompt(event.target.value)}/></label>
       <label>解答<MultilineInput value={answer} required onChange={event=>setAnswer(event.target.value)}/></label>
+      <QuestionSources sources={legacySources}/>
       <TermPicker cards={activeTerms} selected={questionTerms} onChange={setQuestionTerms} disabled={waiting}/>
       <ConvergenceSelect value={convergence} onChange={setConvergence}/>
-      {question&&<Button type="button" disabled={waiting} onClick={()=>sendChange('question_delete')}>删除问答</Button>}
+      {question&&<Button variant="warning" type="button" disabled={waiting} onClick={()=>sendChange('question_delete')}>删除问答</Button>}
       {error&&<p role="alert">{error}</p>}
     </div>
   </MainPanelDialog>;
@@ -290,7 +315,7 @@ export function HpediaPanel({questions,terms,deleted={},dismissBoard,closeDetail
   </article>:question?<article aria-label={knowledgeText('知识库问题','Knowledge question')}>
     <QuestionContents question={question} terms={terms} openTerm={openTerm} deleted={deleted}/>
     <button type="button" disabled={waiting} onClick={()=>start(question)}>编辑问答</button>
-    <button type="button" disabled={waiting} onClick={()=>sendChange('question_delete')}>删除问答</button>
+    <Button variant="warning" type="button" disabled={waiting} onClick={()=>sendChange('question_delete')}>删除问答</Button>
   </article>:null;
 
   useEffect(()=>{
@@ -358,20 +383,20 @@ export function HpediaPanel({questions,terms,deleted={},dismissBoard,closeDetail
             onOpen={()=>openOwnedEntry?.('frontier',row.frontier_id,pedia.identity)}/>);
       })}
     </ResultCards>:entryType==='term'?<ResultCards label={knowledgeText('知识库术语结果','Knowledge term results')}>{showLocal&&visibleTerms.map(term=><ResultCard key={term.card_id} status={localOwner}
-      entry={filterState(term)} title={term.title} summary={[term.content,term.aliases?.join('、')].filter(Boolean).join('\n')} selected={termRequest?.kind==='open' && termRequest.id===term.card_id}
+      entry={filterState(term)} title={term.title} summary={[term.aliases?.length?'同义词 '+term.aliases.join('、'):'',term.content].filter(Boolean).join('\n')} selected={termRequest?.kind==='open' && termRequest.id===term.card_id}
       onOpen={()=>editTerm(term)}/>)}{otherPedias.flatMap(pedia=>otherPediaEntries[pedia.identity].terms
         .filter(matchesTerm)
         .map(term=><ResultCard key={pedia.identity+term.card_id} status={scope?undefined:pedia.name}
-          entry={filterState(term)} title={term.title} summary={[term.content,term.aliases?.join('、')].filter(Boolean).join('\n')}
+          entry={filterState(term)} title={term.title} summary={[term.aliases?.length?'同义词 '+term.aliases.join('、'):'',term.content].filter(Boolean).join('\n')}
           selected={false} onOpen={()=>openOwnedEntry?.('term',term.card_id,pedia.identity)}/>))}</ResultCards>:<ResultCards wide label={knowledgeText('知识库问题结果','Knowledge question results')}>{showLocal&&visibleQuestions.map(row=><ResultCard key={row.question_id} status={localOwner}
       entry={filterState(row)} title={<>{termLinkLabels(row.prompt,terms,deleted)} <TestTag tags={row.tags}/></>}
-      summary={termLinkLabels(row.answer,terms,deleted)} selected={editing && row.question_id===question?.question_id}
+      summary={termLinkLabels(questionAnswer(row.answer).body,terms,deleted)} selected={editing && row.question_id===question?.question_id}
       onOpen={()=>start(row)}/>)}{otherPedias.flatMap(pedia=>{
       const {terms,questions}=otherPediaEntries[pedia.identity];
       return questions.filter(row=>matchesQuestion(row,terms))
         .map(row=><ResultCard key={pedia.identity+row.question_id} status={scope?undefined:pedia.name}
           entry={filterState(row)} title={<>{termLinkLabels(row.prompt,terms)} <TestTag tags={row.tags}/></>}
-          summary={termLinkLabels(row.answer,terms)} selected={false}
+          summary={termLinkLabels(questionAnswer(row.answer).body,terms)} selected={false}
           onOpen={()=>openOwnedEntry?.('question',row.question_id,pedia.identity)}/>);
     })}</ResultCards>}
   </section>

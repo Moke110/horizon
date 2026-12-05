@@ -9,9 +9,32 @@ from types import SimpleNamespace
 from common import write_json
 from hostrun import desktop, desktop_processes
 from hostrun.desktop_services.development_sample import prepare_sample
+from hostrun.librarian import Librarian
 from hostrun.desktop_services.workspace_upgrade import prepare_workspaces
 from hostrun.workspace_home import source_home
-from library.locations import LibraryLocations
+from library.locations import LibraryLocations, PediaLocations
+from library.pedia.knowledge_cards import KnowledgeCardService
+
+
+def add_foreign_entries(run, home, primary):
+    locations = PediaLocations(run, home)
+    foreign = locations.create_pedia("外部验收知识库", str(run / "foreign-pedia"), "private")
+    token = "foreign-entry-fixture"
+    cards = KnowledgeCardService(home, token=token, locations=locations)
+    librarian = Librarian(cards, token=token, locations=locations)
+    gui = {"token": token, "origin": "gui"}
+    term = cards.create({"schema_version": 1, "operation_id": "foreign-term",
+                         "title": "外湾标尺", "aliases": ["外湾尺"], "content": "外湾标尺原始释义。"}, token=token)
+    librarian.request_question("create", {"schema_version": 1, "operation_id": "foreign-qna",
+                               "prompt": "外湾标尺怎样校准？", "term_ids": [term["card_id"]],
+                               "answer": "外湾校准正文。\n\n资料来源：\n外湾原始风浪记录"}, **gui)
+    librarian.request_frontier("create", {"schema_version": 1, "operation_id": "foreign-frontier",
+                               "question": "外湾风浪会改变读数吗？"}, **gui)
+    for operation in ("foreign-qna", "foreign-frontier"):
+        receipt = librarian.decide(operation, "confirm", **gui)
+        if receipt["status"] != "confirmed":
+            raise RuntimeError((foreign["name"], receipt))
+    locations.browse_pedia(primary)
 
 
 def main():
@@ -56,6 +79,7 @@ def main():
         pedia = {**LibraryLocations(run).current("pedia"), "kind": "pedia",
                  "name": "隔离验收知识库", "visibility": "private"}
         write_json(home / "pedia-catalog.json", {"entries": [pedia], "selected": pedia["identity"]})
+        add_foreign_entries(run, home, pedia["identity"])
     launch = desktop_processes.GuiProcess
 
     def launch_with_checks(argv, **kwargs):
