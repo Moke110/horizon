@@ -14,6 +14,7 @@ full committed cards with their versions so a caller can pin what it read.
 
 from __future__ import annotations
 from library.pedia.database import pedia_connection, pedia_execute
+from library.pedia.writing import validate_term
 
 import json
 import time
@@ -256,6 +257,8 @@ class KnowledgeCardService:
             fields = self._fields(command)
             if "title" not in fields or "content" not in fields:
                 raise CommandError("invalid_card", "title and content are required")
+            if import_id is None:
+                validate_term(fields)
             card = {
                 "schema_version": 1,
                 "operation_id": command["operation_id"],
@@ -305,6 +308,8 @@ class KnowledgeCardService:
                 raise CommandError("invalid_transition", "已归档的知识卡片不能编辑")
             if "status" in command:
                 raise CommandError("invalid_status", "请用归档操作改变知识卡片状态")
+            if import_id is None:
+                validate_term(fields, card)
             if "relations" in fields:
                 self._relations(db, card["card_id"], fields["relations"])
             updated = dict(card)
