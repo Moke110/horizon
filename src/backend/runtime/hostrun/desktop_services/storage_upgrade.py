@@ -175,8 +175,7 @@ def _task_rows(db, workspace):
                       (workspace,)).fetchall()
 
 
-def _workspace_paths(source):
-    registry = read_json(source / "workspaces.json", {})
+def _workspace_paths(source, registry):
     paths = dict(registry.get("views", {}))
     db = source / SQLITE
     if _present(db):
@@ -322,11 +321,22 @@ class StorageUpgrade:
         return next((base / "library-locations.json" for base in (source, self.code / ".horizon")
                      if _present(base / "library-locations.json")), None)
 
+    @staticmethod
+    def _read_mapping(path):
+        if path is None:
+            return {}, None
+        try:
+            data = read_json(path, {})
+            if not isinstance(data, dict):
+                raise ValueError("需要 JSON 对象")
+            return data, None
+        except (OSError, ValueError):
+            return {}, "旧版登记或设置格式无法读取。请修正源文件后重试。"
+
     def _legacy_archive(self, source=None):
         source = Path(source or read_json(self.state, {}).get("source") or _legacy_home())
-        record = self._library_settings(source)
-        settings = read_json(record, {}) if record else {}
-        archive = settings.get("archive") if isinstance(settings, dict) else None
+        settings, _ = self._read_mapping(self._library_settings(source))
+        archive = settings.get("archive")
         if isinstance(archive, str):
             path = Path(archive)
             if path.is_absolute():
@@ -350,16 +360,26 @@ class StorageUpgrade:
         stored = read_json(self.state, {})
         journal = stored.get("items", {})
         checkout = self.code / ".horizon"
-        legacy = read_json(source / "workspaces.json", {})
+        workspace_config = source / "workspaces.json"
+        legacy, registry_error = self._read_mapping(workspace_config)
+        views, names = legacy.get("views", {}), legacy.get("names", {})
+        if (not isinstance(views, dict) or not isinstance(names, dict)
+                or any(value is not None and not isinstance(value, str) for value in views.values())
+                or any(not isinstance(value, str) for value in names.values())
+                or not isinstance(legacy.get("active", ""), str)):
+            legacy = {}
+            registry_error = "旧版工作区登记结构无效。请修正源文件后重试。"
         items = []
 
-        def add(kind, identity, original, target, *, available=True):
-            item = {"kind": kind, "id": identity, "source": str(original), "target": str(target)}
+        def add(kind, identity, original, target, *, available=True, invalid=None, **fields):
+            item = {"kind": kind, "id": identity, "source": str(original), "target": str(target), **fields}
             prior = journal.get(identity, {})
             item["status"] = ("complete" if prior.get("status") == "complete" else
-                              "offline" if not available else prior.get("status", "ready"))
-            if prior.get("reason") and item["status"] == "failed":
-                item["reason"] = prior["reason"]
+                              "failed" if invalid else "offline" if not available else prior.get("status", "ready"))
+            if item["status"] == "failed":
+                item["reason"] = invalid or prior.get("reason")
+                if invalid:
+                    item["invalid"] = invalid
             items.append(item)
 
         if source != self.home and _present(source / SQLITE):
@@ -376,51 +396,79 @@ class StorageUpgrade:
                 if offline_archive:
                     items[-1]["waiting_for"] = str(offline_archive)
         try:
-            paths = _workspace_paths(source)
+            paths = _workspace_paths(source, legacy)
         except (OSError, ValueError, sqlite3.Error):
             paths = dict(legacy.get("views", {}))
-        if paths:
-            add("registry", "workspace-registry", source / "workspaces.json", self.home / "workspaces.json")
+        if paths or registry_error:
+            add("registry", "workspace-registry", workspace_config, self.home / "workspaces.json",
+                invalid=registry_error)
         for path in paths:
             workspace = Path(path)
             add("workspace", "workspace:" + path, workspace, workspace / ".horizon",
                 available=workspace.is_absolute() and workspace.is_dir())
         catalog_path = source / "pedia-catalog.json"
-        catalog = read_json(catalog_path, {"entries": []})
-        if not catalog["entries"]:
+        catalog, catalog_error = self._read_mapping(catalog_path)
+        entries = catalog.get("entries", [])
+        valid_entries = isinstance(entries, list) and all(
+            isinstance(entry, dict) and isinstance(entry.get("path"), str)
+            and Path(entry["path"]).is_absolute() and isinstance(entry.get("name"), str)
+            and isinstance(entry.get("identity"), str) and len(entry["identity"]) == 32
+            and all(character in "0123456789abcdef" for character in entry["identity"])
+            and entry.get("visibility") == "private"
+            for entry in entries
+        )
+        activation = catalog.get("workspaces", {})
+        if (not valid_entries or not isinstance(activation, dict) or any(
+            not isinstance(identities, list) or any(not isinstance(identity, str) for identity in identities)
+            for identities in activation.values()
+        )):
+            catalog, entries = {}, []
+            catalog_error = "旧版知识库登记结构无效。请修正源文件后重试。"
+        catalog["entries"] = entries
+        locations = PediaLocations(self.code, self.home)
+        if entries or catalog_error:
+            add("registry", "pedia-registry", catalog_path, self.home / "pedia-catalog.json",
+                invalid=catalog_error)
+            for entry in entries:
+                directory = Path(entry["path"])
+                add("pedia", "pedia:" + entry["identity"], directory / DATABASE,
+                    locations.pedia_root / entry["identity"], available=_present(directory / DATABASE),
+                    pedia_identity=entry["identity"])
+        elif not catalog_path.is_file():
             settings_path = self._library_settings(source)
-            settings = read_json(settings_path, {}) if settings_path else {}
-            old = settings.get("pedia") if isinstance(settings, dict) else None
-            if isinstance(old, str):
+            settings, _ = self._read_mapping(settings_path)
+            old = settings.get("pedia")
+            if isinstance(old, str) and Path(old).is_absolute():
                 directory = Path(old)
-                if directory.is_absolute() and _present(directory / DATABASE):
+                online = _present(directory / DATABASE)
+                identity = None
+                invalid = None
+                if online:
                     try:
                         identity = LibraryLocations(self.code)._read_identity(directory, "pedia")
                     except (OSError, ValueError, sqlite3.Error):
-                        pass
+                        invalid = "旧版知识库未通过数据库校验。"
                     else:
-                        catalog_path = settings_path
                         catalog = {"selected": identity, "entries": [
-                            {"kind":"pedia", "identity":identity, "name":directory.name,
+                            {"kind":"pedia","identity":identity,"name":directory.name,
                              "path":str(directory),"visibility":"private"}
                         ]}
-        if catalog["entries"]:
-            add("registry", "pedia-registry", catalog_path, self.home / "pedia-catalog.json")
-        locations = PediaLocations(self.code, self.home)
-        for entry in catalog["entries"]:
-            directory = Path(entry["path"])
-            add("pedia", "pedia:" + entry["identity"], directory / DATABASE,
-                locations.pedia_root / entry["identity"], available=_present(directory / DATABASE))
+                        add("registry", "pedia-registry", settings_path, self.home / "pedia-catalog.json")
+                target = locations.pedia_root / identity if identity else locations.pedia_root
+                add("pedia", "legacy-pedia:" + str(directory), directory / DATABASE, target,
+                    available=online, invalid=invalid, pedia_identity=identity)
+        if os.environ.get("HORIZON_DATA_HOME") and not source.is_dir():
+            add("profile", "legacy-profile", source, self.home, available=False)
         known = {item["id"] for item in items}
         for prior in stored.get("descriptors", []):
+            if prior["kind"] == "profile" and source.is_dir():
+                continue
             if prior["id"] not in known:
                 retained = {**prior, "status": journal.get(prior["id"], {}).get("status", "offline")}
                 if retained["status"] != "complete":
                     retained["status"] = "offline"
                     retained.pop("reason", None)
                 items.append(retained)
-        if not items and os.environ.get("HORIZON_DATA_HOME") and not source.is_dir():
-            add("profile", "legacy-profile", source, self.home, available=False)
         return items, legacy, paths, catalog
 
     def preview(self):
@@ -449,6 +497,8 @@ class StorageUpgrade:
                     continue
                 identity = item["id"]
                 try:
+                    if item.get("invalid"):
+                        raise ValueError(item["invalid"])
                     if item["kind"] == "database":
                         old, new = Path(item["source"]), Path(item["target"])
                         with _snapshot(old) as db:
@@ -478,9 +528,13 @@ class StorageUpgrade:
                     elif identity == "pedia-registry":
                         self._register_pedias(locations, catalog)
                     elif item["kind"] == "workspace":
-                        _copy_workspace(source, Path(item["source"]), self.home)
+                        workspace = Path(item["source"])
+                        _copy_workspace(source, workspace, self.home)
+                        if statuses.get("workspace-registry", {}).get("status") == "failed":
+                            path = self.home / "workspaces.json"
+                            write_json(path, _merge_registry({}, read_json(path, {}), {str(workspace): None}))
                     else:
-                        self._copy_pedia(locations, identity.removeprefix("pedia:"), token)
+                        self._copy_pedia(locations, item["pedia_identity"], token)
                     statuses[identity] = {"status": "complete"}
                 except (OSError, ValueError, RuntimeError, sqlite3.Error) as error:
                     statuses[identity] = {"status": "failed", "reason": str(error)}
