@@ -20,17 +20,17 @@ Tool policies:
 | `intent_judgement` | none; JSON classification only |
 | `kb_read` | `read_file`; extracted source text only, no mutations |
 | Legacy business runs without a persisted desktop turn ID | `read_file`, `write_file`, `horizon_cli`, `delegate` |
-| Persisted desktop Explorer turn or scheduled turn | `char-main` starts the task. Each role receives the tools declared in its `src/agent/characters/<name>/role.json`. Main delegates to Executor and Reviewer. Executor requests explicit Library writes. Reviewer receives only the assigned candidate and Pedia context. |
+| Persisted desktop Explorer turn or scheduled turn | `char-main` starts the task. Each role receives the tools declared in its `src/agent/characters/<name>/role.json`. Main delegates to Executor and Reviewer. Executor requests explicit Knowledge or Archive writes. Reviewer receives only the assigned candidate and Pedia context. |
 
 `horizon_cli` spawns an allowlisted business module with argv, without a shell.
 The Python validators and user-review gates remain authoritative. File tools
 reject credential directories and writes outside the home/outbox directory.
 This is an application tool boundary, not an operating-system sandbox.
 
-The Library tools use the owning Python desktop session and stable request IDs. Reads return committed records. Explicit Library write tools return a confirmation card. The Strict delivery runtime applies eligible automatic Pedia updates and approved necessary updates together. A settle operation can return a stable failure receipt when a reviewed change no longer applies. The Agent may not confirm its own cards. Use `testData: true` when creating development test content, and use `library_test_cleanup` to preview marked records and request a confirmed cleanup.
+The Knowledge and Archive tools use the owning Python desktop session and stable request IDs. Reads return committed records. Explicit domain write tools return a confirmation card. The Strict delivery runtime applies eligible automatic Pedia updates and approved necessary updates together. A settle operation can return a stable failure receipt when a reviewed change no longer applies. The Agent may not confirm its own cards. Use `testData: true` when creating development test content, and use `test_data_cleanup` to preview marked records and request a confirmed cleanup.
 
 Executor obtains a shared task-cache `file_path` from a successful original download and provides it to `archive_source(create)` with the title, summary and optional citation. The host verifies the file against the cache's stored bytes
-and submits it to the same Library confirmation operation as the desktop file
+and submits it to the same Archive confirmation operation as the desktop file
 picker. Confirmation returns the permanent `d-` ID and publishes the original.
 URLs, raw text, metadata-only JSON and paths outside the shared cache cannot
 create documents. Use `archive_source(cache)` to obtain a `file_id` for
@@ -67,7 +67,7 @@ For `frontier_tracking` progress, `source_ids` can contain both document `d-`
 and report `r-` IDs in reference order. Open evidence through `archive_source`
 or `archive_report`. Progress references point to separately registered
 Archive entries, which remain readable after progress is deleted.
-In the independent Library layout, these IDs are bound to the originating Archive.
+In the Archive storage layout, these IDs are bound to the originating Archive.
 Read responses include `disconnected_source_ids` when a different Archive is
 selected. Those IDs remain in the progress and resolve again after reconnecting.
 

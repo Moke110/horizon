@@ -36,7 +36,15 @@ def _stage_prompt(home, task):
         with os.fdopen(fd, "wb") as stream:
             stream.write(data)
         try:
-            os.replace(staged, path)
+            if os.name == "nt":
+                # Windows rename publishes once without replacing a concurrent reader's file.
+                try:
+                    os.rename(staged, path)
+                except FileExistsError:
+                    if path.read_bytes() != data:
+                        os.replace(staged, path)
+            else:
+                os.replace(staged, path)
         except PermissionError:
             if not path.is_file() or path.read_bytes() != data:
                 raise
@@ -165,13 +173,13 @@ class DesktopWorker:
                 raise CommandError("role_forbidden", "Only the main agent can ask or withdraw questions")
             if action == "propose_knowledge":
                 from hostrun.desktop_services.knowledge_questions import KnowledgeQuestions
-                from hostrun.domain_operations import _DesktopOperations
+                from hostrun.domain_operations import KnowledgeOperations
                 from library.pedia.knowledge_cards import KnowledgeCardService
                 token = self.service_token
                 if self.library_locations is None:
                     raise CommandError("invalid_pedia_target", "Knowledge changes require a workspace")
                 cards = KnowledgeCardService(self.home, token=token, locations=self.library_locations)
-                library = _DesktopOperations(cards, token=token, locations=self.library_locations).library
+                library = KnowledgeOperations(cards, token=token, locations=self.library_locations).library
                 from hostrun.desktop_services.strict_output import StrictOutput
                 from hostrun.desktop_services.term_review import ReviewRequired
                 try:
@@ -238,7 +246,7 @@ class DesktopWorker:
         if kind not in LIBRARY_READS:
             raise CommandError("unknown_tool", "未知业务工具")
         if action not in LIBRARY_READS[kind] and role != "char-executor":
-            raise CommandError("role_forbidden", "只有 Executor 可写入图书馆")
+            raise CommandError("role_forbidden", "只有 Executor 可提交知识库或资料库变更")
         progress = kind == "tracking_request" and event.get("entity") == "progress"
         if (turn and kind in ("term_request", "question_request", "tracking_request")
                 and action not in LIBRARY_READS[kind] and (strict or not progress)):
@@ -262,9 +270,9 @@ class DesktopWorker:
             return list_schedules(self.service, token=self.service_token)
         if module == "board":
             from library.pedia.knowledge_cards import KnowledgeCardService
-            from hostrun.domain_operations import _DesktopOperations
+            from hostrun.domain_operations import KnowledgeOperations
             token = self.service_token
-            return _DesktopOperations(KnowledgeCardService(self.home, token=token, locations=self.library_locations), token=token, locations=self.library_locations).bulletin_links(token=token)
+            return KnowledgeOperations(KnowledgeCardService(self.home, token=token, locations=self.library_locations), token=token, locations=self.library_locations).bulletin_links(token=token)
         from hostrun.agent_service import CommandError
         raise CommandError("unknown_module", "未知业务模块")
 
@@ -361,29 +369,31 @@ class DesktopWorker:
     def _term_request(self, event, *, scoped=True):
         from hostrun.agent_service import CommandError
         from library.pedia.knowledge_cards import KnowledgeCardService
-        from hostrun.domain_operations import _DesktopOperations
+        from hostrun.domain_operations import ArchiveOperations, KnowledgeOperations, MaintenanceOperations
         if (scoped and event["type"] in ("term_request", "question_request", "tracking_request")
                 and event.get("action") in ("list", "view")):
             pedias = self.active_pedias()
             if pedias is not None:
                 return self._scoped_pedia_read(event, pedias)
         token = self.service_token
-        librarian = _DesktopOperations(KnowledgeCardService(self.home, token=token, locations=self.library_locations), token=token, locations=self.library_locations)
+        domain = {"report_request": ArchiveOperations, "source_request": ArchiveOperations,
+                  "test_cleanup_request": MaintenanceOperations}.get(event.get("type"), KnowledgeOperations)
+        operations = domain(KnowledgeCardService(self.home, token=token, locations=self.library_locations), token=token, locations=self.library_locations)
         operation = event.get("action")
         if event.get("type") == "report_request":
-            return self._report_request(librarian, operation, event, token=token)
+            return self._report_request(operations, operation, event, token=token)
         if event.get("type") == "source_request":
-            return self._source_request(librarian, operation, event, token=token)
+            return self._source_request(operations, operation, event, token=token)
         if event.get("type") == "tracking_request":
-            return self._tracking_request(librarian, operation, event, token=token)
+            return self._tracking_request(operations, operation, event, token=token)
         if event.get("type") == "question_request":
-            return self._question_request(librarian, operation, event, token=token)
+            return self._question_request(operations, operation, event, token=token)
         if event.get("type") == "test_cleanup_request":
-            return self._test_cleanup_request(librarian, operation, event, token=token)
+            return self._test_cleanup_request(operations, operation, event, token=token)
         if operation == "list":
-            return librarian.list(token=token)
+            return operations.list(token=token)
         if operation == "view":
-            return librarian.view(event.get("termId"), token=token)
+            return operations.view(event.get("termId"), token=token)
         payload = event.get("fields")
         if not isinstance(payload, dict):
             raise CommandError("invalid_command", "需要术语变更内容")
@@ -402,28 +412,28 @@ class DesktopWorker:
                 action, fields = item
                 commands.append((action, {**self._development_fields(event, action, fields), "operation_id": f"{request_id}:{index}",
                                           "schema_version": 1}))
-            card = librarian.request_batch(request_id, commands, token=token, origin=origin)
+            card = operations.request_batch(request_id, commands, token=token, origin=origin)
         elif operation in ("create", "update"):
             command = {**self._development_fields(event, operation, payload),
                        "operation_id": request_id, "schema_version": 1}
-            card = librarian.request(operation, command, token=token, origin=origin)
+            card = operations.request(operation, command, token=token, origin=origin)
         else:
             raise CommandError("invalid_command", "不支持的术语操作")
         self.events.put(("term_confirmation_changed", self.task_id))
         return card
 
-    def _report_request(self, librarian, operation, event, *, token):
+    def _report_request(self, operations, operation, event, *, token):
         from hostrun.agent_service import CommandError
 
         origin = "agent:" + self.task_id
         if operation == "list":
-            return librarian.list_reports(token=token)
+            return operations.list_reports(token=token)
         if operation == "view":
-            return librarian.view_report(event.get("reportId"), token=token)
+            return operations.view_report(event.get("reportId"), token=token)
         if operation == "open":
-            return librarian.open_report(event.get("reportId"), token=token)
+            return operations.open_report(event.get("reportId"), token=token)
         if operation == "stage":
-            return librarian.stage_report(event.get("html"), token=token, origin=origin)
+            return operations.stage_report(event.get("html"), token=token, origin=origin)
         fields = event.get("fields")
         request_id = event.get("requestId")
         if not isinstance(fields, dict) or not isinstance(request_id, str) or not 1 <= len(request_id) <= 256:
@@ -450,13 +460,13 @@ class DesktopWorker:
             command.setdefault("covered_docs", [ref["material_ref"] for ref in reviewed["coverage"]])
             try:
                 # The durable request may already have completed before the child received its reply.
-                card = librarian.request_report("create", command, token=token, origin=origin)
+                card = operations.request_report("create", command, token=token, origin=origin)
             except CommandError as error:
                 if error.code != "report_unavailable":
                     raise
                 data, _ = TaskCache(self.home, task=getattr(self, "turn", None)).read(reviewed["draft_ref"])
-                librarian.stage_report(data.decode("utf-8"), token=token, origin=origin)
-                card = librarian.request_report("create", command, token=token, origin=origin)
+                operations.stage_report(data.decode("utf-8"), token=token, origin=origin)
+                card = operations.request_report("create", command, token=token, origin=origin)
             self.events.put(("term_confirmation_changed", self.task_id))
             return card
         if "precision_turn_id" in fields:
@@ -465,20 +475,20 @@ class DesktopWorker:
             command["precision_turn_id"] = turn["turn_id"]
         if operation == "assess":
             command["report_id"] = event.get("reportId")
-        card = librarian.request_report(operation, command, token=token, origin=origin)
+        card = operations.request_report(operation, command, token=token, origin=origin)
         self.events.put(("term_confirmation_changed", self.task_id))
         return card
 
-    def _source_request(self, librarian, operation, event, *, token):
+    def _source_request(self, operations, operation, event, *, token):
         from hostrun.agent_service import CommandError
 
         source_id = event.get("sourceId")
         if operation == "list":
-            return librarian.list_sources(token=token)
+            return operations.list_sources(token=token)
         if operation == "view":
-            return librarian.view_source(source_id, token=token)
+            return operations.view_source(source_id, token=token)
         if operation == "open":
-            package = librarian.open_source(source_id, token=token, task_id=self.task_id)
+            package = operations.open_source(source_id, token=token, task_id=self.task_id)
             if "document" in package:
                 return package
             if "source_url" in package:
@@ -489,7 +499,7 @@ class DesktopWorker:
                     "pdf": bool(package.get("pdf"))}
         fields = event.get("fields")
         if operation == "cache" and isinstance(fields, dict) and set(fields) == {"url"}:
-            return librarian.download_source(fields["url"], token=token)
+            return operations.download_source(fields["url"], token=token)
         request_id = event.get("requestId")
         if not isinstance(fields, dict) or not isinstance(request_id, str) or not 1 <= len(request_id) <= 256:
             raise CommandError("invalid_command", "需要有效的资料库来源变更")
@@ -497,18 +507,18 @@ class DesktopWorker:
         if operation == "create":
             from cache.task_cache import TaskCache
             path = command.pop("file_path", None)
-            card = librarian.request_document_file(path, command, token=token,
+            card = operations.request_document_file(path, command, token=token,
                                                    origin="agent:" + self.task_id, shared_cache=TaskCache(self.home, task=getattr(self, "turn", None)))
         elif operation in ("restore", "update", "delete"):
             if source_id:
                 command["source_id"] = source_id
-            card = librarian.request_source(operation, command, token=token, origin="agent:" + self.task_id)
+            card = operations.request_source(operation, command, token=token, origin="agent:" + self.task_id)
         else:
             raise CommandError("invalid_command", "未知的文档变更操作")
         self.events.put(("term_confirmation_changed", self.task_id))
         return card
 
-    def _tracking_request(self, librarian, operation, event, *, token):
+    def _tracking_request(self, operations, operation, event, *, token):
         from hostrun.agent_service import CommandError
 
         entity = event.get("entity")
@@ -516,10 +526,10 @@ class DesktopWorker:
             raise CommandError("invalid_command", "请选择前沿或进展")
         frontier_id = event.get("frontierId")
         if operation == "list":
-            return (librarian.list_frontiers(token=token) if entity == "frontier"
-                    else librarian.list_progress(frontier_id, token=token))
+            return (operations.list_frontiers(token=token) if entity == "frontier"
+                    else operations.list_progress(frontier_id, token=token))
         if operation == "view" and entity == "frontier":
-            return librarian.view_frontier(frontier_id, token=token)
+            return operations.view_frontier(frontier_id, token=token)
         fields, request_id = event.get("fields"), event.get("requestId")
         if not isinstance(fields, dict) or not isinstance(request_id, str) or not 1 <= len(request_id) <= 256:
             raise CommandError("invalid_command", "需要有效的前沿或进展变更")
@@ -527,7 +537,7 @@ class DesktopWorker:
                    "operation_id": request_id, "schema_version": 1}
         if frontier_id is not None:
             command["frontier_id"] = frontier_id
-        submit = librarian.request_frontier if entity == "frontier" else librarian.request_progress
+        submit = operations.request_frontier if entity == "frontier" else operations.request_progress
         card = submit(operation, command, token=token, origin="agent:" + self.task_id)
         self.events.put(("term_confirmation_changed", self.task_id))
         return card
@@ -538,14 +548,14 @@ class DesktopWorker:
             return {**fields, "test_data": True}
         return fields
 
-    def _question_request(self, librarian, operation, event, *, token):
+    def _question_request(self, operations, operation, event, *, token):
         from hostrun.agent_service import CommandError
 
         question_id = event.get("questionId")
         if operation == "list":
-            return librarian.list_questions(token=token)
+            return operations.list_questions(token=token)
         if operation == "view":
-            return librarian.view_question(question_id, token=token)
+            return operations.view_question(question_id, token=token)
         fields, request_id = event.get("fields"), event.get("requestId")
         if not isinstance(fields, dict) or not isinstance(request_id, str) or not 1 <= len(request_id) <= 256:
             raise CommandError("invalid_command", "需要有效的百科问题变更")
@@ -553,20 +563,20 @@ class DesktopWorker:
                    "operation_id": request_id, "schema_version": 1}
         if question_id is not None:
             command["question_id"] = question_id
-        card = librarian.request_question(operation, command, token=token, origin="agent:" + self.task_id)
+        card = operations.request_question(operation, command, token=token, origin="agent:" + self.task_id)
         self.events.put(("term_confirmation_changed", self.task_id))
         return card
 
-    def _test_cleanup_request(self, librarian, operation, event, *, token):
+    def _test_cleanup_request(self, operations, operation, event, *, token):
         from hostrun.agent_service import CommandError
 
         selection = event.get("selection")
         if operation == "preview":
-            return librarian.preview_test_cleanup(token=token, selection=selection)
+            return operations.preview_test_cleanup(token=token, selection=selection)
         request_id = event.get("requestId")
         if operation != "request" or not isinstance(request_id, str) or not 1 <= len(request_id) <= 256:
             raise CommandError("invalid_command", "需要有效的测试内容清理请求")
-        card = librarian.request_test_cleanup(request_id, token=token, origin="agent:" + self.task_id,
+        card = operations.request_test_cleanup(request_id, token=token, origin="agent:" + self.task_id,
                                              selection=selection)
         self.events.put(("term_confirmation_changed", self.task_id))
         return card

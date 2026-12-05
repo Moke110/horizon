@@ -200,7 +200,7 @@ const server = net.createServer(socket => socket.on('data', chunk => {
       const owned=scopedEntries(identity);
       const other=Object.fromEntries(libraryState.pedias.filter(pedia=>pedia.identity!==identity)
         .map(pedia=>[pedia.identity,scopedEntries(pedia.identity)]));
-      socket.write(JSON.stringify({kind:'library_locations',data:{changed:'pedia',pedia:{path:'isolated'}}})+'\n');
+      socket.write(JSON.stringify({kind:'storage_locations',data:{changed:'pedia',pedia:{path:'isolated'}}})+'\n');
       socket.write(JSON.stringify({kind:'state',data:{...libraryState,pedia_identity:identity,
         cards:owned.terms,questions:owned.questions,frontiers:owned.frontiers,other_pedia_entries:other}})+'\n');
     }

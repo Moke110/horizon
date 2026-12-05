@@ -214,7 +214,7 @@ python -m writer.cli render --push outbox/pushes/<push_id>.json --out outbox/<pu
 
 ```bash
 python -m archive.cli add-push --file outbox/pushes/<push_id>.json
-python -m library.cli ensure-source --paper <push 里的 paper_id>
+python -m archive.source_cli ensure-source --paper <push 里的 paper_id>
 ```
 
 入库后交给 publisher 发送推送文件：

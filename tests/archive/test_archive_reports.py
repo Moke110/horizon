@@ -9,7 +9,7 @@ import pytest
 
 from hostrun.agent_service import CommandError
 from library.pedia.knowledge_cards import KnowledgeCardService
-from hostrun.domain_operations import _DesktopOperations
+from tests.support.domain_fixture import DomainFixture
 from library.locations import LibraryLocations
 
 
@@ -19,7 +19,7 @@ HTML = "<!doctype html><h1>Finding</h1><p>Confirmed research.</p>"
 
 
 def librarian(home):
-    return _DesktopOperations(KnowledgeCardService(home, token=TOKEN), token=TOKEN)
+    return DomainFixture(KnowledgeCardService(home, token=TOKEN), token=TOKEN)
 
 
 def document(service):
@@ -39,7 +39,7 @@ def test_confirming_completed_report_publishes_one_reopenable_original(tmp_path,
         locations.current("archive")
 
     def reopen():
-        return _DesktopOperations(KnowledgeCardService(tmp_path, token=TOKEN), token=TOKEN, locations=locations)
+        return DomainFixture(KnowledgeCardService(tmp_path, token=TOKEN), token=TOKEN, locations=locations)
 
     service = reopen()
     covered = document(service)

@@ -79,13 +79,13 @@ ipcMain.on('command',async(event,value)=>{
    }
    return;
  }
- if(value?.action==='choose_library_directory'||value?.action==='choose_workspace'){
+ if(value?.action==='choose_storage_directory'||value?.action==='choose_workspace'){
    try {
      const selected=await dialog.showOpenDialog(win,{properties:['openDirectory','createDirectory']});
      if(!selected.canceled && value.action==='choose_workspace')send({kind:'workspace_selected',data:selected.filePaths[0]});
-     else if(!selected.canceled)send({kind:'library_directory_selected',data:{kind:value.kind,path:selected.filePaths[0]}});
+     else if(!selected.canceled)send({kind:'storage_directory_selected',data:{kind:value.kind,path:selected.filePaths[0]}});
    } catch {
-     send({kind:'library_location_error',data:'无法打开目录选择器。'});
+     send({kind:'storage_location_error',data:'无法打开目录选择器。'});
    }
    return;
  }

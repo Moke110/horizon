@@ -26,7 +26,7 @@
 │   ├── index/*.jsonl             # 各层索引（可 reindex 重建）
 │   ├── applied/<proposal_id>.json# 已应用的更新记录
 │   └── legacy/v1-<ts>/           # v1 迁移备份（可 rollback）
-├── cache/                        # library 按需下载，可随时删（ADR 0003）
+├── cache/                        # 资料库按需下载，可随时删（ADR 0003）
 │   └── raw/<paper_id>.pdf        # 以 Base md5 判命中；分片原文在这里拼回整份
 ├── knowledge/                    # Bitable 镜像（Phase 3a）
 │   ├── base.json                 # base_token / base_url / 知识五表 id；library.setup 追加原文/推送日志/决定/配置四表 id
@@ -270,15 +270,15 @@ checkpoints:
 
 卡片即 `archive/cards/<card_id>.json`，形状见 §1。没有 `kg/nodes`、没有 `kg/edges.jsonl`：
 v2 不存知识—知识链接，也不存知识—命题链接。需要“关联”时读命题的
-`related_knowledge`（反向查：`archive.cli prop-list --card <card_id>`）。
+`related_knowledge`（反向查：`knowledge.cli prop-list --card <card_id>`）。
 
 写入命令：
 
 ```bash
-python -m archive.cli card-put --file card.json      # 新建或更新（id 省略则按 label 生成）
-python -m archive.cli card-get card_hmbs
-python -m archive.cli card-list
-python -m archive.cli context --card card_hmbs       # 卡片 + 命题 + 历史篇数
+python -m knowledge.cli card-put --file card.json      # 新建或更新（id 省略则按 label 生成）
+python -m knowledge.cli card-get card_hmbs
+python -m knowledge.cli card-list
+python -m knowledge.cli context --card card_hmbs       # 卡片 + 命题 + 历史篇数
 ```
 
 ## 7. 命题 `archive/propositions/<id>.json`
@@ -339,10 +339,10 @@ python -m archive.cli context --card card_hmbs       # 卡片 + 命题 + 历史�
 写入命令：
 
 ```bash
-python -m archive.cli prop-put --file prop.json
-python -m archive.cli prop-get prop_hmbs_aip
-python -m archive.cli prop-list --card card_hmbs
-python -m archive.cli migrate-v3 [--dry-run] [--rollback <backup>]
+python -m knowledge.cli prop-put --file prop.json
+python -m knowledge.cli prop-get prop_hmbs_aip
+python -m knowledge.cli prop-list --card card_hmbs
+python -m knowledge.cli migrate-v3 [--dry-run] [--rollback <backup>]
 ```
 
 ## 8. 旧评分记录迁移
@@ -397,7 +397,7 @@ python -m archive.cli migrate-v3 [--dry-run] [--rollback <backup>]
 - `create_proposition.related_knowledge` 至少 2 张**已存在**卡片；同一次推送新建的卡片不能立刻被新命题引用。
 - `create_proposition.evidence` 至少 2 条；每条 `conclusion ≤200` 字。
 - `proposal_id` 形如 `p_<push_id>_<NN>`；同一 push 内唯一；`status` 只能是 `draft`。
-- writer 不直接写入这些 archive 条目。旧 archive CLI 仍按原有操作表兼容读取和显式处理提议。
+- writer 不直接写入这些 archive 条目。知识库 CLI 按操作表读取并显式处理提议。
 - v1 迁移来的旧提议标 `status: historical`，不补问；archive 仍能识别旧 `kind`，但新 writer 只产出上表操作。
 
 ## 10. publisher 内部
@@ -429,15 +429,15 @@ python -m knowledge.cli ledger      # 重建文本基线
 在既有飞书存储适配链路中，云盘 + Base 保存原文与推送；`<archive>/originals/**`、`<archive>/pushes/**` 降级为本地缓存与物化视图：
 
 ```bash
-python -m library.cli put-source --file <pdf> --paper <paper_id>
-python -m library.cli put-push --push <push_id> --html <path>   # publisher 发送成功后调用
-python -m library.cli resolve --paper <paper_id>                # 缓存路径，按 md5 校验
-python -m library.cli quota --check
-python -m library.cli reconcile
-python -m library.cli evict --candidates
-python -m library.cli evict --execute          # 先备份+校验 md5，再删
-python -m library.cli restore --paper <id>
-python -m library.cli decisions sync           # 提议级决定写入「决定」表
+python -m archive.source_cli put-source --file <pdf> --paper <paper_id>
+python -m archive.source_cli put-push --push <push_id> --html <path>   # publisher 发送成功后调用
+python -m archive.source_cli resolve --paper <paper_id>                # 缓存路径，按 md5 校验
+python -m archive.source_cli quota --check
+python -m archive.source_cli reconcile
+python -m archive.source_cli evict --candidates
+python -m archive.source_cli evict --execute          # 先备份+校验 md5，再删
+python -m archive.source_cli restore --paper <id>
+python -m knowledge.cli decisions sync           # 提议级决定写入「决定」表
 ```
 
 全局 `--offline` 用 `<运行时区>/library/offline-*.json` 的夹具跑完整流程，不碰真实租户。

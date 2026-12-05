@@ -3,14 +3,14 @@
 | File | Responsibility |
 |---|---|
 | [0001-product-direction.md](0001-product-direction.md) | Horizon 产品定位与交互决策 |
-| [0002-library-and-librarian.md](0002-library-and-librarian.md) | 图书馆、图书管理员与确认流程 |
+| [0002-library-and-librarian.md](0002-library-and-librarian.md) | 知识库、资料库与确认流程 |
 | [0003-retriever.md](0003-retriever.md) | 信息源管理与 Agent 检索职责 |
 | [0004-archive-and-reports.md](0004-archive-and-reports.md) | 资料库身份、报道定稿与可信度 |
 | [0005-module-boundaries.md](0005-module-boundaries.md) | 重构后的模块归属、读写权限与信息源凭据 |
 | [0006-source-layout-and-retirement.md](0006-source-layout-and-retirement.md) | 源码模块目录、运行时角色身份与旧部署链路退役 |
 | [0007-desktop-appearance.md](0007-desktop-appearance.md) | 桌面共享调色盘、控件复用与百科状态标记 |
 | [0008-writer-reference.md](0008-writer-reference.md) | 写作参考的切换范围、维护方式与报道版本快照 |
-| [0009-library-storage.md](0009-library-storage.md) | 三库独立存储与切换 |
+| [0009-library-storage.md](0009-library-storage.md) | 资料库与百科的独立存储和切换 |
 | [0010-materials-and-conversation-input.md](0010-materials-and-conversation-input.md) | 资料身份与会话输入 |
 | [0011-workspaces-and-writer-review.md](0011-workspaces-and-writer-review.md) | 会话工作区、待办与术语审核 |
 | [0012-precision-and-pedia-review.md](0012-precision-and-pedia-review.md) | 精准度、交付审核与百科更新 |

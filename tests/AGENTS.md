@@ -6,7 +6,7 @@
 - [host](host/) — Host CLI, workspace, initialization, console, and Lark integration.
 - [integration](integration/) — End-to-end pipeline, queue, and trigger checks.
 - [knowledge](knowledge/) — Pedia, frontiers, knowledge operations, and initial construction.
-- [library](library/) — Library, Librarian, material lifecycle, and PDF handling.
+- [library](library/) — Domain approvals, material lifecycle, and PDF handling.
 - [retrieval](retrieval/) — Retriever, providers, and source registry.
 - [support](support/) — Shared test helpers.
 - [fixtures](fixtures/AGENTS.md) — Offline examples, historical writing, and migration data.

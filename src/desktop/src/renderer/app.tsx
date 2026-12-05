@@ -76,7 +76,7 @@ function TermConfirmationCard({card,decide,terms=[],sources=[]}:{card:TermConfir
   const previewText=(value:unknown)=>typeof value==='string'?value.replace(
     /\[\[term:([^\[\]\s]+)\]\]/g,(_,id:string)=>terms.find(term=>term.card_id===id)?.title??'术语'):'';
   return <article className="assistant" aria-label={card.entity==='question'?knowledgeText('知识库问题变更确认','Knowledge question change confirmation'):card.entity==='source'?'来源变更确认':card.entity==='report'?(card.changes[0]?.[0]==='assess'?'报道重评确认':'报道入库确认'):card.entity==='frontier'?'前沿变更确认':card.entity==='progress'?'进展变更确认':card.entity==='test_cleanup'?'测试内容清理确认':'术语变更确认'}>
-    <div className="author">图书管理员</div>
+    <div className="author">{card.entity==='source'||card.entity==='report'?'资料库':card.entity==='test_cleanup'?'测试内容清理':'知识库'}</div>
     {card.cleanup&&<CleanupEntries plan={card.cleanup}/>}
     {card.changes.map(([action,change],index)=>{
       const report=action==='import'&&card.entity==='report' ? change.report as ArchiveReport|undefined : undefined;
@@ -209,8 +209,8 @@ useEffect(()=>window.horizon.subscribe(event=>{
     browsingForCreation.current=false;
     setPediaCreation(null);
   }
-  if(event.kind==='library_locations'){
-    setLibraryDirectories(Object.fromEntries(libraryRows.map(([kind])=>[kind,event.data[kind].path])));
+  if(event.kind==='storage_locations'){
+    setLibraryDirectories(Object.fromEntries(libraryRows.filter(([kind])=>event.data[kind]).map(([kind])=>[kind,event.data[kind].path])));
     setLibraryLocationError('');
     if(event.data.changed==='archive')closeDetail();
     if(event.data.changed==='pedia'){
@@ -223,8 +223,8 @@ useEffect(()=>window.horizon.subscribe(event=>{
       setCardViewEvent(null);
     }
   }
-  if(event.kind==='library_directory_selected')setLibraryDirectories(current=>({...current,[event.data.kind]:event.data.path}));
-  if(event.kind==='library_location_error')setLibraryLocationError(event.data);
+  if(event.kind==='storage_directory_selected')setLibraryDirectories(current=>({...current,[event.data.kind]:event.data.path}));
+  if(event.kind==='storage_location_error')setLibraryLocationError(event.data);
   if(event.kind==='pedia_catalog_error'){
     browsingForCreation.current=false;
     setPediaCreation(null);
@@ -519,7 +519,7 @@ return <div className={'shell'+(navCollapsed?' navigation-collapsed':'')}>
     {linkedEntries.map(entry=><Button key={knowledgeEntryKey(entry)}
       onClick={()=>{setHistoryEntry(knowledgeEntryKey(entry));navigate('knowledge-history');}}>查看已执行的知识库变更 · {entry.title}</Button>)}
     {!!m.pedia_updates?.length&&<AppliedPediaUpdates records={m.pedia_updates}/>}</article>})}{chat&&state.term_confirmations?.map(card=><TermConfirmationCard key={card.operation_id} card={card} terms={state.cards||[]} sources={state.archive_sources||[]}
-  decide={choice=>send({action:'agent_term_confirm',task_id:chat.task_id,operation_id:card.operation_id,choice})}/>)}<div ref={bottom}/></div><div className="compose-wrap">
+  decide={choice=>send({action:card.entity==='test_cleanup'?'agent_cleanup_confirm':card.entity==='progress'?'agent_progress_confirm':'agent_archive_confirm',task_id:chat.task_id,operation_id:card.operation_id,choice})}/>)}<div ref={bottom}/></div><div className="compose-wrap">
   {draftFiles.length>0&&<div className="chat-files">{draftFiles.map(file=><div key={file.id}>
   {file.preview?<img src={file.preview} alt={file.name}/>:<span>{file.name}</span>}
   <button aria-label={'移除 '+file.name} disabled={!!fileSubmission} onClick={()=>removeFile(file)}>×</button></div>)}</div>}
@@ -613,13 +613,13 @@ return <div className={'shell'+(navCollapsed?' navigation-collapsed':'')}>
     <Button type="button" variant="primary" disabled={state.busy} onClick={()=>send({
       action:'workspace_copy_resolve',path:workspaceCopy.copy,decision:'fork',
     })}>作为独立工作区打开</Button>
-  </MainPanelDialog>}{pediaRootSettings&&<PediaRootSettings send={send} onClose={()=>setPediaRootSettings(false)}/>}{librarySettings&&<MainPanelDialog title="图书馆目录" onCancel={()=>setLibrarySettings(false)}>
+  </MainPanelDialog>}{pediaRootSettings&&<PediaRootSettings send={send} onClose={()=>setPediaRootSettings(false)}/>}{librarySettings&&<MainPanelDialog title="资料库目录" onCancel={()=>setLibrarySettings(false)}>
   {libraryRows.map(([kind,label])=><form key={kind} onSubmit={event=>{
-    event.preventDefault();setLibraryLocationError('');send({action:'switch_library',kind,path:libraryDirectories[kind]});
+    event.preventDefault();setLibraryLocationError('');send({action:'switch_archive',path:libraryDirectories[kind]});
   }}>
     <label>{label}目录<input value={libraryDirectories[kind]||''}
       onChange={event=>{const path=event.target.value;setLibraryDirectories(current=>({...current,[kind]:path}));}} required /></label>
-    <Button type="button" aria-label={`选择${label}目录`} onClick={()=>send({action:'choose_library_directory',kind})}>选择目录</Button>
+    <Button type="button" aria-label={`选择${label}目录`} onClick={()=>send({action:'choose_storage_directory',kind})}>选择目录</Button>
     <Button type="submit">切换{label}</Button>
   </form>)}
   {libraryLocationError&&<p role="alert">{libraryLocationError}</p>}

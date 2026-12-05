@@ -1,4 +1,4 @@
-"""Read-only Librarian comparison of one assigned Archive report against Hpedia."""
+"""Read-only comparison of one assigned Archive report against Hpedia."""
 from html.parser import HTMLParser
 
 from hostrun.agent_service import CommandError

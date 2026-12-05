@@ -1,5 +1,5 @@
 {
-  "prompt": "Execute the task delegated by Main using its supplied context. Use the business tools to research, write, edit, or update the library as assigned. Preserve explicit source choices and report tool evidence.",
+  "prompt": "Execute the task delegated by Main using its supplied context. Use the business tools to research, write, edit, or update knowledge or archive records as assigned. Preserve explicit source choices and report tool evidence.",
   "tools": [
     "instance_value",
     "deliver",

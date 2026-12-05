@@ -174,13 +174,13 @@ def _write_rows(target, source, table, rows):
 def _copy_confirmations(source, target):
     with _snapshot(source) as old:
         if not set(CONFIRMATION_TABLES) <= _tables(old):
-            raise ValueError("旧版图书馆审批数据库结构无效。")
+            raise ValueError("旧版知识库与资料库审批数据库结构无效。")
         LibraryLocations.check_database(target.parent, name=target.name, missing_ok=True)
         target.parent.mkdir(parents=True, exist_ok=True)
         with closing(sqlite3.connect(target)) as new, new:
             new.execute("BEGIN IMMEDIATE")
             if new.execute("PRAGMA journal_mode").fetchone() != ("delete",):
-                raise ValueError("图书馆审批数据库需要 SQLite 回滚日志。")
+                raise ValueError("知识库与资料库审批数据库需要 SQLite 回滚日志。")
             initialize_confirmation_database(new)
             for table in CONFIRMATION_TABLES:
                 _write_rows(new, old, table, _legacy_rows(old, table))

@@ -4,7 +4,7 @@
 |---|---|
 | [__init__.py](__init__.py) | Python package initialization. |
 | [bitable.py](bitable.py) | Bitable mirror for the local knowledge layer. |
-| [cli.py](cli.py) | knowledge CLI: mirror the local knowledge layer into Bitable and compare. |
+| [cli.py](cli.py) | Knowledge CLI for cards, propositions, decisions, migration and the Bitable mirror. |
 
 ## Verification
 

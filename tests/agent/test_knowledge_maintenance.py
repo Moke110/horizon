@@ -33,7 +33,7 @@ def test_maintenance_reviews_bound_collection_after_activation_changes(tmp_path,
     from hostrun.agent.workspace_agent_service import WorkspaceAgentService
     from hostrun.desktop_services.knowledge_maintenance import maintain_knowledge, maintenance_context
     from hostrun.desktop_services.knowledge_questions import KnowledgeQuestions
-    from hostrun.domain_operations import _DesktopOperations
+    from tests.support.domain_fixture import DomainFixture
     from library.locations import PediaLocations
     from library.pedia.knowledge_cards import KnowledgeCardService
 
@@ -78,7 +78,7 @@ def test_maintenance_reviews_bound_collection_after_activation_changes(tmp_path,
     service.commit_turn(dict(schema_version=1, operation_id='finish', turn_id=turn['turn_id'],
                              expected_version=1, status='completed'), token='test')
 
-    library = _DesktopOperations(cards, token='test', locations=locations).library
+    library = DomainFixture(cards, token='test', locations=locations).library
     task = service.read_task(worker.task_id, token='test')
     owner_store = service.locate('task', task['task_id'], token='test') if workspace_store else service
     questions = KnowledgeQuestions(owner_store, library, 'test')
@@ -139,7 +139,7 @@ def test_shortage_approval_precedes_initialization(tmp_path, monkeypatch):
     from hostrun.agent_service import AgentService, CommandError
     from hostrun.desktop_services.knowledge_maintenance import maintain_knowledge, maintenance_context
     from hostrun.desktop_services.knowledge_questions import KnowledgeQuestions
-    from hostrun.domain_operations import _DesktopOperations
+    from tests.support.domain_fixture import DomainFixture
     from library.locations import PediaLocations
     from library.pedia.knowledge_cards import KnowledgeCardService
 
@@ -170,7 +170,7 @@ def test_shortage_approval_precedes_initialization(tmp_path, monkeypatch):
     maintain_knowledge(worker, {**review, 'quantity': 2})
     service.commit_turn(dict(schema_version=1, operation_id='finish', turn_id=turn['turn_id'],
                              expected_version=1, status='completed'), token='test')
-    library = _DesktopOperations(cards, token='test', locations=locations).library
+    library = DomainFixture(cards, token='test', locations=locations).library
     questions = KnowledgeQuestions(service, library, 'test')
     changes = [dict(owner=owner, kind='qna', action='create', evidence_id=0,
                     fields={'question': 'What is Gamma?', 'answer': f"[[term:{term['card_id']}]] stands alone."})]
@@ -215,7 +215,7 @@ def test_scoped_review_accepts_collection_evidence_without_source_text():
 def test_agent_proposal_with_allocated_id_still_checks_new_writing(tmp_path, kind, limit):
     from hostrun.agent_service import AgentService, CommandError
     from hostrun.desktop_services.knowledge_questions import KnowledgeQuestions
-    from hostrun.domain_operations import _DesktopOperations
+    from tests.support.domain_fixture import DomainFixture
     from library.locations import PediaLocations
     from library.pedia.knowledge_cards import KnowledgeCardService
 
@@ -233,7 +233,7 @@ def test_agent_proposal_with_allocated_id_still_checks_new_writing(tmp_path, kin
                                   workspace=str(workspace), draft=True, expected_version=1), token="fixture")
     service.commit_turn(dict(schema_version=1, operation_id="complete", turn_id=turn["turn_id"],
                              expected_version=1, status="completed"), token="fixture")
-    librarian = _DesktopOperations(cards, token="fixture", locations=locations)
+    librarian = DomainFixture(cards, token="fixture", locations=locations)
     proposal = KnowledgeQuestions(service, librarian.library, "fixture")
     content = "word" + " word" * limit
     fields = {
@@ -253,7 +253,7 @@ def test_initial_frontier_quantity_excludes_progress_on_existing_frontier(tmp_pa
     from hostrun.agent_service import AgentService
     from hostrun.desktop_services.knowledge_maintenance import maintain_knowledge, maintenance_context
     from hostrun.desktop_services.knowledge_questions import KnowledgeQuestions
-    from hostrun.domain_operations import _DesktopOperations
+    from tests.support.domain_fixture import DomainFixture
     from library.locations import PediaLocations
     from library.pedia.knowledge_cards import KnowledgeCardService
     from tests.support.legacy_materials import seed_source
@@ -267,7 +267,7 @@ def test_initial_frontier_quantity_excludes_progress_on_existing_frontier(tmp_pa
     owner = locations.create_pedia("Fixture collection")["identity"]
     locations.set_pedia_active(str(workspace), owner, True)
     cards = KnowledgeCardService(home, token="fixture", locations=locations)
-    librarian = _DesktopOperations(cards, token="fixture", locations=locations)
+    librarian = DomainFixture(cards, token="fixture", locations=locations)
     gui = dict(token="fixture", origin="gui")
     librarian.request_frontier("create", dict(schema_version=1, operation_id="existing",
         question="What changes the measurement?", description="An inquiry into variation between readings."), **gui)

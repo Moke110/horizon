@@ -542,10 +542,10 @@ def test_replaying_cache_clear_keeps_new_work(tmp_path):
 
 def test_librarian_writes_each_module_and_reviewers_read_results(tmp_path):
     from library.pedia.knowledge_cards import KnowledgeCardService
-    from hostrun.domain_operations import _DesktopOperations
+    from tests.support.domain_fixture import DomainFixture
     app = worker(tmp_path)
     app.service_token, app.task_id = "desktop", "role-test"
-    owner = _DesktopOperations(KnowledgeCardService(tmp_path,token=app.service_token), token=app.service_token)
+    owner = DomainFixture(KnowledgeCardService(tmp_path,token=app.service_token), token=app.service_token)
     def call(role, kind, action, **args):
         return app._role_request(role, {"type":kind, "action":action, **args})
 
@@ -592,7 +592,7 @@ def test_bound_librarian_cannot_open_other_reports_or_mutate_hpedia(tmp_path):
 
 @pytest.mark.parametrize("case", ["missing", "changed", "outside", "url", "text", "json", "cache_ref"])
 def test_librarian_requires_the_issued_local_original(tmp_path, case):
-    from hostrun.domain_operations import _DesktopOperations
+    from tests.support.domain_fixture import DomainFixture
     from library.pedia.knowledge_cards import KnowledgeCardService
 
     app = worker(tmp_path)
@@ -619,7 +619,7 @@ def test_librarian_requires_the_issued_local_original(tmp_path, case):
     result = app._role_result("char-executor", {"type":"source_request", "action":"create",
                                                 "fields":fields, "requestId":"register"})
     assert result["status"] == "returned"
-    owner = _DesktopOperations(KnowledgeCardService(tmp_path, token="desktop"), token="desktop")
+    owner = DomainFixture(KnowledgeCardService(tmp_path, token="desktop"), token="desktop")
     assert owner.confirmations(token="desktop", origin="agent:handoff-test") == []
     assert owner.list_sources(token="desktop") == []
     assert not list((tmp_path / "archive" / "originals").rglob("*.*"))
@@ -627,7 +627,7 @@ def test_librarian_requires_the_issued_local_original(tmp_path, case):
 @pytest.mark.parametrize("choice", ["confirm", "reject"])
 def test_agent_file_handoff_replays_its_original_receipt_after_cache_clear(tmp_path, choice):
     from hostrun.agent_service import CommandError
-    from hostrun.domain_operations import _DesktopOperations
+    from tests.support.domain_fixture import DomainFixture
     from library.pedia.knowledge_cards import KnowledgeCardService
 
     app = worker(tmp_path)
@@ -637,7 +637,7 @@ def test_agent_file_handoff_replays_its_original_receipt_after_cache_clear(tmp_p
     fields = {"title":"Original", "summary":"Evidence", "file_path":file["file_path"]}
     cmd = {"type":"source_request", "action":"create", "requestId":"add", "fields":fields}
     assert app._role_request("char-executor", cmd)["status"] == "pending"
-    service = _DesktopOperations(KnowledgeCardService(tmp_path, token="token"), token="token")
+    service = DomainFixture(KnowledgeCardService(tmp_path, token="token"), token="token")
     receipt = service.decide("add", choice, token="token", origin="agent:task")
     app._role_request("char-executor", {"type":"task_cache_request", "action":"clear", "requestId":"clear"})
     assert app._role_request("char-executor", cmd) == receipt
@@ -729,13 +729,13 @@ def test_agent_pedia_scope_changes_while_same_worker_is_running(tmp_path, monkey
     locations = app.library_locations = PediaLocations(tmp_path / "project", app.home)
     first = locations.create_pedia("First", str(tmp_path / "first"), "private")
     second = locations.create_pedia("Second", str(tmp_path / "second"), "private")
-    from hostrun.domain_operations import _DesktopOperations
+    from tests.support.domain_fixture import DomainFixture
     from library.pedia.knowledge_cards import KnowledgeCardService
 
     locations.current("archive")
     for pedia in (first, second):
         with locations.read_pedia(pedia["identity"]):
-            owner = _DesktopOperations(KnowledgeCardService(app.home, token="s", locations=locations),
+            owner = DomainFixture(KnowledgeCardService(app.home, token="s", locations=locations),
                               token="s", locations=locations)
             owner.request("create", {"schema_version": 1, "operation_id": pedia["identity"],
                                      "title": pedia["name"], "content": "Definition"}, token="s", origin="gui")
@@ -775,7 +775,7 @@ def test_agent_progress_list_finds_frontier_in_second_active_pedia(tmp_path):
     import pytest
 
     from hostrun.agent_service import CommandError
-    from hostrun.domain_operations import _DesktopOperations
+    from tests.support.domain_fixture import DomainFixture
     from library.locations import PediaLocations
     from library.pedia.knowledge_cards import KnowledgeCardService
 
@@ -789,7 +789,7 @@ def test_agent_progress_list_finds_frontier_in_second_active_pedia(tmp_path):
     for name in ("First", "Second"):
         pedia = locations.create_pedia(name, str(tmp_path / name), "private")
         locations.set_pedia_active(workspace, pedia["identity"], True)
-    librarian = _DesktopOperations(KnowledgeCardService(app.home, token="s", locations=locations),
+    librarian = DomainFixture(KnowledgeCardService(app.home, token="s", locations=locations),
                           token="s", locations=locations)
     librarian.request_frontier("create", {"schema_version": 1, "operation_id": "frontier",
                                           "question": "Question", "description": "Why the question is still open."}, token="s", origin="gui")
@@ -895,7 +895,7 @@ def test_upgrade_rejects_changed_preview_and_preserves_newer_target_configuratio
 def test_upgrade_keeps_project_scoped_librarian_approvals_and_replay(tmp_path, monkeypatch):
     from hostrun.agent_service import CommandError
     from hostrun.desktop_services.storage_upgrade import StorageUpgrade
-    from hostrun.domain_operations import _DesktopOperations
+    from tests.support.domain_fixture import DomainFixture
     from library.locations import LibraryLocations, PediaLocations
     from library.pedia.knowledge_cards import KnowledgeCardService
 
@@ -909,7 +909,7 @@ def test_upgrade_keeps_project_scoped_librarian_approvals_and_replay(tmp_path, m
 
     def librarian(home, locations):
         cards = KnowledgeCardService(home, token="s", locations=locations)
-        return _DesktopOperations(cards, token="s", locations=locations)
+        return DomainFixture(cards, token="s", locations=locations)
 
     original = librarian(old_profile, stored)
     original.request("create", {"schema_version":1, "operation_id":"existing",

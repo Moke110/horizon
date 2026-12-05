@@ -11,6 +11,6 @@ Credibility records carry the report ID, decision, reason and supporting evidenc
 
 ## Historical Editor records
 
-The desktop Library lists saved Editor report versions alongside archived reports. Each version opens its original claims. The authenticated bridge reads citations with the owning task identity and version through `report_open` and `report_citation`. Zero-based citation indexes address pinned evidence. A character offset opens a bounded page of saved text. Abstract reads recheck the original task grant, and permanently removed evidence is surfaced.
+The desktop Archive lists saved Editor report versions alongside archived reports. Each version opens its original claims. The authenticated bridge reads citations with the owning task identity and version through `report_open` and `report_citation`. Zero-based citation indexes address pinned evidence. A character offset opens a bounded page of saved text. Abstract reads recheck the original task grant, and permanently removed evidence is surfaced.
 
 Explorer ratings, rating-derived candidates and post-publication feedback handoffs are retired. Strict review receipts bind the approved draft digest to its sources.
