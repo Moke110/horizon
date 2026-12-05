@@ -279,7 +279,7 @@ class StrictDelivery:
         try:
             data.decode("utf-8")
         except UnicodeDecodeError as error:
-            raise ReviewRequired("严格档交付需要可审核的 UTF-8 内容。") from error
+            raise ReviewRequired("严格模式交付需要可审核的 UTF-8 内容。") from error
         return destination, data, media
 
     def stage(self, child):
@@ -776,7 +776,7 @@ class StrictDelivery:
                 AND (? IS NULL OR child_id=?) AND (? IS NULL OR digest=?)""",
                 (self.turn["turn_id"], review_id, review_id, digest, digest)).fetchone()
         if (not review_id and not digest) or row is None:
-            raise ReviewRequired("当前报道版本尚未通过严格档双审核。")
+            raise ReviewRequired("当前报道版本尚未通过严格模式双审核。")
 
     def has_registered_delivery(self):
         with self._connect() as db, db:

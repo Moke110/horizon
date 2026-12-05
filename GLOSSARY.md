@@ -21,7 +21,7 @@
 | QnA | 问答 | A Pedia entry containing one question（问题）and one answer（回答）that together reference at least one Term. |
 | Certainty | 确定性 | The confidence assigned to a Term or QnA. Its levels are Definite（完全确定）, Probable（基本确定）and Open（开放）. |
 | Followed (Hpedia entry) | 追踪中 | Whether the Explorer is tracking the entry on the Bulletin Board. |
-| Precision | 精准度 | The choice of Pedia reading and review requirements for a task. Its levels are Casual（随意）, Serious（认真）and Strict（严格）. |
+| Precision | 精准度 | The choice of Pedia reading and review requirements for a task. Its levels are Casual（随意模式）, Serious（认真模式）and Strict（严格模式）. |
 | Agent | 智能体 | In Horizon, the main agent coordinates work, an executor performs assigned tasks, and a reviewer examines a delivery for differences from the Pedia. |
 | Bulletin Board | 白板 | The Electron view of followed Pedia entries, not a separately stored list. |
 | Scheduled task | 定时任务 | A schedule and task instruction. Each trigger starts a task session led by the main agent. |
