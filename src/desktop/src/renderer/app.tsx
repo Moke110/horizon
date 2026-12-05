@@ -3,7 +3,7 @@ import {ConversationTodos,todoLabel,type Todo} from './ConversationTodos';
 import {ConversationQuestions,type QuestionRound} from './ConversationQuestions';
 import {createPortal} from 'react-dom';
 import {WorkspacePedias} from "./encyclopedia/WorkspacePedias";
-import {PediaCatalog, type PediaRecord} from "./encyclopedia/PediaCatalog";
+import type {PediaRecord} from "./encyclopedia/PediaCatalog";
 import {BrandMark,PrecisionSelect,usePrecision,type Precision} from './SeriousMode';
 import type {TraceEvent} from './TurnActivity';
 import {answerRows,applyActivity,restoreActivity,AppliedPediaUpdates,TurnActivity,type ChatMessage,type LiveActivity} from './TurnActivity';
@@ -174,10 +174,14 @@ const [libraryLocationError,setLibraryLocationError]=useState('');
 const [pediaViewKey,setPediaViewKey]=useState(0);
 const [pediaScope,setPediaScope]=useState('');
 const [pediaCreation,setPediaCreation]=useState<{kind:PediaEntryType;owner:string}|null>(null);
+const browsingForCreation=useRef(false);
 const requestPediaCreation=(request:{kind:PediaEntryType;owner:string})=>{
   closeDetail();
   setPediaCreation(request);
-  if(request.owner!==state.pedia_identity)send({action:'pedia_browse',identity:request.owner});
+  if(request.owner!==state.pedia_identity){
+    browsingForCreation.current=true;
+    send({action:'pedia_browse',identity:request.owner});
+  }
 };
 useEffect(()=>window.horizon.subscribe(event=>{
   if(event.kind==='library_locations'){
@@ -186,7 +190,8 @@ useEffect(()=>window.horizon.subscribe(event=>{
     if(event.data.changed==='archive')closeDetail();
     if(event.data.changed==='pedia'){
       closeDetail();
-      setPediaViewKey(current=>current+1);
+      if(!browsingForCreation.current)setPediaViewKey(current=>current+1);
+      browsingForCreation.current=false;
       setFrontierView(null);
       setCardView(null);
       setFrontierViewEvent(null);
@@ -195,7 +200,10 @@ useEffect(()=>window.horizon.subscribe(event=>{
   }
   if(event.kind==='library_directory_selected')setLibraryDirectories(current=>({...current,[event.data.kind]:event.data.path}));
   if(event.kind==='library_location_error')setLibraryLocationError(event.data);
-  if(event.kind==='pedia_catalog_error')setPediaCreation(null);
+  if(event.kind==='pedia_catalog_error'){
+    browsingForCreation.current=false;
+    setPediaCreation(null);
+  }
 }),[]);
 const openLibrarySettings=()=>{
   setLibraryDirectories({});
@@ -443,7 +451,7 @@ return <div className={'shell'+(navCollapsed?' navigation-collapsed':'')}>
   {boardLink?.kind==='frontier'?<div key={boardLink.id}>{renderFrontiers(()=>false,0,undefined,true,undefined,state.frontiers?.find(item=>item.frontier_id===boardLink.id))}</div>:null}
   {boardLink&&boardLink.kind!=='frontier'?<HpediaPanel deleted={state.hpedia_deleted} key={boardLink.kind+boardLink.id} boardLink={boardLink} renderFrontiers={renderFrontiers} frontierRows={state.frontiers} questions={state.questions||[]} terms={state.cards||[]} send={send} closeDetail={closeDetail} cardEditor={{materials:state.materials||[],selected:cardView,viewEvent:cardViewEvent,commandError:cardError}}
   detailHost={detail==='hpedia'?detailHost:null} openDetail={()=>setDetail('hpedia')}/>:null}</>:tab==='knowledge-history'?<ConversationKnowledgeHistory entries={state.conversation_knowledge_history??[]}
-  collections={state.pedias??[]} highlightedEntry={historyEntry}/>:tab==='hpedia'?<HpediaPanel key={pediaViewKey} catalog={<PediaCatalog send={send}/>} pedias={state.pedias} pediaIdentity={state.pedia_identity} otherPediaEntries={state.other_pedia_entries} openOwnedEntry={(kind,id,owner)=>requestOwnedEntry(kind,id,owner,'hpedia')} scope={pediaScope} setScope={setPediaScope} requestCreation={requestPediaCreation} creation={pediaCreation} consumeCreation={()=>setPediaCreation(null)} deleted={state.hpedia_deleted} renderFrontiers={renderFrontiers} frontierRows={state.frontiers} questions={state.questions||[]} terms={state.cards||[]} send={send} closeDetail={closeDetail} cardEditor={{materials:state.materials||[],selected:cardView,viewEvent:cardViewEvent,commandError:cardError}}
+  collections={state.pedias??[]} highlightedEntry={historyEntry}/>:tab==='hpedia'?<HpediaPanel key={pediaViewKey} pedias={state.pedias} pediaIdentity={state.pedia_identity} otherPediaEntries={state.other_pedia_entries} openOwnedEntry={(kind,id,owner)=>requestOwnedEntry(kind,id,owner,'hpedia')} scope={pediaScope} setScope={setPediaScope} requestCreation={requestPediaCreation} creation={pediaCreation} consumeCreation={()=>setPediaCreation(null)} deleted={state.hpedia_deleted} renderFrontiers={renderFrontiers} frontierRows={state.frontiers} questions={state.questions||[]} terms={state.cards||[]} send={send} closeDetail={closeDetail} cardEditor={{materials:state.materials||[],selected:cardView,viewEvent:cardViewEvent,commandError:cardError}}
   detailHost={detail==='hpedia'?detailHost:null} openDetail={()=>{closeDetail();setDetail('hpedia');}}/>:tab==='feishu'?<FeishuSetup send={send} close={()=>setTab('chat')}/>:tab==='retriever'?<RetrieverPanel send={send}/>:['knowledge','themes'].includes(tab)?<KnowledgeWorkbench key="knowledge" initialType={tab==='themes'?'theme':'all'} frontiers={state.frontiers||[]} cards={state.cards||[]} themes={state.themes||[]} materials={state.materials||[]} cardSelected={cardView} cardViewEvent={cardViewEvent} cardError={cardError} frontierSelected={frontierView} frontierViewEvent={frontierViewEvent} frontierError={frontierError} themeSelected={themeView} themeViewEvent={themeViewEvent} themeError={themeError}  onCommand={send}/>:tab==='materials'?null:tab==='schedules'?<SchedulePanel workspace={state.workspace} workspaces={state.workspaces} schedules={state.schedules||[]} onCommand={send}/>:<><div className="messages">{currentTodo&&<Button onClick={()=>navigate('todos')}>当前事项 · {currentTodo.text}</Button>}
 {!chat?.messages.length&&!state.busy?<ConversationHome key={JSON.stringify([state.workspace,chat?.task_id,homeLinks.map(card=>JSON.stringify([card.owner,card.kind,card.id])).sort()])} links={homeLinks} add={card=>insertCard.current?.(card)}/>:answerRows(chat?.messages || [],state.turns || []).map(({message:m,turn},i)=>{
   const linkedEntries = m.question_round_id ? (state.conversation_knowledge_history ?? []).filter(entry=>entry.round_ids.includes(m.question_round_id!)) : [];

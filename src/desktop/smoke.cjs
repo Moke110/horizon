@@ -104,6 +104,8 @@ const webOriginal = '<style>' + webCss + 'article > p + p {color: #197142}</styl
   '<h1 style="color: #724ab3; background-color: #f5ebff">Original HTML snapshot</h1><script>bad()</script>';
 
 let modeRequest;
+const pediaBrowseRequests = [];
+let pediaActivationRequests = 0;
 const server = net.createServer(socket => socket.on('data', chunk => {
   for (const line of chunk.toString().trim().split('\n')) {
     if(line.includes('"action":"send"') && JSON.parse(line).text.includes('](#horizon-card/term/related-term)')){
@@ -126,6 +128,15 @@ const server = net.createServer(socket => socket.on('data', chunk => {
       const entry={term:terms[0],question:questions[0],frontier:frontiers[0]}[kind];
       socket.write(JSON.stringify({kind:'pedia_link',data:{owner,kind,id,request,entry,terms,progress:[]}})+'\n');
     }
+    if(process.env.HORIZON_SMOKE_PEDIA_SCOPE_ONLY && line.includes('"action":"pedia_browse"')){
+      const {identity}=JSON.parse(line);
+      pediaBrowseRequests.push(identity);
+      const owned=libraryState.other_pedia_entries[identity];
+      socket.write(JSON.stringify({kind:'library_locations',data:{changed:'pedia',pedia:{path:'isolated'}}})+'\n');
+      socket.write(JSON.stringify({kind:'state',data:{...libraryState,pedia_identity:identity,
+        cards:owned.terms,questions:owned.questions,frontiers:owned.frontiers,other_pedia_entries:{}}})+'\n');
+    }
+    if(line.includes('"action":"pedia_set_active"'))pediaActivationRequests++;
     if (line.includes('"action":"set_precision"')) modeRequest=JSON.parse(line);
     if (line.includes('"action":"retriever_sources"') || line.includes('"action":"retriever_toggle"')) {
       const cmd = JSON.parse(line);
@@ -395,8 +406,13 @@ app.on('browser-window-created', (_, win) => win.webContents.once('did-finish-lo
         const heading=await wait(()=>document.querySelector('.hpedia-panel h1'));
         if(heading.textContent!==knowledgeLabel)throw Error('Unexpected Knowledge heading: '+heading.textContent);
         const search=await wait(()=>document.querySelector('.hpedia-panel [role=search]'));
-        const scope=search.querySelector('select[aria-label="百科"]');
-        if(scope?.selectedOptions[0].textContent!=='全部百科')throw Error('Missing default all scope');
+        const scope=heading.parentElement.querySelector('.pedia-scope-trigger');
+        if(!scope||!['所有知识库','All Knowledge collections'].includes(scope.textContent.trim()))
+          throw Error('Missing all-collections switcher next to Knowledge heading');
+        const scopeStyle=getComputedStyle(scope);
+        if(Math.abs(scope.getBoundingClientRect().left-heading.getBoundingClientRect().right-16)>1 ||
+            parseFloat(scopeStyle.borderTopWidth)!==0 || scopeStyle.backgroundColor!=='rgba(0, 0, 0, 0)')
+          throw Error('Expected a transparent, borderless switcher 16px from the heading');
         const query=search.querySelector('input[type=search]');
         Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(query,'Shared marker');
         query.dispatchEvent(new Event('input',{bubbles:true}));
@@ -404,15 +420,26 @@ app.on('browser-window-created', (_, win) => win.webContents.once('did-finish-lo
         search.requestSubmit();
         const cards=()=>[...document.querySelectorAll('.hpedia-panel [data-result]')].filter(card=>card.checkVisibility());
         const choose=async value=>{
-          scope.value=value;
-          scope.dispatchEvent(new Event('change',{bubbles:true}));
+          scope.click();
+          const options=[...document.querySelectorAll('.pedia-scope-popup:popover-open button')];
+          const target=options.find(button=>button.value===value);
+          if(!target)throw Error('Missing collection selection '+value);
+          target.click();
           await new Promise(resolve=>setTimeout(resolve,0));
         };
-        const menu=()=>document.querySelector('.hpedia-panel button[aria-label="新增条目"]')
-          || [...document.querySelectorAll('.hpedia-panel button')].find(button=>button.textContent==='新增条目');
+        const menu=()=>document.querySelector('button[aria-label="新建条目"]');
+        const addBounds=menu().getBoundingClientRect();
+        const panelBounds=menu().parentElement.getBoundingClientRect();
+        if(!menu().querySelector('svg') || Math.abs(panelBounds.bottom-addBounds.bottom-36)>1 ||
+            Math.abs((panelBounds.left+panelBounds.right)-(addBounds.left+addBounds.right))>2)
+          throw Error('Expected a centered SVG add button 36px above the content bottom');
         menu().click();
-        (await wait(()=>[...document.querySelectorAll('.header-action-popup:popover-open button')].find(button=>button.textContent==='新增术语'))).click();
-        const picker=await wait(()=>document.querySelector('dialog[aria-label="选择目标百科"]'));
+        const addTerm=await wait(()=>document.querySelector('.pedia-create-popup:popover-open button[value=term]'));
+        if(addTerm.closest('[popover]').getBoundingClientRect().bottom >= addBounds.top ||
+            parseFloat(getComputedStyle(addTerm).borderTopWidth)!==0)
+          throw Error('Add actions must open above the trigger with borderless items');
+        addTerm.click();
+        const picker=await wait(()=>document.querySelector('dialog[aria-label="选择目标知识库"],dialog[aria-label="Select destination Knowledge collection"]'));
         [...picker.querySelectorAll('button')].find(button=>button.textContent==='取消').click();
         await wait(()=>!picker.isConnected);
         if(document.querySelector('.workspace-detail'))throw Error('Canceled Pedia selection opened a draft');
@@ -431,13 +458,52 @@ app.on('browser-window-created', (_, win) => win.webContents.once('did-finish-lo
           await wait(()=>document.querySelector('.workspace-detail')?.textContent.includes(detail));
           if(!document.querySelector('.workspace-detail').textContent.includes('Second Pedia'))throw Error('Detail lost Pedia ownership');
         }
+        await choose('local');
+        for(const [kind,field] of [['term','释义'],['question','题干'],['frontier','前沿题目']]){
+          menu().click();
+          (await wait(()=>document.querySelector('.pedia-create-popup:popover-open button[value='+kind+']'))).click();
+          await wait(()=>[...document.querySelectorAll('.workspace-detail form label')].some(label=>label.textContent===field));
+          if(document.querySelector('dialog[open]'))throw Error('Single collection prompted for a destination');
+          document.querySelector('button[aria-label="关闭详情"]').click();
+          await wait(()=>!document.querySelector('.workspace-detail'));
+          if(scope.textContent.trim()!=='First Pedia'||query.value!=='Shared marker')
+            throw Error('Closing '+kind+' creation lost its search scope');
+        }
+        await choose('other');
         Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(query,'12345678-1234-4234-8234-123456789abc');
         query.dispatchEvent(new Event('input',{bubbles:true}));
         await new Promise(resolve=>setTimeout(resolve,0));
         search.requestSubmit();
         await wait(()=>document.querySelector('.workspace-detail')?.textContent.includes('Second term detail'));
+        await choose('');
+        menu().click();
+        (await wait(()=>document.querySelector('.pedia-create-popup:popover-open button[value=question]'))).click();
+        const destination=await wait(()=>document.querySelector('dialog[open]'));
+        const destinationSelect=destination.querySelector('select');
+        destinationSelect.value='other';
+        destinationSelect.dispatchEvent(new Event('change',{bubbles:true}));
+        await new Promise(resolve=>setTimeout(resolve,0));
+        destination.querySelector('button[type=submit]').click();
+        await wait(()=>document.querySelector('.workspace-detail .hpedia-form'));
+        document.querySelector('button[aria-label="关闭详情"]').click();
+        if(query.value!=='12345678-1234-4234-8234-123456789abc' ||
+            !['所有知识库','All Knowledge collections'].includes(scope.textContent.trim()) ||
+            search.querySelector('[aria-label="类型"] input:checked')?.value!=='term')
+          throw Error('Returning from another collection lost the all-collections search');
       })()`);
-      return finish('PASS Pedia search scopes and owned details',0);
+      if(pediaBrowseRequests.join()!=='other')throw Error('Scope changes requested a backend collection change');
+      if(pediaActivationRequests)throw Error('Browsing or creating entries changed workspace activation');
+      win.webContents.send('event',{kind:'state',data:{...libraryState,pedias:[],pedia_identity:null,other_pedia_entries:{}}});
+      await win.webContents.executeJavaScript(`(async()=>{
+        await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+        const create=document.querySelector('.pedia-scope-trigger');
+        if(!create||create.hasAttribute('popovertarget')||document.querySelector('.pedia-create-trigger,.hpedia-panel [data-result]'))
+          throw Error('Empty catalog must expose collection creation only');
+        create.click();
+        await new Promise(resolve=>requestAnimationFrame(resolve));
+        if(!document.querySelector('dialog[open] form input[required]'))throw Error('Missing new collection form');
+      })()`);
+      return finish('PASS Pedia search scopes, owned details and creation entry points',0);
     }
     if (process.env.HORIZON_SMOKE_TURN_ONLY) return finish('PASS turn activity', 0);
     if (process.env.HORIZON_SMOKE_TRACE_ONLY) {
