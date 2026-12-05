@@ -10,6 +10,7 @@ from contextlib import contextmanager
 from pathlib import Path
 
 from library.pedia.hpedia import referenced_terms
+from library.pedia.writing import validate_frontier
 from hostrun.agent_service import CommandError
 from hostrun.library_tags import new_test_tags, visible_tags
 from hostrun.knowledge_history import set_path, validate_reason
@@ -241,6 +242,8 @@ class FrontierService:
                 "created_at": now,
                 "updated_at": now,
             }
+            if import_id is None:
+                validate_frontier({"description": frontier["description"]})
             if frontier["status"] == "resolved":
                 frontier["resolved_at"] = now
             _project(frontier)
@@ -269,6 +272,8 @@ class FrontierService:
                 updated["question"] = _validate_question(command["question"])
             if "description" in command:
                 updated["description"] = frontier_description(command)
+                if import_id is None:
+                    validate_frontier({"description": updated["description"]}, frontier)
             if "status" in command or "tracked" in command:
                 updated["status"] = _tracking_status(command, frontier["status"])
             if "relations" in command:

@@ -41,7 +41,8 @@ def add_foreign_entries(run, home, primary):
                 "schema_version": 1, "prompt": prompt, "answer": answer, "term_ids": [term["card_id"]],
             }, now=librarian.clock(), import_id="q-" + uuid4().hex)
     librarian.request_frontier("create", {"schema_version": 1, "operation_id": "foreign-frontier",
-                               "question": "外湾风浪会改变读数吗？"}, **gui)
+                               "question": "外湾风浪会改变读数吗？",
+                               "description": "关注外湾观测读数与风浪条件之间的关系。"}, **gui)
     receipt = librarian.decide("foreign-frontier", "confirm", **gui)
     if receipt["status"] != "confirmed":
         raise RuntimeError((foreign["name"], receipt))

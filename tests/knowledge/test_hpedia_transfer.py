@@ -73,7 +73,7 @@ def test_roundtrip_cyclic_term_relations_and_full_question_reference(tmp_path):
     source.request_question("create", {"operation_id": "ask", "schema_version": 1,
         "prompt": "什么是甲？", "answer": f"[[term:{a}]]"}, **GUI)
     question = source.decide("ask", "confirm", **GUI)["results"][0]["question_id"]
-    source.request_frontier("create", {"operation_id":"front", "question":"前沿"}, **GUI)
+    source.request_frontier("create", {"operation_id":"front", "question":"前沿", "description":"关注的问题及范围。"}, **GUI)
     frontier = source.decide("front", "confirm", **GUI)["results"][0]["frontier_id"]
     card = dest.request_import("batch", source.export_entries(**AUTH), **GUI)
     assert all(item["status"] == "create" for item in card["items"])
@@ -108,7 +108,7 @@ def test_deleted_ids_require_explicit_individual_restoration(tmp_path):
     lib.request_question("create", {"operation_id": "ask", "schema_version": 1,
         "prompt": "问题", "answer": f"[[term:{term}]]"}, **GUI)
     question = lib.decide("ask", "confirm", **GUI)["results"][0]["question_id"]
-    lib.request_frontier("create", {"operation_id": "front", "question": "前沿"}, **GUI)
+    lib.request_frontier("create", {"operation_id": "front", "question": "前沿", "description": "关注的问题及范围。"}, **GUI)
     frontier = lib.decide("front", "confirm", **GUI)["results"][0]["frontier_id"]
     package = lib.export_entries(**AUTH)
     for identity, field, request in [(term,"card_id",lib.request),(question,"question_id",lib.request_question),

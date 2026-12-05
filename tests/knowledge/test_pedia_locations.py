@@ -33,7 +33,7 @@ def test_pedia_library_is_independent_and_selection_persists(tmp_path, capsys, m
         "answer": f"[[term:{term['card_id']}]]",
     }, token=token, origin="gui")
     owner.decide("question", "confirm", token=token, origin="gui")
-    owner.request_frontier("create", {"operation_id": "frontier", "question": "Frontier?"},
+    owner.request_frontier("create", {"operation_id": "frontier", "question": "Frontier?", "description": "The scope of the open inquiry."},
                            token=token, origin="gui")
     owner.decide("frontier", "confirm", token=token, origin="gui")
     assert [term["title"] for term in owner.list(token=token)] == ["First"]

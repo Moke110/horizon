@@ -5,6 +5,7 @@ import time
 import uuid
 
 from library.pedia.database import pedia_execute
+from library.pedia.writing import requirements
 from hostrun.agent_service import CommandError
 from hostrun.library_tags import new_test_tags
 
@@ -66,13 +67,16 @@ def apply(db, action, command, *, frontier, check_reference, archive_identity=No
         progress["status"] = "deleted"
     else:
         content = command.get("content", progress.get("content"))
-        if not isinstance(content, str) or not content.strip() or len(content.encode("utf-8")) > 12000:
-            raise CommandError("invalid_command", "进展须描述一项可独立理解的变化（最多 12000 字节）")
+        rules = requirements("frontier")
+        content_limit = rules["byte_limits"]["progress_content"]
+        source_limit = rules["item_limits"]["source_ids"]
+        if not isinstance(content, str) or not content.strip() or len(content.encode("utf-8")) > content_limit:
+            raise CommandError("invalid_command", f"进展须描述一项可独立理解的变化（最多 {content_limit} 字节）")
         source_ids = command.get("source_ids", progress.get("source_ids", []))
-        if not isinstance(source_ids, list) or len(source_ids) > 32 or any(
+        if not isinstance(source_ids, list) or len(source_ids) > source_limit or any(
             not isinstance(source_id, str) or not source_id for source_id in source_ids
         ):
-            raise CommandError("invalid_command", "进展最多可关联 32 个资料库条目")
+            raise CommandError("invalid_command", f"进展最多可关联 {source_limit} 个资料库条目")
         source_ids = list(dict.fromkeys(source_ids))
         previous_sources = progress.get("source_ids", [])
         previous_libraries = progress.get("source_libraries", {})

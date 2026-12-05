@@ -83,7 +83,7 @@ def validate_term(fields, previous=None):
     validate_token_fields("term", fields, previous, labels=TERM_LABELS)
 
 
-QNA_SOURCE_SECTION = re.compile(
+SOURCE_SECTION = re.compile(
     r"^[ \t]*(?:#{1,6}[ \t]+)?(?:\*\*)?(?:资料来源|参考资料|参考来源|参考文献|来源|Sources?|References?)(?:\*\*)?[ \t]*(?:[:：](?:\*\*)?|(?=\r?$))",
     re.IGNORECASE | re.MULTILINE,
 )
@@ -93,7 +93,24 @@ def validate_qna(fields, previous=None):
     previous = previous or {}
     answer = fields.get("answer")
     if answer is not None and answer != previous.get("answer") and (
-        QNA_SOURCE_SECTION.search(answer) or LIST_SECTION.search(answer)
+        SOURCE_SECTION.search(answer) or LIST_SECTION.search(answer)
     ):
         raise CommandError("invalid_qna_writing", "解答正文只直接回答问题；请勿附资料来源或关联术语清单。")
     validate_token_fields("qna", fields, previous, labels={"answer": "解答"})
+
+
+FRONTIER_UPDATE_SECTION = re.compile(
+    r"^[ \t]*(?:#{1,6}[ \t]+)?(?:进展|解决记录|结论|Progress|Resolution)(?:[ \t]*[:：]|[ \t]*$)",
+    re.IGNORECASE | re.MULTILINE,
+)
+
+
+def validate_frontier(fields, previous=None):
+    previous = previous or {}
+    summary = fields.get("description")
+    if summary is not None and summary != previous.get("description"):
+        if not summary.strip():
+            raise CommandError("invalid_frontier_writing", "前沿摘要必填。")
+        if SOURCE_SECTION.search(summary) or LIST_SECTION.search(summary) or FRONTIER_UPDATE_SECTION.search(summary):
+            raise CommandError("invalid_frontier_writing", "前沿摘要只解释关注问题；请在独立进展和解决记录中记录变化。")
+    validate_token_fields("frontier", fields, previous, labels={"description": "前沿摘要"})

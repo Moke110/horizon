@@ -197,7 +197,7 @@ def write(db, librarian, item, token):
     if kind == "term":
         library.apply(db, action, command, token=token, now=kwargs["now"], import_id=identity)
     elif kind == "frontier":
-        library.apply_frontier(db, action, command, token=token, **kwargs)
+        library.apply_frontier(db, action, command, token=token, now=kwargs["now"], import_id=identity)
     else:
         library.apply_question(db, action, command, now=kwargs["now"], import_id=identity)
 
