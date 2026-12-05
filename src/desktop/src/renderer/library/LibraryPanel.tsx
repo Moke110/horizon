@@ -1,3 +1,4 @@
+import {FixedSelect} from '../common/elements/ChoiceElements';
 import {useEffect,useState} from 'react';
 import {type ArchiveSource} from './ArchiveSourcesPanel';
 import {reportJudgments,type ArchiveReport} from './ArchiveReportsPanel';
@@ -68,8 +69,8 @@ export function LibraryPanel({sources,reports,openDocument,openReport,openVersio
       </label>
       <label>标题<TextInput required maxLength={500} value={contentTitle} onChange={event=>setContentTitle(event.target.value)}/></label>
       <label>摘要<MultilineInput required maxLength={2000} value={contentSummary} onChange={event=>setContentSummary(event.target.value)}/></label>
-      <label>状态<select name="judgment" defaultValue="trusted"><option value="trusted">可信</option>
-        <option value="questionable">存疑</option><option value="retired">弃用</option></select></label>
+      <label>状态<FixedSelect name="judgment" defaultValue="trusted"><option value="trusted">可信</option>
+        <option value="questionable">存疑</option><option value="retired">弃用</option></FixedSelect></label>
       <Button type="submit">提交审核</Button><Button type="button" onClick={()=>setIntake(null)}>取消</Button>
     </form>}
     {selection&&<form key={selection.selectionId} aria-label="添加资料" className="library-intake" onSubmit={event=>{
@@ -82,8 +83,8 @@ export function LibraryPanel({sources,reports,openDocument,openReport,openVersio
       <label>标题<TextInput name="title" defaultValue={selection.fileName} required maxLength={500}/></label>
       <label>摘要<MultilineInput name="summary" defaultValue={selection.fileName} required maxLength={2000}/></label>
       <p>类型：本地文件</p><p>文件地址：{selection.filePath}</p>
-      <label>状态<select name="judgment" defaultValue="trusted"><option value="trusted">可信</option>
-        <option value="questionable">存疑</option><option value="retired">弃用</option></select></label>
+      <label>状态<FixedSelect name="judgment" defaultValue="trusted"><option value="trusted">可信</option>
+        <option value="questionable">存疑</option><option value="retired">弃用</option></FixedSelect></label>
       <label>学术引用（选填）<TextInput name="citation" maxLength={2000}/></label>
       <div><Button type="submit">提交审核</Button><Button type="button" onClick={()=>setSelection(null)}>取消</Button></div>
     </form>}
