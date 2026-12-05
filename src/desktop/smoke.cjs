@@ -279,6 +279,10 @@ app.on('browser-window-created', (_, win) => win.webContents.once('did-finish-lo
       if (!getComputedStyle(editor, '::before').content.includes(editor.dataset.placeholder))
         throw Error('Empty message editor lost its placeholder after blur');
     })()`);
+    if (process.env.HORIZON_SMOKE_PANEL_ICONS_ONLY) {
+      await require('./smoke-panel-icons.cjs').verifyPanelIcons(win.webContents);
+      return finish('PASS panel icons, navigation geometry and segmented choices', 0);
+    }
     const showWorkspace = workspace => win.webContents.send('event',{kind:'state',data:{...libraryState,workspace}});
     const render = code => win.webContents.executeJavaScript(code);
     const tick = () => render("new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done)))");

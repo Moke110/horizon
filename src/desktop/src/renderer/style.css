@@ -220,7 +220,10 @@ select{font:inherit;background:var(--field-rest);color:var(--text-2);border:1px 
 }
 
 .navigation-toggle { app-region: no-drag; padding: 5px 10px; font-size: 18px; }
-#workspace-navigation { min-height: 0; }
+#workspace-navigation { --navigation-inset: 14px; min-height: 0; padding-inline: var(--navigation-inset); }
+@media (max-width: 1050px) {
+  #workspace-navigation { --navigation-inset: 10px; }
+}
 .nav button { display: flex; align-items: center; gap: 10px; }
 .nav button[aria-current] { background: var(--action-active); }
 .session-icon { display: none; }
@@ -753,9 +756,13 @@ dialog.modal {position:fixed;inset:0;margin:auto;color:var(--text-1)}
 
 .turn-activity {overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--text-1);font-size:12px}
 .shell > aside :is(.new, .settings) { display: flex; align-items: center; gap: 10px; }
-.shell:not(.navigation-collapsed) > aside button.settings { justify-content: flex-start; padding-inline: 12px; }
-@media (max-width: 1050px) {
-  .shell:not(.navigation-collapsed) > aside button.settings { padding-inline: 10px; }
+.shell:not(.navigation-collapsed) #workspace-navigation :is(.new, .nav button, .settings) {
+  justify-content: flex-start;
+  padding-inline-start: calc(22px - var(--navigation-inset));
+}
+#workspace-navigation .new { border: 0; }
+#workspace-navigation :is(.new, .nav button, .settings) .panel-icon {
+  flex: none;
 }
 .navigation-collapsed #workspace-navigation button.settings {justify-content:center; padding-inline:0}
 .navigation-collapsed #workspace-navigation button.settings .nav-label {display:none}
@@ -773,7 +780,8 @@ dialog.modal {position:fixed;inset:0;margin:auto;color:var(--text-1)}
 
 .brand { align-items: center; gap: 3px; }
 .brand > .nav-label { font-style: italic; line-height: 1; }
-.brand .session-mark { width: 57.6px; height: 57.6px; }
+.brand .session-mark { width: 48px; height: 48px; flex: none; }
+.shell #workspace-navigation .brand { flex: 0 0 auto; min-height: 72px; padding-block: 0 24px; }
 .navigation-collapsed aside .brand { padding-inline: 0; justify-content: center; }
 .navigation-collapsed aside .brand .session-mark { width: 32px; height: 32px; }
 .compose-footer button[aria-label="添加附件"] {
