@@ -272,8 +272,10 @@ def knowledge_history_command(services, command, *, token):
 def serve(resolved):
     from hostrun.desktop_worker import DesktopWorker
     from hostrun.workspace_home import check_workspace_home, source_home
+    from hostrun.skill_registry import SkillRegistry
     code = Path(resolved['code'])
     home = source_home(resolved['runtime'])
+    skill_registry = SkillRegistry(home, code)
     locations = PediaLocations(resolved.get("sample_project", code), home)
     selected_locations = {kind: locations.current(kind) for kind in ("archive", "pedia")}
     executable = desktop_runtime.executable(code)
@@ -583,6 +585,15 @@ def serve(resolved):
                         chats, current = restore_view()
                         draft_precision = 'serious'
                         remember_view()
+                    elif action in ('skills_get', 'skills_register', 'skills_switch'):
+                        try:
+                            if action == 'skills_register':
+                                skill_registry.register(cmd.get('name'))
+                            elif action == 'skills_switch':
+                                skill_registry.switch(cmd.get('path'))
+                            emit('skill_registry', skill_registry.snapshot())
+                        except (OSError, ValueError) as error:
+                            emit('skill_registry_error', str(error))
                     elif action == 'create_workspace':
                         name = cmd.get('name')
                         path = cmd.get('path')
@@ -998,6 +1009,10 @@ def serve(resolved):
                             refresh_chats()
                     elif action == 'ready':
                         ui_ready.set()
+                        try:
+                            emit('skill_registry', skill_registry.snapshot())
+                        except (OSError, ValueError) as error:
+                            emit('skill_registry_error', str(error))
                     elif action == 'export_diagnostics':
                         report = export_report(service.home, code=code, tasks=service.list_turns(token=token))
                         emit('notice', '诊断报告已导出：' + str(report))
