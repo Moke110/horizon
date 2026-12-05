@@ -81,3 +81,19 @@ def validate_term(fields, previous=None):
     if "content" in fields and fields["content"] != previous.get("content") and LIST_SECTION.search(fields["content"]):
         raise CommandError("invalid_term_writing", "请将资料来源、别名和关联术语放在独立的结构化字段中。")
     validate_token_fields("term", fields, previous, labels=TERM_LABELS)
+
+
+QNA_SOURCE_SECTION = re.compile(
+    r"^[ \t]*(?:#{1,6}[ \t]+)?(?:\*\*)?(?:资料来源|参考资料|参考来源|参考文献|来源|Sources?|References?)(?:\*\*)?[ \t]*(?:[:：](?:\*\*)?|(?=\r?$))",
+    re.IGNORECASE | re.MULTILINE,
+)
+
+
+def validate_qna(fields, previous=None):
+    previous = previous or {}
+    answer = fields.get("answer")
+    if answer is not None and answer != previous.get("answer") and (
+        QNA_SOURCE_SECTION.search(answer) or LIST_SECTION.search(answer)
+    ):
+        raise CommandError("invalid_qna_writing", "解答正文只直接回答问题；请勿附资料来源或关联术语清单。")
+    validate_token_fields("qna", fields, previous, labels={"answer": "解答"})

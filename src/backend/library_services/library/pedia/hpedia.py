@@ -4,6 +4,7 @@ import json
 import re
 from library.pedia.database import pedia_execute, pedia_executemany
 from library.pedia.hpedia_identity import allocate, import_version, mark_deleted
+from library.pedia.writing import QNA_SOURCE_SECTION, validate_qna
 
 from hostrun.agent_service import CommandError
 from hostrun.library_tags import new_test_tags
@@ -115,7 +116,10 @@ def apply(db, action, command, *, read_term, check_question_lock, now, import_id
         pedia_execute(db, "DELETE FROM {pedia}.hpedia_questions WHERE question_id=?", (identity,))
         return {**question, "status": "deleted"}
     prompt = _text(command.get("question", command.get("prompt", question.get("prompt"))), "题干")
-    answer = _text(command.get("answer", question.get("answer")), "解答")
+    previous_answer = question.get("answer")
+    input_answer = command.get("answer", previous_answer)
+    answer_changed = input_answer != previous_answer
+    answer = _text(input_answer, "解答") if answer_changed or action == "create" else previous_answer
     term_ids = _question_terms(command, question, prompt, answer)
     if not term_ids:
         raise CommandError("invalid_question", "问答需关联至少一个有效术语")
@@ -138,7 +142,21 @@ def apply(db, action, command, *, read_term, check_question_lock, now, import_id
             return term_id
 
     prompt = _text(plain_question_text(prompt, title_for_term), "题干")
-    answer = _text(plain_question_text(answer, title_for_term), "解答")
+    if answer_changed or action == "create":
+        answer = _text(plain_question_text(answer, title_for_term), "解答")
+        if import_id is None:
+            validate_qna({"answer": answer}, question)
+            old_sources = QNA_SOURCE_SECTION.search(previous_answer or "")
+            if old_sources is not None:
+                question["legacy_sources"] = previous_answer[old_sources.start():]
+    elif term_ids != question.get("term_ids", []) and referenced_terms(answer):
+        # An intentional relation edit must not reintroduce removed IDs from old inline markup.
+        answer = plain_question_text(answer, title_for_term)
+    if import_id is not None and "legacy_sources" in command:
+        sources = command["legacy_sources"]
+        if not isinstance(sources, str) or len(sources.encode("utf-8")) > 24000:
+            raise CommandError("invalid_question", "历史资料来源格式无效。")
+        question["legacy_sources"] = sources
     question.update(version=question["version"] + 1, updated_at=int(now),
                     prompt=prompt, question=prompt, kind="qna", answer=answer, term_ids=term_ids)
     question.update(attributes(question, command))

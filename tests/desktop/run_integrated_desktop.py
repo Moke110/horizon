@@ -5,6 +5,7 @@ from pathlib import Path
 import subprocess
 import sys
 from types import SimpleNamespace
+from uuid import uuid4
 
 from common import write_json
 from hostrun import desktop, desktop_processes
@@ -30,20 +31,20 @@ def add_foreign_entries(run, home, primary):
     gui = {"token": token, "origin": "gui"}
     term = cards.create({"schema_version": 1, "operation_id": "foreign-term",
                          "title": "外湾标尺", "aliases": ["外湾尺"], "content": "外湾标尺原始释义。"}, token=token)
-    librarian.request_question("create", {"schema_version": 1, "operation_id": "foreign-qna",
-                               "prompt": "外湾标尺怎样校准？", "term_ids": [term["card_id"]],
-                               "answer": "外湾校准正文。\n\n资料来源： 外湾原始风浪记录"}, **gui)
+    with librarian.library.connect() as db, db:
+        db.execute("BEGIN IMMEDIATE")
+        for prompt, answer in (
+            ("外湾标尺怎样校准？", "外湾校准正文。\n\n资料来源： 外湾原始风浪记录"),
+            ("外湾有没有补充记录？", "参考资料： https://example.invalid/tide"),
+        ):
+            librarian.library.apply_question(db, "create", {
+                "schema_version": 1, "prompt": prompt, "answer": answer, "term_ids": [term["card_id"]],
+            }, now=librarian.clock(), import_id="q-" + uuid4().hex)
     librarian.request_frontier("create", {"schema_version": 1, "operation_id": "foreign-frontier",
                                "question": "外湾风浪会改变读数吗？"}, **gui)
-    for operation in ("foreign-qna", "foreign-frontier"):
-        receipt = librarian.decide(operation, "confirm", **gui)
-        if receipt["status"] != "confirmed":
-            raise RuntimeError((foreign["name"], receipt))
-    librarian.request_question("create", {"schema_version": 1, "operation_id": "source-only-qna",
-                               "prompt": "外湾有没有补充记录？", "term_ids": [term["card_id"]],
-                               "answer": "参考资料： https://example.invalid/tide"}, **gui)
-    if librarian.decide("source-only-qna", "confirm", **gui)["status"] != "confirmed":
-        raise RuntimeError("Could not create the source-only QnA fixture")
+    receipt = librarian.decide("foreign-frontier", "confirm", **gui)
+    if receipt["status"] != "confirmed":
+        raise RuntimeError((foreign["name"], receipt))
     locations.browse_pedia(primary)
     term, = (entry for entry in cards.query(token=token) if entry["title"] == "甲湾标尺")
     seed_legacy_term_receipt(cards, term, reason="历史术语保存理由")
