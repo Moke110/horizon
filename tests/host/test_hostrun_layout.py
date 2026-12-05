@@ -243,6 +243,7 @@ def test_an_explicit_flag_wins_over_the_child_handoff(tmp_path):
     )
 
     assert Path(child["code"]) == (tmp_path / "other").resolve()
+    assert Path(child["runtime"]) == Path.home() / ".horizon"
     assert Path(child["archive"]) == (tmp_path / "other").resolve().parent / layout.ARCHIVE_DIRNAME
 
 
