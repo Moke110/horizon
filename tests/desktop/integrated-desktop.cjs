@@ -319,6 +319,17 @@ const verify = async phase => {
     await reopenPrimary();
 
     await choose('question');
+    const sourceOnly = await wait(() => result('外湾有没有补充记录'));
+    if (sourceOnly.textContent.includes('example.invalid')) throw Error('Source-only card included sources');
+    sourceOnly.click();
+    const sourceOnlyEditor = await wait(() => modal('编辑问答'));
+    if (sourceOnlyEditor.querySelectorAll('textarea')[1].value !== '' ||
+        !sourceOnlyEditor.querySelector('[aria-label="资料来源"]')?.textContent.includes('https://example.invalid/tide'))
+      throw Error('Leading source section did not stay outside the answer');
+    input(sourceOnlyEditor.querySelector('textarea'), '外湾补充记录是什么？');
+    button(sourceOnlyEditor, '保存修改').click();
+    button(await wait(() => confirmation('知识库问题变更确认')), '确认').click();
+    await wait(() => !confirmation('知识库问题变更确认') && !modal('编辑问答'));
     const foreignQuestion = await wait(() => result('外湾标尺怎样校准'));
     if (foreignQuestion.textContent.includes('外湾原始风浪记录')) throw Error('Question card included legacy sources');
     foreignQuestion.click();
@@ -358,6 +369,13 @@ const verify = async phase => {
     await wait(() => result(existingEntry));
     if (result(deletedEntry)) throw Error('Foreign entry reappeared: ' + deletedEntry);
   }
+  await choose('question');
+  (await wait(() => result('外湾补充记录是什么'))).click();
+  const savedSourceOnly = await wait(() => modal('编辑问答'));
+  if (savedSourceOnly.querySelectorAll('textarea')[1].value !== '' ||
+      !savedSourceOnly.querySelector('[aria-label="资料来源"]')?.textContent.includes('参考资料： https://example.invalid/tide'))
+    throw Error('Saved source-only QnA lost its source text');
+  close(savedSourceOnly);
   await reopenPrimary();
   reports.push('Foreign entry editors used the owning Pedia, preserved legacy sources and confirmed or canceled deletions');
   return reports;

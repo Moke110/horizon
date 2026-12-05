@@ -59,7 +59,7 @@ def test_workspace_provisioning_rolls_back_new_pedia_if_registry_cannot_be_writt
     new_pedia_dir = tmp_path / "new-pedia"
     locations.set_pedia_active("legacy", first["identity"], True)
 
-    def unavailable_registry():
+    def unavailable_registry(_):
         raise PermissionError("registry unavailable")
 
     arguments = {
@@ -75,10 +75,96 @@ def test_workspace_provisioning_rolls_back_new_pedia_if_registry_cannot_be_writt
     assert reopened.active_pedias("legacy") == [first]
     assert not list(new_pedia_dir.iterdir())
 
-    reopened.provision_workspace(workspace, identities, register=lambda: None, **arguments)
+    reopened.provision_workspace(workspace, identities, register=lambda _: None, **arguments)
     reloaded = PediaLocations(tmp_path, home)
     active = reloaded.active_pedias(workspace)
     assert active[:2] == [first, second]
     assert active[2]["name"] == "Testing desk"
     assert active[2]["path"] == str(new_pedia_dir)
     assert reloaded.active_pedias("legacy") == [first]
+
+def test_interrupted_workspace_registration_hides_pending_scope_and_allows_retry(tmp_path):
+    class Interrupted(BaseException):
+        pass
+
+    home = tmp_path / "profile"
+    locations = PediaLocations(tmp_path, home)
+    existing = locations.create_pedia("Existing", str(tmp_path / "existing"), "private")
+    workspace = str(tmp_path / "work")
+    path = tmp_path / "new-pedia"
+
+    def interrupted(_):
+        raise Interrupted
+
+    args = {"name": "Workspace", "pedia_path": str(path)}
+    with pytest.raises(Interrupted):
+        locations.provision_workspace(workspace, [existing["identity"]], register=interrupted, **args)
+
+    reopened = PediaLocations(tmp_path, home)
+    assert reopened.catalog() == [existing]
+    assert reopened.active_pedias(workspace) == []
+    assert not list(path.iterdir())
+    reopened.provision_workspace(workspace, [existing["identity"]], register=lambda _: None, **args)
+    assert [item["name"] for item in reopened.active_pedias(workspace)] == ["Existing", "Workspace"]
+
+def test_workspace_recovery_masks_pending_scope_while_catalog_is_locked(tmp_path, monkeypatch):
+    from library import locations as locations_module
+
+    home = tmp_path / "profile"
+    locations = PediaLocations(tmp_path, home)
+    existing = locations.create_pedia("Existing", str(tmp_path / "existing"), "private")
+    workspace = str(tmp_path / "workspace")
+    path = tmp_path / "new-pedia"
+    locked = False
+    original_write = locations_module.write_json
+
+    def write(file, content):
+        if locked and file == home / "pedia-catalog.json":
+            raise PermissionError("catalog is locked")
+        original_write(file, content)
+
+    def register(_):
+        nonlocal locked
+        locked = True
+        raise PermissionError("registry is locked")
+
+    monkeypatch.setattr(locations_module, "write_json", write)
+    args = {"name": "Workspace", "pedia_path": str(path)}
+    with pytest.raises(PermissionError, match="registry is locked"):
+        locations.provision_workspace(workspace, [existing["identity"]], register=register, **args)
+
+    reopened = PediaLocations(tmp_path, home)
+    assert reopened.catalog() == [existing]
+    assert reopened.active_pedias(workspace) == []
+    assert (path / "library.sqlite3").is_file()
+    locked = False
+    reopened.provision_workspace(workspace, [existing["identity"]], register=lambda _: None, **args)
+    assert [item["name"] for item in reopened.active_pedias(workspace)] == ["Existing", "Workspace"]
+
+def test_workspace_recovery_keeps_committed_registration(tmp_path):
+    from common import write_json
+
+    class Interrupted(BaseException):
+        pass
+
+    home = tmp_path / "profile"
+    locations = PediaLocations(tmp_path, home)
+    workspace = str(tmp_path / "workspace")
+    path = tmp_path / "new-pedia"
+
+    def registered_then_interrupted(token):
+        write_json(home / "workspaces.json", {
+            "active": workspace, "views": {workspace: None},
+            "names": {workspace: "Workspace"}, "provision_token": token,
+        })
+        raise Interrupted
+
+    with pytest.raises(Interrupted):
+        locations.provision_workspace(workspace, [], name="Workspace", pedia_path=str(path),
+                                      register=registered_then_interrupted)
+
+    reopened = PediaLocations(tmp_path, home)
+    item, = reopened.catalog()
+    assert item["name"] == "Workspace"
+    assert reopened.active_pedias(workspace) == [item]
+    assert (path / "library.sqlite3").is_file()

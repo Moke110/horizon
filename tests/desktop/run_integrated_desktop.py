@@ -14,6 +14,10 @@ from hostrun.desktop_services.workspace_upgrade import prepare_workspaces
 from hostrun.workspace_home import source_home
 from library.locations import LibraryLocations, PediaLocations
 from library.pedia.knowledge_cards import KnowledgeCardService
+
+if __package__ in (None, ""):
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+
 from tests.support.legacy_terms import seed_legacy_term_receipt
 
 
@@ -28,13 +32,18 @@ def add_foreign_entries(run, home, primary):
                          "title": "外湾标尺", "aliases": ["外湾尺"], "content": "外湾标尺原始释义。"}, token=token)
     librarian.request_question("create", {"schema_version": 1, "operation_id": "foreign-qna",
                                "prompt": "外湾标尺怎样校准？", "term_ids": [term["card_id"]],
-                               "answer": "外湾校准正文。\n\n资料来源：\n外湾原始风浪记录"}, **gui)
+                               "answer": "外湾校准正文。\n\n资料来源： 外湾原始风浪记录"}, **gui)
     librarian.request_frontier("create", {"schema_version": 1, "operation_id": "foreign-frontier",
                                "question": "外湾风浪会改变读数吗？"}, **gui)
     for operation in ("foreign-qna", "foreign-frontier"):
         receipt = librarian.decide(operation, "confirm", **gui)
         if receipt["status"] != "confirmed":
             raise RuntimeError((foreign["name"], receipt))
+    librarian.request_question("create", {"schema_version": 1, "operation_id": "source-only-qna",
+                               "prompt": "外湾有没有补充记录？", "term_ids": [term["card_id"]],
+                               "answer": "参考资料： https://example.invalid/tide"}, **gui)
+    if librarian.decide("source-only-qna", "confirm", **gui)["status"] != "confirmed":
+        raise RuntimeError("Could not create the source-only QnA fixture")
     locations.browse_pedia(primary)
     term, = (entry for entry in cards.query(token=token) if entry["title"] == "甲湾标尺")
     seed_legacy_term_receipt(cards, term, reason="历史术语保存理由")

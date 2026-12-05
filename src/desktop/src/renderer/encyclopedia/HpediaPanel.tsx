@@ -47,9 +47,9 @@ function filterState(item: Parameters<typeof entryState>[0]) {
 }
 
 function questionAnswer(text:string){
-  const sourceSection=/^\s*(?:#{1,6}[ \t]+)?(?:\*\*)?(?:资料来源|参考资料|参考来源|参考文献|Sources|References)(?:\*\*)?[ \t]*[:：]?[ \t]*(?:\r?\n|$)/im.exec(text);
-  if(!sourceSection||sourceSection.index===0)return {body:text,sources:''};
-  return {body:text.slice(0,sourceSection.index).trimEnd(),sources:text.slice(sourceSection.index).trim()};
+  const sourceSection=/^[ \t]*(?:#{1,6}[ \t]+)?(?:\*\*)?(?:资料来源|参考资料|参考来源|参考文献|Sources|References)(?:\*\*)?[ \t]*(?:[:：](?:\*\*)?|(?=\r?$))/im.exec(text);
+  if(!sourceSection)return {body:text,sources:''};
+  return {body:text.slice(0,sourceSection.index).trimEnd(),sources:text.slice(sourceSection.index)};
 }
 
 function QuestionSources({sources}:{sources:string}){
@@ -189,7 +189,7 @@ export function HpediaPanel({questions,terms,deleted={},dismissBoard,closeDetail
     setEditing(true);
     if(!boardLink)closeDetail();
   };
-  const legacySources=question?questionAnswer(termLinkLabels(question.answer,terms,deleted)).sources:'';
+  const legacySources=question?questionAnswer(question.answer).sources:'';
 
   const sendChange=(action:'question_create'|'question_update'|'question_delete')=>{
     if(waiting)return;
@@ -198,7 +198,7 @@ export function HpediaPanel({questions,terms,deleted={},dismissBoard,closeDetail
     setError('');
     send({action,schema_version:1,operation_id:operation.current,
       ...(question?{question_id:question.question_id,expected_version:question.version}:{}),
-      ...(action!=='question_delete'?{question:prompt,answer:legacySources?answer+'\n\n'+legacySources:answer,term_ids:questionTerms,...convergence}:{})});
+      ...(action!=='question_delete'?{question:prompt,answer:legacySources?[answer.trimEnd(),legacySources].filter(Boolean).join('\n\n'):answer,term_ids:questionTerms,...convergence}:{})});
   };
 
   const openTerm=(id:string)=>{
@@ -301,8 +301,8 @@ export function HpediaPanel({questions,terms,deleted={},dismissBoard,closeDetail
     saveDisabled={waiting||questionTerms.length===0}>
     <div className="hpedia-form">
       <label>题干<MultilineInput value={prompt} required onChange={event=>setPrompt(event.target.value)}/></label>
-      <label>解答<MultilineInput value={answer} required onChange={event=>setAnswer(event.target.value)}/></label>
-      <QuestionSources sources={legacySources}/>
+      <label>解答<MultilineInput value={answer} required={!legacySources} onChange={event=>setAnswer(event.target.value)}/></label>
+      <QuestionSources sources={termLinkLabels(legacySources,terms,deleted)}/>
       <TermPicker cards={activeTerms} selected={questionTerms} onChange={setQuestionTerms} disabled={waiting}/>
       <ConvergenceSelect value={convergence} onChange={setConvergence}/>
       {question&&<Button variant="warning" type="button" disabled={waiting} onClick={()=>sendChange('question_delete')}>删除问答</Button>}

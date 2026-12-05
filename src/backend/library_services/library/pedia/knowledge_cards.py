@@ -88,6 +88,7 @@ class KnowledgeCardService:
 
     # Term receipts from before retirement are readable, without undo.
     HISTORY = {
+        "location": "pedia",
         "kind": "card",
         "read_only": True,
         "operations": "knowledge_card_operations",

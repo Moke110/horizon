@@ -73,7 +73,7 @@ class KnowledgeHistoryService:
 
     @contextmanager
     def _connect(self, service):
-        if service.HISTORY.get("read_only"):
+        if service.HISTORY.get("location") == "pedia":
             with service._connect() as db:
                 yield db
             return
@@ -306,7 +306,7 @@ class KnowledgeHistoryService:
         target_version = self._target_version(command.get("target_version"))
         with self._connect(service) as db:
             db.execute("BEGIN")
-            current = service._read(db, identifier)
+            current = None if meta.get("read_only") else service._read(db, identifier)
             plan, _ = self._plan(db, service, meta, kind, identifier,
                                  target_version, current)
         return {"operation_id": operation_id, **plan}

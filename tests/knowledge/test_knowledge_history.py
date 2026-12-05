@@ -429,3 +429,21 @@ def test_current_term_writes_keep_revision_guard_without_extending_legacy_histor
     _, page = bridge(services, "knowledge_history", "card", created["card_id"], "term-history")
     assert page["entries"] == []
     assert page["current_version"] is None
+
+def test_deleted_term_history_preview_is_read_only(tmp_path):
+    from hostrun.librarian import Librarian
+
+    services = owners(tmp_path)
+    cards = services["card"]
+    term = create_card(cards)
+    seed_legacy_term_receipt(cards, term)
+    librarian = Librarian(cards, token="s")
+    librarian.request("delete", {
+        "schema_version": 1, "operation_id": "delete-term",
+        "card_id": term["card_id"], "expected_version": term["version"],
+    }, token="s", origin="gui")
+    librarian.decide("delete-term", "confirm", token="s", origin="gui")
+    _, preview = bridge(services, "knowledge_undo_preview", "card", term["card_id"],
+                        "deleted-term-preview", target_version=term["version"])
+    assert preview["code"] == "undo_not_supported"
+    assert not preview["can_undo"]

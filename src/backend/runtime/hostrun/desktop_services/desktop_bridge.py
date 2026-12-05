@@ -611,9 +611,13 @@ def serve(resolved):
                                 'views': {**registry['views'], workspace: None},
                                 'names': {**registry.get('names', {}), workspace: name.strip()},
                             }
+                            def register_workspace(token):
+                                proposed['provision_token'] = token
+                                save_registry(proposed)
+
                             locations.provision_workspace(
                                 workspace, cmd.get('active_pedia_ids'), name=name, pedia_path=pedia_path,
-                                register=lambda: save_registry(proposed),
+                                register=register_workspace,
                             )
                         except CommandError:
                             raise
