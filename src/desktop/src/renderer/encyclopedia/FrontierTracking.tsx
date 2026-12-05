@@ -28,8 +28,8 @@ export function FrontierResult({item,terms,deleted,ownerName,selected,onOpen}:{
   return <ResultCard
     title={<>{termLinkLabels(item.question,terms,deleted)} <TestTag tags={item.tags}/></>}
     summary={termLinkLabels(item.description||'',terms,deleted)}
-    entry={{tracked:item.tracked??(item.status==='following')}}
-    status={[statusText[item.status],ownerName].filter(Boolean).join(' · ')}
+    entry={{tracked:item.tracked??(item.status==='following'),status:statusText[item.status]}}
+    status={ownerName}
     selected={selected} onOpen={onOpen}/>;
 }
 
@@ -96,7 +96,7 @@ export function FrontierTracking({frontiers,terms,deleted={},matches,createReque
   });
   return <section hidden={!!boardFrontier} className="frontier-tracking" aria-label="前沿">
     <h2>前沿</h2>
-    <ResultCards label="前沿结果">{visibleFrontiers.map(item=><FrontierResult key={item.frontier_id} item={item} terms={terms} deleted={deleted}
+    <ResultCards wide label="前沿结果">{visibleFrontiers.map(item=><FrontierResult key={item.frontier_id} item={item} terms={terms} deleted={deleted}
       ownerName={ownerName} selected={!!detailHost && selectedId===item.frontier_id}
       onOpen={()=>show({kind:'open',nonce:crypto.randomUUID(),id:item.frontier_id,version:item.version})}/>)}</ResultCards>
     {detailHost&&selection&&createPortal(<div aria-label="前沿详情" className="frontier-detail">
