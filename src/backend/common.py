@@ -50,13 +50,12 @@ def checkout_root() -> Path:
 
 def application_home() -> Path:
     """Resolve the user-level data directory for every entry point."""
-    for variable in ("HORIZON_HOME", "HORIZON_DATA_HOME"):
-        override = os.environ.get(variable)
-        if override:
-            path = Path(override).expanduser()
-            if not path.is_absolute():
-                raise ValueError(f"{variable} must be absolute")
-            return path.resolve()
+    override = os.environ.get("HORIZON_HOME")
+    if override:
+        path = Path(override).expanduser()
+        if not path.is_absolute():
+            raise ValueError("HORIZON_HOME must be absolute")
+        return path.resolve()
     return (Path.home() / RUNTIME_DIRNAME).resolve()
 
 

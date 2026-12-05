@@ -56,7 +56,8 @@ class Library:
             archive = self.locations.path("archive")
             try:
                 self.locations.check_database(archive)
-                db.execute("ATTACH DATABASE ? AS library_archive", ((archive / DATABASE).as_uri() + "?mode=rw",))
+                mode = "ro" if getattr(self.locations, "archive_unavailable", None) else "rw"
+                db.execute("ATTACH DATABASE ? AS library_archive", ((archive / DATABASE).as_uri() + "?mode=" + mode,))
             except (OSError, ValueError) as error:
                 raise CommandError("invalid_library_location", "无法访问资料库数据库") from error
             for schema in ("main", "library_archive"):
