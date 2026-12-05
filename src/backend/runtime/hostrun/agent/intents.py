@@ -36,7 +36,7 @@ PIPELINE_BRIEF = """horizon 有界运行（{intent}）：请在**当前会话**�
 8. 你亲自写 push（七段 HTML + assets）；python -m writer.cli check ...
 9. python -m writer.cli render --push ... --out {tmp}/<push_id>.html
 10. python -m archive.cli add-push --file ...
-11. python -m library.cli ensure-source --paper <push 里的 paper_id>
+11. python -m archive.source_cli ensure-source --paper <push 里的 paper_id>
 12. python -m publisher.cli send --push ... --html ... --to {owner}
 {extra}"""
 
@@ -137,7 +137,7 @@ def maintenance_due(home: Path, *, date: str | None = None) -> bool:
 
 
 def _offline_library(home: Path):
-    from library.cli import _offline_library as build
+    from archive.source_cli import _offline_library as build
 
     return build(home)[0]
 

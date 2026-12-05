@@ -168,7 +168,7 @@ Ask Executor to prepare task artifacts and inspect the resulting evidence. Do no
   await loader.reload();
   const result = (text: string) => ({ content: [{ type: "text" as const, text }], details: {} });
   const modules = new Set(["archive.cli", "editor.cli", "writer.cli", "horizon.cli", "hostrun.cli",
-    "initial_build.cli", "knowledge.cli", "library.cli", "pdf_ingest.cli", "publisher.cli",
+    "initial_build.cli", "knowledge.cli", "archive.source_cli", "pdf_ingest.cli", "publisher.cli",
     "retriever.cli", "trigger.cli"]);
   const inside = (root: string, path: string) => { const rel = relative(root, path); return rel === "" || (!rel.startsWith("..") && !isAbsolute(rel)); };
   async function filePath(input: string, writing: boolean) {
@@ -223,8 +223,8 @@ Ask Executor to prepare task artifacts and inspect the resulting evidence. Do no
           args.push(token);
         }
         if (p.module === "hostrun.cli" && !["run", "status", "feedback", "audit"].includes(args[0])) throw new Error("Installation and console control belong to Horizon, not agent runs");
-        if (p.module === "archive.cli" && ["card-put", "prop-put", "apply-proposal", "apply-group", "apply-decisions", "migrate-v2", "migrate-v3"].includes(args[0])) throw new Error("Knowledge mutations require the console's user-review workflow");
-        if (p.module === "library.cli" && ["setup", "evict", "decisions"].includes(args[0])) throw new Error("This operation requires user interaction in the console");
+        if (p.module === "knowledge.cli" && ["card-put", "prop-put", "apply-proposal", "apply-group", "apply-decisions", "decisions", "migrate-v2", "migrate-v3"].includes(args[0])) throw new Error("Knowledge mutations require the console's user-review workflow");
+        if (p.module === "archive.source_cli" && ["setup", "evict"].includes(args[0])) throw new Error("This operation requires user interaction in the console");
         return await new Promise((resolveResult, reject) => {
           const child = spawn(python, ["-B", "-X", "utf8", "-m", p.module, ...args], { cwd: code, windowsHide: true,
             shell: false, signal, env: { ...process.env, PYTHONUTF8: "1" } });

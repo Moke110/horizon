@@ -149,7 +149,7 @@ def _spawn_put_push(home: Path, push: dict, file_path: Path) -> dict:
         return {"ok": True, "skipped": "no_config"}
     try:
         return _run_cli(
-            home, "library.cli",
+            home, "archive.source_cli",
             "put-push", "--push", str(push.get("push_id")), "--html", str(file_path),
         )
     except (OSError, subprocess.SubprocessError) as exc:

@@ -3,7 +3,7 @@ import sqlite3
 
 from hostrun.agent_service import AgentService
 from library.pedia.knowledge_cards import KnowledgeCardService
-from hostrun.librarian import Librarian
+from hostrun.domain_operations import _DesktopOperations
 from automation.schedule_runtime import ScheduleRuntime
 
 
@@ -14,7 +14,7 @@ def test_library_and_scheduler_ignore_retired_private_storage(tmp_path):
         db.execute('CREATE TABLE voyager_requests(private_marker TEXT)')
         db.execute('INSERT INTO voyager_requests VALUES (?)', ('keep',))
     token = 'test'
-    librarian = Librarian(KnowledgeCardService(tmp_path, token=token), token=token)
+    librarian = _DesktopOperations(KnowledgeCardService(tmp_path, token=token), token=token)
     assert librarian.list_sources(token=token) == []
     service = AgentService(tmp_path, token=token)
     ScheduleRuntime(service, token, {}, lambda: {}).step(now=100)
@@ -26,7 +26,7 @@ def test_library_and_scheduler_ignore_retired_private_storage(tmp_path):
 
 def test_retirement_preserves_registered_document_term_and_links(tmp_path):
     token = 'test'
-    owner = Librarian(KnowledgeCardService(tmp_path, token=token), token=token)
+    owner = _DesktopOperations(KnowledgeCardService(tmp_path, token=token), token=token)
     html = b'<h1>Original</h1>'
     path = tmp_path / 'source.html'
     path.write_bytes(html)
@@ -43,7 +43,7 @@ def test_retirement_preserves_registered_document_term_and_links(tmp_path):
     with sqlite3.connect(tmp_path / 'horizon.sqlite3') as db:
         db.execute('CREATE TABLE voyager_materials(material_id TEXT, result TEXT)')
         db.execute("INSERT INTO voyager_materials VALUES ('private-only','invalid private payload')")
-    reopened = Librarian(KnowledgeCardService(tmp_path,token=token),token=token)
+    reopened = _DesktopOperations(KnowledgeCardService(tmp_path,token=token),token=token)
     assert reopened.view(term['card_id'],token=token)['content'] == 'Stable definition'
     assert reopened.open_report(report['report_id'],token=token)['report']['covered_docs'] == [source['source_id']]
     assert Path(reopened.view_source(source['source_id'],token=token)['file_path']).read_bytes() == html

@@ -4,7 +4,7 @@ from uuid import uuid4
 
 from hostrun.agent_service import CommandError
 from library.pedia.knowledge_cards import KnowledgeCardService
-from hostrun.librarian import Librarian
+from hostrun.domain_operations import ArchiveOperations
 from cache.task_cache import TaskCache, artifact_page
 
 
@@ -12,7 +12,8 @@ class ArticleMaterials:
     def __init__(self, home, token, refs, *, locations=None, task=None):
         self.home, self.token = home, token
         self.refs = refs
-        self.library = Librarian(KnowledgeCardService(home, token=token, locations=locations), token=token, locations=locations)
+        self.knowledge = KnowledgeCardService(home, token=token, locations=locations)
+        self.archive = ArchiveOperations(self.knowledge, token=token, locations=locations)
         self.cache = TaskCache(home, task=task)
         self.opened = set()
 
@@ -25,7 +26,7 @@ class ArticleMaterials:
         if ref.startswith("cache:"):
             original, media = self.cache.read(ref)
         else:
-            package, original = self.library.source_original(ref, token=self.token)
+            package, original = self.archive.source_original(ref, token=self.token)
             media = package.get("document", {}).get("media_type", "application/pdf")
             if not original and package.get("original_text"):
                 original, media = package["original_text"].encode("utf-8"), "text/plain"
@@ -93,7 +94,7 @@ class ArticleWriting(ArticleMaterials):
         if action == "read_material":
             return self.read_material(event)
         if action == "open_reference_report":
-            report = self.library.open_report(event.get("referenceId"), token=self.token)
+            report = self.archive.open_report(event.get("referenceId"), token=self.token)
             if report["html"] is None:
                 raise CommandError("report_unavailable", "参考报道原文暂不可用")
             return artifact_page(report["html"].encode("utf-8"), "text/html", event.get("offset", 0))

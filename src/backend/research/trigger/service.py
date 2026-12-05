@@ -42,7 +42,7 @@ PROMPT = """使用 horizon-run skill（{repo}/src/agent/skills/horizon-run/SKILL
 8. 你亲自写 push（七段 HTML + assets）；python -m writer.cli check ...
 9. python -m writer.cli render --push ... --out {tmp}/<push_id>.html
 10. python -m archive.cli add-push --file ...
-11. python -m library.cli ensure-source --paper <push 里的 paper_id>（原文入库；无 PDF 会登记为无原件，不阻断推送）
+11. python -m archive.source_cli ensure-source --paper <push 里的 paper_id>（原文入库；无 PDF 会登记为无原件，不阻断推送）
 12. python -m publisher.cli send --push ... --html ... --to {owner}
 
 如果 publisher send 返回非零（尤其 reason=duplicate_paper），立即停止，不要换论文重试、不要重复 add-push；输出「推送发送失败：<reason>」并结束。

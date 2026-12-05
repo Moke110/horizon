@@ -486,7 +486,7 @@ def test_setup_creates_tables_folders_and_config_row(tmp_path):
 
 def test_backfill_dedupes_the_same_md5(tmp_path):
     from common import write_jsonl
-    from library.cli import _backfill
+    from archive.source_cli import _backfill
 
     home = _home(tmp_path)
     one = home / "src" / "a.pdf"
@@ -512,7 +512,7 @@ def test_backfill_dedupes_the_same_md5(tmp_path):
 
 def test_decisions_import_is_per_proposal_and_idempotent(tmp_path):
     from common import write_jsonl
-    from library.cli import _decision_rows
+    from knowledge.cli import _decision_rows
 
     home = _home(tmp_path)
     lib, drive, base = _library(home)
@@ -584,7 +584,7 @@ def test_large_pdfs_are_split_into_parts_and_reassembled(tmp_path, monkeypatch):
 
 
 def test_offline_cli_roundtrip(tmp_path):
-    from library.cli import main
+    from archive.source_cli import main
 
     home = _home(tmp_path)
     assert main([*cli_locations(home), "--offline", "setup"]) == 0
@@ -717,3 +717,8 @@ def test_library_base_delete_confirms_the_high_risk_write(monkeypatch):
     args, kwargs = calls[0]
     assert args[0] == "base" and args[1] == "+record-delete"
     assert kwargs.get("yes") is True
+
+def test_obsolete_library_cli_is_unavailable():
+    from importlib.util import find_spec
+
+    assert find_spec("library.cli") is None

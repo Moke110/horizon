@@ -3,12 +3,12 @@ from pathlib import Path
 
 from automation import agent_scheduling
 from hostrun.agent_service import AgentService
-from hostrun.librarian import Librarian
+from hostrun.domain_operations import ArchiveOperations, KnowledgeOperations
 from library.locations import LibraryLocations
 from library.pedia.knowledge_cards import KnowledgeCardService
 
 
-class SampleLibrarian(Librarian):
+class SampleArchive(ArchiveOperations):
     """Supply the fictional station's saved webpage without a network dependency."""
     def download_source(self, url, *, token):
         if url != "https://station.example.invalid/tide":
@@ -29,10 +29,11 @@ def prepare_sample(project: Path):
     for kind in ("archive", "pedia"):
         locations.current(kind)
     cards = KnowledgeCardService(home, token=token, locations=locations)
-    owner = SampleLibrarian(cards, token=token, locations=locations)
+    archive = SampleArchive(cards, token=token, locations=locations)
+    knowledge = KnowledgeOperations(cards, token=token, locations=locations)
     gui = {"token": token, "origin": "gui"}
 
-    def confirm(operation):
+    def confirm(owner, operation):
         receipt = owner.decide(operation, "confirm", **gui)
         if receipt["status"] != "confirmed":
             raise ValueError(receipt.get("error") or receipt["status"])
@@ -43,16 +44,16 @@ def prepare_sample(project: Path):
                                  ("chart", "甲湾旧航图", "questionable")]:
         path = originals / (name + ".html")
         path.write_text(f"<h1>{title}</h1><p>虚构样例：甲湾潮位观测。</p>", encoding="utf-8")
-        owner.request_document_file(str(path), {"operation_id": name, "title": title,
+        archive.request_document_file(str(path), {"operation_id": name, "title": title,
                                     "summary": "记录海岬站观测条件", "judgment": judgment}, **gui)
-        materials.append(confirm(name))
+        materials.append(confirm(archive, name))
     for kind, title, content, judgment in [
         ("web", "海岬站潮位表", "https://station.example.invalid/tide", "questionable"),
         ("text", "旧校准说明", "甲湾曾使用旧标尺。\n此说明已弃用。", "retired"),
     ]:
-        owner.request_content_material({"operation_id": kind, "title": title, "summary": title,
+        archive.request_content_material({"operation_id": kind, "title": title, "summary": title,
                                        "source_kind": kind, "content": content, "judgment": judgment}, token=token)
-        materials.append(confirm(kind))
+        materials.append(confirm(archive, kind))
 
     terms = []
     for index, (title, meaning) in enumerate([
@@ -63,16 +64,16 @@ def prepare_sample(project: Path):
         terms.append(cards.create({"schema_version": 1, "operation_id": f"term-{index}",
                                   "title": title, "content": meaning, "tracked": True}, token=token))
     term = terms[0]["card_id"]
-    owner.request_question("create", {"schema_version": 1, "operation_id": "question", "prompt": "甲湾读数怎样校准？",
+    knowledge.request_question("create", {"schema_version": 1, "operation_id": "question", "prompt": "甲湾读数怎样校准？",
                            "answer": f"对照 [[term:{term}]] 与海岬站现场札记。", "tracked": True}, **gui)
-    confirm("question")
-    owner.request_frontier("create", {"schema_version": 1, "operation_id": "frontier",
+    confirm(knowledge, "question")
+    knowledge.request_frontier("create", {"schema_version": 1, "operation_id": "frontier",
                            "question": "静潮窗会改变甲湾读数吗？",
                            "description": "比较静潮窗内外的甲湾读数，关注观测时段对差值的影响。"}, **gui)
-    frontier = confirm("frontier")["frontier_id"]
-    owner.request_progress("create", {"schema_version": 1, "operation_id": "progress", "frontier_id": frontier,
+    frontier = confirm(knowledge, "frontier")["frontier_id"]
+    knowledge.request_progress("create", {"schema_version": 1, "operation_id": "progress", "frontier_id": frontier,
                            "content": "第一组读数已整理。", "source_ids": [materials[0]["source_id"]]}, **gui)
-    confirm("progress")
+    confirm(knowledge, "progress")
     service = AgentService(home, token=token)
     agent_scheduling.command(service, {"schema_version": 1, "operation_id": "timer", "title": "复核海岬站读数",
                              "scope": f"跟踪前沿 {frontier}", "scope_kind": "main_task", "action": "pause",

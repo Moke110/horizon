@@ -62,8 +62,8 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument("--offline", action="store_true", help="use JSON Base/Drive fixtures")
     sub = parser.add_subparsers(dest="cmd", required=True)
-    locations = sub.add_parser("library-location", help="show the Library storage directory")
-    locations.add_argument("kind", choices=("archive", "pedia"))
+    sub.add_parser("archive-location", help="show the Archive storage directory").set_defaults(kind="archive")
+    sub.add_parser("knowledge-location", help="show the knowledge storage directory").set_defaults(kind="pedia")
 
     # ------------------------------------------------------------------ install
     p = sub.add_parser("install", help="installation probes, progress and report")
@@ -291,7 +291,7 @@ def main(argv: list[str] | None = None) -> int:
     try:
         raw = layout_mod.cli_argv(argv)
         args = build_parser().parse_args(_normalize(raw))
-        if args.cmd == "library-location":
+        if args.cmd in ("archive-location", "knowledge-location"):
             from hostrun.agent_service import CommandError
             from library.locations import LibraryLocations, PediaLocations
             try:

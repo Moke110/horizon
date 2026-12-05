@@ -18,7 +18,7 @@ from library.archive.library_materials import MaterialsService
 from library.locations import PediaLocations
 from library.pedia.frontier import FrontierService
 from library.pedia.knowledge_cards import KnowledgeCardService
-from hostrun.librarian import Librarian
+from hostrun.domain_operations import _DesktopOperations
 from hostrun.knowledge_history import KnowledgeHistoryService
 from hostrun.knowledge_themes import KnowledgeThemeService
 from hostrun.knowledge_workbench import KnowledgeWorkbenchService
@@ -387,7 +387,7 @@ def serve(resolved):
     reports = ReportService(service.home, token=token)
     frontier = FrontierService(service.home,token=token,locations=locations,on_change=lambda event:app.events.put(('frontier_changed',event['frontier_id'])))
     knowledge_cards = KnowledgeCardService(service.home,token=token,materials=materials,locations=locations,on_change=lambda event:app.events.put(('card_changed',event['card_id'])))
-    librarian = Librarian(knowledge_cards, token=token, frontiers=frontier, locations=locations)
+    librarian = _DesktopOperations(knowledge_cards, token=token, frontiers=frontier, locations=locations)
     knowledge_themes = KnowledgeThemeService(service.home,token=token,cards=librarian,materials=materials,on_change=lambda event:app.events.put(('theme_changed',event['theme_id'])))
     knowledge_workbench = KnowledgeWorkbenchService(service.home,token=token,cards=librarian,themes=knowledge_themes,frontiers=frontier)
     from hostrun.context_versions import query_versions

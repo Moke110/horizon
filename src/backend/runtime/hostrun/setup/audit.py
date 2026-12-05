@@ -41,7 +41,7 @@ def load_baseline(path: str | Path) -> list[dict]:
 
 
 def baseline_ids(rows: list[dict]) -> set[str]:
-    from library.cli import _manifest_paper_id
+    from archive.source_cli import _manifest_paper_id
 
     ids = set()
     for row in rows:
@@ -61,7 +61,7 @@ def _size(value) -> int:
 
 
 def _offline_library(home: Path):
-    from library.cli import _offline_library as build
+    from archive.source_cli import _offline_library as build
 
     return build(home)[0]
 

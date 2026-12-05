@@ -10,7 +10,7 @@ from uuid import uuid4
 from common import write_json
 from hostrun import desktop, desktop_processes
 from hostrun.desktop_services.development_sample import prepare_sample
-from hostrun.librarian import Librarian
+from hostrun.domain_operations import _DesktopOperations
 from hostrun.desktop_services.workspace_upgrade import prepare_workspaces
 from hostrun.workspace_home import source_home
 from library.locations import LibraryLocations, PediaLocations
@@ -27,7 +27,7 @@ def add_foreign_entries(run, home, primary):
     foreign = locations.create_pedia("外部验收知识库", str(run / "foreign-pedia"), "private")
     token = "foreign-entry-fixture"
     cards = KnowledgeCardService(home, token=token, locations=locations)
-    librarian = Librarian(cards, token=token, locations=locations)
+    librarian = _DesktopOperations(cards, token=token, locations=locations)
     gui = {"token": token, "origin": "gui"}
     term = cards.create({"schema_version": 1, "operation_id": "foreign-term",
                          "title": "外湾标尺", "aliases": ["外湾尺"], "content": "外湾标尺原始释义。"}, token=token)

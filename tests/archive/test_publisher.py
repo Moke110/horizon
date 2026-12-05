@@ -513,7 +513,7 @@ def test_run_cli_decodes_utf8_under_a_non_utf8_locale(monkeypatch, tmp_path):
 
     monkeypatch.setattr(service.subprocess, "run", run)
 
-    result = service._run_cli(tmp_path, "library.cli", "put-push")
+    result = service._run_cli(tmp_path, "archive.source_cli", "put-push")
 
     assert result["ok"] is True
     assert result["push"] == "push-name"

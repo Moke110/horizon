@@ -1,7 +1,7 @@
 import pytest
 
 from hostrun.agent_service import CommandError
-from hostrun.librarian import Librarian
+from hostrun.domain_operations import _DesktopOperations
 from library.pedia.knowledge_cards import KnowledgeCardService
 
 
@@ -11,7 +11,7 @@ def term(operation, **fields):
 
 def test_term_definition_uses_fixed_limit_in_gui_and_agent_approval(tmp_path):
     cards = KnowledgeCardService(tmp_path, token="owner")
-    librarian = Librarian(cards, token="owner")
+    librarian = _DesktopOperations(cards, token="owner")
     definition = " term" * 100
     accepted = cards.create(term("first", title="linear model", aliases=["线性模型", "Linéaire"],
                                  content=definition), token="owner")
