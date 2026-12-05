@@ -373,7 +373,7 @@ export function HpediaPanel({questions,terms,deleted={},detailHost,openDetail,cl
         {pedias.map(pedia=><option key={pedia.identity} value={pedia.identity}>{pedia.name}</option>)}
       </FixedSelect></label></>,entryType==='frontier')}
     <div hidden={entryType!=='frontier'}>{renderFrontiers((text,status,ids,tracked)=>matchesTracking(tracked)&&filter.matches(text,status,ids,true),frontierCreate,frontierLookup,showLocal,localOwner)}</div>
-    {entryType==='frontier'?otherPedias.length>0&&<ResultCards label={knowledgeText('其他知识库前沿结果','Frontiers in other Knowledge collections')}>
+    {entryType==='frontier'?otherPedias.length>0&&<ResultCards wide label={knowledgeText('其他知识库前沿结果','Frontiers in other Knowledge collections')}>
       {otherPedias.flatMap(pedia=>{
         const {terms,frontiers}=otherPediaEntries[pedia.identity];
         return frontiers.filter(row=>row.status!=='deleted'&&matchesTracking(row.tracked??(row.status==='following'))&&
@@ -388,7 +388,7 @@ export function HpediaPanel({questions,terms,deleted={},detailHost,openDetail,cl
         .filter(matchesTerm)
         .map(term=><ResultCard key={pedia.identity+term.card_id} status={scope?undefined:pedia.name}
           entry={filterState(term)} title={term.title} summary={[term.content,term.aliases?.join('、')].filter(Boolean).join('\n')}
-          selected={false} onOpen={()=>openOwnedEntry?.('term',term.card_id,pedia.identity)}/>))}</ResultCards>:<ResultCards label={knowledgeText('知识库问题结果','Knowledge question results')}>{showLocal&&visibleQuestions.map(row=><ResultCard key={row.question_id} status={localOwner}
+          selected={false} onOpen={()=>openOwnedEntry?.('term',term.card_id,pedia.identity)}/>))}</ResultCards>:<ResultCards wide label={knowledgeText('知识库问题结果','Knowledge question results')}>{showLocal&&visibleQuestions.map(row=><ResultCard key={row.question_id} status={localOwner}
       entry={filterState(row)} title={<>{termLinkLabels(row.prompt,terms,deleted)} <TestTag tags={row.tags}/></>}
       summary={termLinkLabels(row.answer,terms,deleted)} selected={!!detailHost && row.question_id===question?.question_id}
       onOpen={()=>start(row)}/>)}{otherPedias.flatMap(pedia=>{
