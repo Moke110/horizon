@@ -57,14 +57,9 @@ def prepare_session_cache(task):
 
 
 def desktop_home():
-    """New-product data only; never discovers or imports a legacy workspace."""
-    override = os.environ.get('HORIZON_DATA_HOME')
-    if override:
-        path = Path(override)
-        if not path.is_absolute():
-            raise ValueError('HORIZON_DATA_HOME must be absolute')
-        return path
-    return Path(os.environ.get('LOCALAPPDATA', Path.home() / '.local' / 'share')) / 'Horizon' / 'data'
+    from common import application_home
+
+    return application_home()
 
 
 class AgentService:

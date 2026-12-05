@@ -48,16 +48,21 @@ def _required_schema(kind):
 
 
 class LibraryLocations:
-    def __init__(self, project):
+    def __init__(self, project, *, settings_home=None):
         self.project = Path(project).resolve()
-        self.settings = self.project / ".horizon" / "library-locations.json"
+        settings_home = Path(settings_home).resolve() if settings_home is not None else self.project / ".horizon"
+        self.settings = settings_home / "library-locations.json"
+        self.legacy_settings = self.project / ".horizon" / "library-locations.json"
         self.guard = RLock()
 
     def _configured(self):
         try:
-            if self.settings.resolve() != self.settings:
+            settings = self.settings
+            if not settings.exists() and not settings.is_symlink():
+                settings = self.legacy_settings
+            if settings.resolve() != settings:
                 raise ValueError("linked Library settings")
-            paths = json.loads(self.settings.read_text(encoding="utf-8"))
+            paths = json.loads(settings.read_text(encoding="utf-8"))
             if isinstance(paths, dict):
                 paths.pop("writer-reference", None)
             if not isinstance(paths, dict) or any(
@@ -220,7 +225,7 @@ class PediaLocations(LibraryLocations):
     """User-level catalog and browsing selection for desktop encyclopedias."""
 
     def __init__(self, project, home):
-        super().__init__(project)
+        super().__init__(project, settings_home=home)
         self.home = Path(home).resolve()
         self.pedia_settings = self.home / "pedia-catalog.json"
         self.pedia_lock = self.home / "pedia-catalog.lock"

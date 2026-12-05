@@ -21,11 +21,13 @@ def main():
     from hostrun.workspace_home import source_home
     if args.sample:
         home = Path(args.code).resolve() / "tmp" / "development-sample" / "runtime"
-        os.environ["HORIZON_DATA_HOME"] = str(home)
-    _run(args, source_home(desktop_home()))
+    else:
+        home = desktop_home()
+    _run(args, source_home(home))
 
 
 def _run(args, home):
+    os.environ['HORIZON_HOME'] = str(home)
     resolved = {'code': str(Path(args.code).resolve()), 'runtime': str(home)}
     desktop_processes.install()
     with desktop_lock(home) as acquired:

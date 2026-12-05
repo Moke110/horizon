@@ -1,21 +1,12 @@
-"""One resolution of the two top-level locations: code directory and archive.
+"""Resolve source code, application data and the legacy Console Archive.
 
-ADR 0009 retired the single data root in two:
-
-- the **code directory** holds the checkout, the private environment,
-  configuration, run state, queue, proposals, logs, the executor lease, console
-  state, installation records, initialization state and the private lark-cli;
-- the **archive directory** holds only ``originals/`` (source documents) and
-  ``pushes/`` (push artifacts).
-
-Runtime state always lives in ``<code>/.horizon`` and the archive location is
-the one last resolved for that code directory (``<code>/.horizon/layout.json``),
-so no command or module derives a location on its own.  The legacy ``--home``
-flag and its "data root" are gone: passing it is refused with a migration
-pointer instead of silently mapping one old tree onto the new model.
-
-Nothing here starts a process or reaches a network.  ``ensure`` is the only
-function that creates directories, and it never writes a file.
+The checkout contains code and tooling. The user-level application home
+contains runtime state and remembers the Console Archive in layout.json.
+A pre-upgrade layout stored in the checkout is only a read fallback.
+The Console Archive contains originals/ and pushes/. The desktop Library
+has its own registered SQLite directory, exposed by the library-location CLI.
+Explicit layout resolution without a runtime is retained for the legacy
+installation and migration tools.
 """
 
 from __future__ import annotations
@@ -24,7 +15,7 @@ import os
 import sys
 from pathlib import Path
 
-from common import checkout_root, RUNTIME_DIRNAME, RUNTIME_ENV, now, read_json, write_json
+from common import application_home, checkout_root, RUNTIME_DIRNAME, RUNTIME_ENV, now, read_json, write_json
 from hostrun.base import HostRunError
 
 ARCHIVE_DIRNAME = "horizon-archive"
@@ -39,7 +30,7 @@ ENV_RUNTIME = RUNTIME_ENV
 
 RETIRED_HOME_FLAG = "--home"
 RETIRED_HOME_MESSAGE = (
-    "--home 已退役：运行时区固定为 <代码目录>/.horizon，资料目录用 --archive 指定。"
+    "--home 已退役：应用数据目录由 HORIZON_HOME 或当前用户主目录决定，资料目录用 --archive 指定。"
     "既有安装请先运行 python -m hostrun.cli --code <代码目录> --archive <资料目录> "
     "install migrate 迁移，再用 --code 与 --archive 指定位置"
 )
@@ -97,13 +88,16 @@ def record_path(code: str | Path) -> Path:
     return Path(code).expanduser().resolve() / RUNTIME_DIRNAME / LAYOUT_FILENAME
 
 
-def remembered_archive(code: str | Path) -> Path | None:
+def remembered_archive(code: str | Path, *, runtime: Path | None = None) -> Path | None:
     """The archive a code directory was last used with, if it was recorded.
 
-    A record written by another checkout is ignored, so moving a repository cannot
-    silently point it at someone else's archive.
+    User-level records apply across checkouts. A legacy checkout record still
+    must match the checkout it was written for.
     """
     code_dir = Path(code).expanduser().resolve()
+    record = read_json(runtime / LAYOUT_FILENAME) if runtime is not None else None
+    if record and record.get("archive"):
+        return Path(record["archive"]).expanduser()
     record = read_json(record_path(code_dir)) or {}
     recorded_code = str(record.get("code") or "").strip()
     archive = str(record.get("archive") or "").strip()
@@ -139,6 +133,9 @@ def archive_for_runtime(runtime: str | Path) -> Path | None:
         if archive_path.is_dir() or not (runtime_path / "archive").exists():
             return archive_path
         return None
+    record = read_json(runtime_path / LAYOUT_FILENAME) or {}
+    if record.get("archive"):
+        return Path(record["archive"]).expanduser()
     return remembered_archive(runtime_path.parent)
 
 
@@ -148,7 +145,7 @@ def remember(resolved: dict) -> Path | None:
     A read-only checkout must not make a command fail, so an unwritable runtime
     area is ignored.
     """
-    path = record_path(resolved["code"])
+    path = Path(resolved["runtime"]) / LAYOUT_FILENAME
     try:
         write_json(
             path,
@@ -165,15 +162,15 @@ def remember(resolved: dict) -> Path | None:
     return path
 
 
-def resolve(*, code: str | Path | None = None, archive: str | Path | None = None) -> dict:
+def resolve(*, code: str | Path | None = None, archive: str | Path | None = None, runtime: Path | None = None) -> dict:
     """Resolve the two locations and every category path.
 
     A code directory and its archive may not contain each other, otherwise a
     checkout update or archive cleanup could delete the other side.
     """
     code_dir = Path(code).expanduser().resolve() if code else repo_root()
-    runtime = code_dir / RUNTIME_DIRNAME
-    remembered = remembered_archive(code_dir) if not archive else None
+    runtime = runtime if runtime is not None else code_dir / RUNTIME_DIRNAME
+    remembered = remembered_archive(code_dir, runtime=runtime) if not archive else None
     archive_root = (
         Path(archive).expanduser().resolve()
         if archive
@@ -210,7 +207,15 @@ def resolve_for_cli(args) -> dict:
     if code is None and archive is None:
         code = os.environ.get(ENV_CODE) or None
         archive = os.environ.get(ENV_ARCHIVE) or None
-    return resolve(code=code, archive=archive)
+    try:
+        inherited = os.environ.get(ENV_RUNTIME)
+        if inherited and not any((getattr(args, "code", None), getattr(args, "archive", None), os.environ.get("HORIZON_HOME"))):
+            runtime = Path(inherited).resolve()
+        else:
+            runtime = application_home()
+    except ValueError as exc:
+        raise HostRunError(str(exc)) from exc
+    return resolve(code=code, archive=archive, runtime=runtime)
 
 
 def export(resolved: dict) -> None:
@@ -223,15 +228,14 @@ def export(resolved: dict) -> None:
 def handoff(runtime: str | Path) -> dict[str, str]:
     """The environment a parent hands a spawned module command.
 
-    Runtime state is by contract ``<code>/.horizon``, so the runtime area's
-    parent is the code directory; the archive is whatever that code directory
-    resolved to.  Used by the Console's Agent runs and the publisher so a child
+    Read the checkout and Console Archive from the application layout record.  Used by the Console's Agent runs and the publisher so a child
     process resolves exactly the same two locations without repeating the flags.
     """
     runtime_path = Path(runtime).expanduser().resolve()
-    code = runtime_path.parent
+    record = read_json(runtime_path / LAYOUT_FILENAME) or {}
+    code = record.get("code") or os.environ.get(ENV_CODE) or runtime_path.parent
     try:
-        archive = resolve(code=code)["archive"]
+        archive = resolve(code=code, runtime=runtime_path)["archive"]
     except HostRunError:
         archive = str(default_archive(code))
     return {

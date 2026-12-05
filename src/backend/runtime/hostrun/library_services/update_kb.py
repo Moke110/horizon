@@ -762,7 +762,7 @@ def choose_directory(initial: str | None = None) -> str | None:
 def _resolve_archive(home: Path) -> str:
     from hostrun import layout
 
-    return str(layout.resolve(code=Path(home).resolve().parent)["archive"])
+    return layout.handoff(home)[layout.ENV_ARCHIVE]
 
 
 def _valid_source(source: Path, archive: Path) -> str:

@@ -21,7 +21,7 @@ from hostrun.knowledge_history import KnowledgeHistoryService
 from hostrun.knowledge_themes import KnowledgeThemeService
 from hostrun.knowledge_workbench import KnowledgeWorkbenchService
 from hostrun.model_catalog import providers
-from hostrun.agent_service import AgentService, CommandError, desktop_home, validate_precision
+from hostrun.agent_service import AgentService, CommandError, validate_precision
 from hostrun.editor_reports import ReportService
 from hostrun.lark_adapter import LarkAdapter
 from pathlib import Path
@@ -271,10 +271,10 @@ def knowledge_history_command(services, command, *, token):
 
 def serve(resolved):
     from hostrun.desktop_worker import DesktopWorker
-    from hostrun.workspace_home import source_home
+    from hostrun.workspace_home import check_workspace_home, source_home
     code = Path(resolved['code'])
     home = source_home(resolved['runtime'])
-    locations = PediaLocations(resolved.get("sample_project", code), desktop_home())
+    locations = PediaLocations(resolved.get("sample_project", code), home)
     selected_locations = {kind: locations.current(kind) for kind in ("archive", "pedia")}
     executable = desktop_runtime.executable(code)
     env = dict(os.environ)
@@ -291,8 +291,7 @@ def serve(resolved):
     env['ELECTRON_ENABLE_LOGGING'] = '1'
     with log_path.open('w', encoding='utf-8') as error_log:
         argv = [str(executable), str(code / 'src/desktop')]
-        if "sample_project" in resolved:
-            argv.append("--user-data-dir=" + str(home / "electron-profile"))
+        argv.append("--user-data-dir=" + str(home / "electron-profile"))
         child = desktop_processes.GuiProcess(argv, stdin=subprocess.DEVNULL,
             stdout=subprocess.DEVNULL, stderr=error_log, env=env)
     try:
@@ -315,7 +314,7 @@ def serve(resolved):
     app.events, app.answers = queue.Queue(), queue.Queue()
     app.closed, app.busy, app.process = False, False, None
     app.cancelled = threading.Event()
-    service = AgentService(desktop_home(), token=token)
+    service = AgentService(home, token=token)
     app.home = service.home
     app.service, app.service_token = service, token
     deliveries = DeliveryService(service)
@@ -575,6 +574,7 @@ def serve(resolved):
                         directory = Path(cmd.get('path', '')).resolve()
                         if not cmd.get('path') or not directory.is_dir():
                             raise CommandError('invalid_workspace', '请选择工作区目录。')
+                        check_workspace_home(directory, home)
                         cache_root = directory / '.horizon-agent'
                         if cache_root.resolve() != cache_root:
                             raise CommandError('invalid_cache_path', '工作区缓存路径不可用。')
@@ -592,6 +592,7 @@ def serve(resolved):
                             directory = Path(path).resolve(strict=True)
                             if not directory.is_dir():
                                 raise ValueError('workspace is not a directory')
+                            check_workspace_home(directory, home)
                             if any(Path(old).resolve() == directory for old in registry['views']):
                                 raise CommandError('workspace_exists', '该目录已登记为工作区。')
                             pedia_path = cmd.get('pedia_path')

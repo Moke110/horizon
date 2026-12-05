@@ -11,3 +11,11 @@ def source_home(home):
         if path.resolve().is_relative_to(retired_root.resolve()) or path.is_relative_to(retired_root):
             raise ValueError("Select a regular source workspace")
     return path
+
+
+def check_workspace_home(workspace, home):
+    """Refuse a workspace whose reserved data directory aliases the user directory."""
+    from hostrun.agent_service import CommandError
+
+    if (Path(workspace) / ".horizon").resolve() == Path(home).resolve():
+        raise CommandError("invalid_workspace", "工作区数据目录与 Horizon 应用数据目录重合。请选择其他工作区。")

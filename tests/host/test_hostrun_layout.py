@@ -7,6 +7,7 @@ touches a live installation.
 """
 
 import json
+import os
 import subprocess
 from pathlib import Path
 from types import SimpleNamespace
@@ -199,7 +200,8 @@ def test_the_runtime_area_is_gitignored():
 
 
 # ---------------------------------------------------- resolved-location handoff
-def test_every_module_cli_uses_the_same_resolved_runtime_area(tmp_path, capsys):
+def test_every_module_cli_uses_the_same_resolved_runtime_area(tmp_path, capsys, monkeypatch):
+    monkeypatch.setenv('HORIZON_HOME', str(tmp_path / 'checkout' / '.horizon'))
     from types import SimpleNamespace
 
     from archive import cli as archive_cli
@@ -269,7 +271,8 @@ def test_normalize_keeps_the_last_location_flag():
     assert args.code == "second"
 
 
-def test_cli_with_code_and_archive_lands_in_the_runtime_area(tmp_path, capsys):
+def test_cli_with_code_and_archive_lands_in_the_runtime_area(tmp_path, capsys, monkeypatch):
+    monkeypatch.setenv('HORIZON_HOME', str(tmp_path / 'checkout' / '.horizon'))
     code = tmp_path / "checkout"
     archive = tmp_path / "papers"
     code.mkdir()
@@ -302,7 +305,8 @@ def test_cli_with_code_and_archive_lands_in_the_runtime_area(tmp_path, capsys):
     assert not (code / "install").exists()
 
 
-def test_cli_archive_defaults_next_to_the_code_directory(tmp_path, capsys):
+def test_cli_archive_defaults_next_to_the_code_directory(tmp_path, capsys, monkeypatch):
+    monkeypatch.setenv('HORIZON_HOME', str(tmp_path / 'checkout' / '.horizon'))
     code = tmp_path / "checkout"
     code.mkdir()
 
@@ -354,3 +358,55 @@ def test_cli_rejects_an_archive_inside_the_code_directory(tmp_path, capsys):
     payload = json.loads(capsys.readouterr().err)
     assert payload["ok"] is False
 
+
+def test_application_home_resolves_consistently_for_desktop_and_cli(monkeypatch, tmp_path):
+    from types import SimpleNamespace
+    from hostrun.agent_service import desktop_home
+    from hostrun import layout
+
+    profile = tmp_path / "系统 用户"
+    code = tmp_path / "code"
+    monkeypatch.setenv("USERPROFILE", str(profile))
+    monkeypatch.setenv("HOME", str(profile))
+    for expected in (profile / ".horizon", tmp_path / "自选 数据"):
+        if expected.parent == tmp_path:
+            monkeypatch.setenv("HORIZON_HOME", str(expected))
+        assert desktop_home() == expected
+        assert Path(layout.resolve_for_cli(SimpleNamespace(code=code, archive=None))["runtime"]) == expected
+
+def test_library_location_cli_reopens_the_desktop_selection(tmp_path, monkeypatch, capsys):
+    from library.locations import PediaLocations
+
+    code = tmp_path / "checkout"
+    target = code / "资料库"
+    home = tmp_path / "应用 数据"
+    monkeypatch.setenv("HORIZON_HOME", str(home))
+    locations = PediaLocations(code, home)
+    locations.select("archive", str(target), occupied=lambda: False)
+
+    assert cli.main(["--code", str(code), "library-location", "archive"]) == 0
+    assert json.loads(capsys.readouterr().out)["path"] == str(target)
+    assert not (code / ".horizon" / "library-locations.json").exists()
+
+def test_workspace_cannot_alias_application_home(tmp_path):
+    from hostrun.agent_service import CommandError
+    from hostrun.workspace_home import check_workspace_home
+
+    profile = tmp_path / "profile"
+    app_home = profile / ".horizon"
+    app_home.mkdir(parents=True)
+    with pytest.raises(CommandError, match="重合"):
+        check_workspace_home(profile, app_home)
+    elsewhere = tmp_path / "workspace"
+    elsewhere.mkdir()
+    check_workspace_home(elsewhere, app_home)
+    try:
+        if os.name == "nt":
+            import _winapi
+            _winapi.CreateJunction(str(app_home), str(elsewhere / ".horizon"))
+        else:
+            (elsewhere / ".horizon").symlink_to(app_home, target_is_directory=True)
+    except OSError:
+        pytest.skip("directory symlinks unavailable")
+    with pytest.raises(CommandError, match="重合"):
+        check_workspace_home(elsewhere, app_home)
