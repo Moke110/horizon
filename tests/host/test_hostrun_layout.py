@@ -7,6 +7,7 @@ touches a live installation.
 """
 
 import json
+import os
 import subprocess
 from pathlib import Path
 from types import SimpleNamespace
@@ -400,7 +401,11 @@ def test_workspace_cannot_alias_application_home(tmp_path):
     elsewhere.mkdir()
     check_workspace_home(elsewhere, app_home)
     try:
-        (elsewhere / ".horizon").symlink_to(app_home, target_is_directory=True)
+        if os.name == "nt":
+            import _winapi
+            _winapi.CreateJunction(str(app_home), str(elsewhere / ".horizon"))
+        else:
+            (elsewhere / ".horizon").symlink_to(app_home, target_is_directory=True)
     except OSError:
         pytest.skip("directory symlinks unavailable")
     with pytest.raises(CommandError, match="重合"):

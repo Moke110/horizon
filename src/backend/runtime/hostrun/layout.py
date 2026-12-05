@@ -1,21 +1,12 @@
-"""One resolution of the two top-level locations: code directory and archive.
+"""Resolve source code, application data and the legacy Console Archive.
 
-ADR 0009 retired the single data root in two:
-
-- the **code directory** holds the checkout, the private environment,
-  configuration, run state, queue, proposals, logs, the executor lease, console
-  state, installation records, initialization state and the private lark-cli;
-- the **archive directory** holds only ``originals/`` (source documents) and
-  ``pushes/`` (push artifacts).
-
-Runtime state always lives in ``<code>/.horizon`` and the archive location is
-the one last resolved for that code directory (``<code>/.horizon/layout.json``),
-so no command or module derives a location on its own.  The legacy ``--home``
-flag and its "data root" are gone: passing it is refused with a migration
-pointer instead of silently mapping one old tree onto the new model.
-
-Nothing here starts a process or reaches a network.  ``ensure`` is the only
-function that creates directories, and it never writes a file.
+The checkout contains code and tooling. The user-level application home
+contains runtime state and remembers the Console Archive in layout.json.
+A pre-upgrade layout stored in the checkout is only a read fallback.
+The Console Archive contains originals/ and pushes/. The desktop Library
+has its own registered SQLite directory, exposed by the library-location CLI.
+Explicit layout resolution without a runtime is retained for the legacy
+installation and migration tools.
 """
 
 from __future__ import annotations
@@ -39,7 +30,7 @@ ENV_RUNTIME = RUNTIME_ENV
 
 RETIRED_HOME_FLAG = "--home"
 RETIRED_HOME_MESSAGE = (
-    "--home 已退役：运行时区固定为 <代码目录>/.horizon，资料目录用 --archive 指定。"
+    "--home 已退役：应用数据目录由 HORIZON_HOME 或当前用户主目录决定，资料目录用 --archive 指定。"
     "既有安装请先运行 python -m hostrun.cli --code <代码目录> --archive <资料目录> "
     "install migrate 迁移，再用 --code 与 --archive 指定位置"
 )
@@ -100,8 +91,8 @@ def record_path(code: str | Path) -> Path:
 def remembered_archive(code: str | Path, *, runtime: Path | None = None) -> Path | None:
     """The archive a code directory was last used with, if it was recorded.
 
-    A record written by another checkout is ignored, so moving a repository cannot
-    silently point it at someone else's archive.
+    User-level records apply across checkouts. A legacy checkout record still
+    must match the checkout it was written for.
     """
     code_dir = Path(code).expanduser().resolve()
     record = read_json(runtime / LAYOUT_FILENAME) if runtime is not None else None
@@ -237,9 +228,7 @@ def export(resolved: dict) -> None:
 def handoff(runtime: str | Path) -> dict[str, str]:
     """The environment a parent hands a spawned module command.
 
-    Runtime state is by contract ``<code>/.horizon``, so the runtime area's
-    parent is the code directory; the archive is whatever that code directory
-    resolved to.  Used by the Console's Agent runs and the publisher so a child
+    Read the checkout and Console Archive from the application layout record.  Used by the Console's Agent runs and the publisher so a child
     process resolves exactly the same two locations without repeating the flags.
     """
     runtime_path = Path(runtime).expanduser().resolve()

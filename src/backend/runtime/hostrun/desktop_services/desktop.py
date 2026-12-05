@@ -27,6 +27,7 @@ def main():
 
 
 def _run(args, home):
+    os.environ['HORIZON_HOME'] = str(home)
     resolved = {'code': str(Path(args.code).resolve()), 'runtime': str(home)}
     desktop_processes.install()
     with desktop_lock(home) as acquired:

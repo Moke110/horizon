@@ -804,3 +804,24 @@ def test_agent_progress_list_finds_frontier_in_second_active_pedia(tmp_path):
     with pytest.raises(CommandError) as missing:
         app._role_request("char-main", {**request, "frontierId": "unknown"})
     assert missing.value.code == "not_found"
+
+def test_sample_cli_handoff_uses_sample_home_even_with_explicit_code(tmp_path, monkeypatch):
+    import sys
+    from types import SimpleNamespace
+    from hostrun import desktop, development_sample, layout
+    from hostrun.desktop_services import workspace_upgrade
+
+    monkeypatch.setenv("HORIZON_HOME", str(tmp_path / "real-profile"))
+    monkeypatch.setattr(sys, "argv", ["desktop", "--code", str(tmp_path), "--sample"])
+    monkeypatch.setattr(desktop.desktop_processes, "install", lambda: None)
+    monkeypatch.setattr(development_sample, "prepare_sample", lambda path: None)
+    monkeypatch.setattr(workspace_upgrade, "prepare_workspaces", lambda project, home: None)
+    observed = []
+    monkeypatch.setattr(desktop, "serve", lambda resolved: observed.append(
+        layout.resolve_for_cli(SimpleNamespace(code=resolved["code"], archive=None))["runtime"]
+    ))
+
+    desktop.main()
+
+    assert observed == [str(tmp_path / "tmp" / "development-sample" / "runtime")]
+    assert not (tmp_path / "real-profile").exists()
