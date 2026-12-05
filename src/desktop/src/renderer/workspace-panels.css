@@ -224,20 +224,14 @@
 .header-action-popup button.gui-button:enabled:is(:hover,:focus-visible) {
   background:var(--action-active);
 }
-.term-editor .validity-field select.gui-select {
+.shell label.tracking-field {
   display:flex;
   align-items:center;
-  justify-content:space-between;
-  font:400 14px/20px "Segoe UI","Microsoft YaHei",sans-serif;
-}
-.term-editor.workbench-panel form .tracking-field {
-  display:flex;
-  align-items:center;
-  justify-content:space-between;
+  gap:8px;
   min-height:32px;
   font-size:inherit;
 }
-.term-editor .tracking-field input[type=checkbox] {
+.tracking-field input[type=checkbox] {
   order:1;
   appearance:none;
   box-sizing:border-box;
@@ -253,7 +247,7 @@
   display:flex;
   align-items:center;
 }
-.term-editor .tracking-field input::before {
+.tracking-field input::before {
   content:"";
   display:block;
   width:16px;
@@ -261,11 +255,11 @@
   border-radius:50%;
   background:var(--text-1);
 }
-.term-editor .tracking-field input:checked {
+.tracking-field input:checked {
   background:var(--theme);
   justify-content:flex-end;
 }
-.term-editor .tracking-field input:checked::before {
+.tracking-field input:checked::before {
   background:var(--surface-0);
 }
 .shell .term-editor fieldset>button[type=submit]+button {

@@ -1,4 +1,4 @@
-import {FixedSelect} from '../common/elements/ChoiceElements';
+import {SegmentedChoice} from '../common/elements/SegmentedChoice';
 import React from 'react';
 
 export type Convergence = 'resolved'|'unresolved'|'conflicted';
@@ -31,10 +31,9 @@ export function entryStateLabel(value:EntryState) {
 
 export function ConvergenceSelect({value,onChange}:{value:EntryState;onChange:(value:EntryState)=>void}) {
   return <>
-    <label className="validity-field">确定性<FixedSelect value={value.certainty}
-      onChange={event=>onChange({...value,certainty:event.target.value as Certainty})}>
-      {Object.entries(certaintyLabels).map(([key,label])=><option key={key} value={key}>{label}</option>)}
-    </FixedSelect></label>
+    <SegmentedChoice label="确定性" value={value.certainty}
+      options={Object.entries(certaintyLabels)}
+      onChange={certainty=>onChange({...value,certainty:certainty as Certainty})}/>
     <label className="tracking-field"><input type="checkbox" role="switch" checked={value.tracked}
       onChange={event=>onChange({...value,tracked:event.target.checked})}/>追踪中</label>
   </>;

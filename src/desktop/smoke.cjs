@@ -75,6 +75,9 @@ const frontierPanelOnly = process.env.HORIZON_SMOKE_FRONTIER_PANEL_ONLY === '1';
 const frontierProgress = [{progress_id:'seed-progress',frontier_id:'following',version:2,content:'Saved progress',source_ids:['d-html']}];
 let frontierReview;
 let frontierRequest;
+if(process.env.HORIZON_SMOKE_TERM_ONLY) {
+  libraryState.cards.push({card_id:'another-term',version:1,title:'Another term',aliases:[],content:'Other definition',status:'active'});
+}
 const schedulePanelOnly = process.env.HORIZON_SMOKE_SCHEDULE_PANEL_ONLY === '1';
 if (schedulePanelOnly) {
   libraryState.schedules = [
@@ -126,6 +129,8 @@ const webOriginal = '<style>' + webCss + 'article > p + p {color: #197142}</styl
   '<h1 style="color: #724ab3; background-color: #f5ebff">Original HTML snapshot</h1><script>bad()</script>';
 
 let modeRequest;
+let termEditFixture = {...libraryState.cards[0], known:true, relations:[]};
+let pendingTermEdit;
 const pediaBrowseRequests = [];
 let pediaActivationRequests = 0;
 const server = net.createServer(socket => socket.on('data', chunk => {
@@ -222,6 +227,23 @@ const server = net.createServer(socket => socket.on('data', chunk => {
       }
       emit('state',{...libraryState,gui_term_confirmations:[frontierReview]});
     }
+    if(process.env.HORIZON_SMOKE_TERM_ONLY && (line.includes('"action":"card_update"') || line.includes('"action":"card_confirm"'))){
+      const command=JSON.parse(line);
+      if(command.action==='card_update'){
+        if("sources" in command)throw Error('Term save sent retired sources');
+        if(command.expected_version!==termEditFixture.version)throw Error('Term save did not send the committed version');
+        pendingTermEdit=command;
+        const review={operation_id:command.operation_id,status:'pending',
+          expires_at:Date.now()/1000+60,changes:[['update',command]]};
+        socket.write(JSON.stringify({kind:'term_confirmation',data:review})+'\n');
+        socket.write(JSON.stringify({kind:'state',data:{...libraryState,gui_term_confirmations:[review]}})+'\n');
+      }else{
+        termEditFixture={...termEditFixture,...pendingTermEdit,version:termEditFixture.version+1};
+        libraryState.cards[0]=termEditFixture;
+        socket.write(JSON.stringify({kind:'state',data:libraryState})+'\n');
+      }
+      continue;
+    }
     if(line.includes('"action":"card_create"') || line.includes('"action":"card_confirm"')){
       const command=JSON.parse(line);
       const review={operation_id:command.operation_id,status:command.action==='card_create'?'pending':'confirmed',
@@ -232,7 +254,10 @@ const server = net.createServer(socket => socket.on('data', chunk => {
     const command = JSON.parse(line);
     const view = command.action === 'question_open'
       ? {kind:'question_view',data:libraryState.questions.find(row=>row.question_id===command.question_id)}
-      : {kind:'card_view',data:{...libraryState.cards[0],questionable:true,sources:[],relations:[],known:true,read_operation_id:command.operation_id}};
+      : {kind:'card_view',data:{
+        ...(process.env.HORIZON_SMOKE_TERM_ONLY?termEditFixture:libraryState.cards[0]),
+        questionable:true,sources:[{title:'Retired source fixture'}],relations:termEditFixture.relations,known:true,read_operation_id:command.operation_id,
+      }};
     socket.write(JSON.stringify(view)+'\n');
   }
   const questionLine = chunk.toString().split('\n')
@@ -345,6 +370,10 @@ app.on('browser-window-created', (_, win) => win.webContents.once('did-finish-lo
       })()`);
       return finish('PASS Frontier details, status switch, progress draft dismissal, error, create, edit and source readback', 0);
     }
+    if(process.env.HORIZON_SMOKE_TERM_ONLY){
+      await require('./smoke-term.cjs').verifyTermEditor(win.webContents);
+      return finish('PASS term editor, draft dismissal, confirmed save and reopen', 0);
+}
     if (schedulePanelOnly) {
       await win.webContents.executeJavaScript(`(async () => {
         async function wait(find) {
@@ -746,10 +775,14 @@ app.on('browser-window-created', (_, win) => win.webContents.once('did-finish-lo
         for(const [kind,field] of [['term','释义'],['question','题干'],['frontier','前沿题目']]){
           menu().click();
           (await wait(()=>document.querySelector('.pedia-create-popup:popover-open button[value='+kind+']'))).click();
-          const host=kind==='frontier'?'dialog[aria-label="新建前沿"][open]':'.workspace-detail';
-          const editor=await wait(()=>[...document.querySelectorAll(host+' form label')].some(label=>label.textContent===field)&&document.querySelector(host));
-          if(document.querySelector('dialog[aria-label="选择目标知识库"][open]'))throw Error('Single collection prompted for a destination');
-          editor.querySelector('button[aria-label="'+(kind==='frontier'?'关闭':'关闭详情')+'"]').click();
+          const editor=await wait(()=>{
+            const host=kind==='term'?document.querySelector('dialog[aria-label="新建术语"][open]'):
+              kind==='frontier'?document.querySelector('dialog[aria-label="新建前沿"][open]'):document.querySelector('.workspace-detail');
+            return host&&[...host.querySelectorAll('form label')].some(label=>label.textContent===field)&&host;
+          });
+          if(document.querySelector('dialog[aria-label="选择目标知识库"][open],dialog[aria-label="Select destination Knowledge collection"][open]'))
+            throw Error('Single collection prompted for a destination');
+          editor.querySelector('button[aria-label="'+(kind==='question'?'关闭详情':'关闭')+'"]').click();
           await wait(()=>!editor.isConnected);
           if(scope.textContent.trim()!=='First Pedia'||query.value!=='Shared marker')
             throw Error('Closing '+kind+' creation lost its search scope');

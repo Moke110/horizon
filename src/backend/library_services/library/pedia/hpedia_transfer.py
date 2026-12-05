@@ -9,7 +9,7 @@ from hostrun.agent_service import CommandError
 
 
 KINDS = {
-    "term": ("t", "card_id", ("title", "content", "aliases", "relations", "sources", "validity", "tracked", "certainty", "status")),
+    "term": ("t", "card_id", ("title", "content", "aliases", "relations", "validity", "tracked", "certainty", "status")),
     "question": ("q", "question_id", ("prompt", "answer", "validity", "tracked", "certainty")),
     "frontier": ("f", "frontier_id", ("question", "description", "relations", "status")),
 }
@@ -26,9 +26,6 @@ def _entries(db, library):
             if row.get("status") == "deleted":
                 continue
             content = {key: row[key] for key in fields if key in row}
-            if kind == "term":
-                content["sources"] = [{k: source[k] for k in ("material_id", "excerpt", "locator")}
-                                      for source in row["sources"]]
             entries.append({"kind": kind, "id": row[id_field], "content": content})
     return entries
 
@@ -74,6 +71,10 @@ def review(db, librarian, package):
         kind, identity = entry.get("kind"), entry.get("id")
         if kind not in KINDS or not isinstance(identity, str) or not IDENTITY.fullmatch(identity):
             raise invalid("百科导入记录的类型或 ID 无效")
+        if kind == "term" and "sources" in entry["content"]:
+            content = dict(entry["content"])
+            content.pop("sources")
+            entry = {**entry, "content": content}
         if kind == "frontier" and ("scope" in entry["content"] or "hard_constraints" in entry["content"]):
             from library.pedia.frontier import frontier_description
             content = dict(entry["content"])
@@ -98,11 +99,6 @@ def review(db, librarian, package):
                 entry["content"].get("status") == "archived" or
                 local and local["content"].get("status") == "archived"):
             item.update(status="blocked", reason="历史归档术语仅供读取")
-        elif kind == "term" and item["status"] != "skip":
-            try:
-                librarian.library.validate_import_sources(db, entry["content"])
-            except CommandError as error:
-                item.update(status="blocked", reason=str(error))
         grouped.setdefault(identity[2:], []).append(item)
         items.append(item)
     for group in grouped.values():
