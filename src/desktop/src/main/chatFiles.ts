@@ -17,7 +17,10 @@ export function restoreChatFiles(files:File[],owner:string){
   for(const file of files){
     if(!file || !/^[0-9a-f-]{36}$/.test(file.id) || typeof file.path!=='string' ||
        typeof file.data!=='string' || file.mime!==types[extname(file.path).slice(1).toLowerCase()])continue;
-    const entry={...file,name:basename(file.path),owner,restored:true};
+    const chosen=selected.get(file.id);
+    const entry=chosen?.owner===owner && chosen.path===file.path && chosen.data===file.data
+      ? chosen
+      : {...file,name:basename(file.path),owner,restored:true};
     selected.set(entry.id,entry);
     restored.push(entry);
   }

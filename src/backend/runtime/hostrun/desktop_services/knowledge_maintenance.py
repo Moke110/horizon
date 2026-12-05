@@ -93,9 +93,11 @@ def maintenance_context(task):
 
 
 def _save_context(worker, context, *, question=None):
-    with database_connection(worker.home) as db, db:
+    locate = getattr(worker.service, 'locate', None)
+    owner = locate('task', worker.task_id, token=worker.service_token) if locate else worker.service
+    with database_connection(owner.home) as db, db:
         db.execute('BEGIN IMMEDIATE')
-        task = worker.service.read_task_in_transaction(db, worker.task_id)
+        task = owner.read_task_in_transaction(db, worker.task_id)
         current = maintenance_context(task)
         if not current or current['origin'] != context['origin']:
             raise CommandError('session_changed', '知识维护轮次已切换。')

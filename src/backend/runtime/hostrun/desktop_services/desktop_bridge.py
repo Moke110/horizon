@@ -578,7 +578,10 @@ def serve(resolved):
                                 raise CommandError('invalid_draft', '会话草稿过大。')
                             service.draft(workspace, task_id, token=token, value={'text': text, 'files': files})
                         else:
-                            draft = service.draft(workspace, task_id, token=token)
+                            try:
+                                draft = service.draft(workspace, task_id, token=token)
+                            except (OSError, ValueError):
+                                draft = {'text': '', 'files': [], 'error': '无法读取工作区会话草稿。'}
                             emit('composer_draft', {'workspace': workspace, 'task_id': task_id, 'id': cmd.get('id'), **draft})
                         continue
                     if action == 'reference_files':

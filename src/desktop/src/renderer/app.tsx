@@ -241,6 +241,7 @@ const savedDrafts=useRef(new Map<string,{text:string;files:DraftFile[]}>());
 const filePicker=useRef('');
 const draftLoad=useRef('');
 const [loadedDraft,setLoadedDraft]=useState('');
+const draftLoading=Boolean(state.workspace && loadedDraft!==owner);
 const savedDraft=useRef<{owner:string;text:string;files:string}>({owner:'',text:'',files:''});
 useEffect(()=>{
   if(!state.workspace)return;
@@ -257,6 +258,7 @@ useEffect(()=>{
   send({action:'save_composer_draft',workspace:state.workspace,task_id:chat?.task_id??null,text,attachmentIds:files});
 },[owner,loadedDraft,text,draftFiles]);
 const chooseFiles=()=>{
+  if(draftLoading)return;
   filePicker.current=crypto.randomUUID();
   send({action:'choose_chat_files',requestId:filePicker.current,workspace:state.workspace,task_id:chat?.task_id??null});
 };
@@ -265,6 +267,7 @@ React.useLayoutEffect(()=>{
   if(text || draftFiles.length)savedDrafts.current.set(draftOwner.current,{text,files:draftFiles});
   else savedDrafts.current.delete(draftOwner.current);
   draftOwner.current=owner;
+  setLoadedDraft('');
   const restored=savedDrafts.current.get(owner);
   savedDrafts.current.delete(owner);
   filePicker.current='';fileRange.current=null;pending.current={};
@@ -277,8 +280,13 @@ useEffect(()=>window.horizon.subscribe(event=>{
     const {workspace,task_id,text,files}=event.data as {workspace:string;task_id:string|null;text:string;files:DraftFile[]};
     const key=JSON.stringify([workspace,task_id]);
     if(key!==draftOwner.current)return;
-    savedDraft.current={owner:key,text,files:JSON.stringify(files.map(file=>file.id))};
-    setText(text);setDraftFiles(files);setLoadedDraft(key);
+    if(!event.data.error){
+      savedDraft.current={owner:key,text,files:JSON.stringify(files.map(file=>file.id))};
+      setText(text);setDraftFiles(files);
+    }else{
+      setNotice(event.data.error);
+    }
+    setLoadedDraft(key);
     return;
   }
   if(event.kind==='chat_files_selected'){
@@ -317,6 +325,7 @@ const removeFile=(file:DraftFile)=>{
   window.horizon.send({action:'discard_chat_file',id:file.id});
 };
 const updateComposerText=(value:string)=>{
+  if(draftLoading)return;
   const removed=draftFiles.filter(file=>!file.preview && !value.includes(fileMarkup(file)));
   if(removed.length){
     for(const file of removed)window.horizon.send({action:'discard_chat_file',id:file.id});
@@ -333,7 +342,7 @@ const newDraft=(workspace?:string)=>{
 };
 const homeLinks=(state.bulletin_links || []).filter(card=>card.owner && state.active_pedia_ids?.includes(card.owner));
 const composerMessage=useRef<(()=>string)|null>(null);
-const submit=()=>{if((!text.trim()&&!draftFiles.length)||state.busy||state.configuring||fileSubmission)return;setLive(null);const operation_id=crypto.randomUUID();pending.current[operation_id]=text;if(draftFiles.length){fileRequest.current.set(operation_id,{owner,files:draftFiles});setFileSubmission(operation_id);}send({action:'send',workspace:state.workspace,task_id:chat?.task_id??null,draft:!chat,attachmentIds:draftFiles.map(file=>file.id),text:composerMessage.current?.()??text,operation_id,expected_version:state.chats[state.current]?.version||1});if(!draftFiles.length)setText('');};
+const submit=()=>{if((!text.trim()&&!draftFiles.length)||state.busy||state.configuring||fileSubmission||draftLoading)return;setLive(null);const operation_id=crypto.randomUUID();pending.current[operation_id]=text;if(draftFiles.length){fileRequest.current.set(operation_id,{owner,files:draftFiles});setFileSubmission(operation_id);}send({action:'send',workspace:state.workspace,task_id:chat?.task_id??null,draft:!chat,attachmentIds:draftFiles.map(file=>file.id),text:composerMessage.current?.()??text,operation_id,expected_version:state.chats[state.current]?.version||1});if(!draftFiles.length)setText('');};
 const navigate=(next:string)=>{closeDetail();setTab(next);};
 const requestOwnedEntry=(kind:string,id:string,owner:string,panel:'bulletin'|'hpedia')=>{
   if(panel==='hpedia'&&(kind==='term'||kind==='question')){
@@ -488,7 +497,7 @@ return <div className={'shell'+(navCollapsed?' navigation-collapsed':'')}>
   update={progress=>send({action:'question_draft',task_id:chat.task_id,progress})}
   submit={()=>send({action:'question_submit',task_id:chat.task_id,round_id:chat.question_round?.id,
     operation_id:crypto.randomUUID(),expected_version:chat.version})}/>}
-    chooseFile={(start,end)=>{fileRange.current={value:text,start,end};chooseFiles();}} references={references} workspace={state.workspace} compact={chat && !state.busy && state.configured ? ()=>send({action:'compact',task_id:chat.task_id}):undefined} pending={!!fileSubmission} insertCard={insertCard} openCard={openCard} message={composerMessage} value={text} change={updateComposerText} submit={submit}><div className="compose-footer"><Button aria-label="添加附件" disabled={!!fileSubmission} onClick={()=>{fileRange.current=null;chooseFiles();}}><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d="M12 4v16M4 12h16"/></svg></Button><WorkspacePedias key={state.workspace} workspace={state.workspace} pedias={state.pedias||[]} activeIds={state.active_pedia_ids||[]} send={send}/><PrecisionSelect precision={precision.precision} onChange={precision.choose}/>{state.configured?<FixedSelect aria-label="选择模型" value={state.model} disabled={state.busy||state.configuring||configuring} onChange={e=>send({action:'select_model',model:e.target.value})}>{Array.from(new Set([state.model,...(state.models||[])])).filter(Boolean).map(m=><option key={m} value={m}>{m}</option>)}</FixedSelect>:<Button onClick={()=>openSettings()}>配置模型 <span aria-hidden="true" className="disclosure-indicator"/></Button>}{state.busy?<Button className="send" aria-label="停止" disabled={!chat||state.busy_task_id!==chat.task_id} onClick={()=>send({action:'stop',task_id:chat?.task_id})}>■</Button>:<Button className="send" aria-label="发送" disabled={(!text.trim()&&!draftFiles.length)||state.configuring||!!fileSubmission} onClick={submit}><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 20V4m-7 7 7-7 7 7"/></svg></Button>}</div></RichComposer><footer>{state.busy?'智能体正在运行':'就绪'} · Enter 发送 · Shift + Enter 换行</footer></div></>}
+    chooseFile={(start,end)=>{fileRange.current={value:text,start,end};chooseFiles();}} references={references} workspace={state.workspace} compact={chat && !state.busy && state.configured ? ()=>send({action:'compact',task_id:chat.task_id}):undefined} pending={!!fileSubmission||draftLoading} insertCard={insertCard} openCard={openCard} message={composerMessage} value={text} change={updateComposerText} submit={submit}><div className="compose-footer"><Button aria-label="添加附件" disabled={!!fileSubmission||draftLoading} onClick={()=>{fileRange.current=null;chooseFiles();}}><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d="M12 4v16M4 12h16"/></svg></Button><WorkspacePedias key={state.workspace} workspace={state.workspace} pedias={state.pedias||[]} activeIds={state.active_pedia_ids||[]} send={send}/><PrecisionSelect precision={precision.precision} onChange={precision.choose}/>{state.configured?<FixedSelect aria-label="选择模型" value={state.model} disabled={state.busy||state.configuring||configuring} onChange={e=>send({action:'select_model',model:e.target.value})}>{Array.from(new Set([state.model,...(state.models||[])])).filter(Boolean).map(m=><option key={m} value={m}>{m}</option>)}</FixedSelect>:<Button onClick={()=>openSettings()}>配置模型 <span aria-hidden="true" className="disclosure-indicator"/></Button>}{state.busy?<Button className="send" aria-label="停止" disabled={!chat||state.busy_task_id!==chat.task_id} onClick={()=>send({action:'stop',task_id:chat?.task_id})}>■</Button>:<Button className="send" aria-label="发送" disabled={(!text.trim()&&!draftFiles.length)||state.configuring||!!fileSubmission||draftLoading} onClick={submit}><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 20V4m-7 7 7-7 7 7"/></svg></Button>}</div></RichComposer><footer>{state.busy?'智能体正在运行':'就绪'} · Enter 发送 · Shift + Enter 换行</footer></div></>}
 {tab==='materials'&&<LibraryPanel sources={state.archive_sources||[]} reports={state.archive_reports||[]}
   selectedVersion={selectedVersion} openVersion={row=>{closeDetail();setSelectedVersion(row);setDetail('report');}}
   selectedDocument={detail==='archive-document'?archiveDocument?.document.source_id:undefined}
