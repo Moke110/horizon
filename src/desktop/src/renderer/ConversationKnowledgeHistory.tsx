@@ -20,7 +20,7 @@ export function ConversationKnowledgeHistory({entries, collections, highlightedE
     }
   },[highlightedEntry,firstMatch]);
 
-  return <section className="conversation-knowledge-history" aria-label="知识库变更">
+  return <section className={entries.length ? "conversation-knowledge-history" : "conversation-empty"} aria-label="知识库变更">
     {entries.length === 0 && <p>此会话尚无已执行的知识库变更。</p>}
     {entries.map((item,index)=>{
       const external = [...new Set(item.steps.filter(step=>step.source!=='session').map(sourceLabel))];

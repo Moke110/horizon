@@ -15,7 +15,7 @@ export function WorkspacePedias({workspace, pedias, activeIds, send}: Props) {
   const id = useId();
   const popup = useRef<HTMLDivElement>(null);
   return <>
-    <Button type="button" popoverTarget={id} disabled={!workspace} onClick={event => {
+    <Button className="workspace-pedias-trigger" type="button" popoverTarget={id} disabled={!workspace} onClick={event => {
       const box = event.currentTarget.getBoundingClientRect();
       if (popup.current) {
         popup.current.style.bottom = (innerHeight - box.top + 4) + 'px';

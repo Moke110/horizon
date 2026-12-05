@@ -408,8 +408,8 @@ app.on('browser-window-created', (_, win) => win.webContents.once('did-finish-lo
         throw Error('Empty message editor lost its placeholder after blur');
     })()`);
     if (process.env.HORIZON_SMOKE_PANEL_ICONS_ONLY) {
-      await require('./smoke-panel-icons.cjs').verifyPanelIcons(win.webContents);
-      return finish('PASS panel icons, navigation geometry and segmented choices', 0);
+      await require('./smoke-panel-icons.cjs').verifyPanelIcons(win.webContents, true);
+      return finish('PASS panel icons, navigation geometry, conversation home, composer, tabs, options and segmented choices', 0);
     }
     const showWorkspace = workspace => win.webContents.send('event',{kind:'state',data:{...libraryState,workspace}});
     const render = code => win.webContents.executeJavaScript(code);
@@ -742,7 +742,7 @@ app.on('browser-window-created', (_, win) => win.webContents.once('did-finish-lo
             throw Error('New chat must have a solid theme fill and contrasting label or icon');
           const background = selector => getComputedStyle(document.querySelector(selector)).backgroundColor;
           if (['.composer','.rich-composer','.compose-footer button:not(.send)'].some(selector => background(selector) !== transparent)) throw Error('Composer retained an incorrect control fill');
-          if (document.querySelector('.welcome h1')?.textContent !== '检索，阅读，总结，成长') throw Error('Missing new conversation welcome');
+          if (document.querySelector('.welcome h1')?.textContent !== '从知识库中来，回知识库中去') throw Error('Missing new conversation welcome');
           if (getComputedStyle(document.querySelector('.composer [role=textbox]'),'::before').color !== text) throw Error('Incorrect placeholder color');
 
           if (getComputedStyle(document.body).backgroundColor !== expected) throw Error('Window and workspace appearance disagree');
