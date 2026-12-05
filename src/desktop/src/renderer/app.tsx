@@ -1,9 +1,8 @@
 import {ConversationKnowledgeHistory,knowledgeEntryKey,type ConversationKnowledgeEntry} from './ConversationKnowledgeHistory';
 import {ConversationTodos,todoLabel,type Todo} from './ConversationTodos';
 import {ConversationQuestions,type QuestionRound} from './ConversationQuestions';
-import {createPortal} from 'react-dom';
 import {WorkspacePedias} from "./encyclopedia/WorkspacePedias";
-import {PediaCatalog, type PediaRecord} from "./encyclopedia/PediaCatalog";
+import type {PediaRecord} from "./encyclopedia/PediaCatalog";
 import {BrandMark,PrecisionSelect,usePrecision,type Precision} from './SeriousMode';
 import type {TraceEvent} from './TurnActivity';
 import {answerRows,applyActivity,restoreActivity,AppliedPediaUpdates,TurnActivity,type ChatMessage,type LiveActivity} from './TurnActivity';
@@ -17,7 +16,7 @@ import {PanelIcon, type PanelName} from './common/PanelIcon';
 import {Button} from './common/elements/Button';
 import {RichComposer} from './RichComposer';
 import {cardTarget} from './cardReference';
-import {TextInput} from './common/elements/FormElements';
+import {MainPanelDialog,MultilineInput,TextInput} from './common/elements/FormElements';
 import {FixedSelect} from './common/elements/ChoiceElements';
 import React,{useEffect,useState,useRef} from 'react';
 import {createRoot} from 'react-dom/client';
@@ -56,9 +55,10 @@ function TermConfirmationCard({card,decide,terms=[],sources=[]}:{card:TermConfir
     return ()=>window.clearTimeout(timer);
   },[card.status,card.expires_at]);
   const status=elapsed&&card.status==='pending'?'expired':card.status;
-  const labels:Record<string,string>={aliases:'别名',sources:'来源',relations:'关系',
+  const labels:Record<string,string>={aliases:'别名',sources:'来源',relations:'关系',term_ids:'关联术语',
     validity:'状态',tracked:'追踪中',questionable:'存疑',convergence:'收敛状态',reason:'修改理由',decision:'重评状态',basis:'依据类别',evidence:'重评证据',summary:'简介',citation:'学术引用',source_files:'缓存原件',file_id:'缓存原件',document_id:'文档 ID',report_id:'报道 ID',sha256:'SHA-256',label:'来源说明',covered_docs:'被报道文档',url:'原始链接',material_id:'原文文件',source_ids:'资料库来源',status:'关注状态',scope:'研究范围',hard_constraints:'硬约束'};
   const fieldText=(field:string,value:unknown)=>{
+    if(field==='term_ids'&&Array.isArray(value))return value.map(id=>terms.find(term=>term.card_id===id)?.title??id).join('、');
     if(field==='validity') return value==='questionable'?'存疑':'有效';
     if(field==='tracked') return value?'是':'否';
     if(field==='decision'&&typeof value==='string')return assessmentDecisions[value]??value;
@@ -89,8 +89,8 @@ function TermConfirmationCard({card,decide,terms=[],sources=[]}:{card:TermConfir
     </div>;})}
     {card.error&&<p role="alert">{card.error.message}</p>}
     {status==='pending'?<div className="confirmation-actions">
-      <Button onClick={()=>decide('confirm')}>确认</Button>
-      <Button onClick={()=>decide('reject')}>取消</Button>
+      <Button type="button" onClick={()=>decide('confirm')}>确认</Button>
+      <Button type="button" onClick={()=>decide('reject')}>取消</Button>
     </div>:<p>{({confirmed:'已确认',rejected:'已取消',expired:'已过期',returned:'已退回',revising:'正在复审',cancelled:'已取消'} as Record<string,string>)[status]}</p>}
   </article>;
 }
@@ -102,7 +102,7 @@ const [state,setState]=useState<{conversation_knowledge_history?:ConversationKno
 const [text,setText]=useState(''),[live,setLive]=useState<LiveActivity|null>(null),[tab,setTab]=useState('chat'),[settings,setSettings]=useState(false),[notice,setNotice]=useState('');
 type OwnedPediaLink = {owner:string;id:string} & (
   {kind:'term';entry:KnowledgeCard} | {kind:'question';entry:Question;terms:CardSummary[]} |
-  {kind:'frontier';entry:Frontier;progress:{progress_id:string;title?:string;content?:string;summary?:string}[]}
+  {kind:'frontier';entry:Frontier;progress:{progress_id:string;title?:string;content?:string;summary?:string;source_ids?:string[]}[]}
 );
 const [ownedPediaLink,setOwnedPediaLink]=useState<OwnedPediaLink|null>(null);
 const pendingPediaLink=useRef<{request:string;panel:'bulletin'|'hpedia'}|null>(null);
@@ -124,23 +124,20 @@ const requestedSource=useRef<string|null>(null);
 const requestedReport=useRef<string|null>(null);
 const [archiveReport,setArchiveReport]=useState<ArchiveReportOriginal|null>(null);
 const [sourceUrl,setSourceUrl]=useState<string|null>(null);
+const [editingArchiveDocument,setEditingArchiveDocument]=useState(false);
 const [archiveDocument,setArchiveDocument]=useState<ArchiveDocument|null>(null);
 const [selectedMaterial,setSelectedMaterial]=useState<MaterialPackage|null>(null);
-const [detailHost,setDetailHost]=useState<HTMLDivElement|null>(null);
-const [detail,setDetail]=useState<'material'|'report'|'term'|'hpedia'|'bulletin'|'archive-document'|'archive-report'|'source-url'|'frontier'|'owned-pedia'|null>(null);
-const [detailWidth,setDetailWidth]=useState(440);
-const workzone=useRef<HTMLDivElement>(null);
-const dragStart=useRef<{x:number;width:number}|null>(null);
+const [detail,setDetail]=useState<'material'|'report'|'archive-document'|'archive-report'|'source-url'|'frontier'|'owned-pedia'|null>(null);
 const requestedMaterial=useRef<string|null>(null);
-const resizeDetail=(width:number)=>setDetailWidth(Math.max(240,Math.min(width,(workzone.current?.clientWidth||900)-320)));
 const detailLauncher=useRef<HTMLElement|null>(null);
-const dismissDetail=()=>{closeDetail();detailLauncher.current?.focus();};
+const dismissDetail=()=>{closeDetail();requestAnimationFrame(()=>detailLauncher.current?.focus());};
 const closeDetail=()=>{
+  setEditingArchiveDocument(false);
   const active=document.activeElement;
-  if(active instanceof HTMLElement && active.matches('button,a,[role=button]') && !active.closest('.workspace-detail')){
+  if(active instanceof HTMLElement && active.matches('button,a,[role=button]') && !active.closest('.gui-dialog-layer')){
     detailLauncher.current=active;
   }
-  pendingPediaLink.current=null;setOwnedPediaLink(null);setBoardLink(null);setSelectedVersion(null);requestedMaterial.current=null;requestedSource.current=null;requestedReport.current=null;setArchiveReport(null);setDetail(null);setSourceUrl(null);setArchiveDocument(null);};
+  pendingPediaLink.current=null;setOwnedPediaLink(null);setBoardLink(null);setSelectedMaterial(null);setSelectedVersion(null);requestedMaterial.current=null;requestedSource.current=null;requestedReport.current=null;setArchiveReport(null);setDetail(null);setSourceUrl(null);setArchiveDocument(null);};
 const [selectedVersion,setSelectedVersion]=useState<ReportVersion|null>(null);
 const [provider,setProvider]=useState(''),[configuring,setConfiguring]=useState(false),[configError,setConfigError]=useState('');
 const [frontierView,setFrontierView]=useState<Frontier|null>(null),[frontierViewEvent,setFrontierViewEvent]=useState<FrontierViewEvent|null>(null),[frontierError,setFrontierError]=useState<FrontierCommandError|null>(null);
@@ -174,10 +171,14 @@ const [libraryLocationError,setLibraryLocationError]=useState('');
 const [pediaViewKey,setPediaViewKey]=useState(0);
 const [pediaScope,setPediaScope]=useState('');
 const [pediaCreation,setPediaCreation]=useState<{kind:PediaEntryType;owner:string}|null>(null);
+const browsingForCreation=useRef(false);
 const requestPediaCreation=(request:{kind:PediaEntryType;owner:string})=>{
   closeDetail();
   setPediaCreation(request);
-  if(request.owner!==state.pedia_identity)send({action:'pedia_browse',identity:request.owner});
+  if(request.owner!==state.pedia_identity){
+    browsingForCreation.current=true;
+    send({action:'pedia_browse',identity:request.owner});
+  }
 };
 useEffect(()=>window.horizon.subscribe(event=>{
   if(event.kind==='library_locations'){
@@ -186,7 +187,8 @@ useEffect(()=>window.horizon.subscribe(event=>{
     if(event.data.changed==='archive')closeDetail();
     if(event.data.changed==='pedia'){
       closeDetail();
-      setPediaViewKey(current=>current+1);
+      if(!browsingForCreation.current)setPediaViewKey(current=>current+1);
+      browsingForCreation.current=false;
       setFrontierView(null);
       setCardView(null);
       setFrontierViewEvent(null);
@@ -195,7 +197,10 @@ useEffect(()=>window.horizon.subscribe(event=>{
   }
   if(event.kind==='library_directory_selected')setLibraryDirectories(current=>({...current,[event.data.kind]:event.data.path}));
   if(event.kind==='library_location_error')setLibraryLocationError(event.data);
-  if(event.kind==='pedia_catalog_error')setPediaCreation(null);
+  if(event.kind==='pedia_catalog_error'){
+    browsingForCreation.current=false;
+    setPediaCreation(null);
+  }
 }),[]);
 const openLibrarySettings=()=>{
   setLibraryDirectories({});
@@ -326,7 +331,8 @@ const openCard=(target:string)=>{
     if(frontier) link={kind:'frontier',id,title:frontier.question,summary:frontier.description,term_ids:frontier.term_ids||[]};
   }
   if(!link){setNotice('所引用的卡片已不可用。');return;}
-  navigate('bulletin');setBoardLink(link);setDetail(link.kind==='frontier'?'frontier':'hpedia');
+  navigate('bulletin');setBoardLink(link);
+  if(link.kind==='frontier')setDetail('frontier');
 };
 useEffect(()=>window.horizon.subscribe(event=>{
   if(event.kind!=='pedia_link' || !pendingPediaLink.current || event.data.request!==pendingPediaLink.current.request)return;
@@ -344,8 +350,10 @@ const openArchiveSource=(source:ArchiveSource)=>{
   send({action:'source_open',source_id:source.source_id,task_id:chat?.task_id});
 };
 const openArchiveReport=(id:string)=>{closeDetail();requestedReport.current=id;send({action:'archive_report_open',report_id:id});};
-const renderFrontiers=(matches:React.ComponentProps<typeof FrontierTracking>['matches'],createRequest:number,lookup?:React.ComponentProps<typeof FrontierTracking>['lookup'],showLocal=true,ownerName?:string,boardFrontier?:FrontierSummary)=><FrontierTracking ownerName={ownerName} detailOwner={state.pedias?.find(pedia=>pedia.identity===state.pedia_identity)?.name} deleted={state.hpedia_deleted} lookup={lookup} boardFrontier={boardFrontier} terms={state.cards||[]} matches={matches} createRequest={createRequest} frontiers={showLocal?state.frontiers||[]:[]} sources={state.archive_sources||[]} reports={state.archive_reports||[]} frontier={frontierView}
-    viewEvent={frontierViewEvent} error={frontierError} detailHost={detail==='frontier'?detailHost:null}
+const renderGuiConfirmation=(card:TermConfirmation)=><TermConfirmationCard key={card.operation_id} card={card} terms={state.cards||[]} sources={state.archive_sources||[]}
+  decide={choice=>send({action:card.entity==='question'?'question_confirm':card.entity==='source'?'source_confirm':card.entity==='frontier'?'frontier_confirm':card.entity==='progress'?'progress_confirm':card.entity==='test_cleanup'?'test_cleanup_confirm':'card_confirm',operation_id:card.operation_id,choice})}/>;
+const renderFrontiers=(matches:React.ComponentProps<typeof FrontierTracking>['matches'],createRequest:number,lookup?:React.ComponentProps<typeof FrontierTracking>['lookup'],showLocal=true,ownerName?:string,boardFrontier?:FrontierSummary)=><FrontierTracking ownerName={ownerName} detailOwner={state.pedias?.find(pedia=>pedia.identity===state.pedia_identity)?.name} deleted={state.hpedia_deleted} lookup={lookup} boardFrontier={boardFrontier} terms={state.cards||[]} matches={matches} createRequest={createRequest} frontiers={showLocal?state.frontiers||[]:[]} sources={state.archive_sources||[]} reports={state.archive_reports||[]} opened={detail==='frontier'} closeDetail={dismissDetail}
+    renderReview={id=>{const card=state.gui_term_confirmations?.find(item=>item.operation_id===id);return card?renderGuiConfirmation(card):null;}}
     openDetail={()=>{closeDetail();setDetail('frontier');}} send={send} openSource={openArchiveSource} openReport={openArchiveReport}
     />;
 const navigation:[PanelName,string][]=[
@@ -425,26 +433,17 @@ return <div className={'shell'+(navCollapsed?' navigation-collapsed':'')}>
   else document.querySelector<HTMLButtonElement>('button.settings')?.focus();
 }}><label>外观模式 <select aria-label="外观模式" value={appearance} onChange={e=>send({action:'appearance_set',mode:e.target.value})}>
   <option value="system">跟随系统</option><option value="light">浅色</option><option value="dark">深色</option>
-</select></label></div></aside><div className="workzone" data-workspace={tab} ref={workzone}><main>{conversationOpen && <><ModuleHeading icon="chat" title={chat?.title||'新会话'}/><div className="tabs"><Button className={tab==='chat'?'active':''} onClick={()=>navigate('chat')}><span>对话</span></Button><Button className={tab==='todos'?'active':''} onClick={()=>navigate('todos')}>{todoLabel()}</Button><Button className={tab==='knowledge-history'?'active':''} onClick={()=>{setHistoryEntry(null);navigate('knowledge-history');}}>知识库变更</Button></div></>}{notice&&<div className="notice" role="alert">{notice}<Button onClick={()=>setNotice('')}>×</Button></div>}
+</select></label></div></aside><div className="workzone" data-workspace={tab}><main>{conversationOpen && <><ModuleHeading icon="chat" title={chat?.title||'新会话'}/><div className="tabs"><Button className={tab==='chat'?'active':''} onClick={()=>navigate('chat')}><span>对话</span></Button><Button className={tab==='todos'?'active':''} onClick={()=>navigate('todos')}>{todoLabel()}</Button><Button className={tab==='knowledge-history'?'active':''} onClick={()=>{setHistoryEntry(null);navigate('knowledge-history');}}>知识库变更</Button></div></>}{notice&&<div className="notice" role="alert">{notice}<Button onClick={()=>setNotice('')}>×</Button></div>}
 {state.migration_reviews?.map(review=><MigrationReviewCard key={review.id} review={review} decide={target=>send({action:'hpedia_migration_decide',review_id:review.id,target})}/>)}
-{state.gui_term_confirmations?.map(card=><TermConfirmationCard key={card.operation_id} card={card} terms={state.cards||[]} sources={state.archive_sources||[]}
-  decide={choice=>send({action:card.entity==='question'?'question_confirm':card.entity==='source'?'source_confirm':card.entity==='frontier'?'frontier_confirm':card.entity==='progress'?'progress_confirm':card.entity==='test_cleanup'?'test_cleanup_confirm':'card_confirm',operation_id:card.operation_id,choice})}/>)}
-  {ownedPediaLink && detail==='owned-pedia' && detailHost ? createPortal(
-    <><p>{state.pedias?.find(pedia=>pedia.identity===ownedPediaLink.owner)?.name}</p>{ownedPediaLink.kind==='term' ? <TermContents term={ownedPediaLink.entry}/> :
-    ownedPediaLink.kind==='question' ? <QuestionContents question={ownedPediaLink.entry} terms={ownedPediaLink.terms}
-      openTerm={id=>requestOwnedEntry('term',id,ownedPediaLink.owner,tab==='hpedia'?'hpedia':'bulletin')} deleted={{}}/> :
-    <><h2>{ownedPediaLink.entry.question}</h2><p>{ownedPediaLink.entry.description}</p>
-      {ownedPediaLink.progress.map(update=><p key={update.progress_id}>{update.title} {update.content || update.summary}</p>)}</>}</>,
-    detailHost
-  ) : null}
+{state.gui_term_confirmations?.filter(card=>detail!=='frontier'||!['frontier','progress'].includes(card.entity??'')).map(renderGuiConfirmation)}
 {tab==='todos'?<ConversationTodos items={todos} session={chat?.task_id ?? ''} expanded={todoExpanded}
   setExpanded={(key,value)=>setTodoExpanded(previous=>({...previous,[key]:value}))}/>:tab==='test-cleanup'?<TestCleanupPanel send={send} pending={Boolean(state.gui_term_confirmations?.some(card=>card.entity==='test_cleanup'))}/>:tab==='bulletin'?<><BulletinBoard deleted={state.hpedia_deleted} links={state.bulletin_links||[]} terms={state.cards||[]}
   selected={boardLink} onOpen={link=>openCard(cardTarget(link.kind,link.id,link.owner))}/>
   {boardLink?.kind==='frontier'?<div key={boardLink.id}>{renderFrontiers(()=>false,0,undefined,true,undefined,state.frontiers?.find(item=>item.frontier_id===boardLink.id))}</div>:null}
-  {boardLink&&boardLink.kind!=='frontier'?<HpediaPanel deleted={state.hpedia_deleted} key={boardLink.kind+boardLink.id} boardLink={boardLink} renderFrontiers={renderFrontiers} frontierRows={state.frontiers} questions={state.questions||[]} terms={state.cards||[]} send={send} closeDetail={closeDetail} cardEditor={{materials:state.materials||[],selected:cardView,viewEvent:cardViewEvent,commandError:cardError}}
-  detailHost={detail==='hpedia'?detailHost:null} openDetail={()=>setDetail('hpedia')}/>:null}</>:tab==='knowledge-history'?<ConversationKnowledgeHistory entries={state.conversation_knowledge_history??[]}
-  collections={state.pedias??[]} highlightedEntry={historyEntry}/>:tab==='hpedia'?<HpediaPanel key={pediaViewKey} catalog={<PediaCatalog send={send}/>} pedias={state.pedias} pediaIdentity={state.pedia_identity} otherPediaEntries={state.other_pedia_entries} openOwnedEntry={(kind,id,owner)=>requestOwnedEntry(kind,id,owner,'hpedia')} scope={pediaScope} setScope={setPediaScope} requestCreation={requestPediaCreation} creation={pediaCreation} consumeCreation={()=>setPediaCreation(null)} deleted={state.hpedia_deleted} renderFrontiers={renderFrontiers} frontierRows={state.frontiers} questions={state.questions||[]} terms={state.cards||[]} send={send} closeDetail={closeDetail} cardEditor={{materials:state.materials||[],selected:cardView,viewEvent:cardViewEvent,commandError:cardError}}
-  detailHost={detail==='hpedia'?detailHost:null} openDetail={()=>{closeDetail();setDetail('hpedia');}}/>:tab==='feishu'?<FeishuSetup send={send} close={()=>setTab('chat')}/>:tab==='retriever'?<RetrieverPanel send={send}/>:['knowledge','themes'].includes(tab)?<KnowledgeWorkbench key="knowledge" initialType={tab==='themes'?'theme':'all'} frontiers={state.frontiers||[]} cards={state.cards||[]} themes={state.themes||[]} materials={state.materials||[]} cardSelected={cardView} cardViewEvent={cardViewEvent} cardError={cardError} frontierSelected={frontierView} frontierViewEvent={frontierViewEvent} frontierError={frontierError} themeSelected={themeView} themeViewEvent={themeViewEvent} themeError={themeError}  onCommand={send}/>:tab==='materials'?null:tab==='schedules'?<SchedulePanel workspace={state.workspace} workspaces={state.workspaces} schedules={state.schedules||[]} onCommand={send}/>:<><div className="messages">{currentTodo&&<Button onClick={()=>navigate('todos')}>当前事项 · {currentTodo.text}</Button>}
+  {boardLink&&boardLink.kind!=='frontier'?<HpediaPanel deleted={state.hpedia_deleted} key={boardLink.kind+boardLink.id} boardLink={boardLink} renderFrontiers={renderFrontiers} frontierRows={state.frontiers} questions={state.questions||[]} terms={state.cards||[]} send={send} closeDetail={closeDetail} cardEditor={{selected:cardView,viewEvent:cardViewEvent,commandError:cardError}}
+  dismissBoard={dismissDetail}/>:null}</>:tab==='knowledge-history'?<ConversationKnowledgeHistory entries={state.conversation_knowledge_history??[]}
+  collections={state.pedias??[]} highlightedEntry={historyEntry}/>:tab==='hpedia'?<HpediaPanel key={pediaViewKey} pedias={state.pedias} pediaIdentity={state.pedia_identity} otherPediaEntries={state.other_pedia_entries} openOwnedEntry={(kind,id,owner)=>requestOwnedEntry(kind,id,owner,'hpedia')} scope={pediaScope} setScope={setPediaScope} requestCreation={requestPediaCreation} creation={pediaCreation} consumeCreation={()=>setPediaCreation(null)} deleted={state.hpedia_deleted} renderFrontiers={renderFrontiers} frontierRows={state.frontiers} questions={state.questions||[]} terms={state.cards||[]} send={send} closeDetail={closeDetail} cardEditor={{selected:cardView,viewEvent:cardViewEvent,commandError:cardError}}
+  />:tab==='feishu'?<FeishuSetup send={send} close={()=>setTab('chat')}/>:tab==='retriever'?<RetrieverPanel send={send}/>:['knowledge','themes'].includes(tab)?<KnowledgeWorkbench key="knowledge" initialType={tab==='themes'?'theme':'all'} frontiers={state.frontiers||[]} cards={state.cards||[]} themes={state.themes||[]} materials={state.materials||[]} cardSelected={cardView} cardViewEvent={cardViewEvent} cardError={cardError} frontierSelected={frontierView} frontierViewEvent={frontierViewEvent} frontierError={frontierError} themeSelected={themeView} themeViewEvent={themeViewEvent} themeError={themeError}  onCommand={send}/>:tab==='materials'?null:tab==='schedules'?<SchedulePanel workspace={state.workspace} workspaces={state.workspaces} schedules={state.schedules||[]} onCommand={send}/>:<><div className="messages">{currentTodo&&<Button onClick={()=>navigate('todos')}>当前事项 · {currentTodo.text}</Button>}
 {!chat?.messages.length&&!state.busy?<ConversationHome key={JSON.stringify([state.workspace,chat?.task_id,homeLinks.map(card=>JSON.stringify([card.owner,card.kind,card.id])).sort()])} links={homeLinks} add={card=>insertCard.current?.(card)}/>:answerRows(chat?.messages || [],state.turns || []).map(({message:m,turn},i)=>{
   const linkedEntries = m.question_round_id ? (state.conversation_knowledge_history ?? []).filter(entry=>entry.round_ids.includes(m.question_round_id!)) : [];
   return <article key={i} className={m.role==='You'?'user':'assistant'}>{turn&&<TurnActivity key={turn.turn_id} events={state.trace||[]} turn={turn} retry={!state.busy && turn.turn_id===state.turns.at(-1)?.turn_id && ['failed','recovery_required'].includes(turn.status)?()=>send({action:'resume_turn',turn_id:turn.turn_id,operation_id:crypto.randomUUID()}):undefined} live={currentActivity?.turnId===turn.turn_id?currentActivity:null}/>}
@@ -467,21 +466,32 @@ return <div className={'shell'+(navCollapsed?' navigation-collapsed':'')}>
   selectedDocument={detail==='archive-document'?archiveDocument?.document.source_id:undefined}
   selectedReport={detail==='archive-report'?archiveReport?.report.report_id:undefined}
   openDocument={openArchiveSource} openReport={openArchiveReport}/>}
-<MaterialsPanel selectedPackage={detail==='material'?selectedMaterial:null} detailHost={detailHost} onCommand={send}/></main>
-  {detail && <>
-    <div className="detail-resize" role="separator" tabIndex={0} aria-label="调整详情宽度" aria-orientation="vertical"
-      onPointerDown={event=>{dragStart.current={x:event.clientX,width:event.currentTarget.nextElementSibling!.getBoundingClientRect().width};event.currentTarget.setPointerCapture(event.pointerId);}}
-      onPointerMove={event=>{const drag=dragStart.current;if(drag)resizeDetail(drag.width+drag.x-event.clientX);}}
-      onLostPointerCapture={()=>{dragStart.current=null;}}
-      onKeyDown={event=>{if(event.key==='ArrowLeft'||event.key==='ArrowRight'){
-        event.preventDefault();resizeDetail(event.currentTarget.nextElementSibling!.getBoundingClientRect().width+(event.key==='ArrowLeft'?24:-24));
-      }}}/>
-    <section className="workspace-detail" aria-label="工作区详情" style={{width:detailWidth}}>
-      <div className="detail-toolbar"><Button aria-label="关闭详情" onClick={dismissDetail}>×</Button></div>
-      <div className="detail-body" ref={setDetailHost}>
+<MaterialsPanel selectedPackage={detail==='material'?selectedMaterial:null} onDismiss={dismissDetail} onCommand={send}/></main>
+  {detail && ['report','archive-document','archive-report','source-url'].includes(detail) &&
+    <MainPanelDialog key={editingArchiveDocument?'edit':'view'} title={editingArchiveDocument?'编辑资料':archiveDocument?.document.title ?? archiveReport?.report.title ?? selectedVersion?.title ?? '原始来源链接'}
+      closeLabel={editingArchiveDocument?'关闭':'关闭详情'}
+      onCancel={editingArchiveDocument?()=>setEditingArchiveDocument(false):dismissDetail}
+      onSave={editingArchiveDocument && archiveDocument ? event=>{
+        const values=new FormData(event.currentTarget);
+        send({action:'source_update',operation_id:crypto.randomUUID(),source_id:archiveDocument.document.source_id,
+          expected_version:archiveDocument.document.version,title:values.get('title'),summary:values.get('summary'),
+          citation:values.get('citation')||null,judgment:values.get('judgment')});
+        dismissDetail();
+      }:undefined}>
+      <div aria-label="资料详情">
         {detail==='report' && selectedVersion && <EditorReportView key={selectedVersion.report_id+':'+selectedVersion.version}
           entry={selectedVersion}/>}
-        {detail==='archive-document'&&archiveDocument&&<ArchiveDocumentView entry={archiveDocument} send={send}/>}
+        {detail==='archive-document' && archiveDocument && (editingArchiveDocument ? <>
+          <label>标题<TextInput name="title" defaultValue={archiveDocument.document.title} required maxLength={500}/></label>
+          <label>摘要<MultilineInput name="summary" defaultValue={archiveDocument.document.summary} required maxLength={2000}/></label>
+          <label>学术引用<TextInput name="citation" defaultValue={archiveDocument.document.citation??''} maxLength={2000}/></label>
+          <label>状态<FixedSelect name="judgment" defaultValue={archiveDocument.document.judgment??'trusted'}>
+            <option value="trusted">可信</option><option value="questionable">存疑</option><option value="retired">弃用</option>
+          </FixedSelect></label>
+        </> : <>
+          <Button type="button" onClick={()=>setEditingArchiveDocument(true)}>编辑资料</Button>
+          <ArchiveDocumentView entry={archiveDocument} send={send}/>
+        </>)}
         {detail==='archive-report'&&archiveReport&&(state.archive_reports?.some(row=>row.report_id===archiveReport.report.report_id)===false
           ? <p role="status">报道已删除</p>
           : <ArchiveReportView entry={archiveReport} sources={state.archive_sources||[]} onOpenSource={openArchiveSource}
@@ -496,11 +506,27 @@ return <div className={'shell'+(navCollapsed?' navigation-collapsed':'')}>
           <Button type="button" onClick={()=>send({action:'open_source_url',url:sourceUrl})}>在浏览器打开原文</Button>
         </section>}
       </div>
-    </section>
-  </>}
-</div>{librarySettings&&<dialog className="modal" aria-label="图书馆目录"
-  ref={node=>{if(node&&!node.open)node.showModal();}} onClose={()=>setLibrarySettings(false)}>
-  <h2>图书馆目录</h2>
+    </MainPanelDialog>}
+  {detail==='owned-pedia' && ownedPediaLink?.kind==='frontier' &&
+    <MainPanelDialog title="前沿详情" closeLabel="关闭详情" onCancel={dismissDetail}>
+      <section aria-label="前沿详情" className="frontier-detail">
+        <h3>{ownedPediaLink.entry.question}</h3>
+        <p>{state.pedias?.find(pedia=>pedia.identity===ownedPediaLink.owner)?.name} · 版本 {ownedPediaLink.entry.version}</p>
+        <p className="frontier-description">{ownedPediaLink.entry.description}</p>
+        {ownedPediaLink.progress.map(update=><article key={update.progress_id}>
+          <p>{update.title} {update.content || update.summary}</p>
+          {Boolean(update.source_ids?.length)&&<ul aria-label="进展来源">{update.source_ids?.map(id=><li key={id}>{id}</li>)}</ul>}
+        </article>)}
+      </section>
+    </MainPanelDialog>}
+  {detail==='owned-pedia' && ownedPediaLink && ownedPediaLink.kind!=='frontier' &&
+    <MainPanelDialog title={ownedPediaLink.kind==='term'?'术语详情':'问答详情'} closeLabel="关闭详情" onCancel={dismissDetail}>
+      <p>{state.pedias?.find(pedia=>pedia.identity===ownedPediaLink.owner)?.name}</p>
+      {ownedPediaLink.kind==='term' ? <TermContents term={ownedPediaLink.entry}/> :
+        <QuestionContents question={ownedPediaLink.entry} terms={ownedPediaLink.terms}
+          openTerm={id=>requestOwnedEntry('term',id,ownedPediaLink.owner,tab==='hpedia'?'hpedia':'bulletin')} deleted={{}}/>}
+    </MainPanelDialog>}
+</div>{librarySettings&&<MainPanelDialog title="图书馆目录" onCancel={()=>setLibrarySettings(false)}>
   {libraryRows.map(([kind,label])=><form key={kind} onSubmit={event=>{
     event.preventDefault();setLibraryLocationError('');send({action:'switch_library',kind,path:libraryDirectories[kind]});
   }}>
@@ -510,8 +536,13 @@ return <div className={'shell'+(navCollapsed?' navigation-collapsed':'')}>
     <Button type="submit">切换{label}</Button>
   </form>)}
   {libraryLocationError&&<p role="alert">{libraryLocationError}</p>}
-  <Button type="button" onClick={()=>setLibrarySettings(false)}>关闭</Button>
-</dialog>}{settings&&<dialog className="modal" aria-label="模型设置" ref={node=>{if(node&&!node.open)node.showModal();}}
-  onCancel={event=>{event.preventDefault();if(!configuring)setSettings(false);}}><form onSubmit={e=>{e.preventDefault();const d=new FormData(e.currentTarget);setConfiguring(true);setConfigError('');send({action:'configure',provider,url:d.get('url')||'',key:d.get('key')});}}><h2>模型设置</h2><p>选择提供商并输入 API Key，查询该凭据可见的模型。</p><label>模型提供商<FixedSelect name="provider" value={provider} disabled={configuring} onChange={e=>setProvider(e.target.value)}>{state.providers.map(p=><option key={p.id} value={p.id}>{p.label}</option>)}</FixedSelect></label>{provider==='custom'&&<label>API 地址<TextInput name="url" required type="url" placeholder="https://example.com/v1" disabled={configuring}/></label>}<label>API Key<TextInput name="key" type="password" required autoComplete="off" disabled={configuring}/></label><p className="hint">查询成功后，在对话框右下角选择模型。模型是否可调用还取决于账户权限与额度。</p>{configError&&<p role="alert">{configError}</p>}<div className="modal-actions"><Button type="button" disabled={configuring} onClick={()=>setSettings(false)}>取消</Button><Button disabled={state.busy||state.configuring||configuring}>{configuring?'正在查询…':'确认并查询模型'}</Button></div></form></dialog>}</div>;
+</MainPanelDialog>}{settings&&<MainPanelDialog title="模型设置" onCancel={()=>{if(!configuring)setSettings(false);}}
+  saveDisabled={state.busy||state.configuring||configuring} saveLabel={configuring?'正在查询…':'确认并查询模型'}
+  onSave={event=>{
+    const values=new FormData(event.currentTarget);
+    setConfiguring(true);
+    setConfigError('');
+    send({action:'configure',provider,url:values.get('url')||'',key:values.get('key')});
+  }}><p>选择提供商并输入 API Key，查询该凭据可见的模型。</p><label>模型提供商<FixedSelect name="provider" value={provider} disabled={configuring} onChange={e=>setProvider(e.target.value)}>{state.providers.map(p=><option key={p.id} value={p.id}>{p.label}</option>)}</FixedSelect></label>{provider==='custom'&&<label>API 地址<TextInput name="url" required type="url" placeholder="https://example.com/v1" disabled={configuring}/></label>}<label>API Key<TextInput name="key" type="password" required autoComplete="off" disabled={configuring}/></label><p className="hint">查询成功后，在对话框右下角选择模型。模型是否可调用还取决于账户权限与额度。</p>{configError&&<p role="alert">{configError}</p>}</MainPanelDialog>}</div>;
 }
 createRoot(document.getElementById('root')!).render(<App/>);

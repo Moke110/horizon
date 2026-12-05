@@ -1,5 +1,6 @@
+.hpedia-panel { scrollbar-gutter: stable; }
 :is(.hpedia-panel,.bulletin-panel) .workbench-result-title {
-  font-size:20px;
+  font-size:18px;
   line-height:1.35;
 }
 .dictionary-heading h1 .module-title,.dictionary-heading h1 {
@@ -53,32 +54,37 @@
   display:grid;
   place-items:center;
   padding-inline:10px;
+  white-space:nowrap;
   cursor:pointer;
   background:var(--action-rest);
 }
 .segmented-options input:checked+span {
-  background:var(--text-2);
-  color:var(--surface-0);
+  background:var(--theme);
+  color:var(--on-theme);
 }
 .segmented-options input:focus-visible+span {
   outline:2px solid var(--theme);
   outline-offset:-3px;
 }
-.hpedia-panel .module-card-list:is([aria-label="百科问题结果"],[aria-label="前沿结果"]) {
+.segmented-options input:checked:focus-visible+span {
+  outline-color:var(--on-theme);
+}
+.module-card-container .module-card-list.knowledge-wide-cards {
   --term-columns:2;
 }
+.hpedia-panel .frontier-tracking .module-card-container { margin-inline: 18px; }
 @container(min-width:660px) {
-  .hpedia-panel .module-card-list:is([aria-label="百科问题结果"],[aria-label="前沿结果"]) {
+  .module-card-container .module-card-list.knowledge-wide-cards {
     --term-columns:3;
   }
 }
 @container(min-width:960px) {
-  .hpedia-panel .module-card-list:is([aria-label="百科问题结果"],[aria-label="前沿结果"]) {
+  .module-card-container .module-card-list.knowledge-wide-cards {
     --term-columns:4;
   }
 }
 .bulletin-panel .module-card-list .workbench-result-title,
-.hpedia-panel .module-card-list:is([aria-label="百科问题结果"],[aria-label="前沿结果"]) .workbench-result-title {
+.module-card-container .module-card-list.knowledge-wide-cards .workbench-result-title {
   display:block;
   -webkit-line-clamp:unset;
   overflow:visible;
@@ -110,8 +116,7 @@
 .shell .dictionary-heading h1,.shell .dictionary-heading h1 .module-title {
   color:var(--text-2);
 }
-.hpedia-panel .module-card-list[aria-label="百科术语结果"] .workbench-result-title {
-  font-size:20px;
+.hpedia-panel .module-card-list .workbench-result-title {
   font-weight:700;
 }
 :is(.bulletin-panel,.library-panel) > .tracked-section {
@@ -219,20 +224,14 @@
 .header-action-popup button.gui-button:enabled:is(:hover,:focus-visible) {
   background:var(--action-active);
 }
-.term-editor .validity-field select.gui-select {
+.shell label.tracking-field {
   display:flex;
   align-items:center;
-  justify-content:space-between;
-  font:400 14px/20px "Segoe UI","Microsoft YaHei",sans-serif;
-}
-.term-editor.workbench-panel form .tracking-field {
-  display:flex;
-  align-items:center;
-  justify-content:space-between;
+  gap:8px;
   min-height:32px;
   font-size:inherit;
 }
-.term-editor .tracking-field input[type=checkbox] {
+.tracking-field input[type=checkbox] {
   order:1;
   appearance:none;
   box-sizing:border-box;
@@ -248,7 +247,7 @@
   display:flex;
   align-items:center;
 }
-.term-editor .tracking-field input::before {
+.tracking-field input::before {
   content:"";
   display:block;
   width:16px;
@@ -256,11 +255,11 @@
   border-radius:50%;
   background:var(--text-1);
 }
-.term-editor .tracking-field input:checked {
+.tracking-field input:checked {
   background:var(--theme);
   justify-content:flex-end;
 }
-.term-editor .tracking-field input:checked::before {
+.tracking-field input:checked::before {
   background:var(--surface-0);
 }
 .shell .term-editor fieldset>button[type=submit]+button {

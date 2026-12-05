@@ -1,6 +1,8 @@
 # Library and Librarian
 
-`hostrun.librarian.Librarian` is the authenticated business boundary for the Library in the stable data home. Hpedia provides the Library entry point for terms, questions and frontiers. Terms preserve committed Knowledge Card IDs and versions. Hpedia questions have a prompt and answer containing at least one explicit `[[term:ID]]` link to an active term. The Bulletin Board derives links from the tracking choice of each active term, question and frontier. Terms and questions expose independent `validity` and `tracked` fields. Questionable entries always remain tracked. The legacy `convergence` field projects these states for compatible callers. Frontiers retain their resolution record independently of tracking. Archive independently persists original source documents and the completed HTML reports submitted through Librarian.
+`hostrun.librarian.Librarian` is the authenticated business boundary for the Library in the stable data home. Hpedia provides the Library entry point for terms, questions and frontiers. Terms preserve committed Knowledge Card IDs and versions. Each Hpedia question has a prompt, an answer and a question-level `term_ids` list that references at least one active term. The Bulletin Board derives links from the tracking choice of each active term, question and frontier. Terms and questions expose independent `validity` and `tracked` fields. Questionable entries always remain tracked. The legacy `convergence` field projects these states for compatible callers. Frontiers retain their resolution record independently of tracking. Archive independently persists original source documents and the completed HTML reports submitted through Librarian.
+
+Question writes accept `term_ids` for the entire record. Duplicate IDs are collapsed in selection order, and updates use the supplied list as the complete set of references. Legacy inline `[[term:ID]]` markers supply references for older writes without an explicit list. Reading a legacy question combines its stored references and markers from both fields. Saving converts markers in the question text to term labels and stores its references in `term_ids`. Authorization, active-term validation and expected-version checks apply to both formats.
 
 Library reads return committed content immediately. A write request is validated on a reversible transaction and returns a persisted pending card in its originating Agent conversation or the desktop. Existing entities involved in a pending card remain readable and are locked against competing writes until feedback or 72 hours after review. Confirmation applies the reviewed fields atomically. A domain error during confirmation rolls back the entire write, releases its locks and records a terminal `returned` receipt with an error code and message. Rejection and expiration release locks without writing. Replaying a decision returns the original receipt.
 
@@ -62,11 +64,9 @@ For a Frontier command error, the bridge's `command_error` carries the failed `o
 
 ## Knowledge Cards
 
-Cards have a stable ID, committed version, operation ID, manual origin and timestamps. Each requires title and content. Aliases and recall terms each allow 32 entries of up to 256 UTF-8 bytes. Relations contain at most 32 existing card IDs. Self-relations are rejected.
+Cards have a stable ID, committed version, operation ID, manual origin and timestamps. Each requires title and content. Aliases allow 32 entries of up to 256 UTF-8 bytes. Relations contain at most 32 existing card IDs. Self-relations are rejected.
 
-Source input has the shape `{material_id, locator, excerpt}`. The service verifies the excerpt against the saved material text and pins the version, hash, title, source kind and snapshot ID when available. Whitespace is normalized for validation. The locator is supplied by the Explorer. Unchanged citations preserve their pinned versions. Citation owners appear in material deletion impact. After permanent removal, card reads mark that source `removed` and retain the historical citation and excerpt.
-
-At least one verified citation from captured public web or academic material yields `provenance: sourced`. Local user input or an empty citation list yields `user_statement` and `source_pending: true`. The independent `questionable` flag records doubt. Archival excludes a card from the active known set and leaves its history readable. Reading, rating and retrieval leave known state unchanged.
+The independent `questionable` flag records doubt. Archival excludes a card from the active known set and leaves its history readable. Reading, rating and retrieval leave known state unchanged. Legacy term source fields are ignored on write and omitted from reads, exports and version differences. Earlier operation receipts remain readable. Materials and Frontier progress sources have their own access paths.
 
 ### Commands and queries
 
@@ -74,7 +74,7 @@ At least one verified citation from captured public web or academic material yie
 - `card_open` reads the full committed card. It echoes a supplied read operation as `read_operation_id`. `card_list` and desktop state `cards` contain active and historical archived summaries. Historical archive records remain read-only. New archive requests are rejected.
 - `card_query` calls the authenticated Librarian term query. It returns active known cards with committed versions by default. Callers may pass a bounded `card_ids` selection or opt in to archived records with `include_archived`.
 
-A card mutation, its receipt, new material bindings and its event commit together. An identical replay returns the original committed result. Reusing its operation ID for a different command fails.
+A card mutation, its receipt and its event commit together. An identical replay returns the original committed result. Reusing its operation ID for a different command fails.
 
 A stale edit returns `version_conflict` with the operation ID, expected and current versions, current card, submitted fields and differing field names. The desktop retains the draft and shows differences. The Explorer can explicitly adopt the latest version as a new base or discard the draft.
 

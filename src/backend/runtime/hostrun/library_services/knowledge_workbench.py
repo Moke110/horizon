@@ -14,7 +14,7 @@ object's own projected fields. A query made only of punctuation matches
 nothing instead of listing the whole database.
 
 Scopes are explicit. ``active`` is the current known set: active known Cards
-and Themes, including ``questionable`` and ``source_pending`` ones, plus
+and Themes, including ``questionable`` entries, plus
 following Frontiers. ``inactive`` is archived Cards and Themes plus paused,
 resolved and deleted Frontiers. Pending confirmation cards are returned by
 the Librarian separately from this committed-knowledge query.
@@ -228,7 +228,6 @@ class KnowledgeWorkbenchService:
         }
         if kind == "card":
             result["questionable"] = bool(row.get("questionable", False))
-            result["source_pending"] = bool(row.get("source_pending", False))
         return result
 
     def search(self, query="", *, token, kind=None, scope="active",

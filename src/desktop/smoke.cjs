@@ -69,13 +69,52 @@ libraryState.frontiers=['following','paused'].map(status=>({frontier_id:status,v
 for(const [prompt,validity] of [['q2','valid'],['q3','questionable']]) {
   libraryState.questions.push({question_id:prompt,prompt,answer:'',term_ids:[],validity,tracked:true});
 }
+if (process.env.HORIZON_SMOKE_LIBRARY_ONLY) {
+  libraryState.archive_sources.push({source_id:'s-legacy',material_id:'legacy-package',
+    title:'Legacy archive package',summary:'Saved original',sha256:'legacy',version:1});
+}
 libraryState.pedia_identity='local';
 libraryState.pedias=[{identity:'local',name:'First Pedia'}];
+if(process.env.HORIZON_SMOKE_QUESTION_ONLY) {
+  libraryState.cards.push(
+    {card_id:'legacy-term',version:1,title:'Legacy term',aliases:[],status:'active'},
+    {card_id:'replacement',version:1,title:'Replacement term',aliases:['different-word'],status:'active'},
+  );
+  Object.assign(libraryState.questions[0], {
+    prompt:'Prompt [[term:related-term]]',
+    answer:'Explains [[term:legacy-term]] and [[term:related-term]].',
+  });
+}
+const frontierPanelOnly = process.env.HORIZON_SMOKE_FRONTIER_PANEL_ONLY === '1';
+const frontierProgress = [{progress_id:'seed-progress',frontier_id:'following',version:2,content:'Saved progress',source_ids:['d-html']}];
+let frontierReview;
+let frontierRequest;
+if(process.env.HORIZON_SMOKE_TERM_ONLY) {
+  libraryState.cards.push({card_id:'another-term',version:1,title:'Another term',aliases:[],content:'Other definition',status:'active'});
+}
+const schedulePanelOnly = process.env.HORIZON_SMOKE_SCHEDULE_PANEL_ONLY === '1';
+if (schedulePanelOnly) {
+  libraryState.schedules = [
+    {schedule_id:'legacy', version:1, title:'Legacy held', scope:'Legacy prompt', workspace:libraryState.workspace,
+      status:'active', next_at:160, last_trigger_at:100, covered_until:100, interval_seconds:60,
+      active_run:{status:'coverage_pending'}},
+    {schedule_id:'paused', version:1, title:'Paused timer', scope:'Timer prompt', workspace:'Saved workspace outside registry',
+      status:'paused', next_at:170, interval_seconds:60},
+  ];
+}
+if (process.env.HORIZON_SMOKE_KNOWLEDGE_CARDS_ONLY) {
+  const longTitle = 'UnbrokenTitle'.repeat(12);
+  for (let i = 0; i < 5; i++) {
+    const title = i === 0 ? longTitle : 'Card ' + i;
+    libraryState.questions.push({question_id:'card-question-'+i, version:1, prompt:title, answer:'Card summary', validity:'valid', tracked:true});
+    libraryState.frontiers.push({frontier_id:'card-frontier-'+i, version:1, question:title, description:'Card summary', status:'following', tracked:true});
+  }
+}
 if(process.env.HORIZON_SMOKE_PEDIA_SCOPE_ONLY) {
   libraryState.pedias.push({identity:'other',name:'Second Pedia'});
   libraryState.other_pedia_entries={other:{
     terms:[{card_id:'12345678-1234-4234-8234-123456789abc',version:1,title:'Shared marker term',aliases:[],content:'Second term detail',status:'active'}],
-    questions:[{question_id:'q-other',version:1,prompt:'Shared marker question',answer:'Second question detail',term_ids:[]}],
+    questions:[{question_id:'q-other',version:1,prompt:'Shared marker question',answer:'Second question detail',term_ids:['12345678-1234-4234-8234-123456789abc']}],
     frontiers:[{frontier_id:'f-other',version:1,question:'Shared marker frontier',description:'Second frontier detail',status:'following',tags:['测试']}],
   }};
   libraryState.cards[0]={...libraryState.cards[0],title:'Shared marker local term'};
@@ -104,6 +143,11 @@ const webOriginal = '<style>' + webCss + 'article > p + p {color: #197142}</styl
   '<h1 style="color: #724ab3; background-color: #f5ebff">Original HTML snapshot</h1><script>bad()</script>';
 
 let modeRequest;
+let termEditFixture = {...libraryState.cards[0], known:true, relations:[]};
+let pendingTermEdit;
+let pendingQuestionEdit;
+const pediaBrowseRequests = [];
+let pediaActivationRequests = 0;
 const server = net.createServer(socket => socket.on('data', chunk => {
   for (const line of chunk.toString().trim().split('\n')) {
     if(line.includes('"action":"send"') && JSON.parse(line).text.includes('](#horizon-card/term/related-term)')){
@@ -113,6 +157,13 @@ const server = net.createServer(socket => socket.on('data', chunk => {
       socket.write(JSON.stringify({kind:'report_versions',data:[{report_id:'old-report',version:2,title:'Earlier bulletin',task_id:'earlier-task'}]})+'\n');
     }
     if(line.includes('"action":"source_open"')){
+      if(JSON.parse(line).source_id==='s-legacy'){
+        socket.write(JSON.stringify({kind:'material_package',data:{material_id:'legacy-package',
+          title:'Legacy archive package',source:{label:'Original',source_id:'s-legacy'},
+          snapshot:{snapshot_id:'old',content_hash:'legacy',extraction_version:'1'},
+          original_text:'Persisted package text',summary:null,version:1}})+'\n');
+        continue;
+      }
       const doc=libraryState.archive_sources.find(row=>row.source_id===JSON.parse(line).source_id);
       if(doc?.sha256){
         const original=doc.source_id==='d-pdf'?blankPdf():Buffer.from(webOriginal).toString('base64');
@@ -126,12 +177,22 @@ const server = net.createServer(socket => socket.on('data', chunk => {
       const entry={term:terms[0],question:questions[0],frontier:frontiers[0]}[kind];
       socket.write(JSON.stringify({kind:'pedia_link',data:{owner,kind,id,request,entry,terms,progress:[]}})+'\n');
     }
+    if(process.env.HORIZON_SMOKE_PEDIA_SCOPE_ONLY && line.includes('"action":"pedia_browse"')){
+      const {identity}=JSON.parse(line);
+      pediaBrowseRequests.push(identity);
+      const owned=libraryState.other_pedia_entries[identity];
+      socket.write(JSON.stringify({kind:'library_locations',data:{changed:'pedia',pedia:{path:'isolated'}}})+'\n');
+      socket.write(JSON.stringify({kind:'state',data:{...libraryState,pedia_identity:identity,
+        cards:owned.terms,questions:owned.questions,frontiers:owned.frontiers,other_pedia_entries:{}}})+'\n');
+    }
+    if(line.includes('"action":"pedia_set_active"'))pediaActivationRequests++;
     if (line.includes('"action":"set_precision"')) modeRequest=JSON.parse(line);
     if (line.includes('"action":"retriever_sources"') || line.includes('"action":"retriever_toggle"')) {
       const cmd = JSON.parse(line);
       socket.write(JSON.stringify({kind:'retriever_sources',data:{added:[],cards:[
         {id:'public',name:'Public source',description:'Open catalog',key_label:null,configuration:'public',
-          enabled:cmd.enabled ?? true,connected:true,connection:'连接成功'}
+          enabled:cmd.enabled ?? true,connected:true,connection:'连接成功'},
+        ...(schedulePanelOnly ? [{id:'missing',name:'Missing source',description:'Requires configuration',key_label:'API Key',configuration:'missing',enabled:false,connected:false,connection:'尚未连接'}] : [])
       ]}})+'\n');
     }
     if(line.includes('"action":"archive_report_open"')&&JSON.parse(line).report_id==='r-html'){
@@ -139,17 +200,71 @@ const server = net.createServer(socket => socket.on('data', chunk => {
     }
     if(line.includes('"action":"schedule_command"')){
       const cmd=JSON.parse(line);
-      socket.write(JSON.stringify({kind:'command_error',data:{operation_id:cmd.operation_id,code:'version_conflict',message:'Schedule changed'}})+'\n');
+      if (schedulePanelOnly && cmd.command.title === "Rejected timer") {
+        socket.write(JSON.stringify({kind:'command_error',data:{operation_id:cmd.operation_id,code:'version_conflict',message:'Schedule changed'}})+'\n');
+      } else if (schedulePanelOnly) {
+        const fields = cmd.command;
+        const previous = libraryState.schedules.find(schedule => schedule.schedule_id === fields.schedule_id);
+        const schedule = {...previous, ...fields,
+          schedule_id:previous?.schedule_id ?? 'new', version:(previous?.version ?? 0) + 1,
+          status:fields.action === 'pause' ? 'paused' : fields.action === 'resume' ? 'active' : previous?.status ?? 'active'};
+        libraryState.schedules = [...libraryState.schedules.filter(row => row !== previous), schedule];
+        socket.write(JSON.stringify({kind:'schedule_saved',data:{operation_id:cmd.operation_id}})+'\n');
+        socket.write(JSON.stringify({kind:'state',data:libraryState})+'\n');
+      } else {
+        socket.write(JSON.stringify({kind:'command_error',data:{operation_id:cmd.operation_id,code:'version_conflict',message:'Schedule changed'}})+'\n');
+      }
     }
     if(line.includes('"action":"voyager_create"'))unexpectedDraftPlans++;
     if(line.includes('"action":"frontier_tracking"')){
       socket.write(JSON.stringify({kind:'frontier_tracking',data:{frontier_id:JSON.parse(line).frontier_id,
-        progress:[]}})+'\n');
+        progress:frontierPanelOnly ? frontierProgress : []}})+'\n');
     }
     if(line.includes('"action":"frontier_open"')){
       socket.write(JSON.stringify({kind:'frontier_view',data:{...libraryState.frontiers[0],
         operation_id:'seed',read_operation_id:JSON.parse(line).operation_id,
         description:'Board notes',relations:[]}})+'\n');
+    }
+    if (frontierPanelOnly && /"action":"progress_(create|update|confirm)"/.test(line)) {
+      const command = JSON.parse(line);
+      const emit = (kind,data) => socket.write(JSON.stringify({kind,data})+'\n');
+      if (command.action !== 'progress_confirm') {
+        if (command.content === 'Conflict draft') {
+          emit('command_error',{operation_id:command.operation_id,code:'version_conflict',message:'Progress changed'});
+          continue;
+        }
+        frontierRequest = command;
+        frontierReview = {entity:'progress',operation_id:command.operation_id,status:'pending',expires_at:Date.now()/1000+60,
+          changes:[[command.action==='progress_create'?'create':'update',command]]};
+      } else {
+        frontierReview = {...frontierReview,status:command.choice==='confirm'?'confirmed':'rejected'};
+      }
+      emit('frontier_confirmation',frontierReview);
+      if (frontierReview.status === 'confirmed') {
+        const previous = frontierProgress.find(row => row.progress_id === frontierRequest.progress_id);
+        const saved = {...frontierRequest, version:(previous?.version??0)+1, progress_id:previous?.progress_id??'new-progress'};
+        if (previous) Object.assign(previous,saved);
+        else frontierProgress.push(saved);
+        emit('frontier_tracking',{frontier_id:'following',progress:frontierProgress});
+      }
+      emit('state',{...libraryState,gui_term_confirmations:[frontierReview]});
+    }
+    if(process.env.HORIZON_SMOKE_TERM_ONLY && (line.includes('"action":"card_update"') || line.includes('"action":"card_confirm"'))){
+      const command=JSON.parse(line);
+      if(command.action==='card_update'){
+        if("sources" in command)throw Error('Term save sent retired sources');
+        if(command.expected_version!==termEditFixture.version)throw Error('Term save did not send the committed version');
+        pendingTermEdit=command;
+        const review={operation_id:command.operation_id,status:'pending',
+          expires_at:Date.now()/1000+60,changes:[['update',command]]};
+        socket.write(JSON.stringify({kind:'term_confirmation',data:review})+'\n');
+        socket.write(JSON.stringify({kind:'state',data:{...libraryState,gui_term_confirmations:[review]}})+'\n');
+      }else{
+        termEditFixture={...termEditFixture,...pendingTermEdit,version:termEditFixture.version+1};
+        libraryState.cards[0]=termEditFixture;
+        socket.write(JSON.stringify({kind:'state',data:libraryState})+'\n');
+      }
+      continue;
     }
     if(line.includes('"action":"card_create"') || line.includes('"action":"card_confirm"')){
       const command=JSON.parse(line);
@@ -161,8 +276,36 @@ const server = net.createServer(socket => socket.on('data', chunk => {
     const command = JSON.parse(line);
     const view = command.action === 'question_open'
       ? {kind:'question_view',data:libraryState.questions.find(row=>row.question_id===command.question_id)}
-      : {kind:'card_view',data:{...libraryState.cards[0],questionable:true,sources:[],relations:[],known:true,read_operation_id:command.operation_id}};
+      : {kind:'card_view',data:{
+        ...(process.env.HORIZON_SMOKE_TERM_ONLY?termEditFixture:libraryState.cards[0]),
+        questionable:true,sources:[{title:'Retired source fixture'}],relations:termEditFixture.relations,known:true,read_operation_id:command.operation_id,
+      }};
     socket.write(JSON.stringify(view)+'\n');
+  }
+  if(process.env.HORIZON_SMOKE_QUESTION_ONLY) {
+    const questionLine = chunk.toString().split('\n')
+      .find(line => line.includes('"action":"question_update"') || line.includes('"action":"question_confirm"'));
+    if(questionLine) {
+      const command=JSON.parse(questionLine);
+      if(command.action==='question_update') {
+        if(command.expected_version!==1 || command.term_ids.join()!=='related-term,replacement' ||
+            command.answer.includes('[[term:') || command.question.includes('[[term:'))
+          throw Error('Question update did not submit clean text, references and version');
+        pendingQuestionEdit=command;
+        const review={entity:'question',operation_id:command.operation_id,status:'pending',
+          expires_at:Date.now()/1000+60,changes:[['update',command]]};
+        socket.write(JSON.stringify({kind:'question_confirmation',data:review})+'\n');
+        socket.write(JSON.stringify({kind:'state',data:{...libraryState,gui_term_confirmations:[review]}})+'\n');
+      }else{
+        const item=libraryState.questions[0];
+        const {question:prompt,answer,term_ids,certainty,tracked}=pendingQuestionEdit;
+        Object.assign(item,{prompt,answer,term_ids,certainty,tracked,version:2});
+        socket.write(JSON.stringify({kind:'question_confirmation',data:{operation_id:command.operation_id,status:'confirmed'}})+'\n');
+        socket.write(JSON.stringify({kind:'question_view',data:item})+'\n');
+        socket.write(JSON.stringify({kind:'state',data:libraryState})+'\n');
+      }
+      return;
+    }
   }
   const questionLine = chunk.toString().split('\n')
     .find(line => line.includes('"action":"question_create"') || line.includes('"action":"question_confirm"'));
@@ -223,6 +366,34 @@ app.on('browser-window-created', (_, win) => win.webContents.once('did-finish-lo
     win.webContents.focus();
     win.webContents.debugger.attach();
     await win.webContents.debugger.sendCommand('Emulation.setFocusEmulationEnabled',{enabled:true});
+    if(process.env.HORIZON_SMOKE_QUESTION_ONLY){
+      await require('./smoke-question.cjs').verifyQuestionEditor(win.webContents);
+      return finish('PASS question modal, legacy references, confirmed save and reopen',0);
+    }
+    if (frontierPanelOnly) {
+      await require('./smoke-frontier.cjs').verifyFrontier(win.webContents);
+      return finish('PASS Frontier details, status switch, progress draft dismissal, error, create, edit and source readback', 0);
+    }
+    if(process.env.HORIZON_SMOKE_TERM_ONLY){
+      await require('./smoke-term.cjs').verifyTermEditor(win.webContents);
+      return finish('PASS term editor, draft dismissal, confirmed save and reopen', 0);
+    }
+    if (schedulePanelOnly) {
+      await require('./smoke-schedules.cjs').verifySchedules(win.webContents);
+      return finish('PASS shared source and schedule cards, legacy controls retired, timer create/edit/reopen and pause/resume', 0);
+    }
+    if (process.env.HORIZON_SMOKE_KNOWLEDGE_CARDS_ONLY) {
+      win.setMinimumSize(800, 620);
+      for (const [width, columns] of [[840, 2], [1050, 3], [1320, 4]]) {
+        win.setContentSize(width, 760);
+        await require('./smoke-knowledge-cards.cjs').verifyKnowledgeCards(win.webContents, width, columns);
+      }
+      return finish('PASS Knowledge card typography, focus, tracking and matching 2/3/4-column widths', 0);
+    }
+    if (process.env.HORIZON_SMOKE_LIBRARY_ONLY) {
+      await require('./smoke-library.cjs').verifyLibrary(win.webContents);
+      return finish('PASS library modal geometry, edit footer, draft dismissal and focus restoration', 0);
+    }
     await win.webContents.executeJavaScript(`(async () => {
       for (let i = 0; i < 100 && !document.querySelector('.rich-composer'); i++)
         await new Promise(resolve => setTimeout(resolve, 20));
@@ -236,6 +407,10 @@ app.on('browser-window-created', (_, win) => win.webContents.once('did-finish-lo
       if (!getComputedStyle(editor, '::before').content.includes(editor.dataset.placeholder))
         throw Error('Empty message editor lost its placeholder after blur');
     })()`);
+    if (process.env.HORIZON_SMOKE_PANEL_ICONS_ONLY) {
+      await require('./smoke-panel-icons.cjs').verifyPanelIcons(win.webContents);
+      return finish('PASS panel icons, navigation geometry and segmented choices', 0);
+    }
     const showWorkspace = workspace => win.webContents.send('event',{kind:'state',data:{...libraryState,workspace}});
     const render = code => win.webContents.executeJavaScript(code);
     const tick = () => render("new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done)))");
@@ -380,64 +555,12 @@ app.on('browser-window-created', (_, win) => win.webContents.once('did-finish-lo
     setSessions(libraryState.chats);
     await win.webContents.executeJavaScript("document.querySelector('.notice button')?.click()");
     if (process.env.HORIZON_SMOKE_PEDIA_SCOPE_ONLY) {
-      await win.webContents.executeJavaScript(`(async()=>{
-        const wait=async find=>{
-          for(let attempt=0;attempt<50;attempt++){
-            const found=find();
-            if(found)return found;
-            await new Promise(resolve=>setTimeout(resolve,30));
-          }
-          throw Error('Timed out waiting for '+find);
-        };
-        const locale = navigator.languages.find(language => /^(zh|en)(-|$)/i.test(language)) || document.documentElement.lang;
-        const knowledgeLabel = locale.toLowerCase().startsWith('en') ? 'Knowledge' : '知识库';
-        (await wait(()=>document.querySelector('button[aria-label="' + knowledgeLabel + '"]'))).click();
-        const heading=await wait(()=>document.querySelector('.hpedia-panel h1'));
-        if(heading.textContent!==knowledgeLabel)throw Error('Unexpected Knowledge heading: '+heading.textContent);
-        const search=await wait(()=>document.querySelector('.hpedia-panel [role=search]'));
-        const scope=search.querySelector('select[aria-label="百科"]');
-        if(scope?.selectedOptions[0].textContent!=='全部百科')throw Error('Missing default all scope');
-        const query=search.querySelector('input[type=search]');
-        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(query,'Shared marker');
-        query.dispatchEvent(new Event('input',{bubbles:true}));
-        await new Promise(resolve=>setTimeout(resolve,0));
-        search.requestSubmit();
-        const cards=()=>[...document.querySelectorAll('.hpedia-panel [data-result]')].filter(card=>card.checkVisibility());
-        const choose=async value=>{
-          scope.value=value;
-          scope.dispatchEvent(new Event('change',{bubbles:true}));
-          await new Promise(resolve=>setTimeout(resolve,0));
-        };
-        const menu=()=>document.querySelector('.hpedia-panel button[aria-label="新增条目"]')
-          || [...document.querySelectorAll('.hpedia-panel button')].find(button=>button.textContent==='新增条目');
-        menu().click();
-        (await wait(()=>[...document.querySelectorAll('.header-action-popup:popover-open button')].find(button=>button.textContent==='新增术语'))).click();
-        const picker=await wait(()=>document.querySelector('dialog[aria-label="选择目标百科"]'));
-        [...picker.querySelectorAll('button')].find(button=>button.textContent==='取消').click();
-        await wait(()=>!picker.isConnected);
-        if(document.querySelector('.workspace-detail'))throw Error('Canceled Pedia selection opened a draft');
-        await choose('other');
-        if(!menu())throw Error('Selected second Pedia removed the Add entry menu');
-        for(const [kind,detail] of [['term','Second term detail'],['question','Second question detail'],['frontier','Second frontier detail']]){
-          search.querySelector('[aria-label="类型"] input[value='+kind+']').click();
-          await choose('');
-          if(cards().length!==2||!cards().some(card=>card.textContent.includes('First Pedia'))||
-              !cards().some(card=>card.textContent.includes('Second Pedia')))throw Error('Wrong all-scope results for '+kind);
-          await choose('other');
-          if(cards().length!==1||cards()[0].textContent.includes('local'))throw Error('Wrong single-Pedia results for '+kind);
-          if(kind==='frontier'&&(!cards()[0].textContent.includes('关注中')||!cards()[0].querySelector('.library-test-tag')))
-            throw Error('Foreign frontier lost its status or test tag');
-          cards()[0].click();
-          await wait(()=>document.querySelector('.workspace-detail')?.textContent.includes(detail));
-          if(!document.querySelector('.workspace-detail').textContent.includes('Second Pedia'))throw Error('Detail lost Pedia ownership');
-        }
-        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(query,'12345678-1234-4234-8234-123456789abc');
-        query.dispatchEvent(new Event('input',{bubbles:true}));
-        await new Promise(resolve=>setTimeout(resolve,0));
-        search.requestSubmit();
-        await wait(()=>document.querySelector('.workspace-detail')?.textContent.includes('Second term detail'));
-      })()`);
-      return finish('PASS Pedia search scopes and owned details',0);
+      await require('./smoke-pedia-scopes.cjs').verifyPediaScopes(win.webContents);
+      if(pediaBrowseRequests.join()!=='other')throw Error('Scope changes requested a backend collection change');
+      if(pediaActivationRequests)throw Error('Browsing or creating entries changed workspace activation');
+      win.webContents.send('event',{kind:'state',data:{...libraryState,pedias:[],pedia_identity:null,other_pedia_entries:{}}});
+      await require('./smoke-pedia-scopes.cjs').verifyEmptyPedia(win.webContents);
+      return finish('PASS Pedia search scopes, owned details and creation entry points',0);
     }
     if (process.env.HORIZON_SMOKE_TURN_ONLY) return finish('PASS turn activity', 0);
     if (process.env.HORIZON_SMOKE_TRACE_ONLY) {
@@ -488,9 +611,9 @@ app.on('browser-window-created', (_, win) => win.webContents.once('did-finish-lo
         const opener = openPanel(label) || Array.from(document.querySelectorAll('.tabs button')).find(b=>b.textContent===label);
         const actual = await measureHeader(opener, workspace);
         if (workspace === 'retriever') {
-          const toggle = await wait(()=>document.querySelector('.source-card [role="switch"]'));
+          const toggle = await wait(()=>document.querySelector('.configuration-card [role="switch"]'));
           const card = toggle.closest('article');
-          const left = card.querySelector('.source-details').getBoundingClientRect();
+          const left = card.querySelector('.configuration-details').getBoundingClientRect();
           const right = toggle.parentElement.getBoundingClientRect();
           if (Math.abs(left.width/(left.width+right.width)-0.9)>0.01 ||
               card.querySelector('details') || !card.textContent.includes('无需 API Key') ||
@@ -641,16 +764,15 @@ app.on('browser-window-created', (_, win) => win.webContents.once('did-finish-lo
       modelDialog.dispatchEvent(new Event('cancel',{cancelable:true}));
       await wait(()=>!modelDialog.isConnected && document.activeElement===optionsOpener);
       navigation.querySelector('button[aria-label="自动任务"]').click();
-      const createPlan = await wait(() => Array.from(document.querySelectorAll('main button')).find(b=>b.textContent==='新建计划'));
+      const createPlan = await wait(() => Array.from(document.querySelectorAll('main button')).find(b=>b.textContent==='新建自动任务'));
       const limitSummary = Array.from(document.querySelectorAll('main summary')).find(s=>s.textContent==='执行上限');
-      if(limitSummary || document.querySelector('form[aria-label="计划配置"]')) throw Error('Schedule list exposed configuration before a user choice');
+      if(limitSummary || document.querySelector('dialog[aria-label="新建自动任务"] form')) throw Error('Schedule list exposed configuration before a user choice');
       createPlan.click();
-      const plan = await wait(()=>document.querySelector('form[aria-label="计划配置"]'));
-      if(plan.querySelectorAll('input').length!==4) throw Error('Schedule edit fields must be directly available together');
+      const plan = await wait(()=>document.querySelector('dialog[aria-label="新建自动任务"] form'));
+      if(plan.querySelectorAll('input,textarea').length!==4) throw Error('Schedule edit fields must be directly available together');
       const titleField=plan.querySelector('input');
-      const inputSetter=Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set;
-      for(const [field,value] of [[titleField,'Preserved plan'],[plan.querySelectorAll('input')[1],'Test task']]){
-        inputSetter.call(field,value);field.dispatchEvent(new Event('input',{bubbles:true}));
+      for(const [field,value] of [[titleField,'Preserved plan'],[plan.querySelector('textarea'),'Test task']]){
+        Object.getOwnPropertyDescriptor(Object.getPrototypeOf(field),'value').set.call(field,value);field.dispatchEvent(new Event('input',{bubbles:true}));
       }
       plan.requestSubmit();
       await wait(()=>document.querySelector('[role=alert]')?.textContent.includes('Schedule changed'));
@@ -780,7 +902,7 @@ app.on('browser-window-created', (_, win) => win.webContents.once('did-finish-lo
       (await wait(() => document.querySelector('.header-action-popup:popover-open [value=question]'))).click();
       await wait(() => document.querySelector('[aria-label="工作区详情"] form'));
       document.querySelector('[aria-label="关闭详情"]').click();
-      await wait(() => !document.querySelector('[aria-label="工作区详情"]'));
+      await wait(() => !document.querySelector('dialog:has([aria-label="资料详情"])'));
       if (document.querySelector('.segmented-options :checked').value !== 'term') throw Error('Cancel lost source type');
       (await wait(() => document.querySelector('.hpedia-panel .header-menu-trigger'))).click();
       (await wait(() => document.querySelector('.header-action-popup:popover-open [value=term]'))).click();
@@ -805,7 +927,7 @@ app.on('browser-window-created', (_, win) => win.webContents.once('did-finish-lo
       };
       const openTermList = async label => {
         clickNamed('编辑'+label);
-        return wait(() => document.querySelector('main [role="dialog"]'));
+        return wait(() => document.querySelector('main dialog[open]'));
       };
       const existing = dialog => dialog.querySelector('select[aria-label="编辑项目"]');
       const termFormTitle = Array.from(termField.form.querySelectorAll('label'))
@@ -814,12 +936,13 @@ app.on('browser-window-created', (_, win) => win.webContents.once('did-finish-lo
       setField(termField, 'A definition');
       let dialog = await openTermList('别名');
       let aliasInput=dialog.querySelector('input');
-      setField(aliasInput,'Term alias');
+      setField(aliasInput,'Outside draft');
       dialog.closest('.gui-dialog-layer').click();
       await wait(()=>!dialog.isConnected);
       dialog=await openTermList('别名');
-      if(dialog.querySelector('input').value!=='Term alias')throw Error('Alias did not reach the draft');
-      press(dialog.querySelector('input'),'Enter');
+      if(dialog.querySelector('input').value==='Outside draft')throw Error('Outside dismissal changed the parent draft');
+      setField(dialog.querySelector('input'),'Term alias');
+      dialog.querySelector('form').requestSubmit();
       await wait(()=>!dialog.isConnected);
       dialog=await openTermList('别名');
       setField(dialog.querySelector('input'),'Discarded');
@@ -836,10 +959,10 @@ app.on('browser-window-created', (_, win) => win.webContents.once('did-finish-lo
          getComputedStyle(query).backgroundColor!==fieldFill) throw Error('Encyclopedia search or draft field has the wrong theme');
       const sourceMaterial = root => root.querySelector('select[aria-label="已保存的资料"]');
       setField(dialog.querySelector('input'),'Page 1');
-      buttonByText(dialog,'保存').click();
+      buttonByText(dialog,'保存修改').click();
       await wait(()=>dialog.querySelector('[role="alert"]')?.textContent.includes('请选择资料'));
       setField(sourceMaterial(dialog),'material');
-      buttonByText(dialog,'保存').click();
+      buttonByText(dialog,'保存修改').click();
       await wait(()=>!dialog.isConnected);
       const termForm=termField.form;
       buttonByText(termForm,'创建术语').click();
@@ -848,7 +971,7 @@ app.on('browser-window-created', (_, win) => win.webContents.once('did-finish-lo
       if(sourceMaterial(dialog).value!=='material')throw Error('Draft source missing');
       setField(existing(dialog),'1');
       await wait(()=>sourceMaterial(dialog).value==='');
-      buttonByText(dialog,'取消').click();
+      dialog.querySelector('[aria-label=关闭]').click();
       await wait(()=>!dialog.isConnected);
       dialog=await openTermList('来源');
       if(existing(dialog).options.length!==2)throw Error('Cancel appended a draft source');
@@ -856,7 +979,7 @@ app.on('browser-window-created', (_, win) => win.webContents.once('did-finish-lo
       await wait(()=>!dialog.isConnected);
       dialog=await openTermList('关联术语');
       setField(dialog.querySelector('select[aria-label="关联术语"]'),'related-term');
-      buttonByText(dialog,'保存').click();
+      buttonByText(dialog,'保存修改').click();
       await wait(()=>!dialog.isConnected);
       dialog=await openTermList('关联术语');
       if(dialog.querySelector('select[aria-label="关联术语"]').value!=='related-term')throw Error('Related term missing');
@@ -895,9 +1018,12 @@ app.on('browser-window-created', (_, win) => win.webContents.once('did-finish-lo
       const main = document.querySelector('main');
       const full = main.getBoundingClientRect().width;
       material.click();
-      const detail = await wait(() => document.querySelector('[aria-label="工作区详情"]'));
+      const detail = await wait(() => document.querySelector('dialog:has([aria-label="资料详情"])'));
       await wait(() => detail.textContent.includes('Original HTML snapshot'));
-      if (main.getBoundingClientRect().width >= full || !main.contains(material)) throw Error('Main panel was replaced');
+      if (main.getBoundingClientRect().width !== full || !main.contains(material)) throw Error('Library detail changed the content panel width');
+      const bounds = detail.getBoundingClientRect();
+      const panel = main.getBoundingClientRect();
+      if (Math.abs(bounds.left + bounds.width / 2 - panel.left - panel.width / 2) > 2 || bounds.height > innerHeight * .8) throw Error('Library detail must be centered and fit within 80% of the viewport');
       const originalHeading = [...detail.querySelectorAll('h1')].find(item => item.textContent === 'Original HTML snapshot');
       if (getComputedStyle(originalHeading).color !== 'rgb(114, 74, 179)' ||
           getComputedStyle(originalHeading).backgroundColor !== 'rgb(245, 235, 255)')
@@ -910,20 +1036,36 @@ app.on('browser-window-created', (_, win) => win.webContents.once('did-finish-lo
           getComputedStyle(masthead).borderTopColor !== (darkOriginal ? 'rgb(127, 196, 212)' : 'rgb(15, 76, 92)'))
         throw Error('Original Writer colors must follow its own preferred-color-scheme rules');
       if(detail.querySelector('script'))throw Error('Stored HTML script isolation failed');
-      const before = detail.getBoundingClientRect().width;
-      document.querySelector('[role="separator"]').dispatchEvent(new KeyboardEvent('keydown', {key:'ArrowRight', bubbles:true}));
-      await wait(() => detail.getBoundingClientRect().width < before);
-      detail.querySelector('[aria-label="关闭详情"]').click();
+      for (const dismiss of [
+        editor => editor.querySelector('[aria-label="关闭"]').click(),
+        editor => press(editor.querySelector('input'), 'Escape'),
+        editor => editor.click(),
+      ]) {
+        clickNamed('关闭详情');
+        material.click();
+        const viewer = await wait(() => document.querySelector('dialog[open]:has([aria-label="资料详情"])'));
+        buttonByText(viewer, '编辑资料').click();
+        const editor = await wait(() => document.querySelector('dialog[aria-label="编辑资料"][open]'));
+        const title = editor.querySelector('input[name="title"]');
+        if (title.value !== 'Shared title') throw Error('Library editor did not load the saved title');
+        const save = buttonByText(editor, '保存修改').getBoundingClientRect();
+        if (Math.abs(save.width - editor.querySelector('input').getBoundingClientRect().width) > 2)
+          throw Error('Library save button does not span the form');
+        setField(title, 'Discarded library draft');
+        dismiss(editor);
+        await wait(() => !editor.isConnected);
+      }
+      clickNamed('关闭详情');
       await wait(() => main.getBoundingClientRect().width === full);
 
       setField(libraryQuery,'Test PDF');
       const pdf=await wait(()=>libraryCards().find(button=>button.textContent.includes('Test PDF')));
       pdf.focus();
       pdf.click();
-      await wait(() => document.querySelector('[aria-label="工作区详情"] canvas')?.height === 300);
+      await wait(() => document.querySelector('[aria-label="资料详情"] canvas')?.height === 300);
       document.querySelector('[aria-label="关闭详情"]').focus();
       document.querySelector('[aria-label="关闭详情"]').click();
-      await wait(() => !document.querySelector('[aria-label="工作区详情"]'));
+      await wait(() => !document.querySelector('dialog:has([aria-label="资料详情"])'));
       if (document.activeElement !== pdf) throw Error('Closing the PDF should restore focus to its launcher');
       navigation.querySelector('button:is([aria-label="知识库"],[aria-label="Knowledge"])').click();
       (await wait(() => document.querySelector('.hpedia-panel .header-menu-trigger'))).click();
@@ -970,7 +1112,7 @@ app.on('browser-window-created', (_, win) => win.webContents.once('did-finish-lo
       const marker={term:'Related term',question:'Prompt marker',frontier:'following'}[kind];
       await renderer(`(async()=>{
         for(let n=0;n<100;n++){
-          const body=document.querySelector('.detail-body');
+          const body=document.querySelector('.detail-body, dialog[aria-label="前沿详情"][open]');
           if(body && (body.textContent.includes(${JSON.stringify(marker)}) ||
               [...body.querySelectorAll('input,textarea')].some(el=>el.value===${JSON.stringify(marker)})))return;
           await new Promise(r=>setTimeout(r,25));
@@ -1041,13 +1183,13 @@ app.on('browser-window-created', (_, win) => win.webContents.once('did-finish-lo
     await mouseClick('.hpedia-panel .header-menu-trigger');
     await mouseClick('.header-action-popup:popover-open [value=term]');
     await mouseClick('button[aria-label="编辑来源"]');
-    if (!await win.webContents.executeJavaScript(`!!document.querySelector('main [role="dialog"]')`)) {
+    if (!await win.webContents.executeJavaScript(`!!document.querySelector('main dialog[open]')`)) {
       throw Error('Native mouse did not open the source dialog');
     }
     win.webContents.sendInputEvent({type:'keyDown', keyCode:'Escape'});
     win.webContents.sendInputEvent({type:'keyUp', keyCode:'Escape'});
     await new Promise(resolve => setTimeout(resolve, 80));
-    if (await win.webContents.executeJavaScript(`!!document.querySelector('main [role="dialog"]')`)) {
+    if (await win.webContents.executeJavaScript(`!!document.querySelector('main dialog[open]')`)) {
       throw Error('Native keyboard Escape did not dismiss the source dialog');
     }
     if (process.env.HORIZON_SMOKE_SCREENSHOT) {

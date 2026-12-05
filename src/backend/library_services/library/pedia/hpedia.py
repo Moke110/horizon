@@ -59,11 +59,18 @@ def read(db, question_id):
 
 
 def _project(question):
-    return {**question, **attributes(question), "kind": "qna", "question": question["prompt"]}
+    term_ids = dict.fromkeys([*question.get("term_ids", []), *referenced_terms(question["prompt"], question["answer"])])
+    return {**question, **attributes(question), "kind": "qna", "question": question["prompt"],
+            "term_ids": list(term_ids)}
 
 
 def referenced_terms(*texts):
     return list(dict.fromkeys(term for text in texts for term in _TERM_LINK.findall(text)))
+
+
+def plain_question_text(text, title_for_term):
+    """Render old inline references as ordinary text."""
+    return _TERM_LINK.sub(lambda match: title_for_term(match[1]), text)
 
 
 def list_questions(db):
@@ -78,6 +85,17 @@ def _text(value, label):
     if "[[question:" in value.casefold():
         raise CommandError("invalid_question", "只有白板可以链接百科问题")
     return value.strip()
+
+
+def _question_terms(command, question, prompt, answer):
+    if "term_ids" in command:
+        ids = command["term_ids"]
+        if not isinstance(ids, list) or any(not isinstance(term_id, str) or not term_id.strip()
+                                             for term_id in ids):
+            raise CommandError("invalid_question", "术语引用必须为有效标识的列表")
+        return list(dict.fromkeys(ids))
+    supplied_links = referenced_terms(command.get("question", command.get("prompt", "")), command.get("answer", ""))
+    return referenced_terms(prompt, answer) if supplied_links else question.get("term_ids", referenced_terms(prompt, answer))
 
 
 def apply(db, action, command, *, read_term, check_question_lock, now, import_id=None):
@@ -98,9 +116,10 @@ def apply(db, action, command, *, read_term, check_question_lock, now, import_id
         return {**question, "status": "deleted"}
     prompt = _text(command.get("question", command.get("prompt", question.get("prompt"))), "题干")
     answer = _text(command.get("answer", question.get("answer")), "解答")
-    term_ids = referenced_terms(prompt, answer)
+    term_ids = _question_terms(command, question, prompt, answer)
     if not term_ids:
-        raise CommandError("invalid_question", "题干或解答需明确引用至少一个词典术语")
+        raise CommandError("invalid_question", "问答需关联至少一个有效术语")
+    term_titles = {}
     for term_id in term_ids:
         try:
             term = read_term(term_id)
@@ -108,6 +127,18 @@ def apply(db, action, command, *, read_term, check_question_lock, now, import_id
             raise CommandError("invalid_question", "引用的词典术语不存在") from error
         if term["status"] != "active":
             raise CommandError("invalid_question", "只可引用有效的词典术语")
+        term_titles[term_id] = term["title"]
+
+    def title_for_term(term_id):
+        if term_id in term_titles:
+            return term_titles[term_id]
+        try:
+            return read_term(term_id)["title"]
+        except CommandError:
+            return term_id
+
+    prompt = _text(plain_question_text(prompt, title_for_term), "题干")
+    answer = _text(plain_question_text(answer, title_for_term), "解答")
     question.update(version=question["version"] + 1, updated_at=int(now),
                     prompt=prompt, question=prompt, kind="qna", answer=answer, term_ids=term_ids)
     question.update(attributes(question, command))

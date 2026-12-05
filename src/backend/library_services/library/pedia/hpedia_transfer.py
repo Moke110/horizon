@@ -9,16 +9,30 @@ from hostrun.agent_service import CommandError
 
 
 KINDS = {
-    "term": ("t", "card_id", ("title", "content", "aliases", "relations", "sources", "validity", "tracked", "certainty", "status")),
-    "question": ("q", "question_id", ("prompt", "answer", "validity", "tracked", "certainty")),
+    "term": ("t", "card_id", ("title", "content", "aliases", "relations", "validity", "tracked", "certainty", "status")),
+    "question": ("q", "question_id", ("prompt", "answer", "term_ids", "validity", "tracked", "certainty")),
     "frontier": ("f", "frontier_id", ("question", "description", "relations", "status")),
 }
 IDENTITY = re.compile(r"[tqf]-[0-9a-f]{32}")
 
 
+def _question_content(content, term_titles):
+    if not all(isinstance(content.get(field), str) for field in ("prompt", "answer")):
+        return content
+    prompt, answer = content["prompt"], content["answer"]
+    def title_for_term(term_id):
+        return term_titles.get(term_id, term_id)
+
+    return {**content, "term_ids": content.get("term_ids", hpedia.referenced_terms(prompt, answer)),
+            "prompt": hpedia.plain_question_text(prompt, title_for_term),
+            "answer": hpedia.plain_question_text(answer, title_for_term)}
+
+
 def _entries(db, library):
     entries = []
-    for kind, records in (("term", library.query_all_in_transaction(db)),
+    terms = library.query_all_in_transaction(db)
+    titles = {term["card_id"]:term["title"] for term in terms}
+    for kind, records in (("term", terms),
                           ("question", hpedia.list_questions(db)),
                           ("frontier", library.query_frontiers_in_transaction(db))):
         _, id_field, fields = KINDS[kind]
@@ -26,9 +40,8 @@ def _entries(db, library):
             if row.get("status") == "deleted":
                 continue
             content = {key: row[key] for key in fields if key in row}
-            if kind == "term":
-                content["sources"] = [{k: source[k] for k in ("material_id", "excerpt", "locator")}
-                                      for source in row["sources"]]
+            if kind == "question":
+                content = _question_content(content, titles)
             entries.append({"kind": kind, "id": row[id_field], "content": content})
     return entries
 
@@ -62,6 +75,12 @@ def invalid(message):
 
 def review(db, librarian, package):
     current = {row["id"]: row for row in _entries(db, librarian.library)}
+    titles = {row["id"]:row["content"]["title"] for row in current.values() if row["kind"] == "term"}
+    for entry in package["entries"]:
+        if isinstance(entry, dict) and entry.get("kind") == "term" and isinstance(entry.get("content"), dict):
+            identity, title = entry.get("id"), entry["content"].get("title")
+            if isinstance(identity, str) and isinstance(title, str):
+                titles[identity] = title
     deleted = dict(pedia_execute(db, "SELECT id,version FROM {pedia}.hpedia_deleted"))
     owners = {identity[2:]: identity[0] for identity in current}
     if pedia_execute(db, "SELECT 1 FROM {pedia}.sqlite_schema WHERE name='hpedia_identities'").fetchone():
@@ -74,6 +93,12 @@ def review(db, librarian, package):
         kind, identity = entry.get("kind"), entry.get("id")
         if kind not in KINDS or not isinstance(identity, str) or not IDENTITY.fullmatch(identity):
             raise invalid("百科导入记录的类型或 ID 无效")
+        if kind == "term" and "sources" in entry["content"]:
+            content = dict(entry["content"])
+            content.pop("sources")
+            entry = {**entry, "content": content}
+        if kind == "question":
+            entry = {**entry, "content": _question_content(entry["content"], titles)}
         if kind == "frontier" and ("scope" in entry["content"] or "hard_constraints" in entry["content"]):
             from library.pedia.frontier import frontier_description
             content = dict(entry["content"])
@@ -98,11 +123,6 @@ def review(db, librarian, package):
                 entry["content"].get("status") == "archived" or
                 local and local["content"].get("status") == "archived"):
             item.update(status="blocked", reason="历史归档术语仅供读取")
-        elif kind == "term" and item["status"] != "skip":
-            try:
-                librarian.library.validate_import_sources(db, entry["content"])
-            except CommandError as error:
-                item.update(status="blocked", reason=str(error))
         grouped.setdefault(identity[2:], []).append(item)
         items.append(item)
     for group in grouped.values():
@@ -130,6 +150,8 @@ def dependencies(item):
     references = set()
     if isinstance(data.get("relations"), list):
         references.update(ref for ref in data["relations"] if isinstance(ref, str))
+    if isinstance(data.get("term_ids"), list):
+        references.update(ref for ref in data["term_ids"] if isinstance(ref, str))
     for key in ("prompt", "answer", "content", "question"):
         if isinstance(data.get(key), str):
             references.update(hpedia.referenced_terms(data[key]))

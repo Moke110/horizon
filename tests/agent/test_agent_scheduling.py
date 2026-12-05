@@ -16,6 +16,52 @@ def test_schedule_public_create_edit_pause_replay_and_restart(tmp_path):
     with pytest.raises(CommandError,match='Schedule changed'):
         command(service,{'schema_version':1,'operation_id':'stale','schedule_id':plan['schedule_id'],'expected_version':1,'action':'resume'},token='s')
 
+def test_retired_abandon_command_preserves_legacy_coverage_claim(tmp_path):
+    from automation.agent_scheduling import hold_coverage, tick
+
+    service = AgentService(tmp_path, token='s')
+    plan = service.schedule_command({
+        'schema_version': 1, 'operation_id': 'create', 'title': 'Legacy plan', 'scope': 'topic',
+        'interval_seconds': 60, 'start_at': 100, 'next_at': 160,
+    }, token='s')
+    run = tick(service, now=160, token='s')[0]
+    hold_coverage(service, run['run_id'], token='s')
+    held = service.list_schedules(token='s')[0]
+    with pytest.raises(CommandError) as rejected:
+        service.schedule_command({
+            'schema_version': 1, 'operation_id': 'stale-client', 'action': 'abandon_run',
+            'schedule_id': plan['schedule_id'], 'expected_version': held['version'],
+        }, token='s')
+    assert rejected.value.code == 'invalid_command'
+    assert AgentService(tmp_path, token='s').list_schedules(token='s') == [held]
+
+
+def test_restart_does_not_bind_held_legacy_claim(tmp_path, monkeypatch):
+    from automation.agent_scheduling import hold_coverage, tick
+    from automation.schedule_runtime import ScheduleRuntime
+
+    service = AgentService(tmp_path, token='s')
+    service.schedule_command({
+        'schema_version': 1, 'operation_id': 'create', 'title': 'Legacy plan', 'scope': 'topic',
+        'interval_seconds': 60, 'start_at': 100, 'next_at': 160,
+    }, token='s')
+    run = tick(service, now=160, token='s')[0]
+    hold_coverage(service, run['run_id'], token='s')
+    restarted = AgentService(tmp_path, token='s')
+    runtime = ScheduleRuntime(restarted, 's', {}, lambda: {})
+
+    def unexpected_worker(*_):
+        pytest.fail('A held legacy claim started another worker')
+
+    monkeypatch.setattr(runtime, '_start_worker', unexpected_worker)
+    runtime.step(now=420)
+    saved = restarted.list_schedules(token='s')[0]
+    assert restarted.list_turns(token='s') == []
+    assert saved['covered_until'] == 100
+    assert saved['active_run'] == {**run, 'status': 'coverage_pending'}
+    assert saved['pending_until'] == 400
+
+
 def test_offline_triggers_merge_and_resume_uncovered_range(tmp_path):
     from automation.agent_scheduling import tick, finish_run
     from hostrun.agent_service import AgentService

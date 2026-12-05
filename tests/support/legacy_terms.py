@@ -4,6 +4,20 @@ import json
 from library.pedia.database import pedia_execute
 
 
+def seed_term_sources(service, card):
+    sources = [{"material_id": "retired-source", "excerpt": "Legacy excerpt", "locator": "Page 1"}]
+    legacy = dict(card, sources=sources, provenance="sourced", source_pending=False)
+    with service._connect() as db:
+        pedia_execute(db, "UPDATE {pedia}.knowledge_cards SET result=? WHERE card_id=?",
+                      (json.dumps(legacy), card["card_id"]))
+        request, = pedia_execute(db, "SELECT request FROM {pedia}.knowledge_card_operations WHERE operation_id=?",
+                                 (card["operation_id"],)).fetchone()
+        request = json.loads(request)
+        request["command"]["sources"] = sources
+        pedia_execute(db, "UPDATE {pedia}.knowledge_card_operations SET request=?,result=? WHERE operation_id=?",
+                      (json.dumps(request), json.dumps(legacy), card["operation_id"]))
+
+
 def seed_archived_term(service, command, *, token):
     current = service.view(command["card_id"], token=token)
     assert current["version"] == command["expected_version"]
