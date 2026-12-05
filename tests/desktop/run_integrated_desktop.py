@@ -14,6 +14,7 @@ from hostrun.desktop_services.workspace_upgrade import prepare_workspaces
 from hostrun.workspace_home import source_home
 from library.locations import LibraryLocations, PediaLocations
 from library.pedia.knowledge_cards import KnowledgeCardService
+from tests.support.legacy_terms import seed_legacy_term_receipt
 
 
 def add_foreign_entries(run, home, primary):
@@ -35,6 +36,16 @@ def add_foreign_entries(run, home, primary):
         if receipt["status"] != "confirmed":
             raise RuntimeError((foreign["name"], receipt))
     locations.browse_pedia(primary)
+    term, = (entry for entry in cards.query(token=token) if entry["title"] == "甲湾标尺")
+    seed_legacy_term_receipt(cards, term, reason="历史术语保存理由")
+    request = {"schema_version": 1, "operation_id": "agent-acceptance-term",
+               "card_id": term["card_id"], "expected_version": term["version"],
+               "content": "Agent 审核后的释义。", "reason": "退役后忽略的术语理由"}
+    agent = {"token": token, "origin": "agent:term-acceptance"}
+    pending = librarian.request("update", request, **agent)
+    receipt = librarian.decide(request["operation_id"], "confirm", **agent)
+    if "reason" in pending["changes"][0][1] or receipt["status"] != "confirmed":
+        raise RuntimeError(("Agent Term confirmation did not retire the reason", receipt))
 
 
 def main():

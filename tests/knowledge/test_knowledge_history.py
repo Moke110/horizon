@@ -7,7 +7,7 @@ and version chain; undo commits a new owner version and never rewrites an old
 snapshot, request or event. No live source, model or GUI is contacted.
 """
 
-from tests.support.legacy_terms import seed_archived_term, seed_term_sources
+from tests.support.legacy_terms import seed_archived_term, seed_legacy_term_receipt, seed_term_sources
 
 import pytest
 
@@ -129,6 +129,9 @@ def test_history_derives_every_version_from_existing_owner_receipts(tmp_path):
                          reason="修正标题")
     third = update_card(cards, second, "card-update-3", content="第三版内容。")
 
+    seed_legacy_term_receipt(cards, created, reason="建立卡片")
+    seed_legacy_term_receipt(cards, second, reason="修正标题")
+    seed_legacy_term_receipt(cards, third)
     kind, page = bridge(services, "knowledge_history", "card",
                         created["card_id"], "history-1")
 
@@ -150,7 +153,7 @@ def test_history_derives_every_version_from_existing_owner_receipts(tmp_path):
     assert newest["target_version"] is None
     assert newest["before"] == second
     assert newest["after"] == third
-    assert newest["can_preview"] is True
+    assert newest["can_preview"] is False
 
     assert middle["action"] == "update"
     assert middle["reason"] == "修正标题"
@@ -182,6 +185,8 @@ def test_history_pages_and_archived_history_stays_readable(tmp_path):
     created = create_card(cards)
     second = update_card(cards, created, "card-update-2", title="第二版标题")
     third = update_card(cards, second, "card-update-3", title="第三版标题")
+    for term in (created, second, third):
+        seed_legacy_term_receipt(cards, term)
     archived = seed_archived_term(cards, {
         "schema_version": 1, "operation_id": "card-archive",
         "card_id": created["card_id"], "expected_version": third["version"],
@@ -215,266 +220,6 @@ def test_history_pages_and_archived_history_stays_readable(tmp_path):
         bridge(services, "knowledge_history", "note", created["card_id"],
                "history-kind")
     assert bad_kind.value.code == "invalid_command"
-
-
-def test_undo_ordinary_update_keeps_later_unrelated_edit(tmp_path):
-    services = owners(tmp_path)
-    cards = services["card"]
-    created = create_card(cards, title="甲", content="保留的后续内容。")
-    second = update_card(cards, created, "card-update-2", title="乙",
-                         reason="改标题")
-    third = update_card(cards, second, "card-update-3", content="后来改的内容。")
-
-    kind, preview = bridge(services, "knowledge_undo_preview", "card",
-                           created["card_id"], "preview-1", target_version=2)
-    assert kind == "knowledge_undo_preview"
-    assert (preview["kind"], preview["id"]) == ("card", created["card_id"])
-    assert (preview["target_version"], preview["current_version"]) == (2, 3)
-    assert preview["can_undo"] is True
-    assert preview["code"] is None
-    assert isinstance(preview["preview_token"], str) and preview["preview_token"]
-    kind, repeat_preview = bridge(services, "knowledge_undo_preview", "card",
-                                  created["card_id"], "preview-1b",
-                                  target_version=2)
-    assert kind == "knowledge_undo_preview"
-    assert repeat_preview["preview_token"] == preview["preview_token"]
-    assert preview["changes"] == [{
-        "field": "title", "before": "甲", "after": "乙", "current": "乙",
-        "proposed": "甲", "conflict": False}]
-
-    kind, undone = bridge(services, "knowledge_undo", "card",
-                          created["card_id"], "undo-1", target_version=2,
-                          expected_version=3,
-                          preview_token=preview["preview_token"],
-                          reason="撤销标题修改")
-    assert kind == "knowledge_undo"
-    assert (undone["operation_id"], undone["kind"], undone["id"]) == (
-        "undo-1", "card", created["card_id"])
-    record = undone["record"]
-    assert record["version"] == 4
-    assert record["title"] == "甲"
-    assert record["content"] == "后来改的内容。"
-    assert record["operation_id"] == "undo-1"
-    assert cards.view(created["card_id"], token="s") == record
-
-    kind, page = bridge(services, "knowledge_history", "card",
-                        created["card_id"], "history-after-undo")
-    assert kind == "knowledge_history"
-    assert _versions(page) == [4, 3, 2, 1]
-    undo_entry = page["entries"][0]
-    assert undo_entry["action"] == "undo"
-    assert undo_entry["target_version"] == 2
-    assert undo_entry["reason"] == "撤销标题修改"
-    assert undo_entry["before"] == third
-    assert undo_entry["after"] == record
-
-
-def test_stale_expected_version_and_wrong_token_leave_no_rows(tmp_path):
-    services = owners(tmp_path)
-    cards = services["card"]
-    created = create_card(cards, title="甲")
-    second = update_card(cards, created, "card-update-2", title="乙")
-    third = update_card(cards, second, "card-update-3", content="后续内容。")
-
-    kind, preview = bridge(services, "knowledge_undo_preview", "card",
-                           created["card_id"], "preview-old", target_version=2)
-    assert kind == "knowledge_undo_preview" and preview["can_undo"] is True
-
-    # A newer version makes the reviewed expected version stale.
-    with pytest.raises(CommandError) as stale:
-        bridge(services, "knowledge_undo", "card", created["card_id"],
-               "undo-stale", target_version=2, expected_version=2,
-               preview_token=preview["preview_token"])
-    assert stale.value.code == "version_conflict"
-    assert cards.view(created["card_id"], token="s") == third
-
-    # The reviewed plan is bound to its token; a forged token is rejected.
-    kind, current_preview = bridge(services, "knowledge_undo_preview", "card",
-                                   created["card_id"], "preview-current",
-                                   target_version=2)
-    assert kind == "knowledge_undo_preview" and current_preview["can_undo"] is True
-    with pytest.raises(CommandError) as forged:
-        bridge(services, "knowledge_undo", "card", created["card_id"],
-               "undo-forged", target_version=2, expected_version=3,
-               preview_token="0" * 64)
-    assert forged.value.code == "preview_conflict"
-    assert cards.view(created["card_id"], token="s") == third
-
-    kind, page = bridge(services, "knowledge_history", "card",
-                        created["card_id"], "history-unchanged")
-    assert kind == "knowledge_history"
-    assert _versions(page) == [3, 2, 1]
-
-    # The correct reviewed token still commits a new version.
-    kind, undone = bridge(services, "knowledge_undo", "card",
-                          created["card_id"], "undo-ok", target_version=2,
-                          expected_version=3,
-                          preview_token=current_preview["preview_token"])
-    assert kind == "knowledge_undo" and undone["record"]["version"] == 4
-    assert undone["record"]["title"] == "甲"
-    assert undone["record"]["content"] == "后续内容。"
-
-
-def test_overlapping_later_edit_refuses_the_whole_undo(tmp_path):
-    services = owners(tmp_path)
-    cards = services["card"]
-    created = create_card(cards, title="甲", content="原内容。")
-    second = update_card(cards, created, "card-update-2", title="乙")
-    third = update_card(cards, second, "card-update-3", title="丙")
-
-    kind, preview = bridge(services, "knowledge_undo_preview", "card",
-                           created["card_id"], "preview-conflict",
-                           target_version=2)
-    assert kind == "knowledge_undo_preview"
-    assert preview["can_undo"] is False
-    assert preview["code"] == "undo_conflict"
-    assert preview["preview_token"] is None
-    conflict = _change(preview, "title")
-    assert conflict == {
-        "field": "title", "before": "甲", "after": "乙", "current": "丙",
-        "proposed": "甲", "conflict": True}
-    # The untouched field is not part of the inverse patch.
-    assert [change["field"] for change in preview["changes"]] == ["title"]
-
-    with pytest.raises(CommandError) as refused:
-        bridge(services, "knowledge_undo", "card", created["card_id"],
-               "undo-conflict", target_version=2, expected_version=3,
-               preview_token="anything")
-    assert refused.value.code == "undo_conflict"
-    assert cards.view(created["card_id"], token="s") == third
-    kind, page = bridge(services, "knowledge_history", "card",
-                        created["card_id"], "history-conflict")
-    assert kind == "knowledge_history"
-    assert _versions(page) == [3, 2, 1]
-
-
-def test_replay_returns_original_receipt_before_state_checks(tmp_path):
-    services = owners(tmp_path)
-    cards = services["card"]
-    created = create_card(cards, title="甲")
-    second = update_card(cards, created, "card-update-2", title="乙")
-
-    kind, preview = bridge(services, "knowledge_undo_preview", "card",
-                           created["card_id"], "preview-replay",
-                           target_version=2)
-    assert kind == "knowledge_undo_preview" and preview["can_undo"] is True
-    undo_command = {
-        "target_version": 2, "expected_version": 2,
-        "preview_token": preview["preview_token"],
-    }
-    kind, first = bridge(services, "knowledge_undo", "card",
-                         created["card_id"], "undo-replay", **undo_command)
-    assert kind == "knowledge_undo" and first["record"]["version"] == 3
-
-    # Archive commits version 4, making the original expected version stale and
-    # the record nonterminal. An identical operation still replays its receipt.
-    archived = seed_archived_term(cards, {
-        "schema_version": 1, "operation_id": "card-archive-replay",
-        "card_id": created["card_id"], "expected_version": 3,
-    }, token="s")
-    assert archived["status"] == "archived"
-    kind, replay = bridge(services, "knowledge_undo", "card",
-                          created["card_id"], "undo-replay", **undo_command)
-    assert kind == "knowledge_undo" and replay["record"] == first["record"]
-
-    kind, page = bridge(services, "knowledge_history", "card",
-                        created["card_id"], "history-replay")
-    assert kind == "knowledge_history"
-    assert _versions(page) == [4, 3, 2, 1]
-
-    with pytest.raises(CommandError) as conflict:
-        bridge(services, "knowledge_undo", "card", created["card_id"],
-               "undo-replay", target_version=2, expected_version=4,
-               preview_token=preview["preview_token"], reason="changed")
-    assert conflict.value.code == "operation_conflict"
-
-
-def test_later_reaffirmed_value_cannot_be_overwritten_by_early_undo(tmp_path):
-    services = owners(tmp_path)
-    cards = services["card"]
-    first = create_card(cards, title="甲")
-    second = update_card(cards, first, "second", title="乙")
-    third = update_card(cards, second, "third", title="丙")
-    fourth = update_card(cards, third, "fourth", title="乙")
-    _, preview = bridge(services, "knowledge_undo_preview", "card",
-                        first["card_id"], "preview", target_version=2)
-    assert _change(preview, "title")["conflict"] is True
-    assert preview["code"] == "undo_conflict" and not preview["can_undo"]
-    assert cards.view(first["card_id"], token="s") == fourth
-
-
-def test_repeat_undo_with_new_operation_cannot_create_empty_version(tmp_path):
-    services = owners(tmp_path)
-    cards = services["card"]
-    first = create_card(cards, title="甲")
-    second = update_card(cards, first, "second", title="乙")
-    _, preview = bridge(services, "knowledge_undo_preview", "card",
-                        first["card_id"], "preview", target_version=2)
-    _, result = bridge(services, "knowledge_undo", "card", first["card_id"], "undo",
-                       target_version=2, expected_version=second["version"],
-                       preview_token=preview["preview_token"])
-    _, empty = bridge(services, "knowledge_undo_preview", "card",
-                      first["card_id"], "empty", target_version=2)
-    assert empty["code"] == "nothing_to_undo" and not empty["can_undo"]
-    _, redo = bridge(services, "knowledge_undo_preview", "card",
-                     first["card_id"], "redo", target_version=3)
-    assert redo["can_undo"] and _change(redo, "title")["proposed"] == "乙"
-    assert cards.view(first["card_id"], token="s") == result["record"]
-
-
-def test_authentication_is_required_and_failed_checks_leave_no_rows(tmp_path):
-    services = owners(tmp_path)
-    cards = services["card"]
-    created = create_card(cards, title="甲")
-    second = update_card(cards, created, "card-update-2", title="乙")
-
-    kind, preview = bridge(services, "knowledge_undo_preview", "card",
-                           created["card_id"], "preview-auth",
-                           target_version=2)
-    assert kind == "knowledge_undo_preview"
-
-    for action, extra in (
-            ("knowledge_history", {}),
-            ("knowledge_undo_preview", {"target_version": 2}),
-            ("knowledge_undo", {
-                "target_version": 2, "expected_version": 2,
-                "preview_token": preview["preview_token"]})):
-        with pytest.raises(PermissionError):
-            bridge(services, action, "card", created["card_id"],
-                   f"auth-{action}", token="wrong", **extra)
-
-    assert cards.view(created["card_id"], token="s") == second
-    kind, page = bridge(services, "knowledge_history", "card",
-                        created["card_id"], "history-auth")
-    assert kind == "knowledge_history"
-    assert _versions(page) == [2, 1]
-
-
-def test_reopened_services_keep_history_and_undo(tmp_path):
-    services = owners(tmp_path)
-    cards = services["card"]
-    created = create_card(cards, title="甲")
-    second = update_card(cards, created, "card-update-2", title="乙")
-    kind, preview = bridge(services, "knowledge_undo_preview", "card",
-                           created["card_id"], "preview-reopened",
-                           target_version=2)
-    assert kind == "knowledge_undo_preview"
-    kind, undone = bridge(services, "knowledge_undo", "card",
-                          created["card_id"], "undo-reopened",
-                          target_version=2, expected_version=2,
-                          preview_token=preview["preview_token"])
-    assert kind == "knowledge_undo"
-    record = undone["record"]
-
-    reopened = owners(tmp_path)
-    assert reopened["card"].view(created["card_id"], token="s") == record
-    kind, page = bridge(reopened, "knowledge_history", "card",
-                        created["card_id"], "history-reopened")
-    assert kind == "knowledge_history"
-    assert _versions(page) == [3, 2, 1]
-    assert page["entries"][0]["action"] == "undo"
-    assert page["entries"][0]["after"] == record
-    assert page["entries"][0]["before"] == second
 
 
 def test_theme_undo_restores_atomic_evidence_and_reuses_pinned_source(
@@ -622,65 +367,37 @@ def test_undo_rechecks_related_card_on_confirm(tmp_path):
     assert themes.view(theme["theme_id"], token="s") == second
 
 
-def test_legacy_term_sources_are_excluded_from_history_and_undo(tmp_path):
+def test_legacy_term_sources_are_excluded_from_read_only_history(tmp_path):
     services = owners(tmp_path)
     cards = services["card"]
     created = create_card(cards)
+    seed_legacy_term_receipt(cards, created)
     seed_term_sources(cards, created)
     second = update_card(cards, created, "card-update-2", title="修改标题")
 
     kind, page = bridge(services, "knowledge_history", "card",
                         created["card_id"], "legacy-source-history")
     assert kind == "knowledge_history"
-    assert _versions(page) == [2, 1]
+    assert _versions(page) == [1]
     for entry in page["entries"]:
         assert "sources" not in entry["after"]
 
     _, preview = bridge(services, "knowledge_undo_preview", "card",
-                        created["card_id"], "legacy-source-preview", target_version=2)
-    assert preview["can_undo"]
-    bridge(services, "knowledge_undo", "card", created["card_id"], "legacy-source-undo",
-                         expected_version=second["version"], target_version=2,
-                         preview_token=preview["preview_token"])
-    restored = cards.view(created["card_id"], token="s")
-    assert restored["title"] == created["title"]
-    assert "sources" not in restored
+                        created["card_id"], "legacy-source-preview", target_version=1)
+    assert not preview["can_undo"]
+    assert preview["code"] == "undo_not_supported"
+    with pytest.raises(CommandError) as read_only:
+        bridge(services, "knowledge_undo", "card", created["card_id"], "legacy-source-undo",
+               expected_version=second["version"], target_version=1, preview_token="old")
+    assert read_only.value.code == "undo_not_supported"
+    assert cards.view(created["card_id"], token="s")["title"] == second["title"]
 
 
-def test_undo_notifies_the_owner_after_commit_for_indexes_and_ui(tmp_path):
-    events = []
-    clock = Clock()
-    cards = KnowledgeCardService(tmp_path, token="s", clock=clock,
-                                 on_change=events.append)
-    themes = KnowledgeThemeService(tmp_path, token="s", cards=cards, clock=clock)
-    frontiers = FrontierService(tmp_path, token="s", clock=clock)
-    services = {"card": cards, "theme": themes, "frontier": frontiers}
-    created = create_card(cards, title="甲")
-    second = update_card(cards, created, "card-update-2", title="乙")
-    kind, preview = bridge(services, "knowledge_undo_preview", "card",
-                           created["card_id"], "preview-notify", target_version=2)
-    assert kind == "knowledge_undo_preview"
-    events.clear()
-
-    kind, undone = bridge(services, "knowledge_undo", "card",
-                          created["card_id"], "undo-notify", target_version=2,
-                          expected_version=second["version"],
-                          preview_token=preview["preview_token"])
-    assert kind == "knowledge_undo"
-    assert events == [{"schema_version": 1, "card_id": created["card_id"],
-                       "version": 3, "status": "active"}]
-    assert undone["record"]["version"] == 3
-
-
-def test_reason_is_validated_for_all_owners_without_legacy_invention(tmp_path):
+def test_theme_and_frontier_reasons_keep_existing_validation(tmp_path):
     services = owners(tmp_path)
-    cards = services["card"]
     themes = services["theme"]
     frontiers = services["frontier"]
 
-    with pytest.raises(CommandError) as card_reason:
-        create_card(cards, operation_id="bad-reason-card", reason="原" * 200)
-    assert card_reason.value.code == "invalid_card"
     with pytest.raises(CommandError) as theme_reason:
         create_theme(themes, operation_id="bad-reason-theme", reason=17)
     assert theme_reason.value.code == "invalid_theme"
@@ -689,11 +406,9 @@ def test_reason_is_validated_for_all_owners_without_legacy_invention(tmp_path):
                         reason="x" * 501)
     assert frontier_reason.value.code == "invalid_scope"
 
-    card = create_card(cards, operation_id="reason-card")
     theme = create_theme(themes, operation_id="reason-theme")
     frontier = create_frontier(frontiers, operation_id="reason-frontier")
     for kind, service, identifier in (
-            ("card", cards, card["card_id"]),
             ("theme", themes, theme["theme_id"]),
             ("frontier", frontiers, frontier["frontier_id"])):
         kind_name, page = bridge(services, "knowledge_history", kind, identifier,
@@ -702,18 +417,15 @@ def test_reason_is_validated_for_all_owners_without_legacy_invention(tmp_path):
         assert page["entries"][0]["reason"] is None
 
 
-def test_undo_uses_legacy_term_convergence_without_rewriting_history(tmp_path):
+def test_current_term_writes_keep_revision_guard_without_extending_legacy_history(tmp_path):
     services = owners(tmp_path)
     cards = services["card"]
-    before = create_card(cards, title="测试术语", questionable=True)
-    after = update_card(cards, before, "resolve", convergence="resolved")
-    _, preview = bridge(services, "knowledge_undo_preview", "card",
-                        before["card_id"], "preview-convergence", target_version=after["version"])
-    assert preview["can_undo"]
-    status, = [item for item in preview["changes"] if item["field"] == "convergence"]
-    assert (status["before"], status["after"]) == ("unresolved", "resolved")
-    bridge(services, "knowledge_undo", "card", before["card_id"], "undo-convergence",
-           target_version=after["version"], expected_version=after["version"],
-           preview_token=preview["preview_token"])
-    assert cards.view(before["card_id"], token="s")["convergence"] == "unresolved"
-    assert create_card(cards, title="测试术语", questionable=True) == before
+    created = create_card(cards)
+    updated = update_card(cards, created, "term-edit", content="新的释义", reason="不应写入术语历史")
+    assert updated["version"] > created["version"]
+    with pytest.raises(CommandError) as stale:
+        update_card(cards, created, "term-stale", content="过期草稿")
+    assert stale.value.code == "version_conflict"
+    _, page = bridge(services, "knowledge_history", "card", created["card_id"], "term-history")
+    assert page["entries"] == []
+    assert page["current_version"] is None
