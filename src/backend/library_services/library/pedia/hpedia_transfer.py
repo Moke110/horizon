@@ -10,7 +10,7 @@ from hostrun.agent_service import CommandError
 
 KINDS = {
     "term": ("t", "card_id", ("title", "content", "aliases", "relations", "validity", "tracked", "certainty", "status")),
-    "question": ("q", "question_id", ("prompt", "answer", "term_ids", "validity", "tracked", "certainty")),
+    "question": ("q", "question_id", ("prompt", "answer", "term_ids", "validity", "tracked", "certainty", "legacy_sources")),
     "frontier": ("f", "frontier_id", ("question", "description", "relations", "status")),
 }
 IDENTITY = re.compile(r"[tqf]-[0-9a-f]{32}")
@@ -199,7 +199,7 @@ def write(db, librarian, item, token):
     elif kind == "frontier":
         library.apply_frontier(db, action, command, token=token, **kwargs)
     else:
-        library.apply_question(db, action, command, **kwargs)
+        library.apply_question(db, action, command, now=kwargs["now"], import_id=identity)
 
 
 def decide(db, librarian, request_id, choices, origin, token):
