@@ -446,7 +446,7 @@ class Librarian:
             if row:
                 if entity == "term" and row[0] == origin:
                     prior = json.loads(row[1])
-                    if isinstance(prior, list) and _term_changes(prior) == normalized:
+                    if isinstance(prior, list) and json.dumps(_term_changes(prior), sort_keys=True) == encoded:
                         return _read_confirmation(row[2])
                 if handoff is not None and row[:2] == (origin, legacy_encoded):
                     # An earlier build kept only the checked digest. Upgrade its receipt after validation.

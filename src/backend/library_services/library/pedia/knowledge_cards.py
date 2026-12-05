@@ -168,7 +168,7 @@ class KnowledgeCardService:
         if row:
             stored = json.loads(row[0])
             stored["command"] = without_retired_term_fields(stored["command"])
-            if stored != request:
+            if json.dumps(stored, sort_keys=True) != encoded:
                 raise CommandError("operation_conflict", "operation_id conflicts")
             return encoded, _read_snapshot(row[1])
         return encoded, None

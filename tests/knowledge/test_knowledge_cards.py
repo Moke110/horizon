@@ -89,6 +89,19 @@ def test_legacy_term_source_fields_retire_without_affecting_entry_or_replay(tmp_
     assert KnowledgeCardService(tmp_path, token="s").view(created["card_id"], token="s") == updated
 
 
+def test_librarian_reviews_and_commits_legacy_payload_without_term_sources(tmp_path):
+    from hostrun.librarian import Librarian
+
+    service = KnowledgeCardService(tmp_path, token="s")
+    librarian = Librarian(service, token="s")
+    command = card_command(sources=[{"material_id": "missing"}])
+    request = librarian.request("create", command, token="s", origin="gui")
+    assert "sources" not in request["changes"][0][1]
+    assert librarian.request("create", card_command(), token="s", origin="gui") == request
+    committed = librarian.decide(request["operation_id"], "confirm", token="s", origin="gui")
+    assert "sources" not in committed["results"][0]
+
+
 def test_relation_requires_an_existing_different_card(tmp_path):
     service = KnowledgeCardService(tmp_path, token="s")
     card = service.create(card_command(), token="s")
