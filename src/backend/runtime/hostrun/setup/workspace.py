@@ -624,7 +624,7 @@ def ensure_uv(
 def check_runtime(python_path: str | Path, *, runner=subprocess.run) -> dict:
     """The installed interpreter must already import what installation needs."""
     probe = _run(
-        [str(python_path), "-c", "import yaml, pypdf"],
+        [str(python_path), "-c", "import yaml, pypdf, tiktoken"],
         runner=runner,
         timeout=120,
     )
@@ -779,7 +779,7 @@ def ensure_environment(
         return registered
     checked = verify(python)
     ok = bool(checked.get("ok"))
-    note = "" if ok else "依赖装好后仍无法导入 yaml/pypdf：" + checked.get("error", "")
+    note = "" if ok else "依赖装好后仍无法导入 yaml/pypdf/tiktoken：" + checked.get("error", "")
     if not ok and repair:
         note += f"；修复：{repair}"
     return {

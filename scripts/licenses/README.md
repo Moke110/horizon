@@ -9,3 +9,8 @@ notices. SHA-256 of the Git file content is
 the Git file content is
 `0457f5bcec3b3b211605dfb5d1a49042fd638f3686a410fe099c24a25af13c48`.
 [Pi v1.5.0 LICENSE](https://github.com/earendil-works/pi/blob/v1.5.0/LICENSE)
+
+`tiktoken-0.12.0.txt` records the MIT notice for the fixed tokenizer.
+The vocabulary compressed in `cl100k_base.tiktoken.gz` is from the URL and SHA-256
+registered in the v0.12.0 source.
+[tiktoken v0.12.0 encoding definitions](https://github.com/openai/tiktoken/blob/0.12.0/tiktoken_ext/openai_public.py)

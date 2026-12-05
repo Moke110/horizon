@@ -609,6 +609,20 @@ def serve(resolved):
                         chats, current = restore_view()
                         draft_precision = 'serious'
                         remember_view()
+                    elif action == 'knowledge_writing':
+                        from library.pedia.writing import field_counts, requirements
+
+                        kind, values = cmd.get('kind'), cmd.get('values')
+                        try:
+                            if not isinstance(kind, str) or not isinstance(values, dict) or len(values) > 8 or any(
+                                not isinstance(value, str) or len(value.encode("utf-8")) > 100_000
+                                for value in values.values()
+                            ):
+                                raise ValueError("无效的写作字段。")
+                            emit('knowledge_writing', {'id': cmd.get('id'), **requirements(kind),
+                                                       'counts': field_counts(kind, values)})
+                        except (OSError, ImportError, ValueError) as error:
+                            emit('knowledge_writing', {'id': cmd.get('id'), 'error': str(error)})
                     elif action in ('skills_get', 'skills_register', 'skills_switch'):
                         try:
                             if action == 'skills_register':
