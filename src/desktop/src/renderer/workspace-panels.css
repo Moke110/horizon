@@ -53,16 +53,20 @@
   display:grid;
   place-items:center;
   padding-inline:10px;
+  white-space:nowrap;
   cursor:pointer;
   background:var(--action-rest);
 }
 .segmented-options input:checked+span {
-  background:var(--text-2);
-  color:var(--surface-0);
+  background:var(--theme);
+  color:var(--on-theme);
 }
 .segmented-options input:focus-visible+span {
   outline:2px solid var(--theme);
   outline-offset:-3px;
+}
+.segmented-options input:checked:focus-visible+span {
+  outline-color:var(--on-theme);
 }
 .hpedia-panel .module-card-list:is([aria-label="百科问题结果"],[aria-label="前沿结果"]) {
   --term-columns:2;
