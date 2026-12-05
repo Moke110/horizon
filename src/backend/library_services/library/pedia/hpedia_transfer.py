@@ -193,11 +193,13 @@ def review(db, librarian, package):
     while True:
         before = len(available)
         for item in items:
-            if item["status"] in ("conflict", "blocked"):
+            if item["status"] in ("conflict", "blocked", "skip"):
                 continue
             refs = item["content"].get("term_ids")
             if (not preserve and item["kind"] == "question" and isinstance(refs, list)
-                    and any(isinstance(ref, str) and (ref not in declared or ref in archived) for ref in refs)):
+                    and any(isinstance(ref, str) and
+                            (not ref.startswith("t-") or ref not in declared or ref in archived)
+                            for ref in refs)):
                 item["status"] = "invalid"
                 item.setdefault("writing_issues", {})["term_ids"] = {"message": "关联术语不可用，请选择有效术语。"}
                 available.discard(item["id"])

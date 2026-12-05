@@ -223,3 +223,7 @@ def test_import_identifies_unavailable_term_and_detached_source_fields(tmp_path)
     assert third["items"][0]["status"] == "create"
     dest.decide_import("corrected", {}, **GUI)
     assert dest.view_question(qna, **AUTH)["term_ids"] == [term]
+    wrong_kind = {**entry, "id":"q-"+"a"*32,
+                  "content":{**entry["content"], "term_ids":[qna]}}
+    wrong = dest.request_import("wrong-kind", {**package,"entries":[wrong_kind]}, **GUI)
+    assert "term_ids" in wrong["items"][0]["writing_issues"]

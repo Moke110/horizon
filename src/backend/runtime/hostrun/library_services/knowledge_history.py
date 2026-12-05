@@ -380,7 +380,9 @@ class KnowledgeHistoryService:
                 writing["error"] = str(error)
             result["writing"] = {"description": writing}
         result["can_undo"] = True
-        owner = pedia_execute(db, "SELECT identity FROM {pedia}.library_identity").fetchone()[0]             if meta.get("location") == "pedia" and getattr(service, "locations", None) is not None else None
+        owner = None
+        if meta.get("location") == "pedia" and service.locations is not None:
+            owner = pedia_execute(db, "SELECT identity FROM {pedia}.library_identity").fetchone()[0]
         result["preview_token"] = self._preview_token(
             kind, identifier, target_version, current["version"], result["changes"], owner)
         return result, updated
