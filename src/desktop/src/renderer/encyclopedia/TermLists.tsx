@@ -49,7 +49,7 @@ export function TermLists({aliases, sources, relations, materials, terms, materi
       <Button type="button" aria-label="编辑来源" onClick={()=>openSource(0)}>来源（{sources.length}）</Button>
       <Button type="button" aria-label="编辑关联术语" onClick={()=>openRelation(0)}>关联术语（{relations.length}）</Button>
     </div>
-    {alias && <MainPanelDialog title="编辑别名" onCancel={()=>setAlias(null)} onSave={saveAlias} onOutsideClick={saveAlias}>
+    {alias && <MainPanelDialog title="编辑别名" onCancel={()=>setAlias(null)} onSave={saveAlias}>
       {itemPicker(aliases,alias.index,index=>setAlias({index,value:aliases[index]||''}))}
       {alias.index<aliases.length && <Button type="button" aria-label="删除别名" onClick={()=>{onAliases(replace(aliases,alias.index,null));setAlias(null);}}>删除别名</Button>}
       <label>别名<TextInput aria-label="编辑别名" value={alias.value} onChange={event=>setAlias({...alias,value:event.target.value})}

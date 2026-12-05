@@ -394,29 +394,31 @@ label.gui-checkbox {
 .gui-variable-actions { display: flex; flex-shrink: 0; opacity: 0; }
 .gui-variable-list li:hover .gui-variable-actions,
 .gui-variable-list li:focus-within .gui-variable-actions { opacity: 1; }
-.workzone > main:has(> .gui-dialog-layer) { position: relative; overflow: hidden; }
-.gui-dialog-layer {
-  position: absolute;
-  z-index: 10;
-  inset: 0;
-  display: grid;
-  place-items: center;
-  padding: 16px;
-  background: var(--surface-0);
-}
-.gui-dialog {
-  width: min(440px, 100%);
-  max-height: 100%;
-  overflow: auto;
-  padding: 20px;
+dialog.gui-dialog-layer {
+  position: fixed;
+  inset: 0 0 0 var(--gui-dialog-left, 0px);
+  margin: auto;
+  width: min(440px, calc(100vw - var(--gui-dialog-left, 0px) - 32px));
+  max-height: 80vh;
+  max-width: none;
+  padding: 0;
   border: 1px solid var(--border-visible);
   border-radius: 12px;
+  overflow: hidden;
   background: var(--surface-1);
+  color: var(--text-1);
+  box-shadow: 0 8px 32px var(--border-visible);
 }
-.gui-dialog h3 { margin-top: 0; }
+dialog.gui-dialog-layer::backdrop { background: var(--surface-0); opacity: .65; }
+.gui-dialog, .gui-dialog-form { display: flex; flex-direction: column; min-height: 0; }
+.gui-dialog { max-height: calc(80vh - 2px); padding: 16px 20px; }
+.gui-dialog-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; border-bottom: 1px solid var(--border-visible); padding-bottom: 8px; }
+.gui-dialog-heading h2 { margin: 0; font-size: 18px; }
+.gui-dialog-heading .gui-button { border: 0; background: var(--border-none); }
+.gui-dialog-content { min-height: 0; overflow: auto; }
 .gui-dialog label { display: grid; gap: 5px; margin: 10px 0; }
-.gui-dialog-actions { display: flex; justify-content: flex-end; gap: 6px; }
-
+.gui-dialog-actions { padding-top: 12px; }
+.gui-dialog-actions .gui-button { width: 100%; border: 1px solid var(--border-visible); }
 .gui-collapsible > summary{
   display: flex;
   align-items: center;
@@ -698,8 +700,6 @@ dialog.modal {position:fixed;inset:0;margin:auto;color:var(--text-1)}
 .modal button,.console button {background:var(--action-rest);color:var(--text-2);border-color:var(--border-visible)}
 .modal button:enabled:hover,.console button:enabled:hover {background:var(--action-active)}
 .modal h2 {color:var(--text-2)}
-.gui-dialog-layer {isolation:isolate;background:var(--border-none)}
-.gui-dialog-layer::before {content:"";position:absolute;inset:0;z-index:-1;background:var(--surface-0);opacity:.65}
 .shell .suggestions button.gui-button {color:var(--text-1)}
 .shell section[aria-label="飞书适配器"] .gui-text {background:var(--field-rest);color:var(--text-2);border-color:var(--border-visible)}
 .shell section[aria-label="飞书适配器"] .gui-text:enabled:is(:hover,:focus-visible) {background:var(--field-active)}
