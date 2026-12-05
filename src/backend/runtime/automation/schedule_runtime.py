@@ -30,7 +30,7 @@ class ScheduleRuntime:
         turns={t['turn_id']:t for t in self.service.list_turns(token=self.token)}
         for plan in plans:
             run=plan['active_run']
-            if not run:continue
+            if not run or run.get('status')=='coverage_pending':continue
             turn=turns.get(run.get('turn_id'))
             if turn and turn['status']=='completed':
                 coverage=schedules.execution_coverage(run,turn['result'])
@@ -47,7 +47,7 @@ class ScheduleRuntime:
         schedules.tick(self.service,now=int(time.time()) if now is None else now,token=self.token)
         for plan in schedules.list_schedules(self.service,token=self.token):
             run=plan['active_run']
-            if not run or run['run_id'] in self.workers:continue
+            if not run or run.get('status')=='coverage_pending' or run['run_id'] in self.workers:continue
             turn=turns.get(run.get('turn_id'))
             if turn is None and plan['status']!='active':continue
             if turn is None:

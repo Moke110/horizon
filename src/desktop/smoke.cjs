@@ -74,6 +74,24 @@ libraryState.pedias=[{identity:'local',name:'First Pedia'}];
 if(process.env.HORIZON_SMOKE_TERM_ONLY) {
   libraryState.cards.push({card_id:'another-term',version:1,title:'Another term',aliases:[],content:'Other definition',status:'active'});
 }
+const schedulePanelOnly = process.env.HORIZON_SMOKE_SCHEDULE_PANEL_ONLY === '1';
+if (schedulePanelOnly) {
+  libraryState.schedules = [
+    {schedule_id:'legacy', version:1, title:'Legacy held', scope:'Legacy prompt', workspace:libraryState.workspace,
+      status:'active', next_at:160, last_trigger_at:100, covered_until:100, interval_seconds:60,
+      active_run:{status:'coverage_pending'}},
+    {schedule_id:'paused', version:1, title:'Paused timer', scope:'Timer prompt', workspace:libraryState.workspace,
+      status:'paused', next_at:170, interval_seconds:60},
+  ];
+}
+if (process.env.HORIZON_SMOKE_KNOWLEDGE_CARDS_ONLY) {
+  const longTitle = 'UnbrokenTitle'.repeat(12);
+  for (let i = 0; i < 5; i++) {
+    const title = i === 0 ? longTitle : 'Card ' + i;
+    libraryState.questions.push({question_id:'card-question-'+i, version:1, prompt:title, answer:'Card summary', validity:'valid', tracked:true});
+    libraryState.frontiers.push({frontier_id:'card-frontier-'+i, version:1, question:title, description:'Card summary', status:'following', tracked:true});
+  }
+}
 if(process.env.HORIZON_SMOKE_PEDIA_SCOPE_ONLY) {
   libraryState.pedias.push({identity:'other',name:'Second Pedia'});
   libraryState.other_pedia_entries={other:{
@@ -109,6 +127,8 @@ const webOriginal = '<style>' + webCss + 'article > p + p {color: #197142}</styl
 let modeRequest;
 let termEditFixture = {...libraryState.cards[0], known:true, relations:[]};
 let pendingTermEdit;
+const pediaBrowseRequests = [];
+let pediaActivationRequests = 0;
 const server = net.createServer(socket => socket.on('data', chunk => {
   for (const line of chunk.toString().trim().split('\n')) {
     if(line.includes('"action":"send"') && JSON.parse(line).text.includes('](#horizon-card/term/related-term)')){
@@ -131,12 +151,22 @@ const server = net.createServer(socket => socket.on('data', chunk => {
       const entry={term:terms[0],question:questions[0],frontier:frontiers[0]}[kind];
       socket.write(JSON.stringify({kind:'pedia_link',data:{owner,kind,id,request,entry,terms,progress:[]}})+'\n');
     }
+    if(process.env.HORIZON_SMOKE_PEDIA_SCOPE_ONLY && line.includes('"action":"pedia_browse"')){
+      const {identity}=JSON.parse(line);
+      pediaBrowseRequests.push(identity);
+      const owned=libraryState.other_pedia_entries[identity];
+      socket.write(JSON.stringify({kind:'library_locations',data:{changed:'pedia',pedia:{path:'isolated'}}})+'\n');
+      socket.write(JSON.stringify({kind:'state',data:{...libraryState,pedia_identity:identity,
+        cards:owned.terms,questions:owned.questions,frontiers:owned.frontiers,other_pedia_entries:{}}})+'\n');
+    }
+    if(line.includes('"action":"pedia_set_active"'))pediaActivationRequests++;
     if (line.includes('"action":"set_precision"')) modeRequest=JSON.parse(line);
     if (line.includes('"action":"retriever_sources"') || line.includes('"action":"retriever_toggle"')) {
       const cmd = JSON.parse(line);
       socket.write(JSON.stringify({kind:'retriever_sources',data:{added:[],cards:[
         {id:'public',name:'Public source',description:'Open catalog',key_label:null,configuration:'public',
-          enabled:cmd.enabled ?? true,connected:true,connection:'连接成功'}
+          enabled:cmd.enabled ?? true,connected:true,connection:'连接成功'},
+        ...(schedulePanelOnly ? [{id:'missing',name:'Missing source',description:'Requires configuration',key_label:'API Key',configuration:'missing',enabled:false,connected:false,connection:'尚未连接'}] : [])
       ]}})+'\n');
     }
     if(line.includes('"action":"archive_report_open"')&&JSON.parse(line).report_id==='r-html'){
@@ -144,7 +174,20 @@ const server = net.createServer(socket => socket.on('data', chunk => {
     }
     if(line.includes('"action":"schedule_command"')){
       const cmd=JSON.parse(line);
-      socket.write(JSON.stringify({kind:'command_error',data:{operation_id:cmd.operation_id,code:'version_conflict',message:'Schedule changed'}})+'\n');
+      if (schedulePanelOnly && cmd.command.title === "Rejected timer") {
+        socket.write(JSON.stringify({kind:'command_error',data:{operation_id:cmd.operation_id,code:'version_conflict',message:'Schedule changed'}})+'\n');
+      } else if (schedulePanelOnly) {
+        const fields = cmd.command;
+        const previous = libraryState.schedules.find(schedule => schedule.schedule_id === fields.schedule_id);
+        const schedule = {...previous, ...fields,
+          schedule_id:previous?.schedule_id ?? 'new', version:(previous?.version ?? 0) + 1,
+          status:fields.action === 'pause' ? 'paused' : fields.action === 'resume' ? 'active' : previous?.status ?? 'active'};
+        libraryState.schedules = [...libraryState.schedules.filter(row => row !== previous), schedule];
+        socket.write(JSON.stringify({kind:'schedule_saved',data:{operation_id:cmd.operation_id}})+'\n');
+        socket.write(JSON.stringify({kind:'state',data:libraryState})+'\n');
+      } else {
+        socket.write(JSON.stringify({kind:'command_error',data:{operation_id:cmd.operation_id,code:'version_conflict',message:'Schedule changed'}})+'\n');
+      }
     }
     if(line.includes('"action":"voyager_create"'))unexpectedDraftPlans++;
     if(line.includes('"action":"frontier_tracking"')){
@@ -251,6 +294,130 @@ app.on('browser-window-created', (_, win) => win.webContents.once('did-finish-lo
     if(process.env.HORIZON_SMOKE_TERM_ONLY){
       await require('./smoke-term.cjs').verifyTermEditor(win.webContents);
       return finish('PASS term editor, draft dismissal, confirmed save and reopen', 0);
+}
+    if (schedulePanelOnly) {
+      await win.webContents.executeJavaScript(`(async () => {
+        async function wait(find) {
+          for (let i = 0; i < 100; i++) {
+            const found = find();
+            if (found) return found;
+            await new Promise(resolve => setTimeout(resolve, 20));
+          }
+          throw Error('Missing schedule UI: ' + find);
+        }
+        const go = async label => (await wait(() => document.querySelector('button[aria-label="' + label + '"]'))).click();
+        const exact = (root, caption) => [...root.querySelectorAll('button')].find(button => button.textContent.trim() === caption);
+        await go('信息源');
+        const source = await wait(() => [...document.querySelectorAll('main article')].find(card => card.textContent.includes('Public source')));
+        const snapshot = card => {
+          const style = getComputedStyle(card);
+          const control = card.querySelector('[role="switch"]').parentElement;
+          return [card.getBoundingClientRect().width, style.paddingInlineStart, style.fontSize, style.backgroundColor,
+            control.getBoundingClientRect().left, getComputedStyle(control).borderInlineStartWidth].join('/');
+        };
+        const sourceGeometry = snapshot(source);
+        if (!source.textContent.includes('连接成功') || !document.querySelector('main').textContent.includes('尚未配置 API Key'))
+          throw Error('Expected connected and missing-configuration source states');
+        await go('自动任务');
+        const card = title => [...document.querySelectorAll('main article')].find(row => row.querySelector('h3')?.textContent === title);
+        const legacy = await wait(() => card('Legacy held'));
+        if (snapshot(legacy) !== sourceGeometry) throw Error('Source and timer card geometry differs');
+        if (['下次执行','上次触发','已覆盖至','放弃待复核执行'].some(label => legacy.textContent.includes(label)))
+          throw Error('Removed actions and timestamps are still present');
+        const toggle = title => card(title).querySelector('[role="switch"]');
+        if (toggle('Legacy held').getAttribute('aria-checked') !== 'true' || toggle('Paused timer').getAttribute('aria-checked') !== 'false')
+          throw Error('Expected enabled and paused timer states');
+        toggle('Paused timer').click();
+        await wait(() => toggle('Paused timer').getAttribute('aria-checked') === 'true');
+        toggle('Paused timer').click();
+        await wait(() => toggle('Paused timer').getAttribute('aria-checked') === 'false');
+        const set = (input, value) => {
+          Object.getOwnPropertyDescriptor(Object.getPrototypeOf(input), 'value').set.call(input,value);
+          input.dispatchEvent(new Event('input',{bubbles:true}));
+        };
+        exact(document, '新建自动任务').click();
+        const create = await wait(() => document.querySelector('dialog[aria-label="新建自动任务"][open]'));
+        const [name, scope, next, interval] = create.querySelectorAll('input, textarea');
+        const selectedWorkspace = create.querySelector('select').value;
+        const nextValue = next.value;
+        if (!selectedWorkspace || !nextValue || create.querySelector('form').checkValidity()) throw Error('Unexpected initial fields or validation');
+        set(name, 'New timer');
+        set(scope, 'New prompt');
+        set(interval, '15');
+        exact(create,'保存修改').click();
+        await wait(() => !create.isConnected && card('New timer'));
+        exact(card('New timer'), '修改').click();
+        const edit = await wait(() => document.querySelector('dialog[aria-label="编辑自动任务"][open]'));
+        const values = [...edit.querySelectorAll('input, textarea')].map(input => input.value);
+        if (values.join('/') !== ['New timer','New prompt',nextValue,'15'].join('/') || edit.querySelector('select').value !== selectedWorkspace)
+          throw Error('Saved timer fields did not reload');
+        const editName = edit.querySelector('input');
+        set(editName, 'Rejected timer');
+        exact(edit,'保存修改').click();
+        await wait(() => edit.querySelector('[role="alert"]')?.textContent === 'Schedule changed');
+        if (editName.disabled || editName.value !== 'Rejected timer') throw Error('Save failure lost or locked the timer draft');
+        set(editName, 'Edited timer');
+        exact(edit,'保存修改').click();
+        await wait(() => !edit.isConnected && card('Edited timer'));
+      })()`);
+      return finish('PASS shared source and schedule cards, legacy controls retired, timer create/edit/reopen and pause/resume', 0);
+    }
+    if (process.env.HORIZON_SMOKE_KNOWLEDGE_CARDS_ONLY) {
+      win.setMinimumSize(800, 620);
+      for (const [width, columns] of [[840, 2], [1050, 3], [1320, 4]]) {
+        win.setContentSize(width, 760);
+        await win.webContents.executeJavaScript(`(async () => {
+          async function wait(find) {
+            for (let i = 0; i < 100; i++) {
+              const result = find();
+              if (result) return result;
+              await new Promise(resolve => setTimeout(resolve, 20));
+            }
+            throw Error('Missing UI ' + find);
+          }
+          if (!document.querySelector('.hpedia-panel')) {
+            (await wait(() => document.querySelector('button:is([aria-label="知识库"],[aria-label="Knowledge"])'))).click();
+          }
+          const panel = await wait(() => document.querySelector('.hpedia-panel'));
+          const choose = kind => panel.querySelector('[aria-label="类型"] input[value="' + kind + '"]').click();
+          const visibleCards = () => [...panel.querySelectorAll('[data-result]')].filter(card => card.checkVisibility());
+          let questionWidth;
+          for (const kind of ['question', 'frontier', 'term']) {
+            choose(kind);
+            await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+            const cards = await wait(() => visibleCards().length && visibleCards());
+            for (const card of cards) {
+              const title = card.querySelector('.workbench-result-title');
+              const style = getComputedStyle(title);
+              if (style.fontSize !== '18px' || style.fontWeight !== '700')
+                throw Error(kind + ' title typography: ' + style.fontSize + ', ' + style.fontWeight);
+            }
+            if (kind === 'term') continue;
+            const card = cards.find(candidate => candidate.textContent.includes('UnbrokenTitle'));
+            const list = card.closest('ul');
+            const inset = list.getBoundingClientRect().left - panel.getBoundingClientRect().left;
+            if (Math.abs(inset - 18) > 1) throw Error(kind + ' inset ' + inset);
+            const lefts = new Set(cards.map(candidate => Math.round(candidate.getBoundingClientRect().left)));
+            if (lefts.size !== ${columns}) throw Error(kind + ': expected ${columns} columns at width ${width}, saw ' + lefts.size);
+            const bounds = card.getBoundingClientRect();
+            if (kind === 'question') questionWidth = bounds.width;
+            else if (Math.abs(bounds.width - questionWidth) > 1) throw Error('Frontier and QnA card widths differ at ' + innerWidth + ': ' + bounds.width + ' vs ' + questionWidth + '; list width=' + list.clientWidth + '; panel width=' + panel.clientWidth + '; panel overflow=' + panel.scrollHeight + '/' + panel.clientHeight);
+            const title = card.querySelector('.workbench-result-title');
+            if (title.scrollWidth > title.clientWidth || title.getBoundingClientRect().height < parseFloat(getComputedStyle(title).lineHeight) * 2)
+              throw Error('Long ' + kind + ' title did not wrap');
+            if (!card.querySelector('.entry-tracking') || !card.textContent.includes('First Pedia'))
+              throw Error('Missing tracking marker or owning Pedia');
+            const summary = card.querySelector('.module-card-summary').getBoundingClientRect();
+            const owner = card.querySelector('.workbench-result-meta').getBoundingClientRect();
+            const state = card.querySelector('.entry-states').getBoundingClientRect();
+            if (!(title.getBoundingClientRect().bottom <= summary.top && summary.bottom <= owner.top && owner.bottom <= state.top))
+              throw Error('Unexpected ' + kind + ' card field order');
+            card.focus();
+            if (document.activeElement !== card) throw Error('Cannot focus ' + kind + ' card');
+          }
+        })()`);
+      }
+      return finish('PASS Knowledge card typography, focus, tracking and matching 2/3/4-column widths', 0);
     }
     if (process.env.HORIZON_SMOKE_LIBRARY_ONLY) {
       await win.webContents.executeJavaScript(`(async () => {
@@ -471,8 +638,13 @@ app.on('browser-window-created', (_, win) => win.webContents.once('did-finish-lo
         const heading=await wait(()=>document.querySelector('.hpedia-panel h1'));
         if(heading.textContent!==knowledgeLabel)throw Error('Unexpected Knowledge heading: '+heading.textContent);
         const search=await wait(()=>document.querySelector('.hpedia-panel [role=search]'));
-        const scope=search.querySelector('select[aria-label="百科"]');
-        if(scope?.selectedOptions[0].textContent!=='全部百科')throw Error('Missing default all scope');
+        const scope=heading.parentElement.querySelector('.pedia-scope-trigger');
+        if(!scope||!['所有知识库','All Knowledge collections'].includes(scope.textContent.trim()))
+          throw Error('Missing all-collections switcher next to Knowledge heading');
+        const scopeStyle=getComputedStyle(scope);
+        if(Math.abs(scope.getBoundingClientRect().left-heading.getBoundingClientRect().right-16)>1 ||
+            parseFloat(scopeStyle.borderTopWidth)!==0 || scopeStyle.backgroundColor!=='rgba(0, 0, 0, 0)')
+          throw Error('Expected a transparent, borderless switcher 16px from the heading');
         const query=search.querySelector('input[type=search]');
         Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(query,'Shared marker');
         query.dispatchEvent(new Event('input',{bubbles:true}));
@@ -480,15 +652,26 @@ app.on('browser-window-created', (_, win) => win.webContents.once('did-finish-lo
         search.requestSubmit();
         const cards=()=>[...document.querySelectorAll('.hpedia-panel [data-result]')].filter(card=>card.checkVisibility());
         const choose=async value=>{
-          scope.value=value;
-          scope.dispatchEvent(new Event('change',{bubbles:true}));
+          scope.click();
+          const options=[...document.querySelectorAll('.pedia-scope-popup:popover-open button')];
+          const target=options.find(button=>button.value===value);
+          if(!target)throw Error('Missing collection selection '+value);
+          target.click();
           await new Promise(resolve=>setTimeout(resolve,0));
         };
-        const menu=()=>document.querySelector('.hpedia-panel button[aria-label="新增条目"]')
-          || [...document.querySelectorAll('.hpedia-panel button')].find(button=>button.textContent==='新增条目');
+        const menu=()=>document.querySelector('button[aria-label="新建条目"]');
+        const addBounds=menu().getBoundingClientRect();
+        const panelBounds=menu().parentElement.getBoundingClientRect();
+        if(!menu().querySelector('svg') || Math.abs(panelBounds.bottom-addBounds.bottom-36)>1 ||
+            Math.abs((panelBounds.left+panelBounds.right)-(addBounds.left+addBounds.right))>2)
+          throw Error('Expected a centered SVG add button 36px above the content bottom');
         menu().click();
-        (await wait(()=>[...document.querySelectorAll('.header-action-popup:popover-open button')].find(button=>button.textContent==='新增术语'))).click();
-        const picker=await wait(()=>document.querySelector('dialog[aria-label="选择目标百科"]'));
+        const addTerm=await wait(()=>document.querySelector('.pedia-create-popup:popover-open button[value=term]'));
+        if(addTerm.closest('[popover]').getBoundingClientRect().bottom >= addBounds.top ||
+            parseFloat(getComputedStyle(addTerm).borderTopWidth)!==0)
+          throw Error('Add actions must open above the trigger with borderless items');
+        addTerm.click();
+        const picker=await wait(()=>document.querySelector('dialog[aria-label="选择目标知识库"],dialog[aria-label="Select destination Knowledge collection"]'));
         [...picker.querySelectorAll('button')].find(button=>button.textContent==='取消').click();
         await wait(()=>!picker.isConnected);
         if(document.querySelector('.workspace-detail'))throw Error('Canceled Pedia selection opened a draft');
@@ -507,13 +690,57 @@ app.on('browser-window-created', (_, win) => win.webContents.once('did-finish-lo
           await wait(()=>document.querySelector('.workspace-detail')?.textContent.includes(detail));
           if(!document.querySelector('.workspace-detail').textContent.includes('Second Pedia'))throw Error('Detail lost Pedia ownership');
         }
+        await choose('local');
+        for(const [kind,field] of [['term','释义'],['question','题干'],['frontier','前沿题目']]){
+          menu().click();
+          (await wait(()=>document.querySelector('.pedia-create-popup:popover-open button[value='+kind+']'))).click();
+          const editor=await wait(()=>{
+            const host=kind==='term'?document.querySelector('dialog[aria-label="新建术语"][open]'):
+              document.querySelector('.workspace-detail');
+            return host&&[...host.querySelectorAll('form label')].some(label=>label.textContent===field)&&host;
+          });
+          if(document.querySelector('dialog[aria-label="选择目标知识库"][open],dialog[aria-label="Select destination Knowledge collection"][open]'))
+            throw Error('Single collection prompted for a destination');
+          editor.querySelector('button[aria-label="'+(kind==='term'?'关闭':'关闭详情')+'"]').click();
+          await wait(()=>!editor.isConnected);
+          if(scope.textContent.trim()!=='First Pedia'||query.value!=='Shared marker')
+            throw Error('Closing '+kind+' creation lost its search scope');
+        }
+        await choose('other');
         Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(query,'12345678-1234-4234-8234-123456789abc');
         query.dispatchEvent(new Event('input',{bubbles:true}));
         await new Promise(resolve=>setTimeout(resolve,0));
         search.requestSubmit();
         await wait(()=>document.querySelector('.workspace-detail')?.textContent.includes('Second term detail'));
+        await choose('');
+        menu().click();
+        (await wait(()=>document.querySelector('.pedia-create-popup:popover-open button[value=question]'))).click();
+        const destination=await wait(()=>document.querySelector('dialog[open]'));
+        const destinationSelect=destination.querySelector('select');
+        destinationSelect.value='other';
+        destinationSelect.dispatchEvent(new Event('change',{bubbles:true}));
+        await new Promise(resolve=>setTimeout(resolve,0));
+        destination.querySelector('button[type=submit]').click();
+        await wait(()=>document.querySelector('.workspace-detail .hpedia-form'));
+        document.querySelector('button[aria-label="关闭详情"]').click();
+        if(query.value!=='12345678-1234-4234-8234-123456789abc' ||
+            !['所有知识库','All Knowledge collections'].includes(scope.textContent.trim()) ||
+            search.querySelector('[aria-label="类型"] input:checked')?.value!=='term')
+          throw Error('Returning from another collection lost the all-collections search');
       })()`);
-      return finish('PASS Pedia search scopes and owned details',0);
+      if(pediaBrowseRequests.join()!=='other')throw Error('Scope changes requested a backend collection change');
+      if(pediaActivationRequests)throw Error('Browsing or creating entries changed workspace activation');
+      win.webContents.send('event',{kind:'state',data:{...libraryState,pedias:[],pedia_identity:null,other_pedia_entries:{}}});
+      await win.webContents.executeJavaScript(`(async()=>{
+        await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+        const create=document.querySelector('.pedia-scope-trigger');
+        if(!create||create.hasAttribute('popovertarget')||document.querySelector('.pedia-create-trigger,.hpedia-panel [data-result]'))
+          throw Error('Empty catalog must expose collection creation only');
+        create.click();
+        await new Promise(resolve=>requestAnimationFrame(resolve));
+        if(!document.querySelector('dialog[open] form input[required]'))throw Error('Missing new collection form');
+      })()`);
+      return finish('PASS Pedia search scopes, owned details and creation entry points',0);
     }
     if (process.env.HORIZON_SMOKE_TURN_ONLY) return finish('PASS turn activity', 0);
     if (process.env.HORIZON_SMOKE_TRACE_ONLY) {
@@ -564,9 +791,9 @@ app.on('browser-window-created', (_, win) => win.webContents.once('did-finish-lo
         const opener = openPanel(label) || Array.from(document.querySelectorAll('.tabs button')).find(b=>b.textContent===label);
         const actual = await measureHeader(opener, workspace);
         if (workspace === 'retriever') {
-          const toggle = await wait(()=>document.querySelector('.source-card [role="switch"]'));
+          const toggle = await wait(()=>document.querySelector('.configuration-card [role="switch"]'));
           const card = toggle.closest('article');
-          const left = card.querySelector('.source-details').getBoundingClientRect();
+          const left = card.querySelector('.configuration-details').getBoundingClientRect();
           const right = toggle.parentElement.getBoundingClientRect();
           if (Math.abs(left.width/(left.width+right.width)-0.9)>0.01 ||
               card.querySelector('details') || !card.textContent.includes('无需 API Key') ||
@@ -717,16 +944,15 @@ app.on('browser-window-created', (_, win) => win.webContents.once('did-finish-lo
       modelDialog.dispatchEvent(new Event('cancel',{cancelable:true}));
       await wait(()=>!modelDialog.isConnected && document.activeElement===optionsOpener);
       navigation.querySelector('button[aria-label="自动任务"]').click();
-      const createPlan = await wait(() => Array.from(document.querySelectorAll('main button')).find(b=>b.textContent==='新建计划'));
+      const createPlan = await wait(() => Array.from(document.querySelectorAll('main button')).find(b=>b.textContent==='新建自动任务'));
       const limitSummary = Array.from(document.querySelectorAll('main summary')).find(s=>s.textContent==='执行上限');
-      if(limitSummary || document.querySelector('form[aria-label="计划配置"]')) throw Error('Schedule list exposed configuration before a user choice');
+      if(limitSummary || document.querySelector('dialog[aria-label="新建自动任务"] form')) throw Error('Schedule list exposed configuration before a user choice');
       createPlan.click();
-      const plan = await wait(()=>document.querySelector('form[aria-label="计划配置"]'));
-      if(plan.querySelectorAll('input').length!==4) throw Error('Schedule edit fields must be directly available together');
+      const plan = await wait(()=>document.querySelector('dialog[aria-label="新建自动任务"] form'));
+      if(plan.querySelectorAll('input,textarea').length!==4) throw Error('Schedule edit fields must be directly available together');
       const titleField=plan.querySelector('input');
-      const inputSetter=Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set;
-      for(const [field,value] of [[titleField,'Preserved plan'],[plan.querySelectorAll('input')[1],'Test task']]){
-        inputSetter.call(field,value);field.dispatchEvent(new Event('input',{bubbles:true}));
+      for(const [field,value] of [[titleField,'Preserved plan'],[plan.querySelector('textarea'),'Test task']]){
+        Object.getOwnPropertyDescriptor(Object.getPrototypeOf(field),'value').set.call(field,value);field.dispatchEvent(new Event('input',{bubbles:true}));
       }
       plan.requestSubmit();
       await wait(()=>document.querySelector('[role=alert]')?.textContent.includes('Schedule changed'));

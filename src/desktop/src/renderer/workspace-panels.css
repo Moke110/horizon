@@ -1,5 +1,6 @@
+.hpedia-panel { scrollbar-gutter: stable; }
 :is(.hpedia-panel,.bulletin-panel) .workbench-result-title {
-  font-size:20px;
+  font-size:18px;
   line-height:1.35;
 }
 .dictionary-heading h1 .module-title,.dictionary-heading h1 {
@@ -68,21 +69,22 @@
 .segmented-options input:checked:focus-visible+span {
   outline-color:var(--on-theme);
 }
-.hpedia-panel .module-card-list:is([aria-label="百科问题结果"],[aria-label="前沿结果"]) {
+.module-card-container .module-card-list.knowledge-wide-cards {
   --term-columns:2;
 }
+.hpedia-panel .frontier-tracking .module-card-container { margin-inline: 18px; }
 @container(min-width:660px) {
-  .hpedia-panel .module-card-list:is([aria-label="百科问题结果"],[aria-label="前沿结果"]) {
+  .module-card-container .module-card-list.knowledge-wide-cards {
     --term-columns:3;
   }
 }
 @container(min-width:960px) {
-  .hpedia-panel .module-card-list:is([aria-label="百科问题结果"],[aria-label="前沿结果"]) {
+  .module-card-container .module-card-list.knowledge-wide-cards {
     --term-columns:4;
   }
 }
 .bulletin-panel .module-card-list .workbench-result-title,
-.hpedia-panel .module-card-list:is([aria-label="百科问题结果"],[aria-label="前沿结果"]) .workbench-result-title {
+.module-card-container .module-card-list.knowledge-wide-cards .workbench-result-title {
   display:block;
   -webkit-line-clamp:unset;
   overflow:visible;
@@ -114,8 +116,7 @@
 .shell .dictionary-heading h1,.shell .dictionary-heading h1 .module-title {
   color:var(--text-2);
 }
-.hpedia-panel .module-card-list[aria-label="百科术语结果"] .workbench-result-title {
-  font-size:20px;
+.hpedia-panel .module-card-list .workbench-result-title {
   font-weight:700;
 }
 :is(.bulletin-panel,.library-panel) > .tracked-section {

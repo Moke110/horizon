@@ -1,13 +1,18 @@
 import {knowledgeText} from './knowledgeLabel';
-import {useEffect, useState} from 'react';
+import {useEffect, useId, useRef, useState} from 'react';
 import {Button} from '../common/elements/Button';
 import {FixedSelect} from '../common/elements/ChoiceElements';
 
 export type PediaRecord = {identity:string; name:string; path:string};
 
-export function PediaCatalog({send}:{
+export function PediaCatalog({pedias,scope,onScope,send}:{
+  pedias:PediaRecord[];
+  scope:string;
+  onScope:(scope:string)=>void;
   send:(command:unknown)=>void;
 }) {
+  const menuId=useId();
+  const menu=useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false);
   const [name, setName] = useState('');
   const [path, setPath] = useState('');
@@ -33,8 +38,18 @@ export function PediaCatalog({send}:{
   }
 
   const createLabel = knowledgeText('新建知识库', 'New Knowledge collection');
+  const allLabel = knowledgeText('所有知识库','All Knowledge collections');
+  const scopes = [{identity:'', name:allLabel},...pedias];
   return <>
-    <Button onClick={showForm}>{createLabel}</Button>
+    {pedias.length?<><Button type="button" className="pedia-scope-trigger" popoverTarget={menuId}>
+      {scopes.find(pedia=>pedia.identity===scope)?.name ?? allLabel}
+      <span className="disclosure-indicator" aria-hidden="true"/>
+    </Button>
+    <div id={menuId} ref={menu} popover="auto" className="pedia-scope-popup">
+      {scopes.map(pedia=><Button key={pedia.identity} type="button" value={pedia.identity} aria-current={scope===pedia.identity}
+        onClick={()=>{menu.current?.hidePopover();onScope(pedia.identity);}}>{pedia.name}</Button>)}
+      <Button type="button" onClick={()=>{menu.current?.hidePopover();showForm();}}>{createLabel}</Button>
+    </div></>:<Button type="button" className="pedia-scope-trigger" onClick={showForm}>{createLabel}</Button>}
     {!open&&error&&<span role="alert">{error}</span>}
     {open&&<dialog className="modal" aria-label={createLabel} ref={node=>{if(node&&!node.open)node.showModal();}}
       onCancel={event=>{event.preventDefault();if(!saving)setOpen(false);}}>
