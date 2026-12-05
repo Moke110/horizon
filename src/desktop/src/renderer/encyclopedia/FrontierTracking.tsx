@@ -2,12 +2,13 @@ import {CopyEntryId} from './HpediaIdentity';
 import {ResultCard,ResultCards} from '../common/ResultCards';
 import {termLinkLabels} from './HpediaPanel';
 import type {CardSummary} from './KnowledgeCardPanel';
-import {MultilineInput} from '../common/elements/FormElements';
+import {MainPanelDialog,MultilineInput,TextInput} from '../common/elements/FormElements';
+import {Button} from '../common/elements/Button';
+import {SegmentedChoice} from '../common/elements/SegmentedChoice';
 import {Checkbox} from '../common/elements/ChoiceElements';
 import {TestTag} from '../library/TestCleanupPanel';
 import React,{useEffect,useRef,useState} from 'react';
-import {createPortal} from 'react-dom';
-import {KnowledgePanel,type Frontier,type FrontierCommandError,type FrontierSummary,type FrontierViewEvent} from './KnowledgePanel';
+import type {Frontier,FrontierSummary} from './KnowledgePanel';
 import type {ArchiveSource} from '../library/ArchiveSourcesPanel';
 import type {ArchiveReport} from '../library/ArchiveReportsPanel';
 
@@ -33,8 +34,12 @@ export function FrontierResult({item,terms,deleted,ownerName,selected,onOpen}:{
     selected={selected} onOpen={onOpen}/>;
 }
 
-export function FrontierTracking({frontiers,terms,deleted={},matches,createRequest,sources,reports,frontier,viewEvent,error,detailHost,openDetail,
-  send,openSource,openReport,lookup,boardFrontier,ownerName,detailOwner}:{
+const frontierOptions = [['following','关注中'],['paused','已暂停'],['resolved','已解决']] as const;
+type Mode = 'view' | 'create' | 'edit' | 'progress';
+type Pending = {id:string; entity:'frontier'|'progress'; confirmed?:boolean};
+
+export function FrontierTracking({frontiers,terms,deleted={},matches,createRequest,sources,reports,opened,openDetail,closeDetail,
+  send,openSource,openReport,lookup,boardFrontier,ownerName,detailOwner,renderReview}:{
   lookup?:{id:string;version:number;nonce:string};
   boardFrontier?:FrontierSummary;
   ownerName?:string;
@@ -46,41 +51,97 @@ export function FrontierTracking({frontiers,terms,deleted={},matches,createReque
   createRequest:number;
   sources:ArchiveSource[];
   reports:ArchiveReport[];
-  frontier:Frontier|null;
-  viewEvent:FrontierViewEvent|null;
-  error:FrontierCommandError|null;
-  detailHost:HTMLElement|null;
+  opened:boolean;
   openDetail:()=>void;
+  closeDetail:()=>void;
+  renderReview:(operationId:string)=>React.ReactNode;
   send:(command:Record<string,unknown>)=>void;
   openSource:(source:ArchiveSource)=>void;
   openReport:(reportId:string)=>void;
 }){
   const [selection,setSelection]=useState<Selection|null>(()=>boardFrontier?{kind:'open',id:boardFrontier.frontier_id,version:boardFrontier.version,nonce:crypto.randomUUID()}:null);
+  const [view,setView]=useState<Frontier|null>(null);
   const [tracking,setTracking]=useState<Tracking|null>(null);
-  const [draft,setDraft]=useState<Progress|'new'>('new');
+  const [mode,setMode]=useState<Mode>('view');
+  const [draft,setDraft]=useState<Progress|null>(null);
+  const [status,setStatus]=useState('following');
+  const [message,setMessage]=useState('');
+  const [reviewId,setReviewId]=useState('');
   const selectedId=selection?.kind==='open'?selection.id:null;
-  const requested=useRef<string|null>(null);
+  const read=useRef<{id:string;operationId:string}|null>(null);
+  const pending=useRef<Pending|null>(null);
   const sending=useRef(send);
   sending.current=send;
+
+  function clearPending() {
+    pending.current=null;
+    setReviewId('');
+  }
+
   useEffect(()=>window.horizon.subscribe(event=>{
-    if(event.kind==='frontier_tracking'&&event.data.frontier_id===requested.current){
-      setTracking(event.data);
+    const work=pending.current;
+    const request=read.current;
+    if(event.kind==='frontier_view'){
+      const result=event.data;
+      if(result?.frontier_id===request?.id && result?.read_operation_id===request?.operationId){
+        setView(result);
+        setMessage('');
+      }
+      if(work?.entity==='frontier' && result?.operation_id===work.id){
+        clearPending();
+        setView(result);
+        setMode('view');
+        setMessage('');
+        setSelection({kind:'open',id:result.frontier_id,version:result.version,nonce:crypto.randomUUID()});
+      }
     }
-    if(event.kind==='frontier_tracking_invalidated'&&requested.current&&event.data.includes(requested.current)){
-      sending.current({action:'frontier_tracking',frontier_id:requested.current});
+    if(event.kind==='frontier_tracking' && event.data.frontier_id===request?.id){
+      setTracking(event.data);
+      if(work?.entity==='progress' && work.confirmed){
+        clearPending();
+        setMode('view');
+        setMessage('');
+      }
+    }
+    if(event.kind==='frontier_tracking_invalidated' && request && event.data.includes(request.id)){
+      sending.current({action:'frontier_tracking',frontier_id:request.id});
+    }
+    if(event.kind==='frontier_confirmation' && work && event.data.operation_id===work.id){
+      if(event.data.status==='confirmed')work.confirmed=true;
+      if(event.data.status==='rejected'||event.data.status==='expired'){
+        clearPending();
+        setMessage(event.data.status==='expired'?'确认已过期。':'已取消修改。');
+      }
+    }
+    if(event.kind==='command_error'){
+      if(work && event.data.operation_id===work.id)clearPending();
+      else if(!request || event.data.operation_id!==request.operationId)return;
+      setMessage(event.data.message||event.data.code||'请检查后重试。');
     }
   }),[]);
+
   useEffect(()=>{
-    requested.current=selectedId;
-    if(selectedId&&detailHost)sending.current({action:'frontier_tracking',frontier_id:selectedId});
-  },[selectedId,detailHost]);
-  const show=(next:Selection)=>{
+    if(!opened || !selectedId)return;
+    const operationId=crypto.randomUUID();
+    read.current={id:selectedId,operationId};
+    sending.current({action:'frontier_open',operation_id:operationId,frontier_id:selectedId});
+    sending.current({action:'frontier_tracking',frontier_id:selectedId});
+    return ()=>{read.current=null;};
+  },[opened,selection?.nonce]);
+
+  function show(next:Selection) {
+    clearPending();
     setSelection(next);
+    setView(null);
     setTracking(null);
-    setDraft('new');
+    setMessage('');
+    setDraft(null);
+    setStatus('following');
+    setMode(next.kind==='create'?'create':'view');
     openDetail();
-  };
-  useEffect(()=>{if(lookup)show({kind:"open",...lookup});},[lookup]);
+  }
+
+  useEffect(()=>{if(lookup)show({kind:'open',...lookup});},[lookup]);
   const lastCreate=useRef(createRequest);
   useEffect(()=>{
     if(lastCreate.current!==createRequest){
@@ -88,77 +149,137 @@ export function FrontierTracking({frontiers,terms,deleted={},matches,createReque
       show({kind:'create',nonce:crypto.randomUUID()});
     }
   },[createRequest]);
-  const selected=selection?.kind==='create'||frontier?.frontier_id===selectedId?frontier:null;
+
+  function submit(entity:Pending['entity'],action:string,fields:object) {
+    if(pending.current)return;
+    const id=crypto.randomUUID();
+    pending.current={id,entity};
+    setReviewId(id);
+    setMessage('');
+    send({action,schema_version:1,operation_id:id,...fields});
+  }
+
+  function changeMode(next:Mode) {
+    clearPending();
+    setMessage('');
+    setMode(next);
+  }
+
+  function startProgress(progress:Progress|null) {
+    setDraft(progress);
+    changeMode('progress');
+  }
+
+  function cancel() {
+    if(mode==='view'||mode==='create'||pending.current){
+      clearPending();
+      closeDetail();
+    }else{
+      changeMode('view');
+    }
+  }
+
+  function save(event:React.FormEvent<HTMLFormElement>) {
+    const fields=new FormData(event.currentTarget);
+    if(mode==='progress' && selectedId){
+      submit('progress',draft?'progress_update':'progress_create',{
+        frontier_id:selectedId,
+        ...(draft?{progress_id:draft.progress_id,expected_version:draft.version}:{}),
+        content:fields.get('content'),source_ids:[...new Set(fields.getAll('source_ids').map(String))],
+      });
+    }else if(mode==='create'){
+      submit('frontier','frontier_create',{question:fields.get('question'),description:fields.get('description'),status,relations:[]});
+    }else if(view && mode==='edit'){
+      const reason=String(fields.get('reason')||'').trim();
+      submit('frontier','frontier_update',{
+        frontier_id:view.frontier_id,expected_version:view.version,question:fields.get('question'),description:fields.get('description'),
+        status,...(reason?{reason}:{}),
+      });
+    }
+  }
+
   const progress=tracking?.frontier_id===selectedId?tracking.progress:[];
   const visibleFrontiers=frontiers.filter(item=>{
     const text=termLinkLabels(item.question+' '+item.description,terms,deleted);
     return item.status!=='deleted' && matches(text,item.status,item.term_ids||[],item.tracked??(item.status==='following'));
   });
+  const title=mode==='view'?'前沿详情':mode==='create'?'新建前沿':mode==='edit'?'编辑前沿':draft?'编辑进展':'新增进展';
+  const linkedIds=draft?.source_ids??[];
+  const disconnected=draft?.disconnected_source_ids??[];
+
   return <section hidden={!!boardFrontier} className="frontier-tracking" aria-label="前沿">
     <h2>前沿</h2>
     <ResultCards wide label="前沿结果">{visibleFrontiers.map(item=><FrontierResult key={item.frontier_id} item={item} terms={terms} deleted={deleted}
-      ownerName={ownerName} selected={!!detailHost && selectedId===item.frontier_id}
+      ownerName={ownerName} selected={opened && selectedId===item.frontier_id}
       onOpen={()=>show({kind:'open',nonce:crypto.randomUUID(),id:item.frontier_id,version:item.version})}/>)}</ResultCards>
-    {detailHost&&selection&&createPortal(<div aria-label="前沿详情" className="frontier-detail">
-      {detailOwner&&<p>{detailOwner}</p>}
-      {selectedId&&<CopyEntryId id={selectedId}/>}
-      <KnowledgePanel frontiers={frontiers} selected={selected} viewEvent={viewEvent} commandError={error}
-        onCommand={send} embedded showList={false} openRequest={selection} titleOnly
-        onCommitted={(id,version)=>setSelection(current=>current?{kind:'open',id,version,nonce:current.nonce}:current)}/>
-      {selectedId&&tracking?.frontier_id===selectedId&&<section aria-label="前沿进展">
-        <h3>进展</h3>
-        {draft!=='new' && <button type="button" onClick={()=>setDraft('new')}>新增进展</button>}
-        {selected?.status!=='deleted'&&<form key={draft==='new'?'new':draft.progress_id} onSubmit={event=>{
-          event.preventDefault();
-          const fields=new FormData(event.currentTarget);
-          const checked=fields.getAll('source_ids').map(String);
-          const previous=draft==='new'?[]:draft.source_ids;
-          const sourceIds=[...new Set([...previous,...checked])].filter(id=>checked.includes(id));
-          send({action:draft==='new'?'progress_create':'progress_update',schema_version:1,
-            operation_id:crypto.randomUUID(),frontier_id:selectedId,
-            ...(draft==='new'?{}:{progress_id:draft.progress_id,expected_version:draft.version}),
-            content:fields.get('content'),source_ids:sourceIds});
-          event.currentTarget.reset();
-          setDraft('new');
-        }}>
-          <label>进展内容<MultilineInput name="content" required maxLength={12000} defaultValue={draft==='new'?'':draft.content}/></label>
-          <fieldset><legend>文档和来源</legend>{sources.filter(source=>draft==='new'||!draft.disconnected_source_ids?.includes(source.source_id)).map(source=><Checkbox key={source.source_id} name="source_ids" value={source.source_id}
-              defaultChecked={draft!=='new'&&draft.source_ids.includes(source.source_id)}>
+    {opened&&selection&&<MainPanelDialog key={mode} title={title} onCancel={cancel} closeLabel={mode==='view'?'关闭详情':'关闭'}
+      onSave={mode==='view'?undefined:save} saveDisabled={!!reviewId}>
+      <div className="frontier-detail">
+        {message&&<p role="alert">{message}</p>}
+        {mode==='view' && (view?<section aria-label="前沿详情">
+          <h3>{termLinkLabels(view.question,terms,deleted)} <TestTag tags={view.tags}/></h3>
+          <p>{statusText[view.status]||view.status} · 版本 {view.version}</p>
+          {detailOwner&&<p>{detailOwner}</p>}
+          <CopyEntryId id={view.frontier_id}/>
+          <p className="frontier-description">{termLinkLabels(view.description,terms,deleted)}</p>
+          {view.was_resolved&&<p>解决记录 · {view.resolved_at!=null?new Date(view.resolved_at*1000).toLocaleString():'已标记解决'}</p>}
+          {view.status!=='deleted'&&<>
+            <Button type="button" disabled={!!reviewId} onClick={()=>{setStatus(view.status);changeMode('edit');}}>编辑前沿</Button>
+            <Button type="button" disabled={!!reviewId} onClick={()=>submit('frontier','frontier_delete',{
+              frontier_id:view.frontier_id,expected_version:view.version,
+            })}>删除前沿</Button>
+          </>}
+          <section aria-label="前沿进展">
+            <h3>进展</h3>
+            {view.status!=='deleted'&&<Button type="button" disabled={!!reviewId} onClick={()=>startProgress(null)}>新增进展</Button>}
+            {!tracking?<p role="status">正在读取进展…</p>:progress.length===0?<p>尚无进展。</p>:progress.map(item=><article key={item.progress_id}>
+              <p>{item.content} <TestTag tags={item.tags}/></p>
+              {item.source_ids.length>0&&<ul aria-label="进展来源">{item.source_ids.map(id=>{
+                if(item.disconnected_source_ids?.includes(id))return <li key={id}>来源库未连接 · {id}</li>;
+                if(id.startsWith('r-')){
+                  const report=reports.find(row=>row.report_id===id);
+                  return <li key={id}>{report?<Button type="button" onClick={()=>openReport(id)}>报道 · {report.title}</Button>:'报道已删除'}</li>;
+                }
+                const source=sources.find(row=>row.source_id===id);
+                return <li key={id}>{source?<Button type="button" onClick={()=>openSource(source)}>
+                  {id.startsWith('d-')?'文档 · ':''}{source.title}</Button>:'来源已移除'}</li>;
+              })}</ul>}
+              {view.status!=='deleted'&&<>
+                <Button type="button" disabled={!!reviewId} onClick={()=>startProgress(item)}>编辑进展</Button>
+                <Button type="button" disabled={!!reviewId} onClick={()=>submit('progress','progress_delete',{
+                  frontier_id:view.frontier_id,progress_id:item.progress_id,expected_version:item.version,
+                })}>删除进展</Button>
+              </>}
+            </article>)}
+          </section>
+        </section>:!message&&<p role="status">正在读取完整已提交版本…</p>)}
+        {(mode==='create'||mode==='edit')&&<fieldset className="frontier-fields" disabled={!!reviewId}>
+          <label>前沿题目<TextInput name="question" required maxLength={1000} defaultValue={view?.question??''}/></label>
+          <label>说明<MultilineInput name="description" maxLength={16000} defaultValue={view?.description??''}/></label>
+          <SegmentedChoice label="状态" value={status} options={frontierOptions} onChange={setStatus}/>
+          <Button type="button" className="serious-switch frontier-switch" role="switch" aria-label="追踪中"
+            aria-checked={status==='following'} onClick={()=>setStatus(status==='following'?'paused':'following')}>
+            <span aria-hidden="true" className="serious-pill"><span/></span><span>追踪中</span>
+          </Button>
+          {mode==='edit'&&<label>保存理由（可选）<TextInput name="reason" maxLength={500}/></label>}
+        </fieldset>}
+        {mode==='progress'&&<fieldset className="frontier-fields" disabled={!!reviewId}>
+          <label>进展内容<MultilineInput name="content" required maxLength={12000} defaultValue={draft?.content??''}/></label>
+          <fieldset><legend>文档和来源</legend>{sources.filter(source=>!disconnected.includes(source.source_id)).map(source=><Checkbox
+            key={source.source_id} name="source_ids" value={source.source_id} defaultChecked={linkedIds.includes(source.source_id)}>
             {source.title}
           </Checkbox>)}</fieldset>
-          <fieldset><legend>报道</legend>{reports.filter(report=>draft==='new'||!draft.disconnected_source_ids?.includes(report.report_id)).map(report=><Checkbox key={report.report_id} name="source_ids" value={report.report_id}
-              defaultChecked={draft!=='new'&&draft.source_ids.includes(report.report_id)}>
+          <fieldset><legend>报道</legend>{reports.filter(report=>!disconnected.includes(report.report_id)).map(report=><Checkbox
+            key={report.report_id} name="source_ids" value={report.report_id} defaultChecked={linkedIds.includes(report.report_id)}>
             {report.title}
-          </Checkbox>)}{draft!=='new'&&draft.source_ids.filter(id=>id.startsWith('r-')&&!draft.disconnected_source_ids?.includes(id)&&
-            !reports.some(report=>report.report_id===id)).map(id=><Checkbox key={id} name="source_ids" value={id} defaultChecked>
-            报道已删除
           </Checkbox>)}</fieldset>
-          {draft!=='new'&&draft.disconnected_source_ids?.map(id=><Checkbox key={id} name="source_ids" value={id} defaultChecked>
-            来源库未连接 · {id}
-          </Checkbox>)}
-          <button type="submit">提交进展审核</button>
-          <button type="reset" onClick={()=>setDraft('new')}>取消</button>
-        </form>}
-        {progress.length===0?<p>尚无进展。</p>:progress.map(item=><article key={item.progress_id}>
-          <p>{item.content} <TestTag tags={item.tags}/></p>
-          {item.source_ids.length>0&&<ul aria-label="进展来源">{item.source_ids.map(id=>{
-            if(item.disconnected_source_ids?.includes(id))return <li key={id}>来源库未连接 · {id}</li>;
-            if(id.startsWith('r-')){
-              const report=reports.find(row=>row.report_id===id);
-              return <li key={id}>{report?<button type="button" onClick={()=>openReport(id)}>报道 · {report.title}</button>:'报道已删除'}</li>;
-            }
-            const source=sources.find(row=>row.source_id===id);
-            return <li key={id}>{source?<button type="button" onClick={()=>openSource(source)}>
-              {id.startsWith('d-')?'文档 · ':''}{source.title}</button>:'来源已移除'}</li>;
-          })}</ul>}
-          {selected?.status!=='deleted'&&<>
-            <button type="button" onClick={()=>setDraft(item)}>编辑进展</button>
-            <button type="button" onClick={()=>send({action:'progress_delete',schema_version:1,
-              frontier_id:selectedId,progress_id:item.progress_id,expected_version:item.version,
-              operation_id:crypto.randomUUID()})}>删除进展</button>
-          </>}
-        </article>)}
-      </section>}
-    </div>,detailHost)}
+          {linkedIds.filter(id=>disconnected.includes(id)||!sources.some(source=>source.source_id===id)&&!reports.some(report=>report.report_id===id))
+            .map(id=><Checkbox key={id} name="source_ids" value={id} defaultChecked>
+              {disconnected.includes(id)?'来源库未连接':id.startsWith('r-')?'报道已删除':'来源已移除'} · {id}
+            </Checkbox>)}
+        </fieldset>}
+        {reviewId&&(renderReview(reviewId)||<p role="status">正在提交审核…</p>)}
+      </div>
+    </MainPanelDialog>}
   </section>;
 }
