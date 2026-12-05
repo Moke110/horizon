@@ -260,6 +260,11 @@ class PediaLocations(LibraryLocations):
         stage = path / (".pedia-" + item["identity"])
         stage.unlink(missing_ok=True)
         stage.with_name(stage.name + "-journal").unlink(missing_ok=True)
+        self._remove_empty_managed_directory(path, item["identity"])
+
+    def _remove_empty_managed_directory(self, path, identity):
+        if path == self.pedia_root / identity and path.is_dir() and not any(path.iterdir()):
+            path.rmdir()
 
     def _catalog(self, *, writing=False):
         transaction = read_json(self._workspace_journal)
@@ -306,7 +311,11 @@ class PediaLocations(LibraryLocations):
         finally:
             self._pedia_read_scope.reset(scope)
 
-    def create_pedia(self, name, directory, visibility):
+    @property
+    def pedia_root(self):
+        return self.home / "horizon-knowledge-bases"
+
+    def create_pedia(self, name, directory=None, visibility="private"):
         self.home.mkdir(parents=True, exist_ok=True)
         with self.guard, file_lock(self.pedia_lock):
             catalog = self._catalog(writing=True)
@@ -316,7 +325,7 @@ class PediaLocations(LibraryLocations):
                 })
                 return item
 
-    def provision_workspace(self, workspace, identities, *, name, pedia_path, register):
+    def provision_workspace(self, workspace, identities, *, name, pedia_path=None, create_pedia=False, register):
         """Use the workspace registry replacement as the commit marker for the catalog."""
         self.home.mkdir(parents=True, exist_ok=True)
         with self.guard, file_lock(self.pedia_lock):
@@ -335,7 +344,7 @@ class PediaLocations(LibraryLocations):
             entries = list(catalog["entries"])
             selected = set(identities)
             try:
-                if pedia_path is None:
+                if not create_pedia and pedia_path is None:
                     prepare()
                 else:
                     with self._new_pedia(catalog, name, pedia_path, "private", prepare=prepare) as item:
@@ -364,10 +373,17 @@ class PediaLocations(LibraryLocations):
     def _new_pedia(self, catalog, name, directory, visibility, *, prepare=None):
         if not isinstance(name, str) or not name.strip() or visibility != "private":
             raise CommandError("invalid_pedia", "请输入百科名称并选择私人")
+        identity = uuid4().hex
+        managed = directory is None
+        if managed:
+            directory = str(self.pedia_root / identity)
         if not isinstance(directory, str) or not Path(directory).is_absolute():
             raise CommandError("invalid_pedia", "请选择本地目录")
+        directory_created = False
         try:
             path = Path(directory).resolve()
+            if managed and path != Path(directory):
+                raise ValueError("linked managed encyclopedia directory")
             if any((parent / DATABASE).exists() for parent in path.parents):
                 raise ValueError("nested Library directory")
             if self.home.is_relative_to(path) or any(
@@ -375,10 +391,10 @@ class PediaLocations(LibraryLocations):
                 for item in catalog["entries"]
             ):
                 raise ValueError("directory overlaps an existing encyclopedia")
-            path.mkdir(parents=True, exist_ok=True)
+            path.mkdir(parents=True, exist_ok=not managed)
+            directory_created = managed
             if any(path.iterdir()):
                 raise ValueError("directory is not empty")
-            identity = uuid4().hex
             item = {"kind": "pedia", "name": name.strip(), "path": str(path),
                     "identity": identity, "visibility": visibility}
             if prepare is not None:
@@ -395,12 +411,27 @@ class PediaLocations(LibraryLocations):
             finally:
                 Path(stage).unlink(missing_ok=True)
         except (OSError, RuntimeError, ValueError, sqlite3.Error) as error:
-            raise CommandError("invalid_pedia", "请选择空目录，且目录不能与已有图书馆重叠") from error
+            if directory_created:
+                self._remove_empty_managed_directory(path, identity)
+            message = "无法在知识库根目录创建知识库" if managed else "请选择空目录，且目录不能与已有图书馆重叠"
+            raise CommandError("invalid_pedia", message) from error
         try:
             yield item
         except Exception:
-            destination.unlink()
+            self._discard_unregistered_pedia(item)
             raise
+
+    def rename_pedia(self, identity, name):
+        if not isinstance(name, str) or not name.strip():
+            raise CommandError("invalid_pedia", "请输入百科名称")
+        with self.guard, file_lock(self.pedia_lock):
+            catalog = self._catalog(writing=True)
+            item = next((entry for entry in catalog["entries"] if entry["identity"] == identity), None)
+            if item is None:
+                raise CommandError("invalid_pedia", "原百科条目不可用")
+            item["name"] = name.strip()
+            write_json(self.pedia_settings, catalog)
+            return item
 
     def browse_pedia(self, identity):
         with self.guard, file_lock(self.pedia_lock):

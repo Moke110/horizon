@@ -616,13 +616,9 @@ def serve(resolved):
                             check_workspace_home(directory, home)
                             if any(Path(old).resolve() == directory for old in registry['views']):
                                 raise CommandError('workspace_exists', '该目录已登记为工作区。')
-                            pedia_path = cmd.get('pedia_path')
-                            if pedia_path is not None:
-                                if not isinstance(pedia_path, str) or not Path(pedia_path).is_absolute():
-                                    raise CommandError('invalid_pedia', '请选择知识库存储目录。')
-                                pedia_directory = Path(pedia_path).resolve()
-                                if directory.is_relative_to(pedia_directory) or pedia_directory.is_relative_to(directory):
-                                    raise CommandError('invalid_pedia', '请选择与工作区分开的知识库存储目录。')
+                            create_pedia = cmd.get('create_pedia', False)
+                            if not isinstance(create_pedia, bool):
+                                raise CommandError('invalid_pedia', '请选择是否新建知识库。')
                             cache_root = directory / '.horizon-agent'
                             if cache_root.resolve() != cache_root:
                                 raise CommandError('invalid_cache_path', '工作区缓存路径不可用。')
@@ -638,7 +634,7 @@ def serve(resolved):
                                 save_registry(proposed)
 
                             locations.provision_workspace(
-                                workspace, cmd.get('active_pedia_ids'), name=name, pedia_path=pedia_path,
+                                workspace, cmd.get('active_pedia_ids'), name=name, create_pedia=create_pedia,
                                 register=register_workspace,
                             )
                         except CommandError:
@@ -704,15 +700,18 @@ def serve(resolved):
                             for worker, _ in list(scheduler.workers.values()):
                                 worker.notify_pedia_scope(workspace)
                         state()
-                    elif action in ('pedia_create', 'pedia_browse'):
+                    elif action in ('pedia_create', 'pedia_browse', 'pedia_rename'):
                         try:
                             if (app.busy or any(thread.is_alive() for _, thread in scheduler.workers.values())
                                     or librarian.pedia_occupied(token=token)):
                                 raise CommandError('library_busy', '百科正在使用，请在任务结束后重试')
-                            selected_locations['pedia'] = (
-                                locations.create_pedia(cmd.get('name'), cmd.get('path'), cmd.get('visibility'))
-                                if action == 'pedia_create' else locations.browse_pedia(cmd.get('identity'))
-                            )
+                            if action == 'pedia_create':
+                                locations.create_pedia(cmd.get('name'), visibility=cmd.get('visibility'))
+                            elif action == 'pedia_rename':
+                                locations.rename_pedia(cmd.get('identity'), cmd.get('name'))
+                            else:
+                                locations.browse_pedia(cmd.get('identity'))
+                            selected_locations['pedia'] = locations.current('pedia')
                         except (CommandError, OSError) as error:
                             emit('pedia_catalog_error', str(error))
                         else:

@@ -11,23 +11,18 @@ export function CreateWorkspaceDialog({pedias, send, onCancel, onCreated}: {
 }) {
   const [name, setName] = useState('');
   const [directory, setDirectory] = useState('');
-  const [pediaDirectory, setPediaDirectory] = useState('');
   const [createPedia, setCreatePedia] = useState(false);
   const [activeIds, setActiveIds] = useState<string[]>([]);
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
   const operation = useRef('');
-  const picker = useRef<{id: string; target: 'workspace' | 'pedia'} | null>(null);
+  const picker = useRef<string | null>(null);
 
   useEffect(() => window.horizon.subscribe(event => {
-    if (event.kind === 'workspace_directory_result' && picker.current?.id === event.data.id) {
-      const target = picker.current?.target;
+    if (event.kind === 'workspace_directory_result' && picker.current === event.data.id) {
       picker.current = null;
       if (event.data.error) setError(event.data.error);
-      else if (event.data.path) {
-        if (target === 'workspace') setDirectory(event.data.path);
-        else setPediaDirectory(event.data.path);
-      }
+      else if (event.data.path) setDirectory(event.data.path);
     }
     if (event.kind === 'workspace_created' && event.data === operation.current) onCreated();
     if (event.kind === 'command_error' && event.data.operation_id === operation.current) {
@@ -36,14 +31,14 @@ export function CreateWorkspaceDialog({pedias, send, onCancel, onCreated}: {
     }
   }), [onCreated]);
 
-  function choose(target: 'workspace' | 'pedia') {
+  function choose() {
     const id = crypto.randomUUID();
-    picker.current = {id, target};
+    picker.current = id;
     setError('');
     send({action: 'choose_workspace_directory', id});
   }
 
-  const valid = Boolean(name.trim() && directory && (!createPedia || pediaDirectory));
+  const valid = Boolean(name.trim() && directory);
   return <MainPanelDialog title="新建工作区" saveLabel="确认"
     onCancel={() => { if (!saving) onCancel(); }} saveDisabled={!valid || saving}
     onSave={() => {
@@ -52,11 +47,11 @@ export function CreateWorkspaceDialog({pedias, send, onCancel, onCreated}: {
       setError('');
       operation.current = crypto.randomUUID();
       send({action: 'create_workspace', operation_id: operation.current, name, path: directory,
-        active_pedia_ids: activeIds, pedia_path: createPedia ? pediaDirectory : undefined});
+        active_pedia_ids: activeIds, create_pedia: createPedia});
     }}>
     <label>名称<TextInput required autoFocus value={name} disabled={saving}
       onChange={event => setName(event.target.value)}/></label>
-    <Button type="button" disabled={saving} onClick={() => choose('workspace')}>选择工作区目录</Button>
+    <Button type="button" disabled={saving} onClick={choose}>选择工作区目录</Button>
     {directory && <p>{directory}</p>}
     {pedias.length > 0 && <fieldset disabled={saving}>
       <legend>激活知识库</legend>
@@ -70,10 +65,6 @@ export function CreateWorkspaceDialog({pedias, send, onCancel, onCreated}: {
     </fieldset>}
     <label><span><input type="checkbox" checked={createPedia} disabled={saving}
       onChange={event => setCreatePedia(event.target.checked)}/>{' '}新建同名知识库</span></label>
-    {createPedia && <>
-      <Button type="button" disabled={saving} onClick={() => choose('pedia')}>选择知识库存储目录</Button>
-      {pediaDirectory && <p>{pediaDirectory}</p>}
-    </>}
     {error && <p role="alert">{error}</p>}
   </MainPanelDialog>;
 }
