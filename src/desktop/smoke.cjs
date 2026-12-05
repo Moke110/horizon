@@ -71,6 +71,16 @@ for(const [prompt,validity] of [['q2','valid'],['q3','questionable']]) {
 }
 libraryState.pedia_identity='local';
 libraryState.pedias=[{identity:'local',name:'First Pedia'}];
+if(process.env.HORIZON_SMOKE_QUESTION_ONLY) {
+  libraryState.cards.push(
+    {card_id:'legacy-term',version:1,title:'Legacy term',aliases:[],status:'active'},
+    {card_id:'replacement',version:1,title:'Replacement term',aliases:['different-word'],status:'active'},
+  );
+  Object.assign(libraryState.questions[0], {
+    prompt:'Prompt [[term:related-term]]',
+    answer:'Explains [[term:legacy-term]] and [[term:related-term]].',
+  });
+}
 if(process.env.HORIZON_SMOKE_TERM_ONLY) {
   libraryState.cards.push({card_id:'another-term',version:1,title:'Another term',aliases:[],content:'Other definition',status:'active'});
 }
@@ -127,6 +137,7 @@ const webOriginal = '<style>' + webCss + 'article > p + p {color: #197142}</styl
 let modeRequest;
 let termEditFixture = {...libraryState.cards[0], known:true, relations:[]};
 let pendingTermEdit;
+let pendingQuestionEdit;
 const pediaBrowseRequests = [];
 let pediaActivationRequests = 0;
 const server = net.createServer(socket => socket.on('data', chunk => {
@@ -232,6 +243,31 @@ const server = net.createServer(socket => socket.on('data', chunk => {
       }};
     socket.write(JSON.stringify(view)+'\n');
   }
+  if(process.env.HORIZON_SMOKE_QUESTION_ONLY) {
+    const questionLine = chunk.toString().split('\n')
+      .find(line => line.includes('"action":"question_update"') || line.includes('"action":"question_confirm"'));
+    if(questionLine) {
+      const command=JSON.parse(questionLine);
+      if(command.action==='question_update') {
+        if(command.expected_version!==1 || command.term_ids.join()!=='related-term,replacement' ||
+            command.answer.includes('[[term:') || command.question.includes('[[term:'))
+          throw Error('Question update did not submit clean text, references and version');
+        pendingQuestionEdit=command;
+        const review={entity:'question',operation_id:command.operation_id,status:'pending',
+          expires_at:Date.now()/1000+60,changes:[['update',command]]};
+        socket.write(JSON.stringify({kind:'question_confirmation',data:review})+'\n');
+        socket.write(JSON.stringify({kind:'state',data:{...libraryState,gui_term_confirmations:[review]}})+'\n');
+      }else{
+        const item=libraryState.questions[0];
+        const {question:prompt,answer,term_ids,certainty,tracked}=pendingQuestionEdit;
+        Object.assign(item,{prompt,answer,term_ids,certainty,tracked,version:2});
+        socket.write(JSON.stringify({kind:'question_confirmation',data:{operation_id:command.operation_id,status:'confirmed'}})+'\n');
+        socket.write(JSON.stringify({kind:'question_view',data:item})+'\n');
+        socket.write(JSON.stringify({kind:'state',data:libraryState})+'\n');
+      }
+      return;
+    }
+  }
   const questionLine = chunk.toString().split('\n')
     .find(line => line.includes('"action":"question_create"') || line.includes('"action":"question_confirm"'));
   if (questionLine) {
@@ -291,6 +327,10 @@ app.on('browser-window-created', (_, win) => win.webContents.once('did-finish-lo
     win.webContents.focus();
     win.webContents.debugger.attach();
     await win.webContents.debugger.sendCommand('Emulation.setFocusEmulationEnabled',{enabled:true});
+    if(process.env.HORIZON_SMOKE_QUESTION_ONLY){
+      await require('./smoke-question.cjs').verifyQuestionEditor(win.webContents);
+      return finish('PASS question modal, legacy references, confirmed save and reopen',0);
+    }
     if(process.env.HORIZON_SMOKE_TERM_ONLY){
       await require('./smoke-term.cjs').verifyTermEditor(win.webContents);
       return finish('PASS term editor, draft dismissal, confirmed save and reopen', 0);

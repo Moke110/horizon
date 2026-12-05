@@ -1,4 +1,5 @@
 from tests.support.legacy_materials import seed_pasted
+import json
 import re
 
 import pytest
@@ -9,9 +10,51 @@ from library.pedia.knowledge_cards import KnowledgeCardService
 from hostrun.knowledge_themes import KnowledgeThemeService
 from hostrun.librarian import Librarian
 from library.archive.library_materials import MaterialsService
+from library.pedia.database import pedia_execute
 
 
 TOKEN = "acceptance"
+
+
+def test_question_uses_ordered_unique_whole_entry_terms(tmp_path):
+    cards = KnowledgeCardService(tmp_path, token=TOKEN)
+    librarian = Librarian(cards, token=TOKEN)
+    first, second = [
+        cards.create({"schema_version": 1, "operation_id": label, "title": label,
+                      "content": "术语正文"}, token=TOKEN)["card_id"]
+        for label in ("甲", "乙")
+    ]
+    command = {"schema_version": 1, "operation_id": "question", "prompt": "为何如此？",
+               "answer": "答案正文。", "term_ids": [first, second, first]}
+    librarian.request_question("create", command, token=TOKEN, origin="gui")
+    result, = librarian.decide("question", "confirm", token=TOKEN, origin="gui",
+                              expected_entity="question")["results"]
+    assert result["term_ids"] == [first, second]
+    assert result["prompt"] == command["prompt"] and result["answer"] == command["answer"]
+    assert Librarian(KnowledgeCardService(tmp_path, token=TOKEN), token=TOKEN).view_question(
+        result["question_id"], token=TOKEN) == result
+
+    identity = result["question_id"]
+    legacy = {**result, "term_ids": [first],
+              "prompt": f"题目 [[term:{first}]]", "answer": f"解释 [[term:{second}]]，再见 [[term:{first}]]。"}
+    with cards._connect() as db:
+        pedia_execute(db, "UPDATE {pedia}.hpedia_questions SET result=? WHERE question_id=?",
+                      (json.dumps(legacy), identity))
+    assert librarian.view_question(identity, token=TOKEN)["term_ids"] == [first, second]
+    edit = {"schema_version": 1, "operation_id": "edit-legacy", "question_id": identity,
+            "expected_version": 1, "term_ids": [second]}
+    with pytest.raises(PermissionError):
+        librarian.request_question("update", edit, token="wrong", origin="gui")
+    with pytest.raises(CommandError, match="已更新"):
+        librarian.request_question("update", {**edit, "expected_version": 0}, token=TOKEN, origin="gui")
+    with pytest.raises(CommandError, match="不存在"):
+        librarian.request_question("update", {**edit, "term_ids": ["missing"]}, token=TOKEN, origin="gui")
+    librarian.request_question("update", edit, token=TOKEN, origin="gui")
+    librarian.decide("edit-legacy", "confirm", token=TOKEN, origin="gui", expected_entity="question")
+    updated = Librarian(KnowledgeCardService(tmp_path, token=TOKEN), token=TOKEN).view_question(
+        identity, token=TOKEN)
+    assert updated["term_ids"] == [second]
+    assert updated["prompt"] == "题目 甲" and updated["answer"] == "解释 乙，再见 甲。"
 
 
 def test_cutover_preserves_terms_and_sources_and_confirms_the_first_question(tmp_path):
@@ -54,7 +97,7 @@ def test_cutover_preserves_terms_and_sources_and_confirms_the_first_question(tmp
     assert question["question"] == proposal["prompt"]
     assert question["term_ids"] == [term["card_id"]]
     assert question["prompt"] == proposal["prompt"]
-    assert question["answer"] == proposal["answer"]
+    assert question["answer"] == "参见 测试光谱。"
     AgentService(tmp_path, token=TOKEN)  # A restart does not clear first questions.
     assert bridge("question_open", question_id=question["question_id"])[1] == question
     with pytest.raises(CommandError, match="只有白板"):

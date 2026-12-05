@@ -84,6 +84,24 @@ def test_roundtrip_cyclic_term_relations_and_full_question_reference(tmp_path):
     assert dest.view_frontier(frontier, **AUTH)["question"] == "前沿"
 
 
+def test_legacy_question_package_reimports_without_reintroducing_inline_links(tmp_path):
+    source, dest = [workspace(tmp_path / name) for name in ("source", "dest")]
+    term = add_term(source, "term", "术语")
+    source.request_question("create", {"operation_id": "question", "schema_version": 1,
+        "prompt": "问题", "answer": "答案", "term_ids": [term]}, **GUI)
+    question = source.decide("question", "confirm", **GUI)["results"][0]["question_id"]
+    package = source.export_entries(**AUTH)
+    legacy = next(entry["content"] for entry in package["entries"] if entry["id"] == question)
+    legacy.pop("term_ids")
+    legacy["answer"] = f"答案 [[term:{term}]]"
+
+    dest.request_import("import", package, **GUI)
+    dest.decide_import("import", {}, **GUI)
+    result = dest.view_question(question, **AUTH)
+    assert result["answer"] == "答案 术语" and result["term_ids"] == [term]
+    assert all(entry["status"] == "skip" for entry in dest.request_import("again", package, **GUI)["items"])
+
+
 def test_deleted_ids_require_explicit_individual_restoration(tmp_path):
     lib = workspace(tmp_path)
     term = add_term(lib, "term", "术语")
