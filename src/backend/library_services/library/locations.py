@@ -236,23 +236,34 @@ class PediaLocations(LibraryLocations):
             write_json(self.pedia_settings, transaction["previous"])
             item = transaction.get("pedia")
             if item is not None:
-                path = Path(item["path"])
-                destination = path / DATABASE
-                if destination.exists() and self._read_identity(path, "pedia") == item["identity"]:
-                    destination.unlink()
-                stage = path / (".pedia-" + item["identity"])
-                stage.unlink(missing_ok=True)
-                stage.with_name(stage.name + "-journal").unlink(missing_ok=True)
+                self._discard_unregistered_pedia(item)
         self._workspace_journal.unlink(missing_ok=True)
+
+    def _discard_unregistered_pedia(self, item):
+        path = Path(item["path"])
+        if path.resolve() != path:
+            return
+        destination = path / DATABASE
+        if destination.exists():
+            try:
+                identity = self._read_identity(path, "pedia")
+            except ValueError:
+                # The destination no longer identifies the staged Pedia.
+                identity = None
+            if identity == item["identity"]:
+                destination.unlink()
+        stage = path / (".pedia-" + item["identity"])
+        stage.unlink(missing_ok=True)
+        stage.with_name(stage.name + "-journal").unlink(missing_ok=True)
 
     def _catalog(self, *, writing=False):
         transaction = read_json(self._workspace_journal)
         if transaction is not None:
             try:
                 self._recover_workspace(transaction)
-            except OSError:
+            except (OSError, sqlite3.Error) as error:
                 if writing:
-                    raise
+                    raise OSError("Workspace provisioning recovery is still pending") from error
                 registry = read_json(self.home / "workspaces.json", {})
                 if registry.get("provision_token") != transaction["token"]:
                     return transaction["previous"]
@@ -334,7 +345,7 @@ class PediaLocations(LibraryLocations):
                 if self._workspace_journal.exists():
                     try:
                         self._recover_workspace(transaction)
-                    except OSError:
+                    except (OSError, sqlite3.Error):
                         # A locked file can be recovered on the next catalog access.
                         pass
                 raise

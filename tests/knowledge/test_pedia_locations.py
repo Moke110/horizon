@@ -168,3 +168,40 @@ def test_workspace_recovery_keeps_committed_registration(tmp_path):
     assert item["name"] == "Workspace"
     assert reopened.active_pedias(workspace) == [item]
     assert (path / "library.sqlite3").is_file()
+
+@pytest.mark.parametrize("foreign", [False, True])
+def test_workspace_recovery_preserves_unverified_database(tmp_path, foreign):
+    from contextlib import closing
+    import shutil
+    import sqlite3
+
+    class Interrupted(BaseException):
+        pass
+
+    home = tmp_path / "profile"
+    locations = PediaLocations(tmp_path, home)
+    path = tmp_path / "new-pedia"
+    workspace = str(tmp_path / "workspace")
+    database = path / "library.sqlite3"
+
+    def interrupted(_):
+        raise Interrupted
+
+    with pytest.raises(Interrupted):
+        locations.provision_workspace(workspace, [], name="Workspace", pedia_path=str(path),
+                                      register=interrupted)
+
+    reopened = PediaLocations(tmp_path, home)
+    if foreign:
+        archive = LibraryLocations(tmp_path / "archive-project").current("archive")
+        shutil.copyfile(archive["path"] + "/library.sqlite3", database)
+        before = database.read_bytes()
+        assert reopened.catalog() == []
+        assert database.read_bytes() == before
+    else:
+        with closing(sqlite3.connect(database)) as lock:
+            lock.execute("BEGIN EXCLUSIVE")
+            assert reopened.active_pedias(workspace) == []
+            assert database.is_file()
+        assert reopened.catalog() == []
+        assert not database.exists()
