@@ -892,6 +892,83 @@ def test_upgrade_rejects_changed_preview_and_preserves_newer_target_configuratio
     assert read_json(legacy / "agent/model.json") == {"provider":"updated legacy"}
     assert AgentService(workspace / ".horizon", token="s").read_turn(turn["turn_id"], token="s")["status"] == "recovery_required"
 
+def test_upgrade_keeps_project_scoped_librarian_approvals_and_replay(tmp_path, monkeypatch):
+    from hostrun.agent_service import CommandError
+    from hostrun.desktop_services.storage_upgrade import StorageUpgrade
+    from hostrun.librarian import Librarian
+    from library.locations import LibraryLocations, PediaLocations
+    from library.pedia.knowledge_cards import KnowledgeCardService
+
+    old_profile, new_profile, checkout = (tmp_path / part for part in ("old", "new", "checkout"))
+    stored = LibraryLocations(checkout)
+    stored.select("pedia", str(checkout / "pedia"), occupied=lambda:False)
+    stored.select("archive", str(checkout / "archive"), occupied=lambda:False)
+    monkeypatch.setenv("HORIZON_DATA_HOME", str(old_profile))
+    old_profile.mkdir()
+    gui = {"token":"s", "origin":"gui"}
+
+    def librarian(home, locations):
+        cards = KnowledgeCardService(home, token="s", locations=locations)
+        return Librarian(cards, token="s", locations=locations)
+
+    original = librarian(old_profile, stored)
+    original.request("create", {"schema_version":1, "operation_id":"existing",
+                               "title":"样例术语", "content":"旧释义。"}, **gui)
+    previous = original.decide("existing", "confirm", **gui)
+    current, = original.list(token="s")
+    command = {"schema_version":1, "operation_id":"pending", "card_id":current["card_id"],
+               "expected_version":current["version"], "content":"等待批准的新释义。"}
+    original.request("update", command, **gui)
+    old_db = checkout / ".horizon" / "library-confirmations.sqlite3"
+    old_bytes = old_db.read_bytes()
+
+    destination = librarian(new_profile, LibraryLocations(checkout, settings_home=new_profile))
+    destination.request("create", {"schema_version":1, "operation_id":"newer",
+                                  "title":"目标已有术语", "content":"不得覆盖。"}, **gui)
+    migration = StorageUpgrade(new_profile, checkout)
+    preview = migration.preview()
+    assert any(item["source"] == str(old_db) and item["status"] == "ready" for item in preview["items"])
+    assert old_db.read_bytes() == old_bytes
+    assert migration.apply(preview["revision"])["complete"]
+
+    restored = librarian(new_profile, PediaLocations(checkout,new_profile))
+    assert restored.decide("existing", "confirm", **gui) == previous
+    with pytest.raises(CommandError, match="锁|等待确认"):
+        restored.request("update", {**command,"operation_id":"competing"}, **gui)
+    assert restored.decide("pending", "confirm", **gui)["status"] == "confirmed"
+    after = librarian(new_profile, PediaLocations(checkout,new_profile))
+    receipt = after.decide("pending", "confirm", **gui)
+    assert receipt["status"] == "confirmed"
+    assert after.view(current["card_id"],token="s")["version"] == current["version"]+1
+    assert after.decide("newer", "confirm", **gui)["status"] == "confirmed"
+    assert old_db.read_bytes() == old_bytes
+
+
+def test_invalid_legacy_confirmation_database_does_not_block_other_upgrade_items(tmp_path, monkeypatch):
+    from common import read_json, write_json
+    from hostrun.desktop_services.storage_upgrade import StorageUpgrade
+
+    old_profile, new_profile, checkout = (tmp_path / part for part in ("old", "new", "checkout"))
+    write_json(old_profile / "agent/model.json", {"provider": "retained"})
+    monkeypatch.setenv("HORIZON_DATA_HOME", str(old_profile))
+    old_database = checkout / ".horizon" / "library-confirmations.sqlite3"
+    old_database.parent.mkdir(parents=True)
+    old_database.write_bytes(b"invalid sqlite fixture")
+    upgrade = StorageUpgrade(new_profile, checkout)
+
+    result = upgrade.apply(upgrade.preview()["revision"])
+    assert not result["complete"]
+    failed = [item for item in result["items"] if item["status"] == "failed"]
+    assert [item["kind"] for item in failed] == ["confirmations"]
+    assert read_json(new_profile / "agent/model.json") == {"provider": "retained"}
+    assert old_database.read_bytes() == b"invalid sqlite fixture"
+    assert not (new_profile / old_database.name).exists()
+
+    old_database.rename(old_database.with_suffix(".offline"))
+    assert any(item["kind"] == "confirmations" and item["status"] == "offline"
+               for item in upgrade.preview()["items"])
+
+
 def test_upgrade_waits_for_archive_and_preserves_its_original_location(tmp_path, monkeypatch):
     from hostrun.desktop_services.storage_upgrade import StorageUpgrade
     from library.locations import LibraryLocations, PediaLocations
@@ -920,6 +997,29 @@ def test_upgrade_waits_for_archive_and_preserves_its_original_location(tmp_path,
     restored = PediaLocations(new_code, home).current("archive")
     assert restored == archive
     assert (original / "library.sqlite3").read_bytes() == before
+
+    substitute = LibraryLocations(legacy_code, settings_home=tmp_path / "substitute profile")
+    alternate = substitute.select("archive", str(legacy_code / "different archive"), occupied=lambda:False)
+    original.rename(parked)
+    Path(alternate["path"]).rename(original)
+    wrong_disk = PediaLocations(new_code, home)
+    assert wrong_disk.archive_unavailable == str(original)
+    assert wrong_disk.current("archive")["identity"] != alternate["identity"]
+    assert upgrade.unavailable_archive() == original
+
+    original.rename(Path(alternate["path"]))
+    parked.rename(original)
+    reconnect = PediaLocations(new_code, home)
+    assert reconnect.archive_unavailable is None
+    assert reconnect.current("archive") == archive
+
+    original.rename(parked)
+    Path(alternate["path"]).rename(original)
+    wrong_disk = PediaLocations(new_code, home)
+    chosen = wrong_disk.select("archive", str(new_code / "chosen archive"), occupied=lambda:False)
+    assert wrong_disk.archive_unavailable is None
+    assert wrong_disk.current("archive") == chosen
+    assert PediaLocations(new_code, home).current("archive") == chosen
 
 @pytest.mark.parametrize("workspace_manifest", ["{", '{"views":{},"identities":[]}'])
 def test_upgrade_reports_bad_manifests_without_blocking_other_items(tmp_path, monkeypatch, workspace_manifest):
