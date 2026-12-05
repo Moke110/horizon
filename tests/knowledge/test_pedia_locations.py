@@ -206,3 +206,35 @@ def test_workspace_recovery_preserves_unverified_database(tmp_path, foreign):
             assert database.is_file()
         assert reopened.catalog() == []
         assert not database.exists()
+
+def test_managed_pedia_keeps_stable_path_when_renamed(tmp_path):
+    home = tmp_path / "app data"
+    locations = PediaLocations(tmp_path / "project", home)
+    entry = locations.create_pedia("Original", visibility="private")
+    assert entry["path"] == str(home / "horizon-knowledge-bases" / entry["identity"])
+    assert locations.active_pedias("workspace") == []
+    locations.rename_pedia(entry["identity"], "Renamed")
+    reopened = PediaLocations(tmp_path / "project", home)
+    assert reopened.current("pedia") == {**entry, "name": "Renamed"}
+
+def test_managed_workspace_pedia_rolls_back_and_can_retry(tmp_path):
+    home = tmp_path / "app data"
+    workspace = str(tmp_path / "workspace")
+    locations = PediaLocations(tmp_path / "project", home)
+    standalone = locations.create_pedia("Standalone")
+    locations.set_pedia_active("other workspace", standalone["identity"], True)
+
+    def unavailable_registry(token):
+        raise OSError("registry locked")
+
+    arguments = dict(name="Workspace", create_pedia=True)
+    with pytest.raises(OSError, match="registry locked"):
+        locations.provision_workspace(workspace, [standalone["identity"]], register=unavailable_registry, **arguments)
+
+    reopened = PediaLocations(tmp_path / "project", home)
+    assert reopened.catalog() == [standalone]
+    assert reopened.active_pedias(workspace) == []
+    assert list((home / "horizon-knowledge-bases").iterdir()) == [home / "horizon-knowledge-bases" / standalone["identity"]]
+    reopened.provision_workspace(workspace, [standalone["identity"]], register=lambda _: None, **arguments)
+    assert [entry["name"] for entry in reopened.active_pedias(workspace)] == ["Standalone", "Workspace"]
+    assert reopened.active_pedias("other workspace") == [standalone]
