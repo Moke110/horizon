@@ -19,3 +19,6 @@ feedparser==6.0.14
 trafilatura==2.3.1
 
 playwright==1.65.2
+
+# Fixed offline token counts for knowledge writing.
+tiktoken==0.12.0
