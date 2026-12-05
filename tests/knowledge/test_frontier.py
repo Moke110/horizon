@@ -178,10 +178,11 @@ def test_desktop_replayed_update_returns_its_original_committed_view(tmp_path):
     assert librarian.view_frontier(created["frontier_id"], token="s") == followed
 
 
-def test_pedia_frontier_accepts_a_question_without_a_retrieval_plan(tmp_path):
+def test_pedia_frontier_accepts_a_summary_without_a_retrieval_plan(tmp_path):
     service = FrontierService(tmp_path, token="s")
     frontier = service.create({"schema_version": 1, "operation_id": "question",
-                               "question": "What remains unknown?"}, token="s")
+                               "question": "What remains unknown?",
+                               "description": "The question concerns uncertainties in the current results."}, token="s")
     assert frontier["tracked"]
     assert "scope" not in frontier and "hard_constraints" not in frontier
     assert service.list(token="s")[0]["frontier_id"] == frontier["frontier_id"]

@@ -53,7 +53,7 @@ def test_retirement_preserves_direct_frontier_progress_reference(tmp_path):
     service = Librarian(KnowledgeCardService(tmp_path, token="s", materials=materials), token="s")
     identity = service.list_sources(token="s")[0]["source_id"]
     assert identity == pasted["material_id"]
-    service.request_frontier("create", {"operation_id":"new", "question":"Research?"}, token="s", origin="gui")
+    service.request_frontier("create", {"operation_id":"new", "question":"Research?", "description":"Investigate the open research question."}, token="s", origin="gui")
     frontier = service.decide("new", "confirm", token="s", origin="gui")["results"][0]["frontier_id"]
     service.request_progress("create", {"operation_id":"record", "frontier_id":frontier,
                              "content":"Finding", "source_ids":[identity]}, token="s", origin="gui")

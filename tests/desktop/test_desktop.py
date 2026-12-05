@@ -792,7 +792,7 @@ def test_agent_progress_list_finds_frontier_in_second_active_pedia(tmp_path):
     librarian = Librarian(KnowledgeCardService(app.home, token="s", locations=locations),
                           token="s", locations=locations)
     librarian.request_frontier("create", {"schema_version": 1, "operation_id": "frontier",
-                                          "question": "Question"}, token="s", origin="gui")
+                                          "question": "Question", "description": "Why the question is still open."}, token="s", origin="gui")
     frontier = librarian.decide("frontier", "confirm", token="s", origin="gui")["results"][0]
     identity = frontier["frontier_id"]
     librarian.request_progress("create", {"schema_version": 1, "operation_id": "progress",
