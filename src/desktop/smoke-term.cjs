@@ -1,16 +1,8 @@
-async function verifyTermEditor(contents) {
-  await contents.executeJavaScript('('+exerciseTermEditor.toString()+')()');
-}
+const {runScenario} = require('./smoke-dom.cjs');
 
-async function exerciseTermEditor() {
-  const wait = async find => {
-    for (let attempt=0;attempt<80;attempt++) {
-      const result=find();
-      if(result)return result;
-      await new Promise(resolve=>setTimeout(resolve,20));
-    }
-    throw Error('Missing term editor UI: '+find);
-  };
+const verifyTermEditor = contents => runScenario(contents, exerciseTermEditor);
+
+async function exerciseTermEditor(wait) {
   const dialog = title => document.querySelector('dialog[aria-label="'+title+'"][open]');
   const setField = (element,value) => {
     const prototype=Object.getPrototypeOf(element);

@@ -244,17 +244,6 @@ select{font:inherit;background:var(--field-rest);color:var(--text-2);border:1px 
   container-type: inline-size;
 }
 .workzone > main { min-width: min(320px, 100%); overflow: auto; }
-.workspace-detail {
-  display: flex;
-  flex: 0 0 auto;
-  flex-direction: column;
-  max-width: max(0px, calc(100cqw - 328px));
-  background: var(--surface-1);
-}
-.detail-resize { width: 8px; flex: 0 0 8px; cursor: col-resize; touch-action: none; background: var(--surface-1); }
-.detail-resize:is(:hover, :focus-visible) { background: var(--action-active); }
-.detail-toolbar { display: flex; justify-content: flex-end; border-bottom: 1px solid var(--border-visible); }
-.detail-body { min-height: 0; overflow: auto; overflow-wrap: anywhere; padding: 16px; }
 .local-html img { display: block; max-width: 100%; height: auto; }
 .html-picker { display: block; margin-block: 8px; }
 
@@ -528,7 +517,7 @@ button {
   margin: 0 !important;
   padding-block: 0 !important;
 }
-:is(.detail-toolbar,.gui-dialog-actions,.gui-variable-actions,
+:is(.gui-dialog-actions,.gui-variable-actions,
 .knowledge-history-actions,
 .modal-actions,.tabs,.workbench-actions,.workbench-detail-actions,.workbench-filter-actions,
 .compose-footer,.suggestions,.workbench-create,.nav,.term-options) {
@@ -687,11 +676,6 @@ body, .shell main {background:var(--surface-0);color:var(--text-1)}
 .shell .tabs button {color:var(--text-1)}
 .shell .tabs button.active,.shell main > header,.shell .welcome h1 {color:var(--text-2)}
 .shell .workzone main > header,.shell .tabs {border-color:var(--border-visible)}
-
-@container (max-width: 560px) {
-  .workzone:has(.workspace-detail) > main { min-width: 0; }
-  .workspace-detail { max-width: calc(100cqw - 56px); }
-}
 
 .shell .modal-actions button:last-child {color:var(--on-theme)}
 .shell button.gui-button-primary:enabled:is(:hover,:active,[aria-selected=true],[aria-current=true]),

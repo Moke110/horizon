@@ -1,16 +1,8 @@
-async function verifyQuestionEditor(contents) {
-  await contents.executeJavaScript('('+exerciseQuestionEditor.toString()+')()');
-}
+const {runScenario} = require('./smoke-dom.cjs');
 
-async function exerciseQuestionEditor() {
-  const wait=async find=>{
-    for(let attempt=0;attempt<80;attempt++){
-      const result=find();
-      if(result)return result;
-      await new Promise(resolve=>setTimeout(resolve,20));
-    }
-    throw Error('Missing question editor UI: '+find);
-  };
+const verifyQuestionEditor = contents => runScenario(contents, exerciseQuestionEditor);
+
+async function exerciseQuestionEditor(wait) {
   const setInput=(element,value)=>{
     Object.getOwnPropertyDescriptor(Object.getPrototypeOf(element),'value').set.call(element,value);
     element.dispatchEvent(new Event('input',{bubbles:true}));

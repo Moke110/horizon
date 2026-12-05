@@ -1,0 +1,46 @@
+const {runScenario} = require('./smoke-dom.cjs');
+
+const verifyLibrary = (contents) => runScenario(contents, exerciseLibrary);
+
+async function exerciseLibrary(wait) {
+  const byName = name => document.querySelector('button[aria-label="' + name + '"]');
+  (await wait(() => byName('资料库'))).click();
+  const card = await wait(() => [...document.querySelectorAll('[data-result]')]
+    .find(row => row.textContent.includes('HTML document')));
+  card.focus();
+  const panel = document.querySelector('main').getBoundingClientRect();
+  card.click();
+  for (const close of [
+    dialog => dialog.querySelector('[aria-label="关闭"]').click(),
+    dialog => dialog.dispatchEvent(new KeyboardEvent('keydown', {key:'Escape', bubbles:true})),
+    dialog => dialog.click(),
+  ]) {
+    const viewer = await wait(() => document.querySelector('dialog[open]:has([aria-label="文档条目"])'));
+    const bounds = viewer.getBoundingClientRect();
+    if (Math.abs(bounds.left + bounds.width / 2 - panel.left - panel.width / 2) > 2 || bounds.height > innerHeight * .8)
+      throw Error('Library detail is outside the allowed geometry');
+    [...viewer.querySelectorAll('button')].find(button => button.textContent === '编辑资料').click();
+    const editor = await wait(() => document.querySelector('dialog[aria-label="编辑资料"][open]'));
+    const title = editor.querySelector('input[name="title"]');
+    if (title.value !== 'Shared title') throw Error('Library editor did not reload the committed title');
+    const save = editor.querySelector('button[type="submit"]');
+    if (save.textContent !== '保存修改' || Math.abs(save.getBoundingClientRect().width - title.getBoundingClientRect().width) > 2)
+      throw Error('Library save does not span the form');
+    title.value = 'Discarded draft';
+    close(editor);
+    await wait(() => !editor.isConnected);
+  }
+  byName('关闭详情').click();
+  await wait(() => !document.querySelector('dialog[open]'));
+  await wait(() => document.activeElement === card);
+  const legacy = await wait(() => [...document.querySelectorAll('[data-result]')]
+    .find(row => row.textContent.includes('Legacy archive package')));
+  legacy.focus();
+  legacy.click();
+  const material = await wait(() => document.querySelector('dialog[open][aria-label="Legacy archive package"]'));
+  if (!material.textContent.includes('Persisted package text')) throw Error('Lost material snapshot in the modal');
+  material.querySelector('[aria-label="关闭详情"]').click();
+  await wait(() => document.activeElement === legacy);
+}
+
+module.exports = {verifyLibrary};

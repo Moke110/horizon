@@ -34,7 +34,8 @@ const verify = async phase => {
   material.querySelector('[aria-label="关闭详情"]').click();
   await go('知识库');
   await choose('term');
-  (await wait(() => result('甲湾标尺'))).click();
+  (await wait(() => [...document.querySelectorAll('[data-result]')]
+    .find(el => el.querySelector('.workbench-result-title')?.textContent.trim() === '甲湾标尺'))).click();
   await wait(() => modal('编辑术语'));
   reports.push('Term opened from persisted Pedia');
   close(modal('编辑术语'));
@@ -45,6 +46,23 @@ const verify = async phase => {
   reports.push('QnA legacy reference reloaded');
   close(question);
 
+  await go('白板');
+  const boardQuestion = await wait(() => result('甲湾读数怎样校准'));
+  boardQuestion.focus();
+  boardQuestion.click();
+  const boardViewer = await wait(() => modal('问答详情')?.querySelector('.hpedia-term-link') && modal('问答详情'));
+  button(boardViewer, '甲湾标尺').click();
+  const linkedTerm = await wait(() => modal('术语详情'));
+  if (!linkedTerm.textContent.includes('甲湾标尺')) throw Error('Board link lost the selected term');
+  button(linkedTerm, '返回问题').click();
+  (await wait(() => modal('问答详情'))).querySelector('[aria-label="关闭详情"]').click();
+  await wait(() => document.activeElement === boardQuestion);
+  (await wait(() => [...document.querySelectorAll('[data-result]')]
+    .find(el => el.querySelector('.workbench-result-title')?.textContent.trim() === '甲湾标尺'))).click();
+  close(await wait(() => modal('编辑术语')));
+  reports.push('Board question, linked term and direct term reopened in centered dialogs');
+
+  await go('知识库');
   await choose('frontier');
   (await wait(() => result('静潮窗会改变甲湾读数'))).click();
   const frontier = await wait(() => modal('前沿详情')?.textContent.includes('第一组读数已整理') && modal('前沿详情'));

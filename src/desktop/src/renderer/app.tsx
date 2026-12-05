@@ -1,7 +1,6 @@
 import {ConversationKnowledgeHistory,knowledgeEntryKey,type ConversationKnowledgeEntry} from './ConversationKnowledgeHistory';
 import {ConversationTodos,todoLabel,type Todo} from './ConversationTodos';
 import {ConversationQuestions,type QuestionRound} from './ConversationQuestions';
-import {createPortal} from 'react-dom';
 import {WorkspacePedias} from "./encyclopedia/WorkspacePedias";
 import type {PediaRecord} from "./encyclopedia/PediaCatalog";
 import {BrandMark,PrecisionSelect,usePrecision,type Precision} from './SeriousMode';
@@ -128,22 +127,17 @@ const [sourceUrl,setSourceUrl]=useState<string|null>(null);
 const [editingArchiveDocument,setEditingArchiveDocument]=useState(false);
 const [archiveDocument,setArchiveDocument]=useState<ArchiveDocument|null>(null);
 const [selectedMaterial,setSelectedMaterial]=useState<MaterialPackage|null>(null);
-const [detailHost,setDetailHost]=useState<HTMLDivElement|null>(null);
-const [detail,setDetail]=useState<'material'|'report'|'term'|'hpedia'|'bulletin'|'archive-document'|'archive-report'|'source-url'|'frontier'|'owned-pedia'|null>(null);
-const [detailWidth,setDetailWidth]=useState(440);
-const workzone=useRef<HTMLDivElement>(null);
-const dragStart=useRef<{x:number;width:number}|null>(null);
+const [detail,setDetail]=useState<'material'|'report'|'archive-document'|'archive-report'|'source-url'|'frontier'|'owned-pedia'|null>(null);
 const requestedMaterial=useRef<string|null>(null);
-const resizeDetail=(width:number)=>setDetailWidth(Math.max(240,Math.min(width,(workzone.current?.clientWidth||900)-320)));
 const detailLauncher=useRef<HTMLElement|null>(null);
 const dismissDetail=()=>{closeDetail();requestAnimationFrame(()=>detailLauncher.current?.focus());};
 const closeDetail=()=>{
   setEditingArchiveDocument(false);
   const active=document.activeElement;
-  if(active instanceof HTMLElement && active.matches('button,a,[role=button]') && !active.closest('.workspace-detail, .gui-dialog-layer')){
+  if(active instanceof HTMLElement && active.matches('button,a,[role=button]') && !active.closest('.gui-dialog-layer')){
     detailLauncher.current=active;
   }
-  pendingPediaLink.current=null;setOwnedPediaLink(null);setBoardLink(null);setSelectedVersion(null);requestedMaterial.current=null;requestedSource.current=null;requestedReport.current=null;setArchiveReport(null);setDetail(null);setSourceUrl(null);setArchiveDocument(null);};
+  pendingPediaLink.current=null;setOwnedPediaLink(null);setBoardLink(null);setSelectedMaterial(null);setSelectedVersion(null);requestedMaterial.current=null;requestedSource.current=null;requestedReport.current=null;setArchiveReport(null);setDetail(null);setSourceUrl(null);setArchiveDocument(null);};
 const [selectedVersion,setSelectedVersion]=useState<ReportVersion|null>(null);
 const [provider,setProvider]=useState(''),[configuring,setConfiguring]=useState(false),[configError,setConfigError]=useState('');
 const [frontierView,setFrontierView]=useState<Frontier|null>(null),[frontierViewEvent,setFrontierViewEvent]=useState<FrontierViewEvent|null>(null),[frontierError,setFrontierError]=useState<FrontierCommandError|null>(null);
@@ -337,7 +331,8 @@ const openCard=(target:string)=>{
     if(frontier) link={kind:'frontier',id,title:frontier.question,summary:frontier.description,term_ids:frontier.term_ids||[]};
   }
   if(!link){setNotice('所引用的卡片已不可用。');return;}
-  navigate('bulletin');setBoardLink(link);setDetail(link.kind==='frontier'?'frontier':'hpedia');
+  navigate('bulletin');setBoardLink(link);
+  if(link.kind==='frontier')setDetail('frontier');
 };
 useEffect(()=>window.horizon.subscribe(event=>{
   if(event.kind!=='pedia_link' || !pendingPediaLink.current || event.data.request!==pendingPediaLink.current.request)return;
@@ -438,23 +433,17 @@ return <div className={'shell'+(navCollapsed?' navigation-collapsed':'')}>
   else document.querySelector<HTMLButtonElement>('button.settings')?.focus();
 }}><label>外观模式 <select aria-label="外观模式" value={appearance} onChange={e=>send({action:'appearance_set',mode:e.target.value})}>
   <option value="system">跟随系统</option><option value="light">浅色</option><option value="dark">深色</option>
-</select></label></div></aside><div className="workzone" data-workspace={tab} ref={workzone}><main>{conversationOpen && <><ModuleHeading icon="chat" title={chat?.title||'新会话'}/><div className="tabs"><Button className={tab==='chat'?'active':''} onClick={()=>navigate('chat')}><span>对话</span></Button><Button className={tab==='todos'?'active':''} onClick={()=>navigate('todos')}>{todoLabel()}</Button><Button className={tab==='knowledge-history'?'active':''} onClick={()=>{setHistoryEntry(null);navigate('knowledge-history');}}>知识库变更</Button></div></>}{notice&&<div className="notice" role="alert">{notice}<Button onClick={()=>setNotice('')}>×</Button></div>}
+</select></label></div></aside><div className="workzone" data-workspace={tab}><main>{conversationOpen && <><ModuleHeading icon="chat" title={chat?.title||'新会话'}/><div className="tabs"><Button className={tab==='chat'?'active':''} onClick={()=>navigate('chat')}><span>对话</span></Button><Button className={tab==='todos'?'active':''} onClick={()=>navigate('todos')}>{todoLabel()}</Button><Button className={tab==='knowledge-history'?'active':''} onClick={()=>{setHistoryEntry(null);navigate('knowledge-history');}}>知识库变更</Button></div></>}{notice&&<div className="notice" role="alert">{notice}<Button onClick={()=>setNotice('')}>×</Button></div>}
 {state.migration_reviews?.map(review=><MigrationReviewCard key={review.id} review={review} decide={target=>send({action:'hpedia_migration_decide',review_id:review.id,target})}/>)}
 {state.gui_term_confirmations?.filter(card=>detail!=='frontier'||!['frontier','progress'].includes(card.entity??'')).map(renderGuiConfirmation)}
-  {ownedPediaLink && ownedPediaLink.kind!=='frontier' && detail==='owned-pedia' && detailHost ? createPortal(
-    <><p>{state.pedias?.find(pedia=>pedia.identity===ownedPediaLink.owner)?.name}</p>{ownedPediaLink.kind==='term' ? <TermContents term={ownedPediaLink.entry}/> :
-    <QuestionContents question={ownedPediaLink.entry} terms={ownedPediaLink.terms}
-      openTerm={id=>requestOwnedEntry('term',id,ownedPediaLink.owner,tab==='hpedia'?'hpedia':'bulletin')} deleted={{}}/>}</>,
-    detailHost
-  ) : null}
 {tab==='todos'?<ConversationTodos items={todos} session={chat?.task_id ?? ''} expanded={todoExpanded}
   setExpanded={(key,value)=>setTodoExpanded(previous=>({...previous,[key]:value}))}/>:tab==='test-cleanup'?<TestCleanupPanel send={send} pending={Boolean(state.gui_term_confirmations?.some(card=>card.entity==='test_cleanup'))}/>:tab==='bulletin'?<><BulletinBoard deleted={state.hpedia_deleted} links={state.bulletin_links||[]} terms={state.cards||[]}
   selected={boardLink} onOpen={link=>openCard(cardTarget(link.kind,link.id,link.owner))}/>
   {boardLink?.kind==='frontier'?<div key={boardLink.id}>{renderFrontiers(()=>false,0,undefined,true,undefined,state.frontiers?.find(item=>item.frontier_id===boardLink.id))}</div>:null}
   {boardLink&&boardLink.kind!=='frontier'?<HpediaPanel deleted={state.hpedia_deleted} key={boardLink.kind+boardLink.id} boardLink={boardLink} renderFrontiers={renderFrontiers} frontierRows={state.frontiers} questions={state.questions||[]} terms={state.cards||[]} send={send} closeDetail={closeDetail} cardEditor={{selected:cardView,viewEvent:cardViewEvent,commandError:cardError}}
-  detailHost={detail==='hpedia'?detailHost:null} openDetail={()=>setDetail('hpedia')}/>:null}</>:tab==='knowledge-history'?<ConversationKnowledgeHistory entries={state.conversation_knowledge_history??[]}
+  dismissBoard={dismissDetail}/>:null}</>:tab==='knowledge-history'?<ConversationKnowledgeHistory entries={state.conversation_knowledge_history??[]}
   collections={state.pedias??[]} highlightedEntry={historyEntry}/>:tab==='hpedia'?<HpediaPanel key={pediaViewKey} pedias={state.pedias} pediaIdentity={state.pedia_identity} otherPediaEntries={state.other_pedia_entries} openOwnedEntry={(kind,id,owner)=>requestOwnedEntry(kind,id,owner,'hpedia')} scope={pediaScope} setScope={setPediaScope} requestCreation={requestPediaCreation} creation={pediaCreation} consumeCreation={()=>setPediaCreation(null)} deleted={state.hpedia_deleted} renderFrontiers={renderFrontiers} frontierRows={state.frontiers} questions={state.questions||[]} terms={state.cards||[]} send={send} closeDetail={closeDetail} cardEditor={{selected:cardView,viewEvent:cardViewEvent,commandError:cardError}}
-  detailHost={detail==='hpedia'?detailHost:null} openDetail={()=>{closeDetail();setDetail('hpedia');}}/>:tab==='feishu'?<FeishuSetup send={send} close={()=>setTab('chat')}/>:tab==='retriever'?<RetrieverPanel send={send}/>:['knowledge','themes'].includes(tab)?<KnowledgeWorkbench key="knowledge" initialType={tab==='themes'?'theme':'all'} frontiers={state.frontiers||[]} cards={state.cards||[]} themes={state.themes||[]} materials={state.materials||[]} cardSelected={cardView} cardViewEvent={cardViewEvent} cardError={cardError} frontierSelected={frontierView} frontierViewEvent={frontierViewEvent} frontierError={frontierError} themeSelected={themeView} themeViewEvent={themeViewEvent} themeError={themeError}  onCommand={send}/>:tab==='materials'?null:tab==='schedules'?<SchedulePanel workspace={state.workspace} workspaces={state.workspaces} schedules={state.schedules||[]} onCommand={send}/>:<><div className="messages">{currentTodo&&<Button onClick={()=>navigate('todos')}>当前事项 · {currentTodo.text}</Button>}
+  />:tab==='feishu'?<FeishuSetup send={send} close={()=>setTab('chat')}/>:tab==='retriever'?<RetrieverPanel send={send}/>:['knowledge','themes'].includes(tab)?<KnowledgeWorkbench key="knowledge" initialType={tab==='themes'?'theme':'all'} frontiers={state.frontiers||[]} cards={state.cards||[]} themes={state.themes||[]} materials={state.materials||[]} cardSelected={cardView} cardViewEvent={cardViewEvent} cardError={cardError} frontierSelected={frontierView} frontierViewEvent={frontierViewEvent} frontierError={frontierError} themeSelected={themeView} themeViewEvent={themeViewEvent} themeError={themeError}  onCommand={send}/>:tab==='materials'?null:tab==='schedules'?<SchedulePanel workspace={state.workspace} workspaces={state.workspaces} schedules={state.schedules||[]} onCommand={send}/>:<><div className="messages">{currentTodo&&<Button onClick={()=>navigate('todos')}>当前事项 · {currentTodo.text}</Button>}
 {!chat?.messages.length&&!state.busy?<ConversationHome key={JSON.stringify([state.workspace,chat?.task_id,homeLinks.map(card=>JSON.stringify([card.owner,card.kind,card.id])).sort()])} links={homeLinks} add={card=>insertCard.current?.(card)}/>:answerRows(chat?.messages || [],state.turns || []).map(({message:m,turn},i)=>{
   const linkedEntries = m.question_round_id ? (state.conversation_knowledge_history ?? []).filter(entry=>entry.round_ids.includes(m.question_round_id!)) : [];
   return <article key={i} className={m.role==='You'?'user':'assistant'}>{turn&&<TurnActivity key={turn.turn_id} events={state.trace||[]} turn={turn} retry={!state.busy && turn.turn_id===state.turns.at(-1)?.turn_id && ['failed','recovery_required'].includes(turn.status)?()=>send({action:'resume_turn',turn_id:turn.turn_id,operation_id:crypto.randomUUID()}):undefined} live={currentActivity?.turnId===turn.turn_id?currentActivity:null}/>}
@@ -477,7 +466,7 @@ return <div className={'shell'+(navCollapsed?' navigation-collapsed':'')}>
   selectedDocument={detail==='archive-document'?archiveDocument?.document.source_id:undefined}
   selectedReport={detail==='archive-report'?archiveReport?.report.report_id:undefined}
   openDocument={openArchiveSource} openReport={openArchiveReport}/>}
-<MaterialsPanel selectedPackage={detail==='material'?selectedMaterial:null} detailHost={detailHost} onCommand={send}/></main>
+<MaterialsPanel selectedPackage={detail==='material'?selectedMaterial:null} onDismiss={dismissDetail} onCommand={send}/></main>
   {detail && ['report','archive-document','archive-report','source-url'].includes(detail) &&
     <MainPanelDialog key={editingArchiveDocument?'edit':'view'} title={editingArchiveDocument?'编辑资料':archiveDocument?.document.title ?? archiveReport?.report.title ?? selectedVersion?.title ?? '原始来源链接'}
       closeLabel={editingArchiveDocument?'关闭':'关闭详情'}
@@ -530,19 +519,13 @@ return <div className={'shell'+(navCollapsed?' navigation-collapsed':'')}>
         </article>)}
       </section>
     </MainPanelDialog>}
-  {detail && !['report','archive-document','archive-report','source-url','frontier'].includes(detail) && ownedPediaLink?.kind!=='frontier' && <>
-    <div className="detail-resize" role="separator" tabIndex={0} aria-label="调整详情宽度" aria-orientation="vertical"
-      onPointerDown={event=>{dragStart.current={x:event.clientX,width:event.currentTarget.nextElementSibling!.getBoundingClientRect().width};event.currentTarget.setPointerCapture(event.pointerId);}}
-      onPointerMove={event=>{const drag=dragStart.current;if(drag)resizeDetail(drag.width+drag.x-event.clientX);}}
-      onLostPointerCapture={()=>{dragStart.current=null;}}
-      onKeyDown={event=>{if(event.key==='ArrowLeft'||event.key==='ArrowRight'){
-        event.preventDefault();resizeDetail(event.currentTarget.nextElementSibling!.getBoundingClientRect().width+(event.key==='ArrowLeft'?24:-24));
-      }}}/>
-    <section className="workspace-detail" aria-label="工作区详情" style={{width:detailWidth}}>
-      <div className="detail-toolbar"><Button aria-label="关闭详情" onClick={dismissDetail}>×</Button></div>
-      <div className="detail-body" ref={setDetailHost}/>
-    </section>
-  </>}
+  {detail==='owned-pedia' && ownedPediaLink && ownedPediaLink.kind!=='frontier' &&
+    <MainPanelDialog title={ownedPediaLink.kind==='term'?'术语详情':'问答详情'} closeLabel="关闭详情" onCancel={dismissDetail}>
+      <p>{state.pedias?.find(pedia=>pedia.identity===ownedPediaLink.owner)?.name}</p>
+      {ownedPediaLink.kind==='term' ? <TermContents term={ownedPediaLink.entry}/> :
+        <QuestionContents question={ownedPediaLink.entry} terms={ownedPediaLink.terms}
+          openTerm={id=>requestOwnedEntry('term',id,ownedPediaLink.owner,tab==='hpedia'?'hpedia':'bulletin')} deleted={{}}/>}
+    </MainPanelDialog>}
 </div>{librarySettings&&<MainPanelDialog title="图书馆目录" onCancel={()=>setLibrarySettings(false)}>
   {libraryRows.map(([kind,label])=><form key={kind} onSubmit={event=>{
     event.preventDefault();setLibraryLocationError('');send({action:'switch_library',kind,path:libraryDirectories[kind]});
