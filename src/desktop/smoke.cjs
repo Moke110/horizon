@@ -223,6 +223,49 @@ app.on('browser-window-created', (_, win) => win.webContents.once('did-finish-lo
     win.webContents.focus();
     win.webContents.debugger.attach();
     await win.webContents.debugger.sendCommand('Emulation.setFocusEmulationEnabled',{enabled:true});
+    if (process.env.HORIZON_SMOKE_LIBRARY_ONLY) {
+      await win.webContents.executeJavaScript(`(async () => {
+        async function wait(find) {
+          for (let i = 0; i < 100; i++) {
+            const found = find();
+            if (found) return found;
+            await new Promise(resolve => setTimeout(resolve, 20));
+          }
+          throw Error('Missing library UI: ' + find);
+        }
+        const byName = name => document.querySelector('button[aria-label="' + name + '"]');
+        (await wait(() => byName('资料库'))).click();
+        const card = await wait(() => [...document.querySelectorAll('[data-result]')]
+          .find(row => row.textContent.includes('HTML document')));
+        card.focus();
+        const panel = document.querySelector('main').getBoundingClientRect();
+        card.click();
+        for (const close of [
+          dialog => dialog.querySelector('[aria-label="关闭"]').click(),
+          dialog => dialog.dispatchEvent(new KeyboardEvent('keydown', {key:'Escape', bubbles:true})),
+          dialog => dialog.click(),
+        ]) {
+          const viewer = await wait(() => document.querySelector('dialog[open]:has([aria-label="文档条目"])'));
+          const bounds = viewer.getBoundingClientRect();
+          if (Math.abs(bounds.left + bounds.width / 2 - panel.left - panel.width / 2) > 2 || bounds.height > innerHeight * .8)
+            throw Error('Library detail is outside the allowed geometry');
+          [...viewer.querySelectorAll('button')].find(button => button.textContent === '编辑资料').click();
+          const editor = await wait(() => document.querySelector('dialog[aria-label="编辑资料"][open]'));
+          const title = editor.querySelector('input[name="title"]');
+          if (title.value !== 'Shared title') throw Error('Library editor did not reload the committed title');
+          const save = editor.querySelector('button[type="submit"]');
+          if (save.textContent !== '保存修改' || Math.abs(save.getBoundingClientRect().width - title.getBoundingClientRect().width) > 2)
+            throw Error('Library save does not span the form');
+          title.value = 'Discarded draft';
+          close(editor);
+          await wait(() => !editor.isConnected);
+        }
+        byName('关闭详情').click();
+        await wait(() => !document.querySelector('dialog[open]'));
+        await wait(() => document.activeElement === card);
+      })()`);
+      return finish('PASS library modal geometry, edit footer, draft dismissal and focus restoration', 0);
+    }
     await win.webContents.executeJavaScript(`(async () => {
       for (let i = 0; i < 100 && !document.querySelector('.rich-composer'); i++)
         await new Promise(resolve => setTimeout(resolve, 20));
@@ -780,7 +823,7 @@ app.on('browser-window-created', (_, win) => win.webContents.once('did-finish-lo
       (await wait(() => document.querySelector('.header-action-popup:popover-open [value=question]'))).click();
       await wait(() => document.querySelector('[aria-label="工作区详情"] form'));
       document.querySelector('[aria-label="关闭详情"]').click();
-      await wait(() => !document.querySelector('[aria-label="工作区详情"]'));
+      await wait(() => !document.querySelector('dialog:has([aria-label="资料详情"])'));
       if (document.querySelector('.segmented-options :checked').value !== 'term') throw Error('Cancel lost source type');
       (await wait(() => document.querySelector('.hpedia-panel .header-menu-trigger'))).click();
       (await wait(() => document.querySelector('.header-action-popup:popover-open [value=term]'))).click();
@@ -805,7 +848,7 @@ app.on('browser-window-created', (_, win) => win.webContents.once('did-finish-lo
       };
       const openTermList = async label => {
         clickNamed('编辑'+label);
-        return wait(() => document.querySelector('main [role="dialog"]'));
+        return wait(() => document.querySelector('main dialog[open]'));
       };
       const existing = dialog => dialog.querySelector('select[aria-label="编辑项目"]');
       const termFormTitle = Array.from(termField.form.querySelectorAll('label'))
@@ -814,12 +857,13 @@ app.on('browser-window-created', (_, win) => win.webContents.once('did-finish-lo
       setField(termField, 'A definition');
       let dialog = await openTermList('别名');
       let aliasInput=dialog.querySelector('input');
-      setField(aliasInput,'Term alias');
+      setField(aliasInput,'Outside draft');
       dialog.closest('.gui-dialog-layer').click();
       await wait(()=>!dialog.isConnected);
       dialog=await openTermList('别名');
-      if(dialog.querySelector('input').value!=='Term alias')throw Error('Alias did not reach the draft');
-      press(dialog.querySelector('input'),'Enter');
+      if(dialog.querySelector('input').value==='Outside draft')throw Error('Outside dismissal changed the parent draft');
+      setField(dialog.querySelector('input'),'Term alias');
+      dialog.querySelector('form').requestSubmit();
       await wait(()=>!dialog.isConnected);
       dialog=await openTermList('别名');
       setField(dialog.querySelector('input'),'Discarded');
@@ -836,10 +880,10 @@ app.on('browser-window-created', (_, win) => win.webContents.once('did-finish-lo
          getComputedStyle(query).backgroundColor!==fieldFill) throw Error('Encyclopedia search or draft field has the wrong theme');
       const sourceMaterial = root => root.querySelector('select[aria-label="已保存的资料"]');
       setField(dialog.querySelector('input'),'Page 1');
-      buttonByText(dialog,'保存').click();
+      buttonByText(dialog,'保存修改').click();
       await wait(()=>dialog.querySelector('[role="alert"]')?.textContent.includes('请选择资料'));
       setField(sourceMaterial(dialog),'material');
-      buttonByText(dialog,'保存').click();
+      buttonByText(dialog,'保存修改').click();
       await wait(()=>!dialog.isConnected);
       const termForm=termField.form;
       buttonByText(termForm,'创建术语').click();
@@ -848,7 +892,7 @@ app.on('browser-window-created', (_, win) => win.webContents.once('did-finish-lo
       if(sourceMaterial(dialog).value!=='material')throw Error('Draft source missing');
       setField(existing(dialog),'1');
       await wait(()=>sourceMaterial(dialog).value==='');
-      buttonByText(dialog,'取消').click();
+      dialog.querySelector('[aria-label=关闭]').click();
       await wait(()=>!dialog.isConnected);
       dialog=await openTermList('来源');
       if(existing(dialog).options.length!==2)throw Error('Cancel appended a draft source');
@@ -856,7 +900,7 @@ app.on('browser-window-created', (_, win) => win.webContents.once('did-finish-lo
       await wait(()=>!dialog.isConnected);
       dialog=await openTermList('关联术语');
       setField(dialog.querySelector('select[aria-label="关联术语"]'),'related-term');
-      buttonByText(dialog,'保存').click();
+      buttonByText(dialog,'保存修改').click();
       await wait(()=>!dialog.isConnected);
       dialog=await openTermList('关联术语');
       if(dialog.querySelector('select[aria-label="关联术语"]').value!=='related-term')throw Error('Related term missing');
@@ -895,9 +939,12 @@ app.on('browser-window-created', (_, win) => win.webContents.once('did-finish-lo
       const main = document.querySelector('main');
       const full = main.getBoundingClientRect().width;
       material.click();
-      const detail = await wait(() => document.querySelector('[aria-label="工作区详情"]'));
+      const detail = await wait(() => document.querySelector('dialog:has([aria-label="资料详情"])'));
       await wait(() => detail.textContent.includes('Original HTML snapshot'));
-      if (main.getBoundingClientRect().width >= full || !main.contains(material)) throw Error('Main panel was replaced');
+      if (main.getBoundingClientRect().width !== full || !main.contains(material)) throw Error('Library detail changed the content panel width');
+      const bounds = detail.getBoundingClientRect();
+      const panel = main.getBoundingClientRect();
+      if (Math.abs(bounds.left + bounds.width / 2 - panel.left - panel.width / 2) > 2 || bounds.height > innerHeight * .8) throw Error('Library detail must be centered and fit within 80% of the viewport');
       const originalHeading = [...detail.querySelectorAll('h1')].find(item => item.textContent === 'Original HTML snapshot');
       if (getComputedStyle(originalHeading).color !== 'rgb(114, 74, 179)' ||
           getComputedStyle(originalHeading).backgroundColor !== 'rgb(245, 235, 255)')
@@ -910,20 +957,36 @@ app.on('browser-window-created', (_, win) => win.webContents.once('did-finish-lo
           getComputedStyle(masthead).borderTopColor !== (darkOriginal ? 'rgb(127, 196, 212)' : 'rgb(15, 76, 92)'))
         throw Error('Original Writer colors must follow its own preferred-color-scheme rules');
       if(detail.querySelector('script'))throw Error('Stored HTML script isolation failed');
-      const before = detail.getBoundingClientRect().width;
-      document.querySelector('[role="separator"]').dispatchEvent(new KeyboardEvent('keydown', {key:'ArrowRight', bubbles:true}));
-      await wait(() => detail.getBoundingClientRect().width < before);
-      detail.querySelector('[aria-label="关闭详情"]').click();
+      for (const dismiss of [
+        editor => editor.querySelector('[aria-label="关闭"]').click(),
+        editor => press(editor.querySelector('input'), 'Escape'),
+        editor => editor.click(),
+      ]) {
+        clickNamed('关闭详情');
+        material.click();
+        const viewer = await wait(() => document.querySelector('dialog[open]:has([aria-label="资料详情"])'));
+        buttonByText(viewer, '编辑资料').click();
+        const editor = await wait(() => document.querySelector('dialog[aria-label="编辑资料"][open]'));
+        const title = editor.querySelector('input[name="title"]');
+        if (title.value !== 'Shared title') throw Error('Library editor did not load the saved title');
+        const save = buttonByText(editor, '保存修改').getBoundingClientRect();
+        if (Math.abs(save.width - editor.querySelector('input').getBoundingClientRect().width) > 2)
+          throw Error('Library save button does not span the form');
+        setField(title, 'Discarded library draft');
+        dismiss(editor);
+        await wait(() => !editor.isConnected);
+      }
+      clickNamed('关闭详情');
       await wait(() => main.getBoundingClientRect().width === full);
 
       setField(libraryQuery,'Test PDF');
       const pdf=await wait(()=>libraryCards().find(button=>button.textContent.includes('Test PDF')));
       pdf.focus();
       pdf.click();
-      await wait(() => document.querySelector('[aria-label="工作区详情"] canvas')?.height === 300);
+      await wait(() => document.querySelector('[aria-label="资料详情"] canvas')?.height === 300);
       document.querySelector('[aria-label="关闭详情"]').focus();
       document.querySelector('[aria-label="关闭详情"]').click();
-      await wait(() => !document.querySelector('[aria-label="工作区详情"]'));
+      await wait(() => !document.querySelector('dialog:has([aria-label="资料详情"])'));
       if (document.activeElement !== pdf) throw Error('Closing the PDF should restore focus to its launcher');
       navigation.querySelector('button:is([aria-label="知识库"],[aria-label="Knowledge"])').click();
       (await wait(() => document.querySelector('.hpedia-panel .header-menu-trigger'))).click();
@@ -1041,13 +1104,13 @@ app.on('browser-window-created', (_, win) => win.webContents.once('did-finish-lo
     await mouseClick('.hpedia-panel .header-menu-trigger');
     await mouseClick('.header-action-popup:popover-open [value=term]');
     await mouseClick('button[aria-label="编辑来源"]');
-    if (!await win.webContents.executeJavaScript(`!!document.querySelector('main [role="dialog"]')`)) {
+    if (!await win.webContents.executeJavaScript(`!!document.querySelector('main dialog[open]')`)) {
       throw Error('Native mouse did not open the source dialog');
     }
     win.webContents.sendInputEvent({type:'keyDown', keyCode:'Escape'});
     win.webContents.sendInputEvent({type:'keyUp', keyCode:'Escape'});
     await new Promise(resolve => setTimeout(resolve, 80));
-    if (await win.webContents.executeJavaScript(`!!document.querySelector('main [role="dialog"]')`)) {
+    if (await win.webContents.executeJavaScript(`!!document.querySelector('main dialog[open]')`)) {
       throw Error('Native keyboard Escape did not dismiss the source dialog');
     }
     if (process.env.HORIZON_SMOKE_SCREENSHOT) {

@@ -62,60 +62,53 @@ export function VariableList({label, items, onAdd, onEdit, onDelete, adding, edi
   </div>;
 }
 
-export function MainPanelDialog({title, onCancel, onSave, onOutsideClick, children}: {
+export function MainPanelDialog({title, onCancel, onSave, saveDisabled, saveLabel = '保存修改', closeLabel = '关闭', children}: {
   title: string;
   onCancel: () => void;
-  onSave: () => void;
-  onOutsideClick?: () => void;
+  onSave?: React.FormEventHandler<HTMLFormElement>;
+  saveDisabled?: boolean;
+  saveLabel?: string;
+  closeLabel?: string;
   children: React.ReactNode;
 }) {
   const titleId = useId();
-  const layer = useRef<HTMLDivElement>(null);
+  const dialog = useRef<HTMLDialogElement>(null);
   const host = document.querySelector('main');
-  useEffect(()=>{
-    if(!onOutsideClick)return;
-    const outside=(event:MouseEvent)=>{
-      const form=layer.current?.querySelector('form');
-      if(form && event.target instanceof Node && !form.contains(event.target))onOutsideClick();
-    };
-    document.addEventListener('click',outside,true);
-    return ()=>document.removeEventListener('click',outside,true);
-  },[onOutsideClick]);
   useLayoutEffect(() => {
-    if (!host) return;
+    const node = dialog.current;
     const opener = document.activeElement;
-    const siblings = Array.from(host.children).filter(
-      (child): child is HTMLElement => child instanceof HTMLElement && child !== layer.current && !child.inert,
-    );
-    siblings.forEach(child => {child.inert = true;});
-    layer.current?.querySelector<HTMLElement>('select, input, button')?.focus();
+    const alignToPanel = () => node?.style.setProperty('--gui-dialog-left', (host?.getBoundingClientRect().left ?? 0) + 'px');
+    const observer = new ResizeObserver(alignToPanel);
+    if (host) observer.observe(host);
+    alignToPanel();
+    node?.showModal();
     return () => {
-      siblings.forEach(child => {child.inert = false;});
+      observer.disconnect();
+      node?.close();
       if (opener instanceof HTMLElement && opener.isConnected) opener.focus();
     };
   }, [host]);
 
   if (!host) return null;
-  return createPortal(<div className="gui-dialog-layer" ref={layer}
-    onKeyDown={event => {
-      if (event.key === 'Escape') {
-        event.preventDefault();
-        event.stopPropagation();
-        onCancel();
-      }
-    }}>
-    <form className="gui-dialog" role="dialog" aria-labelledby={titleId}
-      onSubmit={event => {
-        event.stopPropagation();
-        event.preventDefault();
-        onSave();
-      }}>
-      <h3 id={titleId}>{title}</h3>
-      {children}
-      <div className="gui-dialog-actions">
-        <Button type="button" onClick={onCancel}>取消</Button>
-        <Button type="submit">保存</Button>
+  return createPortal(<dialog className="gui-dialog-layer" aria-label={title} aria-labelledby={titleId} ref={dialog}
+    onKeyDown={event => { if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); onCancel(); } }}
+    onCancel={event => { event.preventDefault(); onCancel(); }}
+    onClick={event => { if (event.target === event.currentTarget) onCancel(); }}>
+    <div className="gui-dialog">
+      <div className="gui-dialog-heading">
+        <h2 id={titleId}>{title}</h2>
+        <Button type="button" aria-label={closeLabel} onClick={onCancel}>×</Button>
       </div>
-    </form>
-  </div>, host);
+      {onSave ? <form className="gui-dialog-form" onSubmit={event => {
+        event.stopPropagation();
+        event.preventDefault();
+        onSave(event);
+      }}>
+        <div className="gui-dialog-content">{children}</div>
+        <div className="gui-dialog-actions">
+          <Button type="submit" variant="primary" disabled={saveDisabled}>{saveLabel}</Button>
+        </div>
+      </form> : <div className="gui-dialog-content">{children}</div>}
+    </div>
+  </dialog>, host);
 }
