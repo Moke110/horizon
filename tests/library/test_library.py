@@ -6,12 +6,12 @@ import pytest
 from tests.conftest import cli_locations
 from library import base as base_mod
 from library.drive import FixtureDrive, md5_bytes
-from library.service import (
+from archive._source_store import (
     ARCHIVED,
     IN_LIBRARY,
     NO_SOURCE,
     PENDING,
-    Library,
+    _SourceStore,
     LibraryError,
     source_fields,
 )
@@ -118,7 +118,7 @@ def _pdf(home, paper_id="pdf_demo_01", data=b"%PDF-1.4 demo"):
 def _library(home, drive=None, base=None, **kwargs):
     drive = drive or FixtureDrive()
     base = base or FakeBase()
-    return Library(home, drive=drive, base=base, settings=_settings(drive, **kwargs)), drive, base
+    return _SourceStore(home, drive=drive, base=base, settings=_settings(drive, **kwargs)), drive, base
 
 
 def test_source_fields_maps_raw_record():
@@ -486,7 +486,7 @@ def test_setup_creates_tables_folders_and_config_row(tmp_path):
 
 def test_backfill_dedupes_the_same_md5(tmp_path):
     from common import write_jsonl
-    from library.cli import _backfill
+    from archive.source_cli import _backfill
 
     home = _home(tmp_path)
     one = home / "src" / "a.pdf"
@@ -512,7 +512,7 @@ def test_backfill_dedupes_the_same_md5(tmp_path):
 
 def test_decisions_import_is_per_proposal_and_idempotent(tmp_path):
     from common import write_jsonl
-    from library.cli import _decision_rows
+    from knowledge.cli import _decision_rows
 
     home = _home(tmp_path)
     lib, drive, base = _library(home)
@@ -553,7 +553,7 @@ def test_decisions_import_is_per_proposal_and_idempotent(tmp_path):
 
 
 def test_large_pdfs_are_split_into_parts_and_reassembled(tmp_path, monkeypatch):
-    import library.service as service
+    import archive._source_store as service
 
     monkeypatch.setattr(service, "PART_SIZE", 32)
     home = _home(tmp_path)
@@ -584,7 +584,7 @@ def test_large_pdfs_are_split_into_parts_and_reassembled(tmp_path, monkeypatch):
 
 
 def test_offline_cli_roundtrip(tmp_path):
-    from library.cli import main
+    from archive.source_cli import main
 
     home = _home(tmp_path)
     assert main([*cli_locations(home), "--offline", "setup"]) == 0
@@ -717,3 +717,22 @@ def test_library_base_delete_confirms_the_high_risk_write(monkeypatch):
     args, kwargs = calls[0]
     assert args[0] == "base" and args[1] == "+record-delete"
     assert kwargs.get("yes") is True
+
+def test_obsolete_library_cli_is_unavailable():
+    from importlib.util import find_spec
+
+    assert find_spec("library.cli") is None
+    assert find_spec("library.service") is None
+
+def test_invalid_decision_rows_return_structured_error(tmp_path, capsys):
+    from knowledge.cli import main
+    path = tmp_path / "invalid.jsonl"
+    from archive.source_cli import main as archive_cli
+    assert main([*cli_locations(tmp_path), "decisions", "sync", "--offline", "--file", str(path)]) == 1
+    assert "missing Bitable config" in json.loads(capsys.readouterr().err)["error"]
+    assert archive_cli([*cli_locations(tmp_path), "--offline", "setup"]) == 0
+    capsys.readouterr()
+    for content in ("broken", "[]"):
+        path.write_text(content, encoding="utf-8")
+        assert main([*cli_locations(tmp_path), "decisions", "sync", "--offline", "--file", str(path)]) == 1
+        assert json.loads(capsys.readouterr().err)["ok"] is False

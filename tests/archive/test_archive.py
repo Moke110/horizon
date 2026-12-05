@@ -209,7 +209,11 @@ def test_proposition_requires_two_known_cards(kl_home):
 
 
 def test_apply_group_cli(kl_home, tmp_path, capsys):
-    from archive.cli import main
+    from knowledge.cli import main
+    from archive.cli import build_parser
+
+    with pytest.raises(SystemExit):
+        build_parser().parse_args(["apply-group", "--file", "decisions.json"])
 
     card = Archive(kl_home).get_card("card_hmbs")
     item = {

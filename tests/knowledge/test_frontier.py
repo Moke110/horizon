@@ -14,7 +14,7 @@ import pytest
 from hostrun.agent_service import CommandError
 from library.pedia.frontier import FrontierService
 from library.pedia.knowledge_cards import KnowledgeCardService
-from hostrun.librarian import Librarian
+from tests.support.domain_fixture import DomainFixture
 
 
 def frontier_command(**overrides):
@@ -125,7 +125,7 @@ def test_invalid_description_and_status_are_rejected(tmp_path):
 def test_desktop_frontier_commands_route_through_public_seam(tmp_path):
     from hostrun.desktop_bridge import frontier_command as bridge
 
-    librarian = Librarian(KnowledgeCardService(tmp_path, token="s"), token="s")
+    librarian = DomainFixture(KnowledgeCardService(tmp_path, token="s"), token="s")
     kind, pending = bridge(librarian, {"action": "frontier_create", **frontier_command()}, token="s")
     assert kind == "frontier_confirmation" and pending["status"] == "pending"
     assert librarian.list_frontiers(token="s") == []
@@ -152,7 +152,7 @@ def test_desktop_frontier_commands_route_through_public_seam(tmp_path):
 def test_desktop_replayed_update_returns_its_original_committed_view(tmp_path):
     from hostrun.desktop_bridge import frontier_command as bridge
 
-    librarian = Librarian(KnowledgeCardService(tmp_path, token="s"), token="s")
+    librarian = DomainFixture(KnowledgeCardService(tmp_path, token="s"), token="s")
 
     def apply(command):
         kind, pending = bridge(librarian, command, token="s")

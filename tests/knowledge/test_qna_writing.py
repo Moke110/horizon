@@ -1,7 +1,7 @@
 import pytest
 
 from hostrun.agent_service import CommandError
-from hostrun.librarian import Librarian
+from tests.support.domain_fixture import DomainFixture
 from library.pedia.knowledge_cards import KnowledgeCardService
 
 
@@ -9,7 +9,7 @@ def library(tmp_path):
     cards = KnowledgeCardService(tmp_path, token="owner")
     relation = cards.create({"schema_version": 1, "operation_id": "term", "title": "Related term",
                              "content": "A retained term."}, token="owner")
-    return Librarian(cards, token="owner"), relation["card_id"]
+    return DomainFixture(cards, token="owner"), relation["card_id"]
 
 
 def command(operation, **fields):
@@ -66,7 +66,7 @@ def test_legacy_qna_answer_preserved_until_direct_body_is_actually_rewritten(tmp
     exported = librarian.export_entries(token="owner")
     entry = next(item for item in exported["entries"] if item["id"] == old["question_id"])
     assert entry["content"]["legacy_sources"] == changed["legacy_sources"]
-    destination = Librarian(KnowledgeCardService(tmp_path / "destination", token="owner"), token="owner")
+    destination = DomainFixture(KnowledgeCardService(tmp_path / "destination", token="owner"), token="owner")
     destination.request_import("restore", {**exported, "mode":"restore"}, **gui)
     destination.decide_import("restore", {}, **gui)
     restored = destination.view_question(old["question_id"], token="owner")

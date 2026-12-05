@@ -1,4 +1,4 @@
-"""Library storage boundary for the Librarian."""
+"""Shared transaction storage for domain operations."""
 
 from contextlib import contextmanager
 from functools import cached_property
@@ -18,7 +18,7 @@ from hostrun.library_tags import visible_tags
 from hostrun.agent_service import CommandError
 
 
-class Library:
+class TransactionStorage:
     def __init__(self, cards, *, token, frontiers, clock, locations=None):
         self._cards = copy(cards) if cards.locations is not locations else cards
         self._cards.locations = locations

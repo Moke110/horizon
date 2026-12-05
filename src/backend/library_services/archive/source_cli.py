@@ -1,4 +1,4 @@
-"""library CLI: Drive blobs, Base registration, quota, reconcile, cleanup.
+"""Archive source CLI: Drive blobs, Base registration, quota, reconcile, cleanup.
 
 Exit codes: 0 ok, 1 failed/conflict/drift, 3 quota_blocked.
 """
@@ -17,7 +17,7 @@ from library import base as base_mod
 from library import config as config_mod
 from library import setup as setup_mod
 from library.drive import DriveError
-from library.service import NO_SOURCE, Library, LibraryError
+from archive._source_store import NO_SOURCE, _SourceStore, LibraryError
 
 
 def _size(value: str) -> int:
@@ -28,7 +28,7 @@ def _size(value: str) -> int:
     return int(float(text))
 
 
-def _offline_library(root: Path) -> tuple[Library, object, object]:
+def _offline_library(root: Path) -> tuple[_SourceStore, object, object]:
     from library.offline import BASE_REL, DRIVE_REL, JsonBase, JsonDrive
 
     config = base_mod.load_base_config(root)
@@ -38,7 +38,7 @@ def _offline_library(root: Path) -> tuple[Library, object, object]:
     config_id = tables.get(base_mod.CONFIG)
     row = base.record(config_id, "键", "config") if config_id else None
     settings = config_mod.settings_from_row(row, tables)
-    return Library(root, drive=drive, base=base, settings=settings), base, drive
+    return _SourceStore(root, drive=drive, base=base, settings=settings), base, drive
 
 
 def _offline_setup(root: Path, *, dry_run: bool = False) -> dict:
@@ -61,7 +61,7 @@ def _offline_setup(root: Path, *, dry_run: bool = False) -> dict:
     return setup(root, dry_run=dry_run, client=base, drive=drive)
 
 
-def _report_path(lib: Library, name: str) -> Path:
+def _report_path(lib: _SourceStore, name: str) -> Path:
     path = lib.home / "library" / "reports" / f"{name}-{now().replace(':', '')}.json"
     return path
 
@@ -70,7 +70,7 @@ def _manifest_paper_id(path: str) -> str:
     return f"pdf_{slug(Path(path).stem).replace('-', '_')}"
 
 
-def _backfill(lib: Library, manifest: Path, *, limit: int | None, dry_run: bool) -> dict:
+def _backfill(lib: _SourceStore, manifest: Path, *, limit: int | None, dry_run: bool) -> dict:
     rows = read_jsonl(manifest)
     if limit:
         rows = rows[:limit]
@@ -133,40 +133,8 @@ def _backfill(lib: Library, manifest: Path, *, limit: int | None, dry_run: bool)
     return report
 
 
-def _decision_rows(lib: Library, path: Path) -> list[dict]:
-    rows = read_jsonl(path)
-    out = []
-    for index, row in enumerate(rows, start=1):
-        question = str(row.get("question_id") or row.get("item_id") or "")
-        push_id = str(row.get("push_id") or "")
-        proposal_id = str(row.get("proposal_id") or "")
-        if not question or not proposal_id:
-            continue
-        push = lib._push_record(push_id) if push_id else {}
-        proposal = next(
-            (p for p in push.get("proposals") or []
-             if p.get("proposal_id") == proposal_id),
-            {},
-        )
-        out.append(
-            {
-                "决定 ID": str(row.get("decision_id") or f"dec_{question}_{index:02d}"),
-                "问题 ID": question,
-                "时间": str(row.get("at") or row.get("created_at") or now()),
-                "提议 ID": proposal_id,
-                "操作": [str(row.get("action") or "拒绝")],
-                "目标": str(row.get("target_id") or proposal.get("target_id") or ""),
-                "评语": str(row.get("comment") or ""),
-                "推送": [{"id": (lib.find("pushes", "推送 ID", push_id) or {}).get("record_id")}]
-                if lib.find("pushes", "推送 ID", push_id)
-                else [],
-            }
-        )
-    return out
-
-
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(prog="library", description=__doc__)
+    parser = argparse.ArgumentParser(prog="archive.source_cli", description=__doc__)
     parser.add_argument("--code", help="code directory (default: this checkout)")
     parser.add_argument("--archive", help="archive directory (default: <code>/../horizon-archive)")
     parser.add_argument(
@@ -227,11 +195,6 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--limit", type=int)
     p.add_argument("--dry-run", action="store_true")
 
-    p = sub.add_parser("decisions", help="import per-proposal decisions into Base")
-    p.add_argument("action", choices=["sync"])
-    p.add_argument("--file", default="publisher/decision_rows.jsonl")
-    p.add_argument("--dry-run", action="store_true")
-
     p = sub.add_parser("config", help="print effective settings")
 
     try:
@@ -253,7 +216,7 @@ def main(argv: list[str] | None = None) -> int:
         if args.offline:
             lib, _, _ = _offline_library(root)
         else:
-            lib = Library(root)
+            lib = _SourceStore(root)
 
         if args.cmd == "config":
             emit(config_mod.load(root, force=True) if not args.offline else lib.settings)
@@ -331,18 +294,6 @@ def main(argv: list[str] | None = None) -> int:
             failed = report["counts"].get("conflict", 0)
             return 3 if blocked else (1 if failed else 0)
 
-        if args.cmd == "decisions":
-            path = Path(args.file)
-            if not path.is_absolute():
-                path = root / path
-            rows = _decision_rows(lib, path)
-            written = [] if args.dry_run else [
-                {"决定 ID": row["决定 ID"],
-                 "record_id": lib.upsert("decisions", "决定 ID", row["决定 ID"], row)}
-                for row in rows
-            ]
-            emit({"ok": True, "count": len(written), "written": written})
-            return 0
     except (LibraryError, config_mod.LibraryConfigError, DriveError) as exc:
         print(json.dumps({"ok": False, "error": str(exc)}, ensure_ascii=False), file=sys.stderr)
         return 1

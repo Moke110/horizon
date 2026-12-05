@@ -4,7 +4,7 @@ The checkout contains code and tooling. The user-level application home
 contains runtime state and remembers the Console Archive in layout.json.
 A pre-upgrade layout stored in the checkout is only a read fallback.
 The Console Archive contains originals/ and pushes/. The desktop Library
-has its own registered SQLite directory, exposed by the library-location CLI.
+has its own registered SQLite directory, exposed by the archive-location CLI.
 Explicit layout resolution without a runtime is retained for the legacy
 installation and migration tools.
 """

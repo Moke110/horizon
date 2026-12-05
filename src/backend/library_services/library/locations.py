@@ -74,24 +74,24 @@ class LibraryLocations:
         except FileNotFoundError:
             return {}
         except (OSError, ValueError) as error:
-            raise CommandError("invalid_library_location", "无法读取图书馆目录设置") from error
+            raise CommandError("invalid_library_location", "无法读取存储目录设置") from error
 
     def _path(self, paths, kind):
         path = Path(paths.get(kind, self.project / "horizon-library" / kind))
         try:
             return (self.project / path).resolve()
         except (OSError, RuntimeError, ValueError) as error:
-            raise CommandError("invalid_library_location", "无法解析图书馆目录") from error
+            raise CommandError("invalid_library_location", "无法解析存储目录") from error
 
     def _target(self, kind, paths):
         path = self._path(paths, kind)
         if path == self.project or not path.is_relative_to(self.project):
-            raise CommandError("invalid_library_location", "请选择项目内的图书馆目录")
+            raise CommandError("invalid_library_location", "请选择项目内的存储目录")
         for other in KINDS:
             if other != kind:
                 neighbor = self._path(paths, other)
                 if path.is_relative_to(neighbor) or neighbor.is_relative_to(path):
-                    raise CommandError("invalid_library_location", "三个图书馆目录不能相同或互相嵌套")
+                    raise CommandError("invalid_library_location", "各存储目录不能相同或互相嵌套")
         return path
 
     def _read_identity(self, path, kind, *, full=False):
@@ -139,7 +139,7 @@ class LibraryLocations:
             finally:
                 Path(temporary).unlink(missing_ok=True)
         except (OSError, ValueError, sqlite3.Error) as error:
-            raise CommandError("invalid_library_location", "该目录不是有效的同类图书馆，或无法打开") from error
+            raise CommandError("invalid_library_location", "该目录不是有效的同类存储，或无法打开") from error
 
     def active(self, kind):
         """Open a previously selected library without a full integrity scan."""
@@ -150,7 +150,7 @@ class LibraryLocations:
             try:
                 return {"kind": kind, "path": str(path), "identity": self._read_identity(path, kind)}
             except (OSError, ValueError, sqlite3.Error) as error:
-                raise CommandError("invalid_library_location", "无法打开已选择的图书馆") from error
+                raise CommandError("invalid_library_location", "无法打开已选择的存储目录") from error
 
     @staticmethod
     def check_database(path, *, name=DATABASE, missing_ok=False):
@@ -172,7 +172,7 @@ class LibraryLocations:
             self.settings.parent.mkdir(parents=True, exist_ok=True)
             lock = self.settings.with_suffix(".lock")
             if lock.resolve() != lock or (lock.exists() and lock.stat().st_nlink != 1):
-                raise CommandError("invalid_library_location", "图书馆设置锁不能是链接")
+                raise CommandError("invalid_library_location", "存储设置锁不能是链接")
             with file_lock(lock):
                 yield
 
@@ -184,16 +184,16 @@ class LibraryLocations:
             configured = self._configured()
             path = self._target(kind, configured)
             if kind in configured and not (path / DATABASE).is_file():
-                raise CommandError("invalid_library_location", "已登记的图书馆等待连接。")
+                raise CommandError("invalid_library_location", "已登记的存储目录等待连接。")
             return {"kind": kind, "path": str(path), "identity": self._open(path, kind)}
 
     def select(self, kind, directory, *, occupied):
         if not self.guard.acquire(blocking=False):
-            raise CommandError("library_busy", "图书馆正在使用，请在任务结束后重试")
+            raise CommandError("library_busy", "存储目录正在使用，请在任务结束后重试")
         try:
             with self._locked():
                 if occupied():
-                    raise CommandError("library_busy", "图书馆正在使用，请在任务结束后重试")
+                    raise CommandError("library_busy", "存储目录正在使用，请在任务结束后重试")
                 paths = {**self._configured(), kind: directory}
                 path = self._target(kind, paths)
                 identity = self._open(path, kind)
@@ -490,7 +490,7 @@ class PediaLocations(LibraryLocations):
         except (OSError, RuntimeError, ValueError, sqlite3.Error) as error:
             if directory_created:
                 self._remove_empty_managed_directory(path, identity)
-            message = "无法在知识库根目录创建知识库" if managed else "请选择空目录，且目录不能与已有图书馆重叠"
+            message = "无法在知识库根目录创建知识库" if managed else "请选择空目录，且目录不能与已有存储目录重叠"
             raise CommandError("invalid_pedia", message) from error
         try:
             yield item

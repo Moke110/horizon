@@ -1,9 +1,9 @@
-"""Read-only Librarian comparison of one assigned Archive report against Hpedia."""
+"""Read-only comparison of one assigned Archive report against Hpedia."""
 from html.parser import HTMLParser
 
 from hostrun.agent_service import CommandError
 from library.pedia.knowledge_cards import KnowledgeCardService
-from hostrun.librarian import Librarian
+from hostrun.domain_operations import KnowledgeOperations, ArchiveOperations
 
 
 class VisibleReportText(HTMLParser):
@@ -39,7 +39,9 @@ class Reconciliation:
         if len(requests) != 1:
             raise CommandError("invalid_assignment", "每次核对需要一篇指定报道")
         self.report_id = requests[0]["report_id"]
-        self.library = Librarian(KnowledgeCardService(home, token=token, locations=locations), token=token, locations=locations)
+        cards = KnowledgeCardService(home, token=token, locations=locations)
+        self.archive = ArchiveOperations(cards, token=token, locations=locations)
+        self.knowledge = KnowledgeOperations(cards, token=token, locations=locations)
         self.token = token
         self.text = None
         self.candidates = []
@@ -47,7 +49,7 @@ class Reconciliation:
         self.seen_candidates = set()
 
     def _load(self):
-        original = self.library.open_report(self.report_id, token=self.token)
+        original = self.archive.open_report(self.report_id, token=self.token)
         if not original["html"]:
             raise CommandError("report_unavailable", "指定报道原文不可用")
         reader = VisibleReportText()
@@ -56,7 +58,7 @@ class Reconciliation:
         text = " ".join("".join(reader.parts).split())
         if not text:
             raise CommandError("report_unavailable", "指定报道没有可核对的正文")
-        questions, frontiers = self.library.reconciliation_candidates(token=self.token)
+        questions, frontiers = self.knowledge.reconciliation_candidates(token=self.token)
         candidates = [
             {"kind":"question","id":q["question_id"],"question":q["prompt"],"context":q["answer"]}
             for q in questions if q.get("status") != "deleted"

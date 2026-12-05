@@ -90,10 +90,10 @@ def test_legacy_term_source_fields_retire_without_affecting_entry_or_replay(tmp_
 
 
 def test_librarian_reviews_and_commits_legacy_payload_without_term_sources(tmp_path):
-    from hostrun.librarian import Librarian
+    from tests.support.domain_fixture import DomainFixture
 
     service = KnowledgeCardService(tmp_path, token="s")
-    librarian = Librarian(service, token="s")
+    librarian = DomainFixture(service, token="s")
     command = card_command(sources=[{"material_id": "missing"}])
     request = librarian.request("create", command, token="s", origin="gui")
     assert "sources" not in request["changes"][0][1]

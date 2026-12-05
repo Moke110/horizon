@@ -1,10 +1,10 @@
-# 三库独立存储与切换
+# 资料库与百科的独立存储和切换
 
-本决策取代 ADR 0006 允许图书馆共用 SQLite 的选择。Archive、Pedia 和 Writer Reference 各自在自己的目录中保存独立 SQLite 数据库及配套文件，使单库可独立切换。非图书馆的桌面数据不在此次拆分范围内。
+资料库与百科在各自的目录保存数据库及配套文件。其他桌面数据的归属见 ADR 0016。
 
-开发版默认使用项目根目录下 `horizon-library/archive/`、`horizon-library/pedia/`、`horizon-library/writer-reference/`。Git 忽略 `/horizon-library/` 整棵数据目录，继续跟踪 `library/` 源码。桌面与 CLI 不再回退到项目同级的 `horizon-archive`。
+早期开发版使用项目根目录下 `horizon-library/archive/`、`horizon-library/pedia/`、`horizon-library/writer-reference/`。Git 忽略 `/horizon-library/` 整棵数据目录，继续跟踪 `library/` 源码。桌面与 CLI 不再回退到项目同级的 `horizon-archive`。
 
-GUI 设置可分别指定三个目录。解析链接后的实际位置必须在项目内，各目录不能相同或相互嵌套。首次启用和之后切换都只打开目标中已有的对应库；路径不存在或目录为空时新建空库。非空目录若不是有效的对应库，则报错，不改动其内容或原配置。不迁移、不合并、不复制、不删除旧数据，也不混读旧共享数据库。
+现行存储根目录及升级规则见 [ADR 0016](0016-storage-roots.md)。早期 GUI 分别指定三个目录。解析链接后的实际位置必须在项目内，各目录不能相同或相互嵌套。首次启用和之后切换都只打开目标中已有的对应库；路径不存在或目录为空时新建空库。非空目录若不是有效的对应库，则报错，不改动其内容或原配置。不迁移、不合并、不复制、不删除旧数据，也不混读旧共享数据库。
 
 保存成功后立即切换，无需重启；其他库不变。有任务正在使用待切换库时拒绝切换，保留配置并提示任务结束后重试。
 

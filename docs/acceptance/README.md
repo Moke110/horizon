@@ -1,5 +1,11 @@
 # Desktop acceptance
 
+## 2026-12-06 Spec 35 domain operations
+
+Windows Electron and the Python bridge wrote and reopened Knowledge entries in an isolated profile, retained historical references after restart, and opened an Archive original. Embedded Pi called the dictionary and Archive source tools in one Executor conversation using a deterministic loopback provider. Both calls reached the desktop worker. The domain tests also replayed a pending approval from the prior schema after restart and rejected a decision in the wrong domain. [#468](https://github.com/Moke110/horizon/issues/468) · [#469](https://github.com/Moke110/horizon/issues/469)
+
+GitHub Pages deployed the guide. Headless Chrome and the ChatGPT browser verified production styling, navigation and direct anchor entry. [#467](https://github.com/Moke110/horizon/issues/467#issuecomment-7443834105)
+
 ## 2026-12-06 Spec 34 storage, recovery and skills
 
 Windows 10 x64 build 19045, CPython 3.13.13, Node 24.16.0 and Electron 45.2.3 were used for this acceptance. The regular source `Horizon.cmd` CLI resolved the default application home from an isolated Windows user directory. An explicit absolute `HORIZON_HOME` containing Chinese text and a space resolved a separate Pedia location and returned the same identity after a second launch. The Electron check runners used Horizon's Windows process owner, Electron main, renderer and Python bridge with isolated profiles. Embedded Pi called a deterministic loopback model.

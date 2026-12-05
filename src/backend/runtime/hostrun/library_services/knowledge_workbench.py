@@ -17,7 +17,7 @@ Scopes are explicit. ``active`` is the current known set: active known Cards
 and Themes, including ``questionable`` entries, plus
 following Frontiers. ``inactive`` is archived Cards and Themes plus paused,
 resolved and deleted Frontiers. Pending confirmation cards are returned by
-the Librarian separately from this committed-knowledge query.
+the approval service separately from this committed-knowledge query.
 
 Relations are direct, typed and bidirectional: Card/Card and Theme/Card only,
 no transitive closure and no Frontier edges. ``related_to`` names one typed
@@ -33,7 +33,7 @@ from pathlib import Path
 
 from hostrun.agent_service import CommandError
 from library.pedia.frontier import FrontierService
-from hostrun.librarian import Librarian
+from hostrun.domain_operations import KnowledgeOperations
 from library.pedia.knowledge_cards import KnowledgeCardService
 from hostrun.knowledge_themes import KnowledgeThemeService
 from hostrun.managed_database import database_connection
@@ -211,7 +211,7 @@ class KnowledgeWorkbenchService:
             cards = self.cards.query_all_in_transaction(db)
             themes = self.themes.query_all_in_transaction(db)
             frontiers = (self.cards.query_frontiers_in_transaction(db)
-                         if isinstance(self.cards, Librarian) else self.frontiers.query_all_in_transaction(db))
+                         if isinstance(self.cards, KnowledgeOperations) else self.frontiers.query_all_in_transaction(db))
         return ([("card", card) for card in cards]
                 + [("theme", theme) for theme in themes]
                 + [("frontier", frontier) for frontier in frontiers])
@@ -256,7 +256,7 @@ class KnowledgeWorkbenchService:
         if query.strip() and not terms:
             return {"results": [], "total": 0, "offset": offset, "limit": limit}
         if selected_scope == "pending":
-            # Pending proposals are read through Librarian, outside known search.
+            # Pending proposals are read through Knowledge approvals, outside known search.
             return {"results": [], "total": 0, "offset": offset, "limit": limit}
 
         rows = self._rows()

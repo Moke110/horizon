@@ -93,7 +93,7 @@ See the [role manifest](../src/agent/skills/horizon-run/communication.json) and 
 
 ## Role-bound business tools
 
-The desktop owner binds each tool request to the role of the session it launched. A role field supplied in a tool payload cannot grant access. Main coordinates the session, reads existing entries and maintains the plan. Executor handles retrieval, drafting, and authorized writes. Reviewer can read only the assigned candidate and encyclopedia context. Explicit Library edits use the target module’s validation and confirmation rules.
+The desktop owner binds each tool request to the role of the session it launched. A role field supplied in a tool payload cannot grant access. Main coordinates the session, reads existing entries and maintains the plan. Executor handles retrieval, drafting, and authorized writes. Reviewer can read only the assigned candidate and encyclopedia context. Explicit Knowledge and Archive edits use the target module’s validation and confirmation rules.
 
 Task artifacts use `cache:` references. Executor can store content, page through an artifact and share the reference. Main can page through assigned artifacts. Clearing the cache expires task artifacts and staging data. Archive originals and report registrations remain available. Executor can request source registration from its cache reference.
 
@@ -101,7 +101,7 @@ Task artifacts use `cache:` references. Executor can store content, page through
 
 The desktop owner binds `retriever_operation` to the caller's role. Executor may list registered sources and probe or search an enabled adapter by ID. Explorer sets source switches and credentials in the Retriever panel. Main preserves the Explorer’s requested sources when it delegates. Probing from a role leaves the enabled state unchanged.
 
-A search accepts up to five queries. Outcomes retain query order and associate each candidate with its title and URL. A downloaded original includes a temporary `cache_ref`, a shared `file_path` for Library intake, and its `sha256`. An unavailable original yields `download_failed`, an empty result yields `not_found`, and a failed adapter yields `search_failed`. Other queries and candidates can still succeed.
+A search accepts up to five queries. Outcomes retain query order and associate each candidate with its title and URL. A downloaded original includes a temporary `cache_ref`, a shared `file_path` for Archive intake, and its `sha256`. An unavailable original yields `download_failed`, an empty result yields `not_found`, and a failed adapter yields `search_failed`. Other queries and candidates can still succeed.
 
 ## Assigned report comparison
 
@@ -121,7 +121,7 @@ Strict report registration and corrections require approved same-version review 
 
 The authenticated desktop main process binds native file selections to draft IDs. A send resolves only these selections. Removing a draft file revokes its selection. Image capability is checked before the service creates the turn. A rejected send leaves the draft available for editing or model selection.
 
-An accepted turn may contain an `attachments` SHA-256 digest. The service stores the immutable manifest in its workspace under `agent/attachments/<digest>.json`. Pi reads the manifest for the same turn on execution and recovery. It sends the original image bytes and includes the selected document contents. A historical document link resolves its selection ID against manifests belonging to the displayed task. Library registration remains an explicit operation.
+An accepted turn may contain an `attachments` SHA-256 digest. The service stores the immutable manifest in its workspace under `agent/attachments/<digest>.json`. Pi reads the manifest for the same turn on execution and recovery. It sends the original image bytes and includes the selected document contents. A historical document link resolves its selection ID against manifests belonging to the displayed task. Archive registration remains an explicit operation.
 
 
 ## Session precision and delivery

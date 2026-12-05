@@ -431,13 +431,13 @@ def test_current_term_writes_keep_revision_guard_without_extending_legacy_histor
     assert page["current_version"] is None
 
 def test_deleted_term_history_preview_is_read_only(tmp_path):
-    from hostrun.librarian import Librarian
+    from tests.support.domain_fixture import DomainFixture
 
     services = owners(tmp_path)
     cards = services["card"]
     term = create_card(cards)
     seed_legacy_term_receipt(cards, term)
-    librarian = Librarian(cards, token="s")
+    librarian = DomainFixture(cards, token="s")
     librarian.request("delete", {
         "schema_version": 1, "operation_id": "delete-term",
         "card_id": term["card_id"], "expected_version": term["version"],

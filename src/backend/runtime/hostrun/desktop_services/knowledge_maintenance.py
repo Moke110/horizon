@@ -125,7 +125,7 @@ def _save_context(worker, context, *, question=None):
 def maintain_knowledge(worker, event):
     from hostrun.desktop_services.strict_delivery import review_batches
     from hostrun.desktop_services.term_review import ReviewRequired, _check
-    from hostrun.librarian import Librarian
+    from hostrun.domain_operations import KnowledgeOperations
     from library.pedia import frontier_progress, hpedia
     from library.pedia.knowledge_cards import KnowledgeCardService
 
@@ -213,7 +213,7 @@ def maintain_knowledge(worker, event):
         worker.events.put(('plan_changed', worker.task_id))
         return {'status': 'waiting_for_material_answer', 'omitted': omitted}
     cards = KnowledgeCardService(worker.home, token=worker.service_token, locations=locations)
-    library = Librarian(cards, token=worker.service_token, locations=locations).library
+    library = KnowledgeOperations(cards, token=worker.service_token, locations=locations).library
     with locations.read_pedia(owner), library.connect() as db:
         db.execute('BEGIN')
         terms = library.query_all_in_transaction(db) if 'term' in kinds or 'qna' in kinds else []

@@ -125,11 +125,11 @@ def test_required_pedia_updates_refresh_and_commit_together(tmp_path, outcome):
     from types import SimpleNamespace
 
     from hostrun.desktop_services.strict_delivery import StrictDelivery
-    from hostrun.librarian import Librarian
+    from tests.support.domain_fixture import DomainFixture
     from library.pedia.knowledge_cards import KnowledgeCardService
 
     service = KnowledgeCardService(tmp_path, token="test")
-    library = Librarian(service, token="test").library
+    library = DomainFixture(service, token="test").library
     terms = [service.create({"schema_version": 1, "operation_id": name, "title": name, "content": "Original"},
                             token="test") for name in ("First", "Second")]
     automatic = service.create({"schema_version": 1, "operation_id": "Third", "title": "Third",
@@ -273,13 +273,13 @@ def test_new_term_suggestions_follow_released_candidate_and_refresh_before_decis
     import json
     from types import SimpleNamespace
 
-    from hostrun.librarian import Librarian
+    from tests.support.domain_fixture import DomainFixture
     from hostrun.desktop_services.strict_delivery import StrictDelivery
     from hostrun.desktop_services.pedia_suggestions import list_suggestions, decide_suggestion
     from library.pedia.knowledge_cards import KnowledgeCardService
 
     cards = KnowledgeCardService(tmp_path, token="test")
-    library = Librarian(cards, token="test").library
+    library = DomainFixture(cards, token="test").library
     worker = SimpleNamespace(home=tmp_path, service_token="test")
     turn = {"turn_id": "turn", "status": "completed"}
     delivery = StrictDelivery(worker, turn)
@@ -317,7 +317,7 @@ def test_stage_waits_for_confirmation_of_explicit_mixed_task_pedia_edit(tmp_path
     from types import SimpleNamespace
     from hostrun.agent_service import AgentService
     from hostrun.desktop_services.strict_delivery import StrictDelivery
-    from hostrun.librarian import Librarian
+    from tests.support.domain_fixture import DomainFixture
     from library.pedia.knowledge_cards import KnowledgeCardService
 
     token = "test"
@@ -326,7 +326,7 @@ def test_stage_waits_for_confirmation_of_explicit_mixed_task_pedia_edit(tmp_path
                              "draft":True, "precision":"strict", "text":"Edit Pedia then create work"}, token=token)
     worker = SimpleNamespace(home=tmp_path, task_id=turn["task_id"], service=agent, service_token=token,
                              library_locations=None)
-    librarian = Librarian(KnowledgeCardService(tmp_path, token=token), token=token)
+    librarian = DomainFixture(KnowledgeCardService(tmp_path, token=token), token=token)
     origin = "agent:" + turn["task_id"]
     librarian.request("create", {"schema_version":1, "operation_id":"edit", "title":"A", "content":"User edit"},
                       token=token, origin=origin)
@@ -345,7 +345,7 @@ def test_suggestion_approval_uses_selected_active_pedia(tmp_path):
     from hostrun.agent_service import CommandError
     from hostrun.desktop_services.pedia_suggestions import decide_suggestion, list_suggestions
     from hostrun.desktop_services.strict_delivery import StrictDelivery
-    from hostrun.librarian import Librarian
+    from tests.support.domain_fixture import DomainFixture
     from library.locations import PediaLocations
     from library.pedia.knowledge_cards import KnowledgeCardService
 
@@ -356,7 +356,7 @@ def test_suggestion_approval_uses_selected_active_pedia(tmp_path):
     alpha = locations.create_pedia("Alpha", str(tmp_path / "alpha"), "private")
     beta = locations.create_pedia("Beta", str(tmp_path / "beta"), "private")
     cards = KnowledgeCardService(home, token="test", locations=locations)
-    library = Librarian(cards, token="test", locations=locations).library
+    library = DomainFixture(cards, token="test", locations=locations).library
     turn = {"turn_id": "turn", "status": "completed"}
     delivery = StrictDelivery(SimpleNamespace(home=home, service_token="test"), turn)
     result = {"omissions": [{"finding": {"term": "Wavefront", "quote": "Wavefront"},

@@ -161,14 +161,14 @@ In a desktop session, directly answer clarifications, plan explanations and ques
 In Strict mode, submit each separate final file or dependent file group with strict_output files, sharing only the exact released receipt. Send substantive stage conclusions with strict_output conclusion. If review returns a conflict, correct the reported content and resubmit the revised version. Use conversation_questions propose_knowledge for Knowledge edits. For a legacy Strict term_review_required receipt, create an independent Reviewer item depending on the completed draft item and dispatch with reviewOf set to that item id. The runtime reviews the same cached candidate in both directions. On differences, delegate a fresh independent Executor using verifyCandidate set to the candidate child ID. The runtime supplies every finding and the original goal. On rebuild, dispatch a new candidate with supersedes and preserve every original requirement, avoiding the verified conflicts. On user_action, stop and return the goal, repeated conflict and previous attempts. On requires_confirmation or automatic, preserve the pending candidate for the runtime's decision workflow. Approval causes the runtime to display or write the cached candidate verbatim. If the draft needs substantive changes, delegate a new Executor version with supersedes set to the old candidate child ID, then review it again. Explicit encyclopedia edits do not need a delivery candidate. For mixed tasks complete requested edits first, then produce and review the separately requested work.
 Read the workflow references before performing a workflow. Existing Python commands in references map to horizon_cli(module, args).
 Use the installed interpreter implicitly through horizon_cli; no shell or external agent is needed.
-Desktop Main turns expose read_file, delegate and library read tools. Delegate file and library changes to Executor.
-For every Library entry created to exercise or verify functionality, including a term, Hpedia question, Archive source, frontier or progress, set testData to true. Mark only test records that way. Library cleanup requires Explorer confirmation.
+Desktop Main turns expose read_file, delegate and knowledge and archive read tools. Delegate file, knowledge and archive changes to Executor.
+For every knowledge or archive entry created to exercise or verify functionality, including a term, Hpedia question, Archive source, frontier or progress, set testData to true. Mark only test records that way. Test data cleanup requires Explorer confirmation.
 Never modify application code or credentials. Never bypass validators or user review. Never repeat an ambiguous delivery.
 Ask Executor to prepare task artifacts and inspect the resulting evidence. Do not claim delivery without tool evidence.\n${retrievalInstructions}\n${reviewInstruction}\n${skill}\n${maintenanceSkill}\n${invokedSkills.filter(Boolean).join("\n\n")}` });
   await loader.reload();
   const result = (text: string) => ({ content: [{ type: "text" as const, text }], details: {} });
   const modules = new Set(["archive.cli", "editor.cli", "writer.cli", "horizon.cli", "hostrun.cli",
-    "initial_build.cli", "knowledge.cli", "library.cli", "pdf_ingest.cli", "publisher.cli",
+    "initial_build.cli", "knowledge.cli", "archive.source_cli", "pdf_ingest.cli", "publisher.cli",
     "retriever.cli", "trigger.cli"]);
   const inside = (root: string, path: string) => { const rel = relative(root, path); return rel === "" || (!rel.startsWith("..") && !isAbsolute(rel)); };
   async function filePath(input: string, writing: boolean) {
@@ -223,8 +223,8 @@ Ask Executor to prepare task artifacts and inspect the resulting evidence. Do no
           args.push(token);
         }
         if (p.module === "hostrun.cli" && !["run", "status", "feedback", "audit"].includes(args[0])) throw new Error("Installation and console control belong to Horizon, not agent runs");
-        if (p.module === "archive.cli" && ["card-put", "prop-put", "apply-proposal", "apply-group", "apply-decisions", "migrate-v2", "migrate-v3"].includes(args[0])) throw new Error("Knowledge mutations require the console's user-review workflow");
-        if (p.module === "library.cli" && ["setup", "evict", "decisions"].includes(args[0])) throw new Error("This operation requires user interaction in the console");
+        if (p.module === "knowledge.cli" && ["card-put", "prop-put", "apply-proposal", "apply-group", "apply-decisions", "decisions", "migrate-v2", "migrate-v3"].includes(args[0])) throw new Error("Knowledge mutations require the console's user-review workflow");
+        if (p.module === "archive.source_cli" && ["setup", "evict"].includes(args[0])) throw new Error("This operation requires user interaction in the console");
         return await new Promise((resolveResult, reject) => {
           const child = spawn(python, ["-B", "-X", "utf8", "-m", p.module, ...args], { cwd: code, windowsHide: true,
             shell: false, signal, env: { ...process.env, PYTHONUTF8: "1" } });
@@ -404,7 +404,7 @@ Ask Executor to prepare task artifacts and inspect the resulting evidence. Do no
       }
       return reply;
     } });
-  const requestLibrary = async (callId: string, event: Record<string,unknown>, signal?: AbortSignal) => {
+  const requestHost = async (callId: string, event: Record<string,unknown>, signal?: AbortSignal) => {
     const entry = sessionManager.getBranch().findLast((candidate: any) =>
       candidate.type === "message" && candidate.message.role === "assistant" &&
       candidate.message.content.some((part: any) => part.type === "toolCall" && part.id === callId));
@@ -416,7 +416,7 @@ Ask Executor to prepare task artifacts and inspect the resulting evidence. Do no
     ensureInputReader();
     if (ownerInputClosed) throw new Error("The Horizon desktop disconnected");
     return await new Promise<any>((resolveReply, reject) => {
-      const abort = () => { pending.delete(requestId); reject(new Error("Library request cancelled")); };
+      const abort = () => { pending.delete(requestId); reject(new Error("Host request cancelled")); };
       if (signal?.aborted) return abort();
       signal?.addEventListener("abort", abort, {once: true});
       pending.set(requestId, {callId, resolve: value => {
@@ -431,10 +431,10 @@ Ask Executor to prepare task artifacts and inspect the resulting evidence. Do no
     description: "List registered sources and enable settings. Main can set_enabled. Retriever can test or search enabled sources with up to five queries, receiving cache references and per-query gaps.",
     parameters: Type.Object({action: Type.Union([Type.Literal("list"), Type.Literal("set_enabled"), Type.Literal("test"), Type.Literal("search")]),
       source: Type.Optional(Type.String()), enabled: Type.Optional(Type.Boolean()), queries: Type.Optional(Type.Array(Type.String()))}),
-    execute: (id, input, signal) => requestLibrary(id, {type: "retriever_operation_request", ...input}, signal),
+    execute: (id, input, signal) => requestHost(id, {type: "retriever_operation_request", ...input}, signal),
   });
   const dictionary = defineTool({
-    name: "dictionary", label: "Library dictionary",
+    name: "dictionary", label: "Knowledge dictionary",
     description: "List or read terms, or propose a creation or update for Explorer confirmation in this session. For a create provide title and content in JSON fields. For an update provide card_id and expected_version, plus changed fields for update. For an import or batch provide {\"changes\":[[\"create\",{\"title\":\"…\",\"content\":\"…\"}]]} in fields and action batch. A pending card has not changed the term.",
     parameters: Type.Object({
       action: Type.Union([Type.Literal("list"), Type.Literal("view"),
@@ -443,7 +443,7 @@ Ask Executor to prepare task artifacts and inspect the resulting evidence. Do no
       fields: Type.Optional(Type.String({maxLength: 24000})),
       testData: Type.Optional(Type.Boolean({description:"True for development test records being created."})),
     }),
-    execute: (callId, p, signal) => requestLibrary(callId, {
+    execute: (callId, p, signal) => requestHost(callId, {
       type: "term_request", testData: p.testData, action: p.action, termId: p.termId, fields: p.fields ? JSON.parse(p.fields) : {},
     }, signal),
   });
@@ -457,13 +457,13 @@ Ask Executor to prepare task artifacts and inspect the resulting evidence. Do no
       fields: Type.Optional(Type.String({maxLength: 24000})),
       html: Type.Optional(Type.String({maxLength: 10 * 1024 * 1024})),
     }),
-    execute: (callId, p, signal) => requestLibrary(callId, {
+    execute: (callId, p, signal) => requestHost(callId, {
       type: "report_request", action: p.action, reportId: p.reportId, html: p.html,
       fields: p.fields ? JSON.parse(p.fields) : {},
     }, signal),
   });
   const archiveSource = defineTool({
-    name: "archive_source", label: "Library archive source",
+    name: "archive_source", label: "Archive source",
     description: "List, view or open Archive documents. Cache downloads one original PDF, image or HTML from a public HTTPS URL (JSON fields: url). For create, the providing role first obtains a local file with retriever_operation or task_cache. Executor calls create with file_path, title, summary and optional citation, then asks the Explorer to confirm. Restore takes sourceId plus expected_version and a cached file_id whose SHA-256 must match. Create, restore, legacy metadata updates and deletions require Explorer confirmation.",
     parameters: Type.Object({
       action: Type.Union([Type.Literal("list"), Type.Literal("view"), Type.Literal("open"),
@@ -473,12 +473,12 @@ Ask Executor to prepare task artifacts and inspect the resulting evidence. Do no
       fields: Type.Optional(Type.String({maxLength: 24000})),
       testData: Type.Optional(Type.Boolean({description:"True for development test records being created."})),
     }),
-    execute: (callId, p, signal) => requestLibrary(callId, {
+    execute: (callId, p, signal) => requestHost(callId, {
       type: "source_request", testData: p.testData, action: p.action, sourceId: p.sourceId, fields: p.fields ? JSON.parse(p.fields) : {},
     }, signal),
   });
   const frontierTracking = defineTool({
-    name: "frontier_tracking", label: "Library Bulletin Board frontiers",
+    name: "frontier_tracking", label: "Whiteboard frontiers",
     description: "List or view tracked frontiers and list their progress. Create a Pedia frontier with a question and optional description. Tracking records whether the frontier appears on the bulletin board. For progress supply frontierId and fields content and source_ids (an ordered list of existing Archive document d- and report r- IDs). Open documents with archive_source and reports with archive_report. For update or delete supply expected_version, and progress_id for progress. Changes require Explorer confirmation.",
     parameters: Type.Object({
       entity: Type.Union([Type.Literal("frontier"), Type.Literal("progress")]),
@@ -488,13 +488,13 @@ Ask Executor to prepare task artifacts and inspect the resulting evidence. Do no
       fields: Type.Optional(Type.String({maxLength: 24000})),
       testData: Type.Optional(Type.Boolean({description:"True for development test records being created."})),
     }),
-    execute: (callId, p, signal) => requestLibrary(callId, {
+    execute: (callId, p, signal) => requestHost(callId, {
       type: "tracking_request", testData: p.testData, entity: p.entity, action: p.action, frontierId: p.frontierId,
       fields: p.fields ? JSON.parse(p.fields) : {},
     }, signal),
   });
   const hpediaQuestion = defineTool({
-    name: "hpedia_question", label: "Library Hpedia question",
+    name: "hpedia_question", label: "Knowledge question",
     description: "List, view, or propose a create, update or delete for an Hpedia question. Create requires JSON fields prompt, answer and term_ids containing at least one active term ID. Use questionId and expected_version for update or delete. Set testData for development test questions.",
     parameters: Type.Object({
       action: Type.Union([Type.Literal("list"), Type.Literal("view"), Type.Literal("create"),
@@ -503,7 +503,7 @@ Ask Executor to prepare task artifacts and inspect the resulting evidence. Do no
       fields: Type.Optional(Type.String({maxLength: 64000})),
       testData: Type.Optional(Type.Boolean()),
     }),
-    execute: (callId, p, signal) => requestLibrary(callId, {
+    execute: (callId, p, signal) => requestHost(callId, {
       type: "question_request", action: p.action, questionId: p.questionId, testData: p.testData,
       fields: p.fields ? JSON.parse(p.fields) : {},
     }, signal),
@@ -518,7 +518,7 @@ Ask Executor to prepare task artifacts and inspect the resulting evidence. Do no
         Type.Object({target:Type.String(), cache_ref:Type.String()}),
       ]), {minItems:1})}),
     ]),
-    execute: (id, params, signal) => requestLibrary(id, {type:"strict_output_request",...params}, signal),
+    execute: (id, params, signal) => requestHost(id, {type:"strict_output_request",...params}, signal),
   }));
   if (maintenance) tools.push(defineTool({
     name: "knowledge_maintenance", label: "Review collection knowledge",
@@ -530,7 +530,7 @@ Ask Executor to prepare task artifacts and inspect the resulting evidence. Do no
       Type.Object({action: Type.Literal("review"), owner: Type.String(), directory: Type.String(),
         formal: Type.Optional(Type.Boolean()), quantity: Type.Optional(Type.Integer({minimum: 1}))}),
     ]),
-    execute: (id, params, signal) => requestLibrary(id, {type: "knowledge_maintenance_request", ...params}, signal),
+    execute: (id, params, signal) => requestHost(id, {type: "knowledge_maintenance_request", ...params}, signal),
   }));
   const taskFields = Type.Object({
     id:Type.String(), text:Type.String(), executor:Type.String(), acceptance:Type.String(),
@@ -557,7 +557,7 @@ Ask Executor to prepare task artifacts and inspect the resulting evidence. Do no
         fields: Type.Optional(Type.Record(Type.String(), Type.Unknown())),
       }), {minItems: maintenance ? 0 : 1})}),
     ]),
-    execute: (id, params, signal) => requestLibrary(id, {
+    execute: (id, params, signal) => requestHost(id, {
       type: "conversation_question_request", ...params,
     }, signal),
   }));
@@ -576,7 +576,7 @@ Ask Executor to prepare task artifacts and inspect the resulting evidence. Do no
       const store = sessionPlan(sessionState, sessionId, role);
       if (params.action === "summaries") return result(JSON.stringify(store.summaries()));
       if (precision === "strict" && ["create_task","append_subtask","edit_item","create","update","remove_subtask","finish_task"].includes(params.action)) {
-        const reviewed = await requestLibrary(callId, {type:"strict_output_request", action:"plan", text:JSON.stringify(params)});
+        const reviewed = await requestHost(callId, {type:"strict_output_request", action:"plan", text:JSON.stringify(params)});
         const gate = JSON.parse(reviewed?.content?.[0]?.text ?? "{}");
         if (gate?.status !== "approved") return result(JSON.stringify(gate));
       }
@@ -594,13 +594,13 @@ Ask Executor to prepare task artifacts and inspect the resulting evidence. Do no
         interval_seconds:Type.Optional(Type.Integer({minimum:1})), next_at:Type.Optional(Type.Integer({minimum:0})),
         schedule_id:Type.Optional(Type.String()), expected_version:Type.Optional(Type.Integer({minimum:1}))}, {additionalProperties:false}),
     }),
-    execute: (id, params, signal) => requestLibrary(id, {type:"schedule_request", ...params}, signal),
+    execute: (id, params, signal) => requestHost(id, {type:"schedule_request", ...params}, signal),
   });
   const workspaceView = defineTool({
     name: "workspace_view", label: "Workspace business data",
     description: "Read tracked encyclopedia entries on the board, public source catalog, or schedules.",
     parameters: Type.Object({module:Type.Union([Type.Literal("board"), Type.Literal("sources"), Type.Literal("schedules")])}),
-    execute: (id, params, signal) => requestLibrary(id, {type:"workspace_view_request", ...params}, signal),
+    execute: (id, params, signal) => requestHost(id, {type:"workspace_view_request", ...params}, signal),
   });
   const taskCache = defineTool({
     name: "task_cache", label: "Shared task cache",
@@ -610,16 +610,16 @@ Ask Executor to prepare task artifacts and inspect the resulting evidence. Do no
       mediaType: Type.Optional(Type.String()), text: Type.Optional(Type.String()),
       cacheRef: Type.Optional(Type.String()), offset: Type.Optional(Type.Integer({minimum:0})),
     }),
-    execute: (id, params, signal) => requestLibrary(id, {type:"task_cache_request", ...params}, signal),
+    execute: (id, params, signal) => requestHost(id, {type:"task_cache_request", ...params}, signal),
   });
-  const libraryTestCleanup = defineTool({
-    name: "library_test_cleanup", label: "Library test data cleanup",
-    description: "Preview test-tagged Library records and affected references. Request Explorer confirmation for removals. A preview or pending confirmation never deletes data. Optionally pass pairs of entity kind and record ID.",
+  const testDataCleanup = defineTool({
+    name: "test_data_cleanup", label: "Test data cleanup",
+    description: "Preview test-tagged knowledge and archive records and affected references. Request Explorer confirmation for removals. A preview or pending confirmation never deletes data. Optionally pass pairs of entity kind and record ID.",
     parameters: Type.Object({
       action: Type.Union([Type.Literal("preview"), Type.Literal("request")]),
       selection: Type.Optional(Type.Array(Type.Array(Type.String(), {minItems: 2, maxItems: 2}))),
     }),
-    execute: (callId, p, signal) => requestLibrary(callId, {
+    execute: (callId, p, signal) => requestHost(callId, {
       type:"test_cleanup_request", action:p.action, selection:p.selection,
     }, signal),
   });
@@ -628,20 +628,20 @@ Ask Executor to prepare task artifacts and inspect the resulting evidence. Do no
       name:"assignment_context", label:"Assigned task operations",
       description:assignedProfile.prompt,
       parameters:assignedProfile.contextParameters as ReturnType<typeof Type.Object>,
-      execute:(id, params, signal) => requestLibrary(id,{type:"assignment_context_request", ...params}, signal),
+      execute:(id, params, signal) => requestHost(id,{type:"assignment_context_request", ...params}, signal),
     }));
     tools.push(defineTool({name:"deliver", label:"Deliver instances", description:"Return ordered typed instances to the parent.",
       parameters:Type.Object({instances:Type.Array(instanceArgument)}),
       execute:async (id,p,signal) => {
         const outbound = resolveInstances(p.instances);
         communication.validateChildDelivery(role, assignment, outbound);
-        if (assignedProfile) await requestLibrary(id,{type:"assignment_validate_request", instances:outbound},signal);
+        if (assignedProfile) await requestHost(id,{type:"assignment_validate_request", instances:outbound},signal);
         delivered = outbound;
         return result("Delivered");
       }}));
   } else {
     tools.push(delegate);
-    if (values["turn-id"]) tools.push(plan, scheduleTask, libraryTestCleanup);
+    if (values["turn-id"]) tools.push(plan, scheduleTask, testDataCleanup);
   }
   if (profile && (childRole || values["turn-id"])) {
     tools.push(dictionary, archiveSource, archiveReport, frontierTracking, hpediaQuestion, taskCache, workspaceView);
@@ -834,7 +834,8 @@ Ask Executor to prepare task artifacts and inspect the resulting evidence. Do no
           const after = recoveredMessages.slice(recoveredMessages.lastIndexOf(lastAssistant) + 1);
           for (const call of calls) {
             if (hasStoredToolResult(after, call.id)) continue;
-            const tool = session.agent.state.tools.find(tool => tool.name === call.name);
+            const recoveredName = call.name === "library_test_cleanup" ? "test_data_cleanup" : call.name;
+            const tool = session.agent.state.tools.find(tool => tool.name === recoveredName);
             let output;
             const interrupted = interruptedStrictRelease(call.name, call.arguments);
             if (interrupted) {
@@ -845,7 +846,7 @@ Ask Executor to prepare task artifacts and inspect the resulting evidence. Do no
               // Older saved turns may contain a pending call to a retired main-agent search tool.
               output = result(JSON.stringify({error_code:"tool_retired",message:"Delegate retrieval to char-executor."}));
             } else {
-              if (!tool || !["read_file", "schedule_task", "conversation_questions", "knowledge_maintenance", "strict_output", "update_plan", "communication_types", "instance_value", "delegate", "retriever_operation", "workspace_view", "task_cache", "dictionary", "archive_source", "archive_report", "frontier_tracking", "hpedia_question", "library_test_cleanup"].includes(call.name)) throw new Error("Unsafe pending tool cannot be recovered");
+              if (!tool || !["read_file", "schedule_task", "conversation_questions", "knowledge_maintenance", "strict_output", "update_plan", "communication_types", "instance_value", "delegate", "retriever_operation", "workspace_view", "task_cache", "dictionary", "archive_source", "archive_report", "frontier_tracking", "hpedia_question", "test_data_cleanup"].includes(recoveredName)) throw new Error("Unsafe pending tool cannot be recovered");
               output = await tool.execute(call.id, call.arguments, undefined);
             }
             sessionManager.appendMessage({ role: "toolResult", toolCallId: call.id, toolName: call.name, content: output.content, details: JSON.parse(JSON.stringify(output.details ?? {})), isError: false, timestamp: Date.now() });

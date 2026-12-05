@@ -122,7 +122,7 @@ def base_config(home: Path) -> dict:
     cfg = read_json(Path(home) / BASE_REL) or {}
     if not cfg.get("base_token"):
         raise HostRunError(
-            f"missing Bitable config: {Path(home) / BASE_REL}（先运行 hostrun kb attach/create 或 library.cli setup）"
+            f"missing Bitable config: {Path(home) / BASE_REL}（先运行 hostrun kb attach/create 或 archive.source_cli setup）"
         )
     return cfg
 

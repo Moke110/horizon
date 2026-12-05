@@ -18,7 +18,7 @@ from library.archive.library_materials import MaterialsService
 from library.locations import PediaLocations
 from library.pedia.frontier import FrontierService
 from library.pedia.knowledge_cards import KnowledgeCardService
-from hostrun.librarian import Librarian
+from hostrun.domain_operations import ArchiveOperations, KnowledgeOperations, MaintenanceOperations, _confirmation_snapshot
 from hostrun.knowledge_history import KnowledgeHistoryService
 from hostrun.knowledge_themes import KnowledgeThemeService
 from hostrun.knowledge_workbench import KnowledgeWorkbenchService
@@ -27,7 +27,7 @@ from hostrun.agent_service import AgentService, CommandError, validate_precision
 from hostrun.editor_reports import ReportService
 from hostrun.lark_adapter import LarkAdapter
 from pathlib import Path
-from hostrun.desktop_services.composer_references import file_candidates, referenced_files, library_prompt, library_images
+from hostrun.desktop_services.composer_references import file_candidates, referenced_files, reference_prompt, archive_images
 from hostrun import embedded_agent, console, desktop_runtime, desktop_processes
 
 _AUTHORITY_FIELDS = ('role', 'principal', 'actor', 'output', 'provenance', 'report_kind')
@@ -61,13 +61,13 @@ def material_command(materials, command, *, token):
     raise CommandError('invalid_command','Unknown materials action')
 
 
-def frontier_command(librarian, command, *, token):
-    """Route desktop Frontier and progress commands through the Librarian."""
+def frontier_command(knowledge, command, *, token):
+    """Route desktop Frontier and progress commands through KnowledgeOperations."""
     action = command.get("action")
     if action == "frontier_list":
-        return "frontier_list", librarian.list_frontiers(token=token)
+        return "frontier_list", knowledge.list_frontiers(token=token)
     if action == "frontier_open":
-        value = librarian.view_frontier(command.get("frontier_id"), token=token)
+        value = knowledge.view_frontier(command.get("frontier_id"), token=token)
         if isinstance(command.get("operation_id"), str):
             value = {**value, "read_operation_id": command["operation_id"]}
         return "frontier_view", value
@@ -75,16 +75,16 @@ def frontier_command(librarian, command, *, token):
     if entity not in ("frontier", "progress"):
         raise CommandError("invalid_command", "不支持的前沿或进展操作")
     if operation == "confirm":
-        card = librarian.decide(command.get("operation_id"), command.get("choice"),
+        card = knowledge.decide(command.get("operation_id"), command.get("choice"),
                                 token=token, origin="gui", expected_entity=entity)
     else:
-        submit = librarian.request_frontier if entity == "frontier" else librarian.request_progress
+        submit = knowledge.request_frontier if entity == "frontier" else knowledge.request_progress
         card = submit(operation, {key: value for key, value in command.items() if key != "action"},
                       token=token, origin="gui")
     return "frontier_confirmation", card
 
 
-def conversation_card_prompt(librarian, text, *, token, pedia_identity=None):
+def conversation_card_prompt(knowledge, text, *, token, pedia_identity=None):
     matches = re.findall(r"\]\(#horizon-card/(term|question|frontier)/([a-zA-Z0-9_-]+)(?:/([a-zA-Z0-9_-]+))?\)", text)
     if not matches:
         return text
@@ -96,7 +96,7 @@ def conversation_card_prompt(librarian, text, *, token, pedia_identity=None):
             entries.append({"kind":kind, "id":identity, "unavailable":True})
             continue
         try:
-            _, record = bulletin_board_command(librarian, {"action": "bulletin_open",
+            _, record = bulletin_board_command(knowledge, {"action": "bulletin_open",
                                               "kind": kind, "id": identity}, token=token)
         except CommandError as exc:
             if exc.code != "not_found":
@@ -112,7 +112,7 @@ def conversation_card_prompt(librarian, text, *, token, pedia_identity=None):
     return text + "\n\n引用的白板卡片：\n" + json.dumps(entries, ensure_ascii=False)
 
 
-def bulletin_board_command(librarian, command, *, token, locations=None):
+def bulletin_board_command(knowledge, command, *, token, locations=None):
     if locations is not None:
         if command["action"] == "bulletin_list":
             links = []
@@ -120,63 +120,63 @@ def bulletin_board_command(librarian, command, *, token, locations=None):
                 owner = pedia["identity"]
                 try:
                     with locations.read_pedia(owner):
-                        links.extend({**card, "owner": owner} for card in librarian.bulletin_links(token=token))
+                        links.extend({**card, "owner": owner} for card in knowledge.bulletin_links(token=token))
                 except CommandError as error:
                     if error.code != "invalid_pedia":
                         raise
             return "bulletin_list", links
         if command["action"] == "bulletin_open" and command.get("owner"):
             with locations.read_pedia(command["owner"]):
-                return bulletin_board_command(librarian, command, token=token)
+                return bulletin_board_command(knowledge, command, token=token)
     action = command["action"]
     if action == "bulletin_list":
-        return "bulletin_list", librarian.bulletin_links(token=token)
+        return "bulletin_list", knowledge.bulletin_links(token=token)
     if action == "bulletin_open":
         identity = command.get("id")
         if command.get("kind") == "term":
-            return "bulletin_term", librarian.view(identity, token=token)
+            return "bulletin_term", knowledge.view(identity, token=token)
         if command.get("kind") == "frontier":
-            return "bulletin_frontier", librarian.view_frontier(identity, token=token)
+            return "bulletin_frontier", knowledge.view_frontier(identity, token=token)
         if command.get("kind") == "question":
-            return "bulletin_question", librarian.view_question(identity, token=token)
+            return "bulletin_question", knowledge.view_question(identity, token=token)
     raise CommandError("invalid_command", "不支持的白板操作")
 
 
-def librarian_question_command(librarian, command, *, token, origin):
+def knowledge_question_command(knowledge, command, *, token, origin):
     action = command["action"]
     if action == "question_list":
-        return "question_list", librarian.list_questions(token=token)
+        return "question_list", knowledge.list_questions(token=token)
     if action == "question_open":
-        return "question_view", librarian.view_question(command.get("question_id"), token=token)
+        return "question_view", knowledge.view_question(command.get("question_id"), token=token)
     if action == "question_confirm":
-        card = librarian.decide(command.get("operation_id"), command.get("choice"),
+        card = knowledge.decide(command.get("operation_id"), command.get("choice"),
                                 token=token, origin=origin)
         return "question_confirmation", card
     if action in ("question_create", "question_update", "question_delete"):
         payload = {key: value for key, value in command.items() if key != "action"}
-        result = librarian.request_question(action.removeprefix("question_"), payload,
+        result = knowledge.request_question(action.removeprefix("question_"), payload,
                                             token=token, origin=origin)
         return "question_confirmation", result
     raise CommandError("invalid_command", "不支持的百科操作")
 
 
-def librarian_card_command(librarian, command, *, token, origin):
+def knowledge_card_command(knowledge, command, *, token, origin):
     action = command["action"]
     if action in ("card_create", "card_update", "card_delete"):
         payload = {key: value for key, value in command.items() if key != "action"}
-        card = librarian.request(action.removeprefix("card_"), payload,
+        card = knowledge.request(action.removeprefix("card_"), payload,
                                  token=token, origin=origin)
         return "term_confirmation", card
     if action == "card_batch":
-        card = librarian.request_batch(command.get("operation_id"), command.get("changes"),
+        card = knowledge.request_batch(command.get("operation_id"), command.get("changes"),
                                        token=token, origin=origin)
         return "term_confirmation", card
     if action == "card_confirm":
-        card = librarian.decide(command["operation_id"], command.get("choice"),
+        card = knowledge.decide(command["operation_id"], command.get("choice"),
                                 token=token, origin=origin, expected_entity="term")
         return "term_confirmation", card
     if action in ("card_list", "card_query", "card_open"):
-        return card_command(librarian, command, token=token)
+        return card_command(knowledge, command, token=token)
     raise CommandError("invalid_command", "不支持的术语操作")
 
 
@@ -387,9 +387,11 @@ def serve(resolved):
     reports = ReportService(service.home, token=token)
     frontier = FrontierService(service.home,token=token,locations=locations,on_change=lambda event:app.events.put(('frontier_changed',event['frontier_id'])))
     knowledge_cards = KnowledgeCardService(service.home,token=token,materials=materials,locations=locations,on_change=lambda event:app.events.put(('card_changed',event['card_id'])))
-    librarian = Librarian(knowledge_cards, token=token, frontiers=frontier, locations=locations)
-    knowledge_themes = KnowledgeThemeService(service.home,token=token,cards=librarian,materials=materials,on_change=lambda event:app.events.put(('theme_changed',event['theme_id'])))
-    knowledge_workbench = KnowledgeWorkbenchService(service.home,token=token,cards=librarian,themes=knowledge_themes,frontiers=frontier)
+    knowledge = KnowledgeOperations(knowledge_cards, token=token, frontiers=frontier, locations=locations)
+    archive = ArchiveOperations(knowledge_cards, token=token, frontiers=frontier, locations=locations)
+    maintenance = MaintenanceOperations(knowledge_cards, token=token, frontiers=frontier, locations=locations)
+    knowledge_themes = KnowledgeThemeService(service.home,token=token,cards=knowledge,materials=materials,on_change=lambda event:app.events.put(('theme_changed',event['theme_id'])))
+    knowledge_workbench = KnowledgeWorkbenchService(service.home,token=token,cards=knowledge,themes=knowledge_themes,frontiers=frontier)
     from hostrun.context_versions import query_versions
     app.version_provider = query_versions
     from automation.schedule_runtime import ScheduleRuntime
@@ -435,9 +437,9 @@ def serve(resolved):
             try:
                 with locations.read_pedia(identity):
                     for kind, rows, key, title in (
-                        ('term', librarian.list(token=token), 'card_id', 'title'),
-                        ('question', librarian.list_questions(token=token), 'question_id', 'prompt'),
-                        ('frontier', librarian.list_frontiers(token=token), 'frontier_id', 'question'),
+                        ('term', knowledge.list(token=token), 'card_id', 'title'),
+                        ('question', knowledge.list_questions(token=token), 'question_id', 'prompt'),
+                        ('frontier', knowledge.list_frontiers(token=token), 'frontier_id', 'question'),
                         ('theme', knowledge_themes.list(token=token), 'theme_id', 'judgement'),
                     ):
                         references.extend({'kind': kind, 'identity': identity, 'id': row[key], 'title': row[title]}
@@ -455,9 +457,9 @@ def serve(resolved):
             try:
                 with locations.read_pedia(identity):
                     entries[identity] = {
-                        'terms': librarian.list(token=token),
-                        'questions': librarian.list_questions(token=token),
-                        'frontiers': librarian.list_frontiers(token=token),
+                        'terms': knowledge.list(token=token),
+                        'questions': knowledge.list_questions(token=token),
+                        'frontiers': knowledge.list_frontiers(token=token),
                     }
             except CommandError:
                 continue
@@ -536,7 +538,7 @@ def serve(resolved):
                                 'task_id': chats[current]['task_id'], 'expected_version': previous_version if expected_version is None else expected_version, 'role': role, 'text': text}, token=token)
         refresh_chats()
         return result['version'] > previous_version
-    def show_librarian_return(card):
+    def show_return(card):
         if card.get('status') == 'returned' and card.get('error'):
             emit('command_error', {"operation_id": card['operation_id'], **card['error']})
 
@@ -574,20 +576,24 @@ def serve(resolved):
             available_pedias = {item['identity'] for item in active_pedias if (Path(item['path']) / 'library.sqlite3').is_file()}
             unconnected_pedias = [item for item in local_workspace_data(registry['active']).get('pedias', [])
                                   if item['identity'] not in available_pedias]
+            origins = ['gui', 'gui:hpedia']
+            if task_id:
+                origins.append('agent:' + task_id)
+            confirmations = _confirmation_snapshot(knowledge.library, origins, token=token, now=knowledge.clock())
             emit('state', {'workspace': registry['active'], 'workspaces': list(grouped), 'workspace_sessions': grouped,
                            'workspace_names': registry.get('names', {}), 'unconnected_pedias': unconnected_pedias,
-                           'archived_chats': [row for row in grouped.get(registry['active'], []) if row['archived']], 'chats': chats, 'current': current, 'draft_precision': draft_precision, 'busy': app.busy, 'busy_task_id': getattr(app, 'task_id', None) if app.busy else None,'materials':materials.list_summaries(token=token,include_version=True),'frontiers':librarian.list_frontiers(token=token),'cards':librarian.list(token=token),'questions':librarian.list_questions(token=token),'pedia_identity':selected_locations['pedia']['identity'], 'pedias':pedias, 'other_pedia_entries':other_pedia_entries(pedias), 'active_pedia_ids':[item['identity'] for item in active_pedias],
+                           'archived_chats': [row for row in grouped.get(registry['active'], []) if row['archived']], 'chats': chats, 'current': current, 'draft_precision': draft_precision, 'busy': app.busy, 'busy_task_id': getattr(app, 'task_id', None) if app.busy else None,'materials':materials.list_summaries(token=token,include_version=True),'frontiers':knowledge.list_frontiers(token=token),'cards':knowledge.list(token=token),'questions':knowledge.list_questions(token=token),'pedia_identity':selected_locations['pedia']['identity'], 'pedias':pedias, 'other_pedia_entries':other_pedia_entries(pedias), 'active_pedia_ids':[item['identity'] for item in active_pedias],
                            'pedia_references':pedia_references(active_pedias), 'archive_identity':selected_locations['archive']['identity'],
-                           'bulletin_links':bulletin_board_command(librarian, {'action': 'bulletin_list'}, token=token, locations=locations)[1],'themes':knowledge_themes.list(token=token),
-                            'term_confirmations':[card for card in librarian.confirmations(token=token,origin='agent:'+task_id)
+                           'bulletin_links':bulletin_board_command(knowledge, {'action': 'bulletin_list'}, token=token, locations=locations)[1],'themes':knowledge_themes.list(token=token),
+                            'term_confirmations':[card for card in confirmations['agent:'+task_id]
                                                   if card.get('entity', 'term') not in ('term','question','frontier')] if task_id else [],
-                            'migration_reviews':librarian.migration_reviews(token=token),
+                            'migration_reviews':knowledge.migration_reviews(token=token),
                             'conversation_knowledge_history':conversation_history(tasks, task_id) if task_id else [],
-                            'hpedia_deleted':librarian.deleted_entries(token=token),
-                           'archive_sources':librarian.list_sources(token=token),
-                           'archive_reports':librarian.list_reports(token=token),
+                            'hpedia_deleted':knowledge.deleted_entries(token=token),
+                           'archive_sources':archive.list_sources(token=token),
+                           'archive_reports':archive.list_reports(token=token),
                            'gui_term_confirmations':[card for origin in ('gui', 'gui:hpedia')
-                                for card in librarian.confirmations(token=token,origin=origin)
+                                for card in confirmations[origin]
                                 if card['status']=='pending'],
                            'deliveries':task_deliveries(task_id).list(task_id,token=token) if task_id else [], 'delivery_enabled':deliveries.channel is not None, 'schedules':service.list_schedules(token=token), 'configuring': configuring.is_set(), 'model': facts['model'], 'provider': facts['provider'], 'configured': facts['configured'], 'models': facts.get('models', []), 'providers': providers(), 'trace': trace, 'turns': turns, 'children': children})
     def start_turn(turn):
@@ -602,7 +608,7 @@ def serve(resolved):
         from hostrun.desktop_services.knowledge_maintenance import maintenance_context
         maintenance = maintenance_context(chat)
         prompt = turn['text'] if maintenance else conversation_card_prompt(
-            librarian, turn['text'], token=token, pedia_identity=selected_locations['pedia']['identity'])
+            knowledge, turn['text'], token=token, pedia_identity=selected_locations['pedia']['identity'])
         resolution = turn.get('knowledge_resolution')
         if resolution:
             details = {
@@ -613,7 +619,7 @@ def serve(resolved):
             }
             prompt = f"<horizon-knowledge-result>{details[resolution['status']]} {json.dumps(resolution, ensure_ascii=False)}</horizon-knowledge-result>\n\n{prompt}"
         if not maintenance:
-            prompt = library_prompt(librarian, knowledge_themes, prompt, selected_locations, token=token)
+            prompt = reference_prompt(archive, knowledge_themes, prompt, selected_locations, token=token)
         history = [{'role': item['role'], 'text': item['text']} for item in chat['messages'][:-1]]
         threading.Thread(target=app.run_agent, args=(prompt,turn['session_id'],history),daemon=True).start()
 
@@ -644,7 +650,7 @@ def serve(resolved):
             state()
 
     location_occupied = {
-        "archive": lambda: librarian.archive_occupied(token=token),
+        "archive": lambda: archive.archive_occupied(token=token),
     }
 
     def commands():
@@ -824,8 +830,9 @@ def serve(resolved):
                         elif archived and registry['views'].get(directory) == identity:
                             registry['views'][directory] = None
                             save_registry()
-                    elif action == 'library_locations':
-                        emit('library_locations', selected_locations)
+                    elif action in ('archive_location', 'knowledge_location'):
+                        kind = 'archive' if action == 'archive_location' else 'pedia'
+                        emit(action, selected_locations[kind])
                     elif action == 'pedia_set_active':
                         if cmd.get('workspace') != registry['active'] or not isinstance(cmd.get('active'), bool):
                             raise CommandError('invalid_pedia', '请重新选择工作区和百科')
@@ -853,7 +860,7 @@ def serve(resolved):
                                 emit('pedia_root', {'root': str(locations.pedia_root)})
                             else:
                                 if (app.busy or any(thread.is_alive() for _, thread in scheduler.workers.values())
-                                        or librarian.pedia_occupied(token=token)):
+                                        or knowledge.pedia_occupied(token=token)):
                                     raise CommandError('library_busy', '知识库正在使用，请在任务结束后重试。')
                                 if action == 'pedia_root_migrate':
                                     locations.migrate_pedia_root(cmd.get('path'))
@@ -865,7 +872,7 @@ def serve(resolved):
                     elif action in ('pedia_create', 'pedia_browse', 'pedia_rename'):
                         try:
                             if (app.busy or any(thread.is_alive() for _, thread in scheduler.workers.values())
-                                    or librarian.pedia_occupied(token=token)):
+                                    or knowledge.pedia_occupied(token=token)):
                                 raise CommandError('library_busy', '百科正在使用，请在任务结束后重试')
                             if action == 'pedia_create':
                                 locations.create_pedia(cmd.get('name'), visibility=cmd.get('visibility'))
@@ -877,24 +884,24 @@ def serve(resolved):
                         except (CommandError, OSError) as error:
                             emit('pedia_catalog_error', str(error))
                         else:
-                            emit('library_locations', {**selected_locations, 'changed': 'pedia'})
+                            emit('storage_locations', {**selected_locations, 'changed': 'pedia'})
                             state()
                             emit('pedia_catalog_saved', selected_locations['pedia'])
-                    elif action == 'switch_library':
+                    elif action == 'switch_archive':
                         try:
-                            kind = cmd.get('kind')
-                            if (not isinstance(kind, str) or kind not in location_occupied
+                            kind = 'archive'
+                            if (kind not in location_occupied
                                     or not isinstance(cmd.get('path'), str) or not cmd['path'].strip()):
-                                raise CommandError('invalid_library_location', '请选择图书馆目录')
+                                raise CommandError('invalid_library_location', '请选择资料库目录')
                             selected_locations[kind] = locations.select(
                                 kind, cmd['path'].strip(),
                                 occupied=lambda: app.busy or any(thread.is_alive() for _, thread in scheduler.workers.values())
                                 or location_occupied[kind](),
                             )
                         except (CommandError, OSError) as error:
-                            emit('library_location_error', str(error))
+                            emit('storage_location_error', str(error))
                         else:
-                            emit('library_locations', {**selected_locations, 'changed': kind})
+                            emit('storage_locations', {**selected_locations, 'changed': kind})
                             state()
                     elif action in ('enqueue_delivery','send_delivery','reconcile_delivery','resend_delivery'):
                         if exiting.is_set(): raise CommandError('exiting','Desktop is exiting')
@@ -971,15 +978,15 @@ def serve(resolved):
                         if exiting.is_set():raise CommandError('exiting','Desktop is exiting')
                         frontier_id = cmd.get('frontier_id')
                         emit('frontier_tracking', {"frontier_id": frontier_id,
-                             "progress": librarian.list_progress(frontier_id, token=token)})
+                             "progress": knowledge.list_progress(frontier_id, token=token)})
                     elif action in ('frontier_open', 'frontier_list', 'frontier_create', 'frontier_update',
                                     'frontier_delete', 'progress_create', 'progress_update', 'progress_delete',
                                     'frontier_confirm', 'progress_confirm'):
                         if exiting.is_set():raise CommandError('exiting','Desktop is exiting')
-                        kind, data = frontier_command(librarian, cmd, token=token)
+                        kind, data = frontier_command(knowledge, cmd, token=token)
                         emit(kind, data)
                         if kind == 'frontier_confirmation':
-                            show_librarian_return(data)
+                            show_return(data)
                             if data['status'] == 'confirmed':
                                 for result in data['results']:
                                     if data['entity'] == 'frontier':
@@ -987,33 +994,33 @@ def serve(resolved):
                                     else:
                                         frontier_id = result['frontier_id']
                                         emit('frontier_tracking', {"frontier_id": frontier_id,
-                                             "progress": librarian.list_progress(frontier_id, token=token)})
+                                             "progress": knowledge.list_progress(frontier_id, token=token)})
                             state()
                     elif action in ('card_create','card_update','card_delete',
                                     'card_open','card_list','card_query','card_confirm','card_batch'):
                         if exiting.is_set():raise CommandError('exiting','Desktop is exiting')
-                        kind,data=librarian_card_command(librarian,cmd,token=token,origin='gui')
+                        kind,data=knowledge_card_command(knowledge,cmd,token=token,origin='gui')
                         emit(kind,data)
                         if kind == 'term_confirmation':
-                            show_librarian_return(data)
+                            show_return(data)
                             if data['status'] == 'confirmed':
                                 for term in data['results']:
                                     emit('card_view', term)
                             state()
                     elif action == 'hpedia_migration_decide':
-                        librarian.decide_migration(cmd.get('review_id'),cmd.get('target'),token=token)
+                        knowledge.decide_migration(cmd.get('review_id'),cmd.get('target'),token=token)
                         state()
                     elif action == 'pedia_link_open':
                         owner, identity, entry_kind = cmd.get('owner'), cmd.get('id'), cmd.get('kind')
                         try:
                             with locations.read_pedia(owner or ''):
-                                _, entry = bulletin_board_command(librarian, {
+                                _, entry = bulletin_board_command(knowledge, {
                                     'action': 'bulletin_open', 'id': identity, 'kind': entry_kind,
                                 }, token=token)
                                 if entry.get('status') == 'deleted':
                                     raise CommandError('not_found', '原百科条目不可用')
-                                terms = librarian.list(token=token) if entry_kind == 'question' else []
-                                progress = librarian.list_progress(identity, token=token) if entry_kind == 'frontier' else []
+                                terms = knowledge.list(token=token) if entry_kind == 'question' else []
+                                progress = knowledge.list_progress(identity, token=token) if entry_kind == 'frontier' else []
                             emit('pedia_link', {'request': cmd.get('request'), 'owner': owner, 'kind': entry_kind,
                                                 'id': identity, 'entry': entry, 'terms': terms, 'progress': progress})
                         except CommandError as error:
@@ -1022,49 +1029,49 @@ def serve(resolved):
                             emit('pedia_link', {'request': cmd.get('request'), 'unavailable': True})
                     elif action in ('bulletin_list','bulletin_open'):
                         if exiting.is_set():raise CommandError('exiting','Desktop is exiting')
-                        emit(*bulletin_board_command(librarian,cmd,token=token,locations=locations))
+                        emit(*bulletin_board_command(knowledge,cmd,token=token,locations=locations))
                     elif action in ('hpedia_export', 'hpedia_import', 'hpedia_import_decide', 'hpedia_import_pending'):
                         if exiting.is_set():
                             raise CommandError('exiting', 'Desktop is exiting')
                         owner = cmd.get('owner')
                         with locations.read_pedia(owner):
                             if action == 'hpedia_export':
-                                emit('hpedia_export', librarian.export_entries(token=token))
+                                emit('hpedia_export', knowledge.export_entries(token=token))
                             elif action == 'hpedia_import_pending':
-                                reviews = librarian.pending_imports(token=token, origin='gui')
+                                reviews = knowledge.pending_imports(token=token, origin='gui')
                                 emit('hpedia_import_pending', {'owner': owner, 'reviews': reviews} if owner else reviews)
                             else:
                                 operation_id = cmd.get('operation_id')
                                 if action == 'hpedia_import':
-                                    review = librarian.request_import(operation_id, cmd.get('package'), token=token, origin='gui')
+                                    review = knowledge.request_import(operation_id, cmd.get('package'), token=token, origin='gui')
                                 else:
-                                    review = librarian.decide_import(operation_id, cmd.get('choices'), token=token, origin='gui')
+                                    review = knowledge.decide_import(operation_id, cmd.get('choices'), token=token, origin='gui')
                                 emit('hpedia_import_review', {**review, 'owner': owner} if owner else review)
                         if action == 'hpedia_import_decide':
                             state()
                     elif action in ('question_list' ,'question_open','question_create',
                                     'question_update','question_delete','question_confirm'):
                         if exiting.is_set():raise CommandError('exiting','Desktop is exiting')
-                        kind,data=librarian_question_command(librarian,cmd,token=token,origin='gui:hpedia')
+                        kind,data=knowledge_question_command(knowledge,cmd,token=token,origin='gui:hpedia')
                         emit(kind,data)
                         if kind == 'question_confirmation' and data['status'] == 'confirmed':
                             for question in data['results']:
                                 emit('question_view', question)
                         if kind == 'question_confirmation':
-                            show_librarian_return(data)
+                            show_return(data)
                             state()
                     elif action in ('source_register_content', 'source_register_file', 'source_restore_file',
                                     'source_update', 'source_delete', 'source_confirm'):
                         if exiting.is_set():raise CommandError('exiting','Desktop is exiting')
                         if action == 'source_confirm':
-                            receipt = librarian.decide(cmd.get('operation_id'), cmd.get('choice'),
+                            receipt = archive.decide(cmd.get('operation_id'), cmd.get('choice'),
                                                        token=token, origin='gui', expected_entity='source')
-                            show_librarian_return(receipt)
+                            show_return(receipt)
                         elif action == 'source_register_content':
-                            librarian.request_content_material({k:v for k,v in cmd.items() if k!='action'}, token=token)
+                            archive.request_content_material({k:v for k,v in cmd.items() if k!='action'}, token=token)
                             emit('content_material_requested', {})
                         elif action == 'source_register_file':
-                            librarian.request_document_file(cmd.get('path'), {
+                            archive.request_document_file(cmd.get('path'), {
                                 'operation_id':cmd.get('operation_id'), 'title':cmd.get('title'),
                                 'summary':cmd.get('summary'), 'citation':cmd.get('citation'),
                                 'judgment':cmd.get('judgment', 'trusted'),
@@ -1081,22 +1088,22 @@ def serve(resolved):
                                     original = base64.b64decode(encoded, validate=True)
                                 except ValueError as error:
                                     raise CommandError('invalid_document', '需要一份有效的源文件') from error
-                                cached = librarian.cache_source(original, payload.pop('media_type', None), token=token)
+                                cached = archive.cache_source(original, payload.pop('media_type', None), token=token)
                                 operation = 'restore'
                                 payload['file_id'] = cached['file_id']
-                            librarian.request_source(operation, payload, token=token, origin='gui')
+                            archive.request_source(operation, payload, token=token, origin='gui')
                         state()
                     elif action == 'archive_report_open':
-                        emit('archive_report', librarian.open_report(cmd.get('report_id'), token=token))
+                        emit('archive_report', archive.open_report(cmd.get('report_id'), token=token))
                     elif action == 'source_open':
                         source_id = cmd.get('source_id')
                         try:
-                            package, original = librarian.source_original(
+                            package, original = archive.source_original(
                                 source_id, token=token, task_id=cmd.get('task_id'))
                         except CommandError as error:
                             if error.code != 'source_unavailable':
                                 raise
-                            package = {'document': librarian.view_source(source_id, token=token)}
+                            package = {'document': archive.view_source(source_id, token=token)}
                             original = None
                         if 'document' in package:
                             import base64
@@ -1118,27 +1125,28 @@ def serve(resolved):
                     elif action in ('test_cleanup_preview', 'test_cleanup_request', 'test_cleanup_confirm'):
                         if exiting.is_set():raise CommandError('exiting','Desktop is exiting')
                         if action == 'test_cleanup_request':
-                            librarian.request_test_cleanup(cmd.get('operation_id'), token=token, origin='gui',
+                            maintenance.request_test_cleanup(cmd.get('operation_id'), token=token, origin='gui',
                                                          selection=cmd.get('selection'))
                             state()
                         elif action == 'test_cleanup_confirm':
-                            card = librarian.decide(cmd.get('operation_id'), cmd.get('choice'), token=token,
+                            card = maintenance.decide(cmd.get('operation_id'), cmd.get('choice'), token=token,
                                                     origin='gui', expected_entity='test_cleanup')
-                            show_librarian_return(card)
+                            show_return(card)
                             invalidate_cleaned_progress(card)
                             state()
-                        emit('test_cleanup_preview', librarian.preview_test_cleanup(token=token))
-                    elif action == 'agent_term_confirm':
+                        emit('test_cleanup_preview', maintenance.preview_test_cleanup(token=token))
+                    elif action in ('agent_archive_confirm', 'agent_progress_confirm', 'agent_cleanup_confirm'):
                         if exiting.is_set():raise CommandError('exiting','Desktop is exiting')
                         if current < 0 or not chats or cmd.get('task_id') != chats[current]['task_id']:
                             raise CommandError('not_found', '本会话没有该确认请求')
                         origin = 'agent:'+chats[current]['task_id']
-                        pending = next((card for card in librarian.confirmations(token=token, origin=origin)
+                        owner = {'agent_archive_confirm': archive, 'agent_progress_confirm': knowledge, 'agent_cleanup_confirm': maintenance}[action]
+                        pending = next((card for card in owner.confirmations(token=token, origin=origin)
                                         if card['operation_id'] == cmd.get('operation_id')), None)
                         if not pending or pending.get('entity', 'term') in ('term','question','frontier'):
                             raise CommandError('retired_knowledge_approval', '知识库修订请使用会话中的逐卡提问。')
-                        card = librarian.decide(cmd.get('operation_id'),cmd.get('choice'),token=token,origin=origin)
-                        show_librarian_return(card)
+                        card = owner.decide(cmd.get('operation_id'),cmd.get('choice'),token=token,origin=origin)
+                        show_return(card)
                         invalidate_cleaned_progress(card)
                         state()
                     elif action in ('theme_create','theme_update','theme_archive'):
@@ -1238,7 +1246,7 @@ def serve(resolved):
                                 raise CommandError('busy', 'Wait until the current turn finishes')
                             from hostrun.desktop_services.knowledge_questions import KnowledgeQuestions
                             owner = service.locate('task', task_id, token=token)
-                            turn = KnowledgeQuestions(owner, librarian.library, token).submit({
+                            turn = KnowledgeQuestions(owner, knowledge.library, token).submit({
                                 'schema_version': 1, 'task_id': task_id,
                                 'operation_id': cmd.get('operation_id'),
                                 'expected_version': cmd.get('expected_version'),
@@ -1316,7 +1324,7 @@ def serve(resolved):
                                 raise CommandError('invalid_command', 'operation_id and expected_version are required')
                             text = str(cmd['text']).strip()
                             files = (cmd.get('files') or []) + referenced_files(registry['active'], text)
-                            files.extend(library_images(librarian, text, selected_locations['archive']['identity'], token=token))
+                            files.extend(archive_images(archive, text, selected_locations['archive']['identity'], token=token))
                             extras = {}
                             target = {'draft': True, 'precision': draft_precision, 'workspace': registry['active']} if current < 0 or cmd.get('draft') is True else {'task_id': chats[current]['task_id']}
                             if files:

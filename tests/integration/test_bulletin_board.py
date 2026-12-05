@@ -1,6 +1,6 @@
 from hostrun.desktop_bridge import bulletin_board_command
 from library.pedia.knowledge_cards import KnowledgeCardService
-from hostrun.librarian import Librarian
+from tests.support.domain_fixture import DomainFixture
 
 
 def test_board_links_follow_confirmed_convergence_and_open_the_originals(tmp_path):
@@ -8,7 +8,7 @@ def test_board_links_follow_confirmed_convergence_and_open_the_originals(tmp_pat
     cards = KnowledgeCardService(tmp_path, token=token)
     term = cards.create({"schema_version": 1, "operation_id": "legacy-term",
                          "title": "测试术语", "content": "测试释义", "questionable": True}, token=token)
-    librarian = Librarian(cards, token=token)
+    librarian = DomainFixture(cards, token=token)
 
     def board(action, **fields):
         return bulletin_board_command(librarian, {"action": action, **fields}, token=token)
@@ -45,7 +45,7 @@ def test_board_links_follow_confirmed_convergence_and_open_the_originals(tmp_pat
 
 def test_validity_and_tracking_are_independent_through_confirmed_edits(tmp_path):
     cards = KnowledgeCardService(tmp_path, token="desktop")
-    librarian = Librarian(cards, token="desktop")
+    librarian = DomainFixture(cards, token="desktop")
     term = cards.create({"schema_version": 1, "operation_id": "term",
                          "title": "示例", "content": "释义"}, token="desktop")
     assert (term["validity"], term["tracked"]) == ("valid", False)
@@ -70,7 +70,7 @@ def test_legacy_validity_projection_preserves_term_and_question_references(tmp_p
 
     token = "desktop"
     cards = KnowledgeCardService(tmp_path, token=token)
-    librarian = Librarian(cards, token=token)
+    librarian = DomainFixture(cards, token=token)
     term = cards.create({"schema_version": 1, "operation_id": "term",
                          "title": "测试", "content": "释义"}, token=token)
     librarian.request_question("create", {"schema_version": 1, "operation_id": "question",
@@ -97,7 +97,7 @@ def test_legacy_validity_projection_preserves_term_and_question_references(tmp_p
                 assert record["version"] == 1
 
 def test_tracked_frontier_links_follow_confirmed_edits(tmp_path):
-    librarian = Librarian(KnowledgeCardService(tmp_path, token="s"), token="s")
+    librarian = DomainFixture(KnowledgeCardService(tmp_path, token="s"), token="s")
     def change(action, operation, **fields):
         librarian.request_frontier(action, {"schema_version": 1, "operation_id": operation, **fields},
                                    token="s", origin="gui")
@@ -125,7 +125,7 @@ def test_conversation_card_uses_current_title_and_content_after_rename(tmp_path)
     cards = KnowledgeCardService(tmp_path, token=token)
     term = cards.create({"schema_version": 1, "operation_id": "create", "title": "原题",
                          "content": "最初定义"}, token=token)
-    librarian = Librarian(cards, token=token)
+    librarian = DomainFixture(cards, token=token)
     reference = f"[术语原题](#horizon-card/term/{term['card_id']})"
     foreign = reference[:-1] + "/other-library)"
     disconnected = conversation_card_prompt(librarian, foreign, token=token, pedia_identity="current")
@@ -146,7 +146,7 @@ def test_catalog_board_lists_tracked_entries_from_unselected_pedias(tmp_path):
     locations = PediaLocations(tmp_path / "project", tmp_path / "data")
     locations.current("archive")
     cards = KnowledgeCardService(tmp_path / "data", token=token, locations=locations)
-    librarian = Librarian(cards, token=token, locations=locations)
+    librarian = DomainFixture(cards, token=token, locations=locations)
     expected = set()
     for name in ("Alpha", "Beta"):
         pedia = locations.create_pedia(name, str(tmp_path / name), "private")

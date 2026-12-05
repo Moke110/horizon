@@ -1,4 +1,4 @@
-"""Library service: source PDFs and push artifacts in Drive, registered in Base.
+"""Archive source storage: source PDFs and push artifacts in Drive, registered in Base.
 
 Invariants (contracts/lark-storage.md):
   * File first, Base row second. An orphan file is harmless; a dangling row is not.
@@ -172,7 +172,7 @@ def source_fields(record: dict) -> dict:
     return {key: value for key, value in fields.items() if value not in (None, "", [])}
 
 
-class Library:
+class _SourceStore:
     def __init__(
         self,
         home: Path,
@@ -217,7 +217,7 @@ class Library:
         if not token:
             raise LibraryError(
                 f"Base 配置缺少{'原文' if kind == 'source' else '推送'}目录 token；"
-                "先运行 `python -m library.cli setup`"
+                "先运行 `python -m archive.source_cli setup`"
             )
         return token
 

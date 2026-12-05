@@ -3,9 +3,9 @@
 | File | Responsibility |
 |---|---|
 | [__init__.py](__init__.py) | Python package initialization. |
-| [cli.py](cli.py) | archive CLI — the only writer of the runtime area's archive store. |
+| [cli.py](cli.py) | Archive commands for issuers, sources and publication records. |
 | [migrate.py](migrate.py) | One-shot v1 → v2 migration for the knowledge store. |
-| [store.py](store.py) | archive: the only writer of the knowledge store. |
+| [store.py](store.py) | Shared persistence used by domain commands. |
 
 ## Verification
 

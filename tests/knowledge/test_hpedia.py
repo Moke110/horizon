@@ -5,10 +5,10 @@ import re
 import pytest
 
 from hostrun.agent_service import AgentService, CommandError
-from hostrun.desktop_bridge import librarian_question_command
+from hostrun.desktop_bridge import knowledge_question_command
 from library.pedia.knowledge_cards import KnowledgeCardService
 from hostrun.knowledge_themes import KnowledgeThemeService
-from hostrun.librarian import Librarian
+from tests.support.domain_fixture import DomainFixture
 from library.archive.library_materials import MaterialsService
 from library.pedia.database import pedia_execute
 
@@ -18,7 +18,7 @@ TOKEN = "acceptance"
 
 def test_question_uses_ordered_unique_whole_entry_terms(tmp_path):
     cards = KnowledgeCardService(tmp_path, token=TOKEN)
-    librarian = Librarian(cards, token=TOKEN)
+    librarian = DomainFixture(cards, token=TOKEN)
     first, second = [
         cards.create({"schema_version": 1, "operation_id": label, "title": label,
                       "content": "术语正文"}, token=TOKEN)["card_id"]
@@ -31,7 +31,7 @@ def test_question_uses_ordered_unique_whole_entry_terms(tmp_path):
                               expected_entity="question")["results"]
     assert result["term_ids"] == [first, second]
     assert result["prompt"] == command["prompt"] and result["answer"] == command["answer"]
-    assert Librarian(KnowledgeCardService(tmp_path, token=TOKEN), token=TOKEN).view_question(
+    assert DomainFixture(KnowledgeCardService(tmp_path, token=TOKEN), token=TOKEN).view_question(
         result["question_id"], token=TOKEN) == result
 
     identity = result["question_id"]
@@ -51,7 +51,7 @@ def test_question_uses_ordered_unique_whole_entry_terms(tmp_path):
         librarian.request_question("update", {**edit, "term_ids": ["missing"]}, token=TOKEN, origin="gui")
     librarian.request_question("update", edit, token=TOKEN, origin="gui")
     librarian.decide("edit-legacy", "confirm", token=TOKEN, origin="gui", expected_entity="question")
-    updated = Librarian(KnowledgeCardService(tmp_path, token=TOKEN), token=TOKEN).view_question(
+    updated = DomainFixture(KnowledgeCardService(tmp_path, token=TOKEN), token=TOKEN).view_question(
         identity, token=TOKEN)
     assert updated["term_ids"] == [second]
     assert updated["prompt"] == "题目 甲" and updated["answer"] == "解释 乙，再见 甲。"
@@ -70,13 +70,13 @@ def test_cutover_preserves_terms_and_sources_and_confirms_the_first_question(tmp
                                         "title": "测试资料", "text": "原始资料", "source_label": "测试"}, token=TOKEN)
 
     AgentService(tmp_path, token=TOKEN)
-    librarian = Librarian(cards, token=TOKEN)
+    librarian = DomainFixture(cards, token=TOKEN)
     assert themes.list(token=TOKEN) == []
     assert librarian.view(term["card_id"], token=TOKEN) == term
     assert materials.list_summaries(token=TOKEN)[0]["material_id"] == material["material_id"]
 
     def bridge(action, **fields):
-        return librarian_question_command(librarian, {"action": action, **fields},
+        return knowledge_question_command(librarian, {"action": action, **fields},
                                           token=TOKEN, origin="gui")
 
     assert bridge("question_list") == ("question_list", [])
@@ -138,7 +138,7 @@ def test_agent_hpedia_question_is_confirmed_in_its_own_conversation(tmp_path):
 
     from hostrun.desktop_worker import DesktopWorker
     from library.pedia.knowledge_cards import KnowledgeCardService
-    from hostrun.librarian import Librarian
+    from tests.support.domain_fixture import DomainFixture
 
     token = "desktop"
     cards = KnowledgeCardService(tmp_path, token=token)
@@ -152,7 +152,7 @@ def test_agent_hpedia_question_is_confirmed_in_its_own_conversation(tmp_path):
     receipt = worker._term_request({"type": "question_request", "action": "create", "requestId": "question",
         "testData": True, "fields": {"prompt": "解释 [[term:" + term["card_id"] + "]]", "answer": "测试回答"}})
     assert (receipt["entity"], receipt["status"]) == ("question", "pending")
-    librarian = Librarian(cards, token=token)
+    librarian = DomainFixture(cards, token=token)
     assert librarian.list_questions(token=token) == []
     assert librarian.confirmations(token=token, origin="agent:question-origin") == [receipt]
     result = librarian.decide("question", "confirm", token=token, origin="agent:question-origin")
@@ -178,7 +178,7 @@ def test_legacy_uuid_and_reference_survive_reopening_librarian(tmp_path):
         proposal = {"changes":[{"kind":"card","id":old,"before":{"card_id":old}}]}
         db.execute("INSERT INTO keeper_proposals VALUES('proposal','request',?)", (json.dumps(proposal),))
         db.execute("INSERT INTO library_material_references VALUES('material',?,'hash',NULL)", ("card:"+old+":hash",))
-    librarian = Librarian(cards, token=TOKEN)
+    librarian = DomainFixture(cards, token=TOKEN)
     expected = "t-" + old.lower().replace("-", "")
     assert librarian.view(expected,token=TOKEN)["title"] == "old"
     history = KnowledgeHistoryService({"card": cards}).history(
@@ -188,7 +188,7 @@ def test_legacy_uuid_and_reference_survive_reopening_librarian(tmp_path):
         proposal = json.loads(db.execute("SELECT result FROM keeper_proposals").fetchone()[0])
         assert proposal["changes"] == [{"kind":"card","id":expected,"before":{"card_id":expected}}]
         assert db.execute("SELECT owner_id FROM library_material_references").fetchone() == ("card:"+expected+":hash",)
-    assert Librarian(cards,token=TOKEN).list(token=TOKEN)[0]["card_id"] == expected
+    assert DomainFixture(cards,token=TOKEN).list(token=TOKEN)[0]["card_id"] == expected
 
 def test_ambiguous_legacy_term_stays_pending_until_librarian_choice(tmp_path):
     import json
@@ -203,7 +203,7 @@ def test_ambiguous_legacy_term_stays_pending_until_librarian_choice(tmp_path):
         question = {"question_id":"legacy-question","version":1,"prompt":"问题",
                     "answer":"[[term:共享名称]]","term_ids":["共享名称"]}
         db.execute("INSERT INTO hpedia_questions VALUES(?,?)", ("legacy-question",json.dumps(question)))
-    librarian = Librarian(cards, token=TOKEN)
+    librarian = DomainFixture(cards, token=TOKEN)
     question, = librarian.list_questions(token=TOKEN)
     review, = librarian.migration_reviews(token=TOKEN)
     assert question["term_ids"] == ["共享名称"]
@@ -221,7 +221,7 @@ def test_ambiguous_legacy_term_stays_pending_until_librarian_choice(tmp_path):
     assert librarian.migration_reviews(token=TOKEN)[0]["deferred"]
     target = review["candidates"][0]["id"]
     librarian.decide_migration(review["id"], target, token=TOKEN)
-    reopened = Librarian(cards, token=TOKEN)
+    reopened = DomainFixture(cards, token=TOKEN)
     resolved, = reopened.list_questions(token=TOKEN)
     assert resolved["question_id"] == question["question_id"]
     assert resolved["answer"] == f"[[term:{target}]]"

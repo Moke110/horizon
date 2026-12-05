@@ -26,7 +26,7 @@ export function PediaRootSettings({send,onClose}:{
 
   useEffect(()=>{
     const stop = window.horizon.subscribe(event=>{
-      if(event.kind==='library_directory_selected'){
+      if(event.kind==='storage_directory_selected'){
         const {kind,path} = event.data;
         if(kind!=='pedia-root-connect' && kind!=='pedia-root-migrate')return;
         const mode = kind==='pedia-root-connect'?'connect':'migrate';
@@ -67,7 +67,7 @@ export function PediaRootSettings({send,onClose}:{
 
   function choose(mode:Mode) {
     if(pending)return;
-    send({action:'choose_library_directory',kind:'pedia-root-'+mode});
+    send({action:'choose_storage_directory',kind:'pedia-root-'+mode});
   }
 
   function confirm() {
