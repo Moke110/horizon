@@ -117,6 +117,7 @@ def _rekey(db, tables, new_id):
 
 def _rewrite_records(db, tables, origin, target, data, new_id, *, fork, interrupt):
     ids = _rekey(db, tables, new_id) if fork else {}
+    task_ids = [task_id for task_id, in db.execute("SELECT task_id FROM agent_tasks")] if fork else []
     keys = {data.get("id"), _legacy_key(origin)}
     if origin != target:
         keys.add(_legacy_key(target))
@@ -146,9 +147,11 @@ def _rewrite_records(db, tables, origin, target, data, new_id, *, fork, interrup
                     result = update(original)
                     if fork and table in ("agent_tasks", "agent_turns") and result.get("task_id"):
                         result["storage_task_id"] = original.get("storage_task_id", original["task_id"])
-                    if interrupt and table == "agent_turns" and result["status"] in ("running", "paused"):
-                        result.update(status="recovery_required", version=result["version"] + 1,
-                                      error="此会话的执行已中断。请选择是否继续。")
+                    if interrupt and table == "agent_turns" and result["status"] in ("running", "paused", "recovery_required"):
+                        result["workspace_transfer"] = True
+                        if result["status"] in ("running", "paused"):
+                            result.update(status="recovery_required", version=result["version"] + 1,
+                                          error="此会话的执行已中断。请选择是否继续。")
                     value = json.dumps(result, ensure_ascii=False) if result != original else value
                 else:
                     value = update(value)
@@ -158,7 +161,12 @@ def _rewrite_records(db, tables, origin, target, data, new_id, *, fork, interrup
                 db.execute(f"UPDATE {table} SET {assignments} WHERE rowid=?", (*rewritten, rowid))
     if fork:
         old_drafts = data.get("draft_aliases", {})
-        data["draft_aliases"] = {new: old_drafts.get(old, old) for old, new in ids.items()}
+        draft_dir = Path(target) / ".horizon" / "drafts"
+        aliases = {}
+        for task_id in task_ids:
+            owned_file = draft_dir / (str(UUID(task_id)) + ".json")
+            aliases[ids[task_id]] = task_id if owned_file.is_file() else old_drafts.get(task_id, task_id)
+        data["draft_aliases"] = aliases
     data["selected"] = ids.get(data.get("selected"), data.get("selected"))
 
 

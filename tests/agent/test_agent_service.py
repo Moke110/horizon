@@ -633,3 +633,15 @@ def test_workspace_copy_preserves_independent_strict_drafts_and_portable_file_li
     conversations.draft(str(fork), copy_turn["task_id"], token="launch", value={"text": "", "files": []})
     assert conversations.draft(str(fork), copy_turn["task_id"], token="launch")["text"] == ""
     assert conversations.draft(str(original), turn["task_id"], token="launch")["text"] == message
+    second_fork = tmp_path / "Second fork"
+    shutil.copytree(fork, second_fork)
+    registry = open_workspace(conversations, registry, second_fork, token="launch", decision="fork")
+    [new_turn] = AgentService(second_fork / ".horizon", token="launch").list_turns(token="launch")
+    assert conversations.draft(str(second_fork), new_turn["task_id"], token="launch")["text"] == ""
+    resumed = conversations.transition_turn({
+        "schema_version": 1, "operation_id": "resume-copy", "turn_id": new_turn["turn_id"],
+        "expected_version": new_turn["version"], "action": "resume",
+    }, token="launch")
+    assert resumed["status"] == "running"
+    assert conversations.read_turn(copy_turn["turn_id"], token="launch")["status"] == "recovery_required"
+    assert conversations.draft(str(original), turn["task_id"], token="launch")["text"] == message

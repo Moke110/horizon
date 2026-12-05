@@ -263,6 +263,11 @@ class StrictDelivery:
         if target is not None:
             if not isinstance(target, str) or not target or target not in self.turn.get("text", ""):
                 raise ReviewRequired("交付路径必须由探索者在本任务中指定。")
+            workspace = self.turn.get("workspace")
+            if self.turn.get("workspace_transfer") and workspace:
+                from hostrun.desktop_services.workspace_identity import inspect_workspace, relocate_path
+                aliases = inspect_workspace(workspace).get("origins", [])
+                target = relocate_path(target, aliases, workspace)
             path = Path(target)
             if not path.is_absolute():
                 if not self.turn.get("workspace"):
@@ -270,6 +275,8 @@ class StrictDelivery:
                 path = Path(self.turn["workspace"]) / path
             if path.resolve() != path:
                 raise ReviewRequired("交付路径不能包含重定向或父级路径。")
+            if self.turn.get("workspace_transfer") and workspace and not path.is_relative_to(workspace):
+                raise ReviewRequired("恢复的交付任务需要在当前工作区选择目标。")
             if path.is_relative_to(self.worker.home.resolve()):
                 raise ReviewRequired("交付目标不能位于智能体私有数据目录。")
             destination = str(path)
@@ -822,7 +829,12 @@ class StrictDelivery:
         if any(row[3] not in ("approved", "released") for row in rows):
             raise ReviewRequired("候选交付物仍在等待双审核或差异处理。")
         for destination, original, data, _, _ in rows:
-            if destination and target_snapshot(Path(destination)) not in (original, _digest(data)):
+            if not destination:
+                continue
+            workspace = self.turn.get("workspace")
+            if self.turn.get("workspace_transfer") and workspace and not Path(destination).is_relative_to(workspace):
+                raise ReviewRequired("恢复的交付任务需要在当前工作区选择目标。")
+            if target_snapshot(Path(destination)) not in (original, _digest(data)):
                 raise ReviewRequired("目标文件已变更，已暂停交付。")
         texts = []
         for destination, original, data, _, _ in rows:
