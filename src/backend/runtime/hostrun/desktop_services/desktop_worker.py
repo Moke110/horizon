@@ -165,13 +165,13 @@ class DesktopWorker:
                 raise CommandError("role_forbidden", "Only the main agent can ask or withdraw questions")
             if action == "propose_knowledge":
                 from hostrun.desktop_services.knowledge_questions import KnowledgeQuestions
-                from hostrun.librarian import Librarian
+                from hostrun.domain_operations import _DesktopOperations
                 from library.pedia.knowledge_cards import KnowledgeCardService
                 token = self.service_token
                 if self.library_locations is None:
                     raise CommandError("invalid_pedia_target", "Knowledge changes require a workspace")
                 cards = KnowledgeCardService(self.home, token=token, locations=self.library_locations)
-                library = Librarian(cards, token=token, locations=self.library_locations).library
+                library = _DesktopOperations(cards, token=token, locations=self.library_locations).library
                 from hostrun.desktop_services.strict_output import StrictOutput
                 from hostrun.desktop_services.term_review import ReviewRequired
                 try:
@@ -262,9 +262,9 @@ class DesktopWorker:
             return list_schedules(self.service, token=self.service_token)
         if module == "board":
             from library.pedia.knowledge_cards import KnowledgeCardService
-            from hostrun.librarian import Librarian
+            from hostrun.domain_operations import _DesktopOperations
             token = self.service_token
-            return Librarian(KnowledgeCardService(self.home, token=token, locations=self.library_locations), token=token, locations=self.library_locations).bulletin_links(token=token)
+            return _DesktopOperations(KnowledgeCardService(self.home, token=token, locations=self.library_locations), token=token, locations=self.library_locations).bulletin_links(token=token)
         from hostrun.agent_service import CommandError
         raise CommandError("unknown_module", "未知业务模块")
 
@@ -361,14 +361,14 @@ class DesktopWorker:
     def _term_request(self, event, *, scoped=True):
         from hostrun.agent_service import CommandError
         from library.pedia.knowledge_cards import KnowledgeCardService
-        from hostrun.librarian import Librarian
+        from hostrun.domain_operations import _DesktopOperations
         if (scoped and event["type"] in ("term_request", "question_request", "tracking_request")
                 and event.get("action") in ("list", "view")):
             pedias = self.active_pedias()
             if pedias is not None:
                 return self._scoped_pedia_read(event, pedias)
         token = self.service_token
-        librarian = Librarian(KnowledgeCardService(self.home, token=token, locations=self.library_locations), token=token, locations=self.library_locations)
+        librarian = _DesktopOperations(KnowledgeCardService(self.home, token=token, locations=self.library_locations), token=token, locations=self.library_locations)
         operation = event.get("action")
         if event.get("type") == "report_request":
             return self._report_request(librarian, operation, event, token=token)

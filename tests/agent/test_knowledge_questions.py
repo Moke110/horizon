@@ -1,6 +1,6 @@
 from hostrun.agent_service import AgentService
 from hostrun.desktop_services.knowledge_questions import KnowledgeQuestions
-from hostrun.librarian import Librarian
+from hostrun.domain_operations import _DesktopOperations
 from library.locations import PediaLocations
 from library.pedia.knowledge_cards import KnowledgeCardService
 
@@ -16,7 +16,7 @@ def test_cross_collection_question_conflict_applies_nothing(tmp_path):
                              expected_version=1, status='completed'), token='test')
     task = service.read_task(task['task_id'], token='test')
     cards = KnowledgeCardService(home, token='test', locations=locations)
-    library = Librarian(cards, token='test', locations=locations).library
+    library = _DesktopOperations(cards, token='test', locations=locations).library
     owners, entries = [], []
     for name in ('Alpha', 'Beta'):
         owner = locations.create_pedia(name, str(tmp_path / name), 'private')['identity']
@@ -60,7 +60,7 @@ def test_approval_commits_exact_preview_and_custom_answer_needs_fresh_approval(t
                              expected_version=1, status='completed'), token='test')
     task = service.read_task(turn['task_id'], token='test')
     cards = KnowledgeCardService(home, token='test', locations=locations)
-    library = Librarian(cards, token='test', locations=locations).library
+    library = _DesktopOperations(cards, token='test', locations=locations).library
     owner = locations.create_pedia('Test', str(tmp_path / 'knowledge'), 'private')['identity']
     locations.set_pedia_active(str(workspace), owner, True)
     questions = KnowledgeQuestions(service, library, 'test')

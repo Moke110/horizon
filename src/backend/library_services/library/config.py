@@ -66,7 +66,7 @@ def load(
     tables = config["tables"]
     if not tables.get(base_mod.CONFIG):
         raise LibraryConfigError(
-            "Base 配置表缺失；先运行 `python -m library.cli setup`"
+            "Base 配置表缺失；先运行 `python -m archive.source_cli setup`"
         )
     client = client or base_mod.LarkBaseClient(config)
     rows = client.list(tables[base_mod.CONFIG])

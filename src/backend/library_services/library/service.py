@@ -217,7 +217,7 @@ class Library:
         if not token:
             raise LibraryError(
                 f"Base 配置缺少{'原文' if kind == 'source' else '推送'}目录 token；"
-                "先运行 `python -m library.cli setup`"
+                "先运行 `python -m archive.source_cli setup`"
             )
         return token
 

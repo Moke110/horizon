@@ -385,7 +385,7 @@ def test_library_location_cli_reopens_the_desktop_selection(tmp_path, monkeypatc
     locations = PediaLocations(code, home)
     locations.select("archive", str(target), occupied=lambda: False)
 
-    assert cli.main(["--code", str(code), "library-location", "archive"]) == 0
+    assert cli.main(["--code", str(code), "archive-location"]) == 0
     assert json.loads(capsys.readouterr().out)["path"] == str(target)
     assert not (code / ".horizon" / "library-locations.json").exists()
 

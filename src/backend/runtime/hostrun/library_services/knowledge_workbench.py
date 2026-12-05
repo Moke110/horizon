@@ -33,7 +33,7 @@ from pathlib import Path
 
 from hostrun.agent_service import CommandError
 from library.pedia.frontier import FrontierService
-from hostrun.librarian import Librarian
+from hostrun.domain_operations import KnowledgeOperations
 from library.pedia.knowledge_cards import KnowledgeCardService
 from hostrun.knowledge_themes import KnowledgeThemeService
 from hostrun.managed_database import database_connection
@@ -211,7 +211,7 @@ class KnowledgeWorkbenchService:
             cards = self.cards.query_all_in_transaction(db)
             themes = self.themes.query_all_in_transaction(db)
             frontiers = (self.cards.query_frontiers_in_transaction(db)
-                         if isinstance(self.cards, Librarian) else self.frontiers.query_all_in_transaction(db))
+                         if isinstance(self.cards, KnowledgeOperations) else self.frontiers.query_all_in_transaction(db))
         return ([("card", card) for card in cards]
                 + [("theme", theme) for theme in themes]
                 + [("frontier", frontier) for frontier in frontiers])

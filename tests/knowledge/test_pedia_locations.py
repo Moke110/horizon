@@ -5,7 +5,7 @@ import pytest
 
 from hostrun.agent_service import CommandError
 from hostrun.cli import main
-from hostrun.librarian import Librarian
+from hostrun.domain_operations import _DesktopOperations
 from library.locations import LibraryLocations, PediaLocations
 from library.pedia.knowledge_cards import KnowledgeCardService
 
@@ -18,11 +18,11 @@ def test_pedia_library_is_independent_and_selection_persists(tmp_path, capsys, m
     locations = LibraryLocations(project)
     archive = locations.current("archive")
     original = locations.current("pedia")
-    legacy = Librarian(KnowledgeCardService(desktop, token=token), token=token)
+    legacy = _DesktopOperations(KnowledgeCardService(desktop, token=token), token=token)
     legacy.request("create", {"schema_version": 1, "operation_id": "legacy", "title": "Legacy", "content": "Legacy term"}, token=token, origin="gui")
     legacy.decide("legacy", "confirm", token=token, origin="gui")
 
-    owner = Librarian(KnowledgeCardService(desktop, token=token, locations=locations), token=token, locations=locations)
+    owner = _DesktopOperations(KnowledgeCardService(desktop, token=token, locations=locations), token=token, locations=locations)
     assert owner.list(token=token) == []
     owner.request("create", {"schema_version": 1, "operation_id": "first", "title": "First", "content": "Selected term"}, token=token, origin="gui")
     with pytest.raises(CommandError, match="任务结束"):
@@ -42,7 +42,7 @@ def test_pedia_library_is_independent_and_selection_persists(tmp_path, capsys, m
     assert owner.list(token=token) == []
     assert owner.list_questions(token=token) == []
     assert owner.list_frontiers(token=token) == []
-    assert main(["--code", str(project), "library-location", "pedia"]) == 0
+    assert main(["--code", str(project), "knowledge-location"]) == 0
     assert json.loads(capsys.readouterr().out) == selected
     assert LibraryLocations(project).current("pedia") == selected
     locations.select("pedia", original["path"], occupied=lambda: False)

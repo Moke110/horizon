@@ -86,7 +86,7 @@ def prepare_workspaces(code, home):
     from automation import agent_scheduling
     from library.locations import LibraryLocations
     from library.pedia.knowledge_cards import KnowledgeCardService
-    from hostrun.librarian import Librarian
+    from hostrun.domain_operations import ArchiveOperations, KnowledgeOperations
     marker = home / 'workspace-sample-v1.ready'
     if marker.exists():
         return
@@ -104,19 +104,20 @@ def prepare_workspaces(code, home):
     for kind in ('archive','pedia'):
         locations.current(kind)
     cards = KnowledgeCardService(home, token=token, locations=locations)
-    owner = Librarian(cards, token=token, locations=locations)
+    archive = ArchiveOperations(cards, token=token, locations=locations)
+    knowledge = KnowledgeOperations(cards, token=token, locations=locations)
     title = '甲湾东岸潮位记录（工作区样例）'
     gui = dict(token=token, origin='gui')
-    owner.request_document_file(places[0]/'观测记录.txt', dict(operation_id='workspace25-document',
+    archive.request_document_file(places[0]/'观测记录.txt', dict(operation_id='workspace25-document',
         title=title, summary='甲湾东岸虚构的潮位观测。'), **gui)
-    if owner.decide('workspace25-document','confirm',**gui)['status'] != 'confirmed':
+    if archive.decide('workspace25-document','confirm',**gui)['status'] != 'confirmed':
         raise ValueError('样例资料未入库')
     cards.create(dict(schema_version=1, operation_id='workspace25-term', title='甲湾潮位标尺（样例）',
                       content='在同一基准面读取虚构甲湾水位的观测标尺。'),token=token)
-    owner.request_frontier('create', dict(schema_version=1, operation_id='workspace25-frontier',
+    knowledge.request_frontier('create', dict(schema_version=1, operation_id='workspace25-frontier',
                            question='甲湾东西岸的潮位读数如何比较？（样例）',
                            description='关注在同一基准和时刻比较甲湾两岸潮位的方法。'), **gui)
-    frontier = owner.decide('workspace25-frontier','confirm',**gui)['results'][0]['frontier_id']
+    frontier = knowledge.decide('workspace25-frontier','confirm',**gui)['results'][0]['frontier_id']
     article = '补充术语\n双岸差读：本篇将同一时刻两岸标尺的读数差称为双岸差读。\n\n甲湾潮位观测\n本次虚构样例的双岸差读为 0.6 米。'
     views = {}
     for i, (place, prompt) in enumerate(((places[0],'比较甲湾东西岸观测'), (places[0],'归档往期潮位记录'), (places[1],'西岸观测交接'))):

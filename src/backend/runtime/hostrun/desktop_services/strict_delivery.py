@@ -498,10 +498,10 @@ class StrictDelivery:
         return audit
 
     def _pedia_library(self):
-        from hostrun.librarian import Librarian
+        from hostrun.domain_operations import KnowledgeOperations
         worker = self.worker
         cards = KnowledgeCardService(worker.home, token=worker.service_token, locations=worker.library_locations)
-        return Librarian(cards, token=worker.service_token, locations=worker.library_locations).library
+        return KnowledgeOperations(cards, token=worker.service_token, locations=worker.library_locations).library
 
     @staticmethod
     def _store_audit(db, candidate_id, audit):

@@ -1,7 +1,7 @@
 import pytest
 
 from hostrun.agent_service import CommandError
-from hostrun.librarian import Librarian
+from hostrun.domain_operations import _DesktopOperations
 from library.pedia.knowledge_cards import KnowledgeCardService
 from tests.support.legacy_materials import seed_source
 
@@ -11,7 +11,7 @@ def command(operation, **fields):
 
 
 def test_frontier_summary_is_required_and_checked_before_review(tmp_path):
-    lib = Librarian(KnowledgeCardService(tmp_path, token="owner"), token="owner")
+    lib = _DesktopOperations(KnowledgeCardService(tmp_path, token="owner"), token="owner")
     gui = {"token": "owner", "origin": "gui"}
     with pytest.raises(CommandError, match="摘要必填"):
         lib.request_frontier("create", command("missing", question="What remains unknown?"), **gui)
@@ -30,7 +30,7 @@ def test_frontier_summary_is_required_and_checked_before_review(tmp_path):
 
 @pytest.mark.parametrize("old_text", ["", "word" + " word" * 101])
 def test_legacy_frontier_summary_is_kept_through_unrelated_edit(tmp_path, old_text):
-    lib = Librarian(KnowledgeCardService(tmp_path, token="owner"), token="owner")
+    lib = _DesktopOperations(KnowledgeCardService(tmp_path, token="owner"), token="owner")
     gui = {"token": "owner", "origin": "gui"}
     with lib.library.connect() as db, db:
         db.execute("BEGIN IMMEDIATE")
@@ -50,7 +50,7 @@ def test_legacy_frontier_summary_is_kept_through_unrelated_edit(tmp_path, old_te
 
 
 def test_progress_counts_utf8_bytes_and_preserves_source_order(tmp_path):
-    lib = Librarian(KnowledgeCardService(tmp_path, token="s"), token="s")
+    lib = _DesktopOperations(KnowledgeCardService(tmp_path, token="s"), token="s")
     gui = {"token": "s", "origin": "gui"}
     lib.request_frontier("create", command("frontier", question="What remains open?",
                                            description="The scope of the open question."), **gui)

@@ -142,10 +142,10 @@ class ArticleReview(ArticleMaterials):
             query = event.get("query")
             if not isinstance(query, str) or not query.strip():
                 raise CommandError("invalid_query", "需要术语名称")
-            return [{"id":t["card_id"],"title":t["title"]} for t in self.library.list(token=self.token)
+            return [{"id":t["card_id"],"title":t["title"]} for t in self.knowledge.list(token=self.token)
                     if any(query.casefold() in name.casefold() for name in [t["title"], *t.get("aliases",[])])][:50]
         if action == "term":
-            term = self.library.view(event.get("termId"), token=self.token)
+            term = self.knowledge.view(event.get("termId"), token=self.token)
             self.terms[term["card_id"]] = term
             return {"id":term["card_id"], "title":term["title"], "content":term["content"]}
         raise CommandError("invalid_action", "未知审稿读取操作")

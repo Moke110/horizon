@@ -3,7 +3,7 @@ import pytest
 
 from hostrun.agent_service import CommandError
 from library.pedia.knowledge_cards import KnowledgeCardService
-from hostrun.librarian import Librarian
+from hostrun.domain_operations import _DesktopOperations
 
 
 TOKEN = "desktop"
@@ -25,7 +25,7 @@ def create(librarian, kind, operation, *, testing=False, **fields):
 
 
 def test_test_records_are_tagged_and_cleanup_only_removes_test_progress_under_real_frontier(tmp_path):
-    librarian = Librarian(KnowledgeCardService(tmp_path, token=TOKEN), token=TOKEN)
+    librarian = _DesktopOperations(KnowledgeCardService(tmp_path, token=TOKEN), token=TOKEN)
     real = create(librarian, "frontier", "real", question="真实前沿")
     real_progress = create(librarian, "progress", "real-progress",
                            frontier_id=real["frontier_id"], content="真实进展")
@@ -68,7 +68,7 @@ def test_test_records_are_tagged_and_cleanup_only_removes_test_progress_under_re
 
 
 def test_cleanup_reports_references_from_real_content_and_leaves_that_test_source(tmp_path):
-    librarian = Librarian(KnowledgeCardService(tmp_path, token=TOKEN), token=TOKEN)
+    librarian = _DesktopOperations(KnowledgeCardService(tmp_path, token=TOKEN), token=TOKEN)
     source = create(librarian, "source", "source", testing=True, title="测试来源", label="出处", url="https://example.org/")
     real = create(librarian, "frontier", "real", question="真实前沿")
     progress = create(librarian, "progress", "progress", frontier_id=real["frontier_id"],
@@ -82,7 +82,7 @@ def test_cleanup_reports_references_from_real_content_and_leaves_that_test_sourc
 
 
 def test_cleanup_revalidates_new_archive_report_coverage(tmp_path):
-    librarian = Librarian(KnowledgeCardService(tmp_path, token=TOKEN), token=TOKEN)
+    librarian = _DesktopOperations(KnowledgeCardService(tmp_path, token=TOKEN), token=TOKEN)
     path = tmp_path / "source.html"
     path.write_bytes(b"<p>Evidence</p>")
     librarian.request_document_file(path, {"operation_id": "doc", "title": "Test source",
@@ -105,7 +105,7 @@ def test_cleanup_revalidates_new_archive_report_coverage(tmp_path):
 
 
 def test_test_selection_never_accepts_an_untagged_record_or_tags_an_existing_record(tmp_path):
-    librarian = Librarian(KnowledgeCardService(tmp_path, token=TOKEN), token=TOKEN)
+    librarian = _DesktopOperations(KnowledgeCardService(tmp_path, token=TOKEN), token=TOKEN)
     real = create(librarian, "frontier", "real", question="真实前沿")
     with pytest.raises(CommandError, match="包含非测试"):
         librarian.request_test_cleanup("unsafe", token=TOKEN, origin=GUI,
@@ -118,7 +118,7 @@ def test_test_selection_never_accepts_an_untagged_record_or_tags_an_existing_rec
 
 
 def test_confirmation_revalidation_returns_durable_failure_and_releases_term_lock(tmp_path):
-    librarian = Librarian(KnowledgeCardService(tmp_path, token=TOKEN), token=TOKEN)
+    librarian = _DesktopOperations(KnowledgeCardService(tmp_path, token=TOKEN), token=TOKEN)
     target = create(librarian, "term", "test-term", testing=True, title="未清理术语", content="说明")
     card = librarian.request_test_cleanup("clean", token=TOKEN, origin=GUI)
     assert card["status"] == "pending"
@@ -136,7 +136,7 @@ def test_confirmation_revalidation_returns_durable_failure_and_releases_term_loc
 
 def test_failed_confirmation_rolls_back_an_earlier_change_in_the_same_batch(tmp_path):
     cards = KnowledgeCardService(tmp_path, token=TOKEN)
-    librarian = Librarian(cards, token=TOKEN)
+    librarian = _DesktopOperations(cards, token=TOKEN)
     related = create(librarian, "term", "related", title="待删除术语", content="释义")
     related_id = related["card_id"]
     changes = [
