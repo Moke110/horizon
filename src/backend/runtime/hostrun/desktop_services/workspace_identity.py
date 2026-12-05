@@ -147,7 +147,7 @@ def _rewrite_records(db, tables, origin, target, data, new_id, *, fork, interrup
                     result = update(original)
                     if fork and table in ("agent_tasks", "agent_turns") and result.get("task_id"):
                         result["storage_task_id"] = original.get("storage_task_id", original["task_id"])
-                    if interrupt and table == "agent_turns" and result["status"] in ("running", "paused", "recovery_required"):
+                    if interrupt and table == "agent_turns":
                         result["workspace_transfer"] = True
                         if result["status"] in ("running", "paused"):
                             result.update(status="recovery_required", version=result["version"] + 1,
