@@ -1,5 +1,11 @@
 # Desktop acceptance
 
+## 2026-12-05 desktop GUI design preview
+
+The [GUI design](../GUI.md) incorporates 40 annotations from the local HTML preview. Fixtures covered populated and empty libraries, long titles, conversations, term and QnA editing, Frontier progress, three information sources and three scheduled tasks. Source samples included an unconfigured provider. Task samples included enabled and paused schedules and exercised the removal of the pending-run abandonment action.
+
+At a 1174 px viewport width, QnA and Frontier cards both started at x = 283 px and measured 285.66 px wide. A long term editor measured 779.51 px against a 779.52 px cap. A shorter schedule editor measured 519.40 px. Closing an edited task with Escape and reopening it restored its saved name. The fixture checks covered whole-QnA term references, term updates without sources and simulated schedule updates. Electron integration, persisted-data compatibility and live scheduling acceptance for these changes remain pending.
+
 ## 2026-12-05 composer references and single-Pedia maintenance
 
 Isolated Windows sessions exercised sandboxed Electron, the Python desktop bridge and embedded Pi. Maintenance runs used a deterministic loopback model and independently read back the stored state after exit. These runs verify the desktop and runtime behavior for the recorded model responses.
