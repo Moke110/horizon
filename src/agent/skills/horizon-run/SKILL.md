@@ -61,3 +61,4 @@ description: "Horizon built-in Pi agent workflow for bounded source retrieval, p
 
 
 新增或改写单条问答前，读取 `src/agent/skills/write-horizon-qna/SKILL.md`，按其中的字段规范使用现有问答操作。
+改写前沿或单条进展前，读取 `src/agent/skills/write-horizon-frontier/SKILL.md`，按其说明分别维护问题、摘要、进展和解决状态。

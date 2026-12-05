@@ -67,7 +67,8 @@ def prepare_sample(project: Path):
                            "answer": f"对照 [[term:{term}]] 与海岬站现场札记。", "tracked": True}, **gui)
     confirm("question")
     owner.request_frontier("create", {"schema_version": 1, "operation_id": "frontier",
-                           "question": "静潮窗会改变甲湾读数吗？"}, **gui)
+                           "question": "静潮窗会改变甲湾读数吗？",
+                           "description": "比较静潮窗内外的甲湾读数，关注观测时段对差值的影响。"}, **gui)
     frontier = confirm("frontier")["frontier_id"]
     owner.request_progress("create", {"schema_version": 1, "operation_id": "progress", "frontier_id": frontier,
                            "content": "第一组读数已整理。", "source_ids": [materials[0]["source_id"]]}, **gui)

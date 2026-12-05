@@ -7,6 +7,7 @@ import {Button} from '../common/elements/Button';
 import {SegmentedChoice} from '../common/elements/SegmentedChoice';
 import {Checkbox} from '../common/elements/ChoiceElements';
 import {TestTag} from '../library/TestCleanupPanel';
+import {useWritingRules,WritingCount} from './writingRules';
 import React,{useEffect,useRef,useState} from 'react';
 import type {Frontier,FrontierSummary} from './KnowledgePanel';
 import type {ArchiveSource} from '../library/ArchiveSourcesPanel';
@@ -64,6 +65,18 @@ export function FrontierTracking({frontiers,terms,deleted={},matches,createReque
   const [tracking,setTracking]=useState<Tracking|null>(null);
   const [mode,setMode]=useState<Mode>('view');
   const [draft,setDraft]=useState<Progress|null>(null);
+  const [summary,setSummary]=useState('');
+  const [progressContent,setProgressContent]=useState('');
+  const [sourceIds,setSourceIds]=useState<string[]>([]);
+  const editingSummary=mode==='create'||mode==='edit';
+  const writing=useWritingRules('frontier','description',summary,opened&&(editingSummary||mode==='progress'));
+  const unchangedSummary=mode==='edit'&&summary===view?.description;
+  const invalidSummary=editingSummary&&!unchangedSummary&&(writing.overLimit||!summary.trim());
+  const byteLimit=writing.byteLimits.progress_content;
+  const sourceLimit=writing.itemLimits.source_ids;
+  const progressBytes=mode==='progress'?new TextEncoder().encode(progressContent).length:0;
+  const progressOverLimit=byteLimit!==undefined&&progressBytes>byteLimit;
+  const sourcesOverLimit=sourceLimit!==undefined&&sourceIds.length>sourceLimit;
   const [status,setStatus]=useState('following');
   const [message,setMessage]=useState('');
   const [reviewId,setReviewId]=useState('');
@@ -89,6 +102,7 @@ export function FrontierTracking({frontiers,terms,deleted={},matches,createReque
         if(request?.edit&&result.status!=='deleted'){
           request.edit=false;
           setStatus(result.status);
+          setSummary(result.description??'');
           setMode('edit');
         }
       }
@@ -141,6 +155,7 @@ export function FrontierTracking({frontiers,terms,deleted={},matches,createReque
     setTracking(null);
     setMessage('');
     setDraft(null);
+    setSummary('');
     setStatus('following');
     setMode(next.kind==='create'?'create':'view');
     openDetail();
@@ -172,6 +187,8 @@ export function FrontierTracking({frontiers,terms,deleted={},matches,createReque
 
   function startProgress(progress:Progress|null) {
     setDraft(progress);
+    setProgressContent(progress?.content??'');
+    setSourceIds(progress?.source_ids??[]);
     changeMode('progress');
   }
 
@@ -185,12 +202,13 @@ export function FrontierTracking({frontiers,terms,deleted={},matches,createReque
   }
 
   function save(event:React.FormEvent<HTMLFormElement>) {
+    if(invalidSummary||(mode==='progress'&&(progressOverLimit||sourcesOverLimit)))return;
     const fields=new FormData(event.currentTarget);
     if(mode==='progress' && selectedId){
       submit('progress',draft?'progress_update':'progress_create',{
         frontier_id:selectedId,
         ...(draft?{progress_id:draft.progress_id,expected_version:draft.version}:{}),
-        content:fields.get('content'),source_ids:[...new Set(fields.getAll('source_ids').map(String))],
+        content:progressContent,source_ids:sourceIds,
       });
     }else if(mode==='create'){
       submit('frontier','frontier_create',{question:fields.get('question'),description:fields.get('description'),status,relations:[]});
@@ -211,6 +229,27 @@ export function FrontierTracking({frontiers,terms,deleted={},matches,createReque
   const title=mode==='view'?'前沿详情':mode==='create'?'新建前沿':mode==='edit'?'编辑前沿':draft?'编辑进展':'新增进展';
   const linkedIds=draft?.source_ids??[];
   const disconnected=draft?.disconnected_source_ids??[];
+  const sourceName=(id:string)=>sources.find(source=>source.source_id===id)?.title
+    ??reports.find(report=>report.report_id===id)?.title??id;
+  function sourceChoice(id:string) {
+    const checked=sourceIds.includes(id);
+    return {
+      name:'source_ids',value:id,checked,
+      disabled:!checked&&sourceLimit!==undefined&&sourceIds.length>=sourceLimit,
+      onChange:(event:React.ChangeEvent<HTMLInputElement>)=>{
+        const selected=event.currentTarget.checked;
+        setSourceIds(asOf=>selected?[...asOf,id]:asOf.filter(item=>item!==id));
+      },
+    };
+  }
+  function moveSource(index:number, offset:number) {
+    setSourceIds(previous=>{
+      const next=[...previous];
+      const [item]=next.splice(index,1);
+      next.splice(index+offset,0,item);
+      return next;
+    });
+  }
 
   return <section hidden={!!boardFrontier} className="frontier-tracking" aria-label="前沿">
     <h2>前沿</h2>
@@ -218,7 +257,7 @@ export function FrontierTracking({frontiers,terms,deleted={},matches,createReque
       ownerName={ownerName} selected={opened && selectedId===item.frontier_id}
       onOpen={()=>show({kind:'open',nonce:crypto.randomUUID(),id:item.frontier_id,version:item.version})}/>)}</ResultCards>
     {opened&&selection&&<MainPanelDialog key={mode} title={title} onCancel={cancel} closeLabel={mode==='view'?'关闭详情':'关闭'}
-      onSave={mode==='view'?undefined:save} saveDisabled={!!reviewId}>
+      onSave={mode==='view'?undefined:save} saveDisabled={!!reviewId||invalidSummary||(mode==='progress'&&(progressOverLimit||sourcesOverLimit))}>
       <div className="frontier-detail">
         {message&&<p role="alert">{message}</p>}
         {mode==='view' && (view?<section aria-label="前沿详情">
@@ -229,7 +268,7 @@ export function FrontierTracking({frontiers,terms,deleted={},matches,createReque
           <p className="frontier-description">{termLinkLabels(view.description,terms,deleted)}</p>
           {view.was_resolved&&<p>解决记录 · {view.resolved_at!=null?new Date(view.resolved_at*1000).toLocaleString():'已标记解决'}</p>}
           {view.status!=='deleted'&&<>
-            <Button type="button" disabled={!!reviewId} onClick={()=>{setStatus(view.status);changeMode('edit');}}>编辑前沿</Button>
+            <Button type="button" disabled={!!reviewId} onClick={()=>{setStatus(view.status);setSummary(view.description??'');changeMode('edit');}}>编辑前沿</Button>
           </>}
           <section aria-label="前沿进展">
             <h3>进展</h3>
@@ -256,8 +295,12 @@ export function FrontierTracking({frontiers,terms,deleted={},matches,createReque
           </section>
         </section>:!message&&<p role="status">正在读取完整已提交版本…</p>)}
         {(mode==='create'||mode==='edit')&&<fieldset className="frontier-fields" disabled={!!reviewId}>
-          <label>前沿题目<TextInput name="question" required maxLength={1000} defaultValue={view?.question??''}/></label>
-          <label>说明<MultilineInput name="description" maxLength={16000} defaultValue={view?.description??''}/></label>
+          <label>关注问题<TextInput name="question" required maxLength={1000} defaultValue={view?.question??''}/></label>
+          {writing.fields.question&&<small>{writing.fields.question}</small>}
+          <label>摘要<MultilineInput name="description" maxLength={16000} value={summary}
+            required={!unchangedSummary} aria-invalid={writing.overLimit&&!unchangedSummary||undefined}
+            aria-describedby={writing.id} onChange={event=>setSummary(event.target.value)}/></label>
+          <WritingCount fieldLabel="摘要" status={writing} unchanged={unchangedSummary}/>
           <SegmentedChoice label="状态" value={status} options={frontierOptions} onChange={setStatus}/>
           <Button type="button" className="serious-switch frontier-switch" role="switch" aria-label="追踪中"
             aria-checked={status==='following'} onClick={()=>setStatus(status==='following'?'paused':'following')}>
@@ -268,19 +311,30 @@ export function FrontierTracking({frontiers,terms,deleted={},matches,createReque
             onClick={()=>submit('frontier','frontier_delete',{frontier_id:view.frontier_id,expected_version:view.version})}>删除前沿</Button>}
         </fieldset>}
         {mode==='progress'&&<fieldset className="frontier-fields" disabled={!!reviewId}>
-          <label>进展内容<MultilineInput name="content" required maxLength={12000} defaultValue={draft?.content??''}/></label>
+          <label>进展内容<MultilineInput name="content" required value={progressContent}
+            aria-invalid={progressOverLimit||undefined} aria-describedby={writing.id}
+            onChange={event=>setProgressContent(event.target.value)}/></label>
+          <p id={writing.id} role={progressOverLimit?'alert':'status'}>
+            {writing.fields.progress_content} {byteLimit!==undefined&&`${progressBytes} / ${byteLimit} UTF-8 字节`}
+          </p>
+          {writing.fields.source_ids&&<small>{writing.fields.source_ids} {sourceLimit!==undefined&&`${sourceIds.length} / ${sourceLimit}`}</small>}
           <fieldset><legend>文档和来源</legend>{sources.filter(source=>!disconnected.includes(source.source_id)).map(source=><Checkbox
-            key={source.source_id} name="source_ids" value={source.source_id} defaultChecked={linkedIds.includes(source.source_id)}>
+            key={source.source_id} {...sourceChoice(source.source_id)}>
             {source.title}
           </Checkbox>)}</fieldset>
           <fieldset><legend>报道</legend>{reports.filter(report=>!disconnected.includes(report.report_id)).map(report=><Checkbox
-            key={report.report_id} name="source_ids" value={report.report_id} defaultChecked={linkedIds.includes(report.report_id)}>
+            key={report.report_id} {...sourceChoice(report.report_id)}>
             {report.title}
           </Checkbox>)}</fieldset>
           {linkedIds.filter(id=>disconnected.includes(id)||!sources.some(source=>source.source_id===id)&&!reports.some(report=>report.report_id===id))
-            .map(id=><Checkbox key={id} name="source_ids" value={id} defaultChecked>
+            .map(id=><Checkbox key={id} {...sourceChoice(id)}>
               {disconnected.includes(id)?'来源库未连接':id.startsWith('r-')?'报道已删除':'来源已移除'} · {id}
             </Checkbox>)}
+          {sourceIds.length>1&&<ol aria-label="来源顺序">{sourceIds.map((id,index)=><li key={id}>
+            {sourceName(id)}{' '}
+            <Button type="button" aria-label={`${sourceName(id)}上移`} disabled={index===0} onClick={()=>moveSource(index,-1)}>上移</Button>
+            <Button type="button" aria-label={`${sourceName(id)}下移`} disabled={index===sourceIds.length-1} onClick={()=>moveSource(index,1)}>下移</Button>
+          </li>)}</ol>}
         </fieldset>}
         {reviewId&&(renderReview(reviewId)||<p role="status">正在提交审核…</p>)}
       </div>

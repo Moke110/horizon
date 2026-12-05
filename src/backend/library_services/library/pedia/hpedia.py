@@ -4,7 +4,7 @@ import json
 import re
 from library.pedia.database import pedia_execute, pedia_executemany
 from library.pedia.hpedia_identity import allocate, import_version, mark_deleted
-from library.pedia.writing import QNA_SOURCE_SECTION, validate_qna
+from library.pedia.writing import SOURCE_SECTION, validate_qna
 
 from hostrun.agent_service import CommandError
 from hostrun.library_tags import new_test_tags
@@ -146,7 +146,7 @@ def apply(db, action, command, *, read_term, check_question_lock, now, import_id
         answer = _text(plain_question_text(answer, title_for_term), "解答")
         if import_id is None:
             validate_qna({"answer": answer}, question)
-            old_sources = QNA_SOURCE_SECTION.search(previous_answer or "")
+            old_sources = SOURCE_SECTION.search(previous_answer or "")
             if old_sources is not None:
                 question["legacy_sources"] = previous_answer[old_sources.start():]
     elif term_ids != question.get("term_ids", []) and referenced_terms(answer):

@@ -103,7 +103,7 @@ def test_tracked_frontier_links_follow_confirmed_edits(tmp_path):
                                    token="s", origin="gui")
         return librarian.decide(operation, "confirm", token="s", origin="gui")["results"][0]
 
-    item = change("create", "new", question="Frontier [[term:topic]]")
+    item = change("create", "new", question="Frontier [[term:topic]]", description="A question under active investigation.")
     identity = item["frontier_id"]
     for index, (fields, expected) in enumerate([
         ({}, True), ({"tracked": False}, False), ({"tracked": True}, True), ({"status": "resolved"}, False)
