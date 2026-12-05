@@ -1,0 +1,116 @@
+const {app} = require('electron');
+const {appendFileSync, writeFileSync} = require('node:fs');
+const note = event => appendFileSync(process.env.HORIZON_ACCEPTANCE_RESULT + '.log', event + '\n');
+note('Electron entry');
+
+const verify = async phase => {
+  async function wait(find) {
+    for (let attempt = 0; attempt < 180; attempt++) {
+      const result = find();
+      if (result) return result;
+      await new Promise(resolve => setTimeout(resolve, 40));
+    }
+    throw Error('Missing expected desktop state: ' + find + '\n' + document.body.innerText.slice(0, 850));
+  }
+  const button = (root, caption) => [...root.querySelectorAll('button')]
+    .find(el => el.textContent.trim() === caption);
+  const go = async label => (await wait(() => document.querySelector('button[aria-label="' + label + '"]'))).click();
+  const modal = label => document.querySelector('dialog[open][aria-label="' + label + '"]');
+  const close = root => root.querySelector('[aria-label="关闭"]').click();
+  const result = (caption, selector = '[data-result]') => [...document.querySelectorAll(selector)]
+    .find(el => el.textContent.includes(caption));
+  const input = (field, value) => {
+    Object.getOwnPropertyDescriptor(Object.getPrototypeOf(field), 'value').set.call(field, value);
+    field.dispatchEvent(new Event('input', {bubbles: true}));
+  };
+  const choose = async kind => (await wait(() => document.querySelector('.hpedia-panel input[value=' + kind + ']'))).click();
+  const reports = [];
+
+  await go('资料库');
+  (await wait(() => result('海岬站现场札记'))).click();
+  const material = await wait(() => document.querySelector('dialog[open]:has([aria-label="文档条目"])'));
+  if (!material.textContent.includes('海岬站现场札记')) throw Error('Wrong persisted Library material');
+  reports.push('Library persisted original opened');
+  material.querySelector('[aria-label="关闭详情"]').click();
+  await go('知识库');
+  await choose('term');
+  (await wait(() => result('甲湾标尺'))).click();
+  await wait(() => modal('编辑术语'));
+  reports.push('Term opened from persisted Pedia');
+  close(modal('编辑术语'));
+  await choose('question');
+  (await wait(() => result('甲湾读数怎样校准'))).click();
+  const question = await wait(() => modal('编辑问答'));
+  if (!question.textContent.includes('甲湾标尺')) throw Error('Persisted legacy question reference missing');
+  reports.push('QnA legacy reference reloaded');
+  close(question);
+
+  await choose('frontier');
+  (await wait(() => result('静潮窗会改变甲湾读数'))).click();
+  const frontier = await wait(() => modal('前沿详情')?.textContent.includes('第一组读数已整理') && modal('前沿详情'));
+  const progress = '隔离验收已记录第二组观测';
+  if (phase === 'write') {
+    button(frontier, '新增进展').click();
+    const editor = await wait(() => modal('新增进展'));
+    input(editor.querySelector('textarea'), progress);
+    const source = [...editor.querySelectorAll('label')].find(label => label.textContent.includes('海岬站现场札记'));
+    source.querySelector('input[type="checkbox"]').click();
+    button(editor, '保存修改').click();
+    (await wait(() => button(editor, '确认'))).click();
+  }
+  await wait(() => [...(modal('前沿详情')?.querySelectorAll('article') ?? [])]
+    .some(row => row.textContent.includes(progress) && row.textContent.includes('海岬站现场札记')));
+  reports.push('Frontier progress and Library reference read back');
+  modal('前沿详情').querySelector('[aria-label="关闭详情"]').click();
+
+  await go('自动任务');
+  await wait(() => result('复核海岬站读数', 'main article'));
+  const title = '隔离验收未来任务';
+  if (phase === 'write') {
+    button(document, '新建自动任务').click();
+    const editor = await wait(() => modal('新建自动任务'));
+    input(editor.querySelector('input'), title);
+    input(editor.querySelector('textarea'), '仅验证界面保存');
+    input(editor.querySelector('input[type="datetime-local"]'), '2099-01-01T12:00');
+    input(editor.querySelector('input[type="number"]'), '75');
+    button(editor, '保存修改').click();
+  }
+  const schedule = await wait(() => !modal('新建自动任务') && result(title, 'main article'));
+  if (['下次执行','上次触发','已覆盖至','放弃待复核执行'].some(label => schedule.textContent.includes(label)))
+    throw Error('Retired schedule metadata displayed');
+  button(schedule, '修改').click();
+  const editor = await wait(() => modal('编辑自动任务'));
+  if (!editor.querySelector('select').value ||
+      editor.querySelector('input[type="datetime-local"]').value !== '2099-01-01T12:00' ||
+      editor.querySelector('input[type="number"]').value !== '75')
+    throw Error('Saved schedule fields were not restored');
+  reports.push('Schedule workspace, local date and interval read back');
+  close(editor);
+  if (phase === 'write' && schedule.querySelector('[role=switch]').getAttribute('aria-checked') === 'true') {
+    schedule.querySelector('[role=switch]').click();
+  }
+  await wait(() => result(title, 'main article').querySelector('[role=switch]').getAttribute('aria-checked') === 'false');
+  reports.push('Schedule paused');
+  return reports;
+};
+
+app.once('browser-window-created', (_event, window) => {
+  note('Window created');
+  window.webContents.on('did-fail-load', (_event, code, reason) => note(code + ': ' + reason));
+  window.webContents.on('render-process-gone', (_event, details) => note(JSON.stringify(details)));
+  window.webContents.once('did-finish-load', async () => {
+    note('Renderer loaded');
+    try {
+      window.webContents.debugger.attach();
+      await window.webContents.debugger.sendCommand('Emulation.setFocusEmulationEnabled', {enabled:true});
+      const result = await window.webContents.executeJavaScript(
+        '(' + verify.toString() + ')(' + JSON.stringify(process.env.HORIZON_ACCEPTANCE_PHASE) + ')');
+      writeFileSync(process.env.HORIZON_ACCEPTANCE_RESULT, 'PASS\n' + result.join('\n') + '\n');
+    } catch (error) {
+      writeFileSync(process.env.HORIZON_ACCEPTANCE_RESULT, String(error.stack) + '\n');
+    } finally {
+      await window.webContents.executeJavaScript("window.horizon.send({action:'exit'})");
+    }
+  });
+});
+require(process.env.HORIZON_ACCEPTANCE_MAIN);
