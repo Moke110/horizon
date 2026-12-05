@@ -24,7 +24,7 @@ import os
 import sys
 from pathlib import Path
 
-from common import checkout_root, RUNTIME_DIRNAME, RUNTIME_ENV, now, read_json, write_json
+from common import application_home, checkout_root, RUNTIME_DIRNAME, RUNTIME_ENV, now, read_json, write_json
 from hostrun.base import HostRunError
 
 ARCHIVE_DIRNAME = "horizon-archive"
@@ -97,13 +97,16 @@ def record_path(code: str | Path) -> Path:
     return Path(code).expanduser().resolve() / RUNTIME_DIRNAME / LAYOUT_FILENAME
 
 
-def remembered_archive(code: str | Path) -> Path | None:
+def remembered_archive(code: str | Path, *, runtime: Path | None = None) -> Path | None:
     """The archive a code directory was last used with, if it was recorded.
 
     A record written by another checkout is ignored, so moving a repository cannot
     silently point it at someone else's archive.
     """
     code_dir = Path(code).expanduser().resolve()
+    record = read_json(runtime / LAYOUT_FILENAME) if runtime is not None else None
+    if record and record.get("archive"):
+        return Path(record["archive"]).expanduser()
     record = read_json(record_path(code_dir)) or {}
     recorded_code = str(record.get("code") or "").strip()
     archive = str(record.get("archive") or "").strip()
@@ -139,6 +142,9 @@ def archive_for_runtime(runtime: str | Path) -> Path | None:
         if archive_path.is_dir() or not (runtime_path / "archive").exists():
             return archive_path
         return None
+    record = read_json(runtime_path / LAYOUT_FILENAME) or {}
+    if record.get("archive"):
+        return Path(record["archive"]).expanduser()
     return remembered_archive(runtime_path.parent)
 
 
@@ -148,7 +154,7 @@ def remember(resolved: dict) -> Path | None:
     A read-only checkout must not make a command fail, so an unwritable runtime
     area is ignored.
     """
-    path = record_path(resolved["code"])
+    path = Path(resolved["runtime"]) / LAYOUT_FILENAME
     try:
         write_json(
             path,
@@ -165,15 +171,15 @@ def remember(resolved: dict) -> Path | None:
     return path
 
 
-def resolve(*, code: str | Path | None = None, archive: str | Path | None = None) -> dict:
+def resolve(*, code: str | Path | None = None, archive: str | Path | None = None, runtime: Path | None = None) -> dict:
     """Resolve the two locations and every category path.
 
     A code directory and its archive may not contain each other, otherwise a
     checkout update or archive cleanup could delete the other side.
     """
     code_dir = Path(code).expanduser().resolve() if code else repo_root()
-    runtime = code_dir / RUNTIME_DIRNAME
-    remembered = remembered_archive(code_dir) if not archive else None
+    runtime = runtime if runtime is not None else code_dir / RUNTIME_DIRNAME
+    remembered = remembered_archive(code_dir, runtime=runtime) if not archive else None
     archive_root = (
         Path(archive).expanduser().resolve()
         if archive
@@ -210,7 +216,15 @@ def resolve_for_cli(args) -> dict:
     if code is None and archive is None:
         code = os.environ.get(ENV_CODE) or None
         archive = os.environ.get(ENV_ARCHIVE) or None
-    return resolve(code=code, archive=archive)
+    try:
+        inherited = os.environ.get(ENV_RUNTIME)
+        if inherited and not any((getattr(args, "code", None), getattr(args, "archive", None), os.environ.get("HORIZON_HOME"))):
+            runtime = Path(inherited).resolve()
+        else:
+            runtime = application_home()
+    except ValueError as exc:
+        raise HostRunError(str(exc)) from exc
+    return resolve(code=code, archive=archive, runtime=runtime)
 
 
 def export(resolved: dict) -> None:
@@ -229,9 +243,10 @@ def handoff(runtime: str | Path) -> dict[str, str]:
     process resolves exactly the same two locations without repeating the flags.
     """
     runtime_path = Path(runtime).expanduser().resolve()
-    code = runtime_path.parent
+    record = read_json(runtime_path / LAYOUT_FILENAME) or {}
+    code = record.get("code") or os.environ.get(ENV_CODE) or runtime_path.parent
     try:
-        archive = resolve(code=code)["archive"]
+        archive = resolve(code=code, runtime=runtime_path)["archive"]
     except HostRunError:
         archive = str(default_archive(code))
     return {

@@ -36,7 +36,9 @@ def test_desktop_home_is_stable_and_independent_of_install(monkeypatch, tmp_path
     from hostrun.agent_service import desktop_home
     monkeypatch.setenv('LOCALAPPDATA', str(tmp_path / 'local'))
     monkeypatch.delenv('HORIZON_DATA_HOME', raising=False)
-    assert desktop_home() == tmp_path / 'local' / 'Horizon' / 'data'
+    monkeypatch.setenv('USERPROFILE', str(tmp_path))
+    monkeypatch.setenv('HOME', str(tmp_path))
+    assert desktop_home() == tmp_path / '.horizon'
     monkeypatch.setenv('HORIZON_DATA_HOME', str(tmp_path / 'custom'))
     assert desktop_home() == tmp_path / 'custom'
 

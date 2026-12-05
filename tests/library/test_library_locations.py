@@ -10,7 +10,8 @@ from library.locations import LibraryLocations
 from library.pedia.knowledge_cards import KnowledgeCardService
 
 
-def test_archive_location_cli_initializes_project_library_without_legacy_fallback(tmp_path, capsys):
+def test_archive_location_cli_initializes_project_library_without_legacy_fallback(tmp_path, capsys, monkeypatch):
+    monkeypatch.setenv("HORIZON_HOME", str(tmp_path / "desktop"))
     project = tmp_path / "project"
     project.mkdir()
     old_archive = tmp_path / "horizon-archive"

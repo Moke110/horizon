@@ -9,7 +9,8 @@ from library.locations import LibraryLocations, PediaLocations
 from library.pedia.knowledge_cards import KnowledgeCardService
 
 
-def test_pedia_library_is_independent_and_selection_persists(tmp_path, capsys):
+def test_pedia_library_is_independent_and_selection_persists(tmp_path, capsys, monkeypatch):
+    monkeypatch.setenv("HORIZON_HOME", str(tmp_path / "desktop"))
     project = tmp_path / "project"
     desktop = tmp_path / "desktop"
     token = "desktop"
