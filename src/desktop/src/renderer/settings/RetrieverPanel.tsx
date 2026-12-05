@@ -1,4 +1,4 @@
-import './configuration-panels.css';
+import {ConfigurationCard} from './ConfigurationCard';
 import {Button} from '../common/elements/Button';
 import {Checkbox} from '../common/elements/ChoiceElements';
 import {ModuleHeading} from '../common/ModuleHeading';
@@ -79,8 +79,8 @@ export function RetrieverPanel({send}:{send:typeof window.horizon.send}) {
     }}>{testing==='all'?'正在刷新和测试…':'刷新并测试连接'}</Button></ModuleHeading>
     {error&&<p role="alert">{error}</p>}
     {!sources.length&&!error&&<p role="status">尚无信息源。</p>}
-    {sources.map(source=><article key={source.id} className="card source-card"><div className="source-details">
-      <h3>{source.name}</h3>
+    {sources.map(source=><ConfigurationCard key={source.id} title={source.name} enabled={source.enabled} offLabel="已禁用" disabled={!!testing}
+      onToggle={()=>send({action:'retriever_toggle',source:source.id,enabled:!source.enabled})}>
       <p>{source.description}</p>
       <div className="source-row">
       <Button type="button" disabled={!!testing} onClick={()=>{
@@ -105,7 +105,6 @@ export function RetrieverPanel({send}:{send:typeof window.horizon.send}) {
       {source.id==='tavily'&&source.configuration==='saved'&&
         <TavilyBudget key={source.monthly_limit??'unset'} limit={source.monthly_limit} disabled={!!testing} send={send}/>}
       </Collapsible>:<div className="source-row"><i aria-hidden="true" className="source-dot active"/>无需 API Key</div>}
-      </div><div className="source-control"><button type="button" className="serious-switch" role="switch" aria-checked={source.enabled} aria-label={source.name+' 启用'} disabled={!!testing} onClick={()=>send({action:'retriever_toggle',source:source.id,enabled:!source.enabled})}><span aria-hidden="true" className="serious-pill"><span/></span><span>{source.enabled?'已启用':'已禁用'}</span></button></div>
-    </article>)}
+    </ConfigurationCard>)}
   </section>;
 }

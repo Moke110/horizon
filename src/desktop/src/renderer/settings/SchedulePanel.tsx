@@ -1,6 +1,7 @@
 import {Button} from '../common/elements/Button';
 import {ModuleHeading} from '../common/ModuleHeading';
-import {TextInput} from '../common/elements/FormElements';
+import {ConfigurationCard} from './ConfigurationCard';
+import {MainPanelDialog, MultilineInput, TextInput} from '../common/elements/FormElements';
 import React, {useEffect,useRef,useState} from 'react';
 
 export type Schedule = {
@@ -27,6 +28,7 @@ export function SchedulePanel({schedules, workspace, workspaces, onCommand}: {
 
   const pending = useRef<string|null>(null);
   const [saving,setSaving] = useState(false);
+  const [saveError,setSaveError] = useState('');
   const command = (value:object, operationId=crypto.randomUUID()) => onCommand({action:'schedule_command',operation_id:operationId,command:{
     schema_version:1, operation_id:operationId, ...value,
   }});
@@ -36,16 +38,15 @@ export function SchedulePanel({schedules, workspace, workspaces, onCommand}: {
     pending.current=null;
     setSaving(false);
     if(event.kind==='schedule_saved')closeForm();
+    else setSaveError(event.data.message);
   }),[]);
-  const launcher=useRef<HTMLButtonElement|null>(null);
   function closeForm() {
     if(pending.current)return;
     setFormOpen(false);
-    launcher.current?.focus();
   }
-  function edit(schedule:Schedule | null, button:HTMLButtonElement) {
+  function edit(schedule:Schedule | null) {
     if(pending.current)return;
-    launcher.current=button;
+    setSaveError('');
     setFormOpen(true);
     setEditing(schedule);
     setTitle(schedule?.title ?? '');
@@ -55,36 +56,42 @@ export function SchedulePanel({schedules, workspace, workspaces, onCommand}: {
     setNextAt(localDateTime(schedule?.next_at ?? Math.floor(Date.now()/1000) + 3600));
   }
 
-  return <div className="trace configuration-panel"><ModuleHeading title="自动任务" icon="schedules">
-    <Button onClick={e=>edit(null,e.currentTarget)}>新建计划</Button></ModuleHeading>
-    {schedules.length===0 && <p>尚无计划。</p>}
-    {schedules.map(s=><section className="child-result" key={s.schedule_id}>
-      <h3>{s.title}</h3><p>{s.scope}</p>{s.workspace&&<p>运行工作区 · {s.workspace}</p>}
-      <p>{s.status === 'paused' ? '已暂停' : '已启用'} · 间隔 {s.interval_seconds/60} 分钟</p>
-      <p>下次执行 {new Date(s.next_at*1000).toLocaleString()}</p>
-      {s.scope_kind !== 'main_task' && <p>已覆盖至 {new Date(s.covered_until*1000).toLocaleString()}</p>}
-      {s.last_trigger_at !== undefined && <p>上次触发 {new Date(s.last_trigger_at*1000).toLocaleString()}</p>}
-      {s.active_run?.status==='coverage_pending' && <><p>缺少有效的执行覆盖声明，范围未推进。</p>
-        <Button onClick={()=>command({schedule_id:s.schedule_id,expected_version:s.version,action:'abandon_run'})}>放弃待复核执行</Button></>}
-      <Button onClick={e=>edit(s,e.currentTarget)}>修改</Button>
-      <Button onClick={()=>command({schedule_id:s.schedule_id,expected_version:s.version,action:s.status==='paused'?'resume':'pause'})}>{s.status==='paused'?'恢复计划':'暂停计划'}</Button>
-    </section>)}
-    {formOpen && <form key={editing?.schedule_id??"create"} aria-label="计划配置" onKeyDown={e=>{if(e.key==="Escape"){e.preventDefault();closeForm();}}} onSubmit={event => {
-      event.preventDefault();
-      if(pending.current)return;
-      const operationId=crypto.randomUUID();
-      pending.current=operationId;
-      setSaving(true);
-      command({...editing ? {schedule_id:editing.schedule_id, expected_version:editing.version} : {scope_kind:'main_task'},
-        title, scope, workspace:runWorkspace, interval_seconds:Math.round(minutes * 60), next_at:Math.floor(new Date(nextAt).getTime()/1000)},operationId);
-    }}>
-      <fieldset disabled={saving}><label>计划名称<TextInput autoFocus required maxLength={200} value={title} onChange={e=>setTitle(e.target.value)}/></label>
-      <label>运行工作区<select required value={runWorkspace} onChange={e=>setRunWorkspace(e.target.value)}><option value="">请选择工作区</option>{(workspaces||[]).map(path=><option key={path} value={path}>{path}</option>)}</select></label>
-      <label>主智能体任务<TextInput required maxLength={16000} value={scope} onChange={e=>setScope(e.target.value)}/></label>
-      <label>下次执行（本地时间）<TextInput type="datetime-local" required step={1} value={nextAt} onChange={e=>setNextAt(e.target.value)}/></label>
-      <label>执行间隔（分钟）<TextInput type="number" required min={1/60} step="any" value={minutes} onChange={e=>setMinutes(Number(e.target.value))}/></label>
-      <Button type="submit">{editing?'保存修改':'创建计划'}</Button>
-      <Button type="button" onClick={closeForm}>取消修改</Button></fieldset>
-    </form>}
-  </div>;
+  return <section className="configuration-panel" aria-label="自动任务">
+    <ModuleHeading title="自动任务" icon="schedules">
+      <Button onClick={()=>edit(null)}>新建自动任务</Button>
+    </ModuleHeading>
+    {schedules.length===0 && <p>尚无自动任务。</p>}
+    {schedules.map(schedule=>{
+      const enabled = schedule.status !== 'paused';
+      return <ConfigurationCard key={schedule.schedule_id} title={schedule.title} enabled={enabled} offLabel="已暂停"
+        onToggle={()=>command({schedule_id:schedule.schedule_id,expected_version:schedule.version,action:enabled?'pause':'resume'})}>
+        <p>{schedule.scope}</p>
+        {schedule.workspace && <p>运行工作区 · {schedule.workspace}</p>}
+        <p>间隔 {schedule.interval_seconds/60} 分钟</p>
+        <Button type="button" onClick={()=>edit(schedule)}>修改</Button>
+      </ConfigurationCard>;
+    })}
+    {formOpen && <MainPanelDialog title={editing?'编辑自动任务':'新建自动任务'} onCancel={closeForm}
+      saveDisabled={saving} onSave={()=>{
+        if(pending.current)return;
+        const operationId=crypto.randomUUID();
+        pending.current=operationId;
+        setSaveError('');
+        setSaving(true);
+        command({...editing ? {schedule_id:editing.schedule_id, expected_version:editing.version} : {scope_kind:'main_task'},
+          title, scope, workspace:runWorkspace, interval_seconds:Math.round(minutes * 60), next_at:Math.floor(new Date(nextAt).getTime()/1000)},operationId);
+      }}>
+      {saveError && <p role="alert">{saveError}</p>}
+      <fieldset className="schedule-fields" disabled={saving}>
+        <label>任务名称<TextInput autoFocus required maxLength={200} value={title} onChange={e=>setTitle(e.target.value)}/></label>
+        <label>运行工作区<select required value={runWorkspace} onChange={e=>setRunWorkspace(e.target.value)}>
+          <option value="">请选择工作区</option>
+          {(workspaces||[]).map(path=><option key={path} value={path}>{path}</option>)}
+        </select></label>
+        <label>主智能体任务<MultilineInput required maxLength={16000} value={scope} onChange={e=>setScope(e.target.value)}/></label>
+        <label>下次执行（本地时间）<TextInput type="datetime-local" required step={1} value={nextAt} onChange={e=>setNextAt(e.target.value)}/></label>
+        <label>执行间隔（分钟）<TextInput type="number" required min={1/60} step="any" value={minutes} onChange={e=>setMinutes(Number(e.target.value))}/></label>
+      </fieldset>
+    </MainPanelDialog>}
+  </section>;
 }
