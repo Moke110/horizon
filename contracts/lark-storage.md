@@ -4,7 +4,7 @@
 
 实现契约：用于字段、状态机和兼容行为，不是本地任务规格。开发计划与验收以 GitHub Issues 为准；现行宿主调度与持久反馈见 `contracts/README.md` §12 和 `src/agent/skills/horizon-run/SKILL.md`。现行常驻组件是探索者手动启停的控制台；下文旧 listener / systemd 路径仅描述兼容实现，不授权启动旧部署。
 
-- 范围：既有 `library` 飞书适配的字段、状态机与兼容行为；不规定产品使用飞书作为唯一存储。
+- 范围：飞书存储适配的字段、状态机与兼容行为；不规定产品使用飞书作为唯一存储。
 - 术语：见 `GLOSSARY.md`（Installation and storage）；知识五表契约见 `contracts/README.md` §10.5
 
 ## 1. 所有权
@@ -12,14 +12,14 @@
 | 资源 | 适配链路写入模块 | 适配链路读取来源 |
 |---|---|---|
 | 知识五表（卡片 / 命题 / 证据 / 报道 / 变更日志） | `knowledge` | Base |
-| 原文 PDF + 「原文」表 | `library` | 云盘 + Base |
-| 推送 HTML + 「推送日志」表 | `library` | 云盘 + Base |
-| 「决定」表 | `library` | Base |
-| 「配置」表 | 探索者（`library` 只读） | Base |
+| 原文 PDF + 「原文」表 | 资料库适配器 | 云盘 + Base |
+| 推送 HTML + 「推送日志」表 | 资料库适配器 | 云盘 + Base |
+| 「决定」表 | 知识库适配器 | Base |
+| 「配置」表 | 探索者（适配器只读） | Base |
 | 本地缓存 / `raw/*.json` 物化视图 | `archive` | 否，可重建 |
 | 对外消息（含配额提醒） | `publisher` | —— |
 
-`library` 不直接发消息：它只写 `<运行时区>/library/alerts/<ts>.json`，由 `publisher` 的定时器读取后发送。
+资料库适配器不直接发消息：它只写 `<运行时区>/library/alerts/<ts>.json`，由 `publisher` 的定时器读取后发送。
 
 ## 2. 云盘布局
 
@@ -109,11 +109,11 @@
 | 推送目录 token | 文本 | |
 | 最近对账 | 日期 | |
 
-探索者直接改数值即生效；`library` 每次预检读一次，本地缓存 10 分钟。
+探索者直接改数值即生效；资料库适配器每次预检读一次，本地缓存 10 分钟。
 
 ## 4. 入库流程
 
-### 4.1 原文（`library.cli put-source`）
+### 4.1 原文（`archive.source_cli put-source`）
 
 1. 读「原文」行。`状态=在库` 且 md5 相同 → `skipped`。
 2. 预设幂等键 `(原文, paper_id, md5)`；同名文件已存在且 md5 相同 → 直接补行。
@@ -123,7 +123,7 @@
 
 `状态=无原件` 的行不进上传流程，只登记书目与来源链接。
 
-### 4.2 推送（`library.cli put-push`）
+### 4.2 推送（`archive.source_cli put-push`）
 
 由 `publisher` 在**消息发送成功之后**调用，传 `push_id` 与本地 HTML 路径。
 
@@ -136,14 +136,14 @@
 
 ## 5. 读路径
 
-`library.resolve(paper_id) -> Path`：
+`python -m archive.source_cli resolve --paper <paper_id>`：
 
 1. `<运行时区>/cache/raw/<paper_id>.pdf` 存在且 md5 与 Base 一致 → 命中。
 2. 否则从云盘下载（有 `分片` 则按 `i` 顺序拼接），校验 md5；不一致 → 删除重下，二次失败报 `corrupt`。
 3. `状态=已离线归档` → 从 `备份位置` 复制并校验 md5；备份也不在 → 报 `missing`，提示探索者重下或恢复。
 4. `状态=无原件` → 报 `no_source`，调用方退化为摘要锚定。
 
-派生缓存（`cache/text/`、`cache/pages/`）按需生成；`library.cli cache prune --max-size 2G` 按最近使用清理。
+派生缓存（`cache/text/`、`cache/pages/`）按需生成；`archive.source_cli cache prune --max-size 2G` 按最近使用清理。
 缓存不计入配额。
 
 ## 6. 配额
@@ -173,7 +173,7 @@
 
 ## 7. 清理与恢复
 
-清理（`library.cli evict`，**永不自动执行**）：
+清理（`archive.source_cli evict`，**永不自动执行**）：
 
 1. 候选排序：未被报道引用 → 被引用（入库最老优先）。推送件不参与自动清理（它们才是推送库的本体）。
 2. 下载到 `~/horizon-offline/<YYYY-MM-DD>/`，校验 md5。
@@ -181,7 +181,7 @@
 4. 删云盘文件。
 5. 备份失败任何一步 → 中止，不删。
 
-恢复（`library.cli restore --paper <id>`）：从 `备份位置` 校验 md5 → 上传 → `状态=在库` + `云盘链接` → 清 `备份位置`。
+恢复（`archive.source_cli restore --paper <id>`）：从 `备份位置` 校验 md5 → 上传 → `状态=在库` + `云盘链接` → 清 `备份位置`。
 
 ## 8. 失败矩阵
 
@@ -195,7 +195,7 @@
 | 同 `paper_id` 不同 md5 | 冲突 | **不覆盖**；报 `conflict` 等人工确认（换版本可能挪页码，引文会错位） |
 | 缓存文件被截断 | md5 不符 | 删缓存重下；不修改 Base |
 
-## 9. 对账（`library.cli reconcile`）
+## 9. 对账（`archive.source_cli reconcile`）
 
 每日一次（与配额校正同一次）：
 
@@ -208,15 +208,15 @@
 ## 10. CLI
 
 ```bash
-python -m library.cli put-source --file <pdf> --paper <paper_id> [--dry-run]
-python -m library.cli put-push --push <push_id> --html <path> [--dry-run]
-python -m library.cli resolve --paper <paper_id>
-python -m library.cli quota
-python -m library.cli reconcile [--dry-run] [--verify]
-python -m library.cli evict --candidates [--limit N]
-python -m library.cli evict --execute [--backup-root ~/horizon-offline]   # 备份的是拼接后的整份 PDF
-python -m library.cli restore --paper <paper_id>
-python -m library.cli cache prune --max-size 2G
+python -m archive.source_cli put-source --file <pdf> --paper <paper_id> [--dry-run]
+python -m archive.source_cli put-push --push <push_id> --html <path> [--dry-run]
+python -m archive.source_cli resolve --paper <paper_id>
+python -m archive.source_cli quota
+python -m archive.source_cli reconcile [--dry-run] [--verify]
+python -m archive.source_cli evict --candidates [--limit N]
+python -m archive.source_cli evict --execute [--backup-root ~/horizon-offline]   # 备份的是拼接后的整份 PDF
+python -m archive.source_cli restore --paper <paper_id>
+python -m archive.source_cli cache prune --max-size 2G
 ```
 
 `--dry-run` 对全部写操作可用；全局 `--offline` 把 Drive/Base 换成 `<运行时区>/library/offline-*.json` 的持久化夹具，不调用 `lark-cli`（`setup --offline` 会建一套假的四表与目录）。

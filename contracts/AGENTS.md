@@ -10,7 +10,7 @@
 | [diagnostics.md](diagnostics.md) | Local diagnostic reports |
 | [editor-reports.md](editor-reports.md) | Writer and Reviewer publication and historical Editor reads. |
 | [embedded-agent.md](embedded-agent.md) | Embedded Horizon Agent |
-| [knowledge.md](knowledge.md) | Library and Librarian business boundaries |
+| [knowledge.md](knowledge.md) | Knowledge and Archive business boundaries |
 | [lark-adapter.md](lark-adapter.md) | Desktop Feishu CLI setup and credential boundary. |
 | [lark-storage.md](lark-storage.md) | 飞书存储适配：原文库 / 推送库 / 配额 |
 | [operations.json](operations.json) | Stores operations fields including schema_version, version, description, operations. |

@@ -8,10 +8,9 @@
 |---|---|---|
 | Horizon | 地平线 | The software |
 | Appearance mode | 外观模式 | The Explorer’s choice to display Horizon in light or dark colors or follow the Windows appearance setting. |
-| Library | 图书馆 | Archive, Pedia and Writer Reference. |
 | Term | 术语 | One vocabulary entry and its definition, corresponding to one existing Knowledge Card |
-| Pedia | 百科 | The Library collection of Terms, QnAs and Frontiers, previously called Hpedia. |
-| Writer Reference | 写作参考 | The Library collection of reference-doc and reference-code entries that guide report writing. |
+| Pedia | 百科 | A named, Explorer-owned collection of Terms, QnAs and Frontiers. |
+| Active Pedia | 已激活百科 | A Pedia the Explorer enables for use in a particular workspace. Conversations in that workspace share the selection. |
 | Workspace | 工作区 | A local directory to which conversations belong. Each conversation has one workspace, which scopes local file search and holds its temporary files. |
 | Cache | 缓存区 | Temporary files grouped by conversation within a workspace, including candidate deliveries. Clearing the cache preserves archived materials. |
 | To-do list | 待办清单 | A conversation’s plan and required checks. The Explorer can follow their progress. |
@@ -23,11 +22,11 @@
 | Followed (Hpedia entry) | 追踪中 | Whether the Explorer is tracking the entry on the Bulletin Board. |
 | Precision | 精准度 | The choice of Pedia reading and review requirements for a task. Its levels are Casual（随意模式）, Serious（认真模式）and Strict（严格模式）. |
 | Agent | 智能体 | In Horizon, the main agent coordinates work, an executor performs assigned tasks, and a reviewer examines a delivery for differences from the Pedia. |
-| Bulletin Board | 白板 | The Electron view of followed Pedia entries, not a separately stored list. |
+| Bulletin Board | 白板 | The view of followed entries across all of the Explorer's Pedias, regardless of workspace activation. |
 | Scheduled task | 定时任务 | A schedule and task instruction. Each trigger starts a task session led by the main agent. |
 | Frontier | 前沿 | A Pedia entry for an open-ended research question, with zero or more Updates, a tracking choice and a record of resolution when solved. |
 | Update | 进展 | A distinct development under a Frontier |
-| Archive | 资料库 | The Library collection of materials. |
+| Archive | 资料库 | The domain responsible for materials, original files and published reports. |
 | Material | 资料 | An Archive entry with a permanent `m-` Horizon ID, representing a local file, a web page or plain text. |
 | source-material | 原材料 | An original file supplied by the Explorer or collected by an Agent for research or reporting; previously called source-doc. |
 | reference-doc | 参照文档 | An independent writing example with a title, summary and HTML body. Using it as an example does not itself make it a covered document. |
@@ -39,7 +38,7 @@
 | covered-docs | 被报道文档 | The nonempty list of documents a report actually covers, not all inputs or background citations. Each missing document has its own `d-unknown` placeholder on import. The list is fixed at registration. |
 | Information source | 信息源 | An independently configurable source that accepts a search expression and returns results. Its enabled state determines its inclusion in manual and automatic retrieval when the Explorer has not specified sources in the conversation. |
 | Explorer | 探索者 | A person using Horizon |
-| Confirmation card | 确认卡 | A related group of proposed knowledge changes that the Explorer reviews together |
+| Confirmation card | 确认卡 | A related group of proposed changes in the owning domain that the Explorer reviews together |
 
 Use these names in product copy, documentation and Agent explanations. Explorer names the person, not an Agent or Windows File Explorer. Technical protocol roles such as `user` and existing identity fields such as `owner` keep their technical meanings.
 
@@ -49,7 +48,7 @@ Existing `proposition` / `propositions` fields, IDs, commands and filenames repr
 
 ### Existing knowledge model
 
-The terms below describe the existing implementation. See [Library and Librarian](docs/adr/0002-library-and-librarian.md) for the approved model.
+The terms below describe the existing implementation. See [Knowledge and Archive operations](docs/adr/0002-library-and-librarian.md) for the approved model.
 
 **Knowledge Card（知识卡片）**:
 The canonical unit of knowledge interest, defined by a label, recall terms and a precision annotation. It replaces the retired checkpoint.
