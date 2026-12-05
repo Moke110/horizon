@@ -126,7 +126,8 @@ class StrictOutput:
                                        for item in comparisons])
 
     def _workspace(self):
-        workspace, task_id = self.turn.get('workspace'), self.turn.get('task_id')
+        workspace = self.turn.get('workspace')
+        task_id = self.turn.get('storage_task_id', self.turn.get('task_id'))
         if not workspace or not isinstance(task_id, str) or not re.fullmatch(r'[a-zA-Z0-9-]+', task_id):
             raise ReviewRequired('工作区文件审核要求有效的会话工作区。')
         return Path(workspace).resolve(), task_id

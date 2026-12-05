@@ -295,6 +295,15 @@ class PediaLocations(LibraryLocations):
             identities = catalog.get("workspaces", {}).get(workspace, [])
             return [item for item in catalog["entries"] if item["identity"] in identities]
 
+    def restore_workspace_pedias(self, workspace, pedias):
+        identities = sorted({item["identity"] for item in pedias})
+        with self.guard, file_lock(self.pedia_lock):
+            catalog = self._catalog(writing=True)
+            workspaces = catalog.setdefault("workspaces", {})
+            if workspaces.get(workspace, []) != identities:
+                workspaces[workspace] = identities
+                write_json(self.pedia_settings, catalog)
+
     def set_pedia_active(self, workspace, identity, active):
         with self.guard, file_lock(self.pedia_lock):
             catalog = self._catalog(writing=True)

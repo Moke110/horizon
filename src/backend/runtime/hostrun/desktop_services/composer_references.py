@@ -14,7 +14,10 @@ FILE_TYPES = {'.pdf', '.html', '.htm', '.md', '.txt', '.csv', '.json', '.png', '
 
 
 def workspace_key(directory):
-    return hashlib.sha256(os.path.normcase(str(directory)).encode()).hexdigest()[:24]
+    from hostrun.desktop_services.workspace_identity import inspect_workspace
+
+    data = inspect_workspace(Path(directory).resolve())
+    return data.get("id") or hashlib.sha256(os.path.normcase(str(directory)).encode()).hexdigest()[:24]
 
 
 def _private_artifact_path(relative):

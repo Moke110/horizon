@@ -101,7 +101,7 @@ type Chat={question_round?:QuestionRound;todos?:Todo[];task_id:string;precision?
 declare global {interface Window {horizon:{send:(c:unknown)=>void;subscribe:(f:(e:any)=>void)=>()=>void}}}
 const childRoleLabel=(role:string)=>role;
 function App(){
-const [state,setState]=useState<{conversation_knowledge_history?:ConversationKnowledgeEntry[];busy_task_id?:string;archive_identity?:string;archived_chats?:Pick<Chat,"task_id"|"title">[];workspace?:string;workspace_names?:Record<string,string>;workspaces?:string[];workspace_sessions?:Record<string,{task_id:string;title:string;archived:boolean}[]>;pedia_identity?:string;pedias?:PediaRecord[];other_pedia_entries?:Record<string,PediaEntries>;active_pedia_ids?:string[];pedia_references?:{kind:string;identity:string;id:string;title:string}[];hpedia_deleted?:Record<string,string>;migration_reviews?:MigrationReview[];archive_sources?:ArchiveSource[];archive_reports?:ArchiveReport[];materials?:(MaterialSummary&{version?:number})[];frontiers?:FrontierSummary[];cards?:CardSummary[];questions?:Question[];bulletin_links?:BulletinLink[];term_confirmations?:TermConfirmation[];gui_term_confirmations?:TermConfirmation[];themes?:ThemeSummary[];deliveries?:{delivery_id:string;version:number;status:string;attempts:unknown[];receipts:unknown[];checked?:boolean}[];delivery_enabled?:boolean;schedules?:Schedule[];trace?:TraceEvent[];draft_precision?:Precision;chats:Chat[];current:number;busy:boolean;model:string;provider:string;turns:{turn_id:string;status:string;version:number;error?:string;failure?:{category:string;retryable:boolean;attempts:number;message:string}}[];children:Child[];configured:boolean;configuring:boolean;providers:{id:string;label:string}[];models:string[]}>({chats:[],current:0,busy:false,model:'',provider:'',turns:[],children:[],configured:false,configuring:false,providers:[],models:[]});
+const [state,setState]=useState<{conversation_knowledge_history?:ConversationKnowledgeEntry[];busy_task_id?:string;archive_identity?:string;archived_chats?:Pick<Chat,"task_id"|"title">[];workspace?:string;workspace_names?:Record<string,string>;unconnected_pedias?:{identity:string;name:string}[];workspaces?:string[];workspace_sessions?:Record<string,{task_id:string;title:string;archived:boolean}[]>;pedia_identity?:string;pedias?:PediaRecord[];other_pedia_entries?:Record<string,PediaEntries>;active_pedia_ids?:string[];pedia_references?:{kind:string;identity:string;id:string;title:string}[];hpedia_deleted?:Record<string,string>;migration_reviews?:MigrationReview[];archive_sources?:ArchiveSource[];archive_reports?:ArchiveReport[];materials?:(MaterialSummary&{version?:number})[];frontiers?:FrontierSummary[];cards?:CardSummary[];questions?:Question[];bulletin_links?:BulletinLink[];term_confirmations?:TermConfirmation[];gui_term_confirmations?:TermConfirmation[];themes?:ThemeSummary[];deliveries?:{delivery_id:string;version:number;status:string;attempts:unknown[];receipts:unknown[];checked?:boolean}[];delivery_enabled?:boolean;schedules?:Schedule[];trace?:TraceEvent[];draft_precision?:Precision;chats:Chat[];current:number;busy:boolean;model:string;provider:string;turns:{turn_id:string;status:string;version:number;error?:string;failure?:{category:string;retryable:boolean;attempts:number;message:string}}[];children:Child[];configured:boolean;configuring:boolean;providers:{id:string;label:string}[];models:string[]}>({chats:[],current:0,busy:false,model:'',provider:'',turns:[],children:[],configured:false,configuring:false,providers:[],models:[]});
 const [skillSettings,setSkillSettings]=useState(false);
 const [skillRegistry,setSkillRegistry]=useState<SkillRegistryState>();
 useEffect(()=>{
@@ -124,6 +124,13 @@ const [collapsed,setCollapsed]=useState<Record<string,boolean>>({});
 const [onlyArchived,setOnlyArchived]=useState<Record<string,boolean>>({});
 
 const [removingGroup,setRemovingGroup]=useState('');
+const [workspaceCopy,setWorkspaceCopy]=useState<{original:string;copy:string}|null>(null);
+useEffect(()=>window.horizon.subscribe(event=>{
+  if(event.kind==='workspace_copy_detected')setWorkspaceCopy(event.data);
+}),[]);
+useEffect(()=>{
+  if(workspaceCopy && state.workspace===workspaceCopy.copy)setWorkspaceCopy(null);
+},[state.workspace,workspaceCopy]);
 const groups=state.workspaces?.length?state.workspaces:(state.chats.length?[state.workspace||'']:[]);
 
 const [sessionSearchOpen,setSessionSearchOpen]=useState(false);
@@ -367,6 +374,11 @@ const requestOwnedEntry=(kind:string,id:string,owner:string,panel:'bulletin'|'hp
 };
 const openCard=(target:string)=>{
   const [,kind,id,owner]=target.split('/');
+  const disconnected=state.unconnected_pedias?.find(pedia=>pedia.identity===owner);
+  if(disconnected){
+    setNotice(`知识库「${disconnected.name}」未连接。`);
+    return;
+  }
   if(owner && owner!==state.pedia_identity){
     if(!state.pedias?.some(pedia=>pedia.identity===owner)){setNotice(knowledgeText('原知识库条目不可用。','The original Knowledge entry is unavailable.'));return;}
     requestOwnedEntry(kind,id,owner,'bulletin');
@@ -439,6 +451,8 @@ return <div className={'shell'+(navCollapsed?' navigation-collapsed':'')}>
       <Button type="button" ref={sessionSearchButton} aria-label="搜索会话" aria-pressed={sessionSearchOpen}
         title="按标题搜索会话" onClick={()=>{setSessionSearchOpen(!sessionSearchOpen);setSessionQuery('');}}>
         <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"><circle cx="10" cy="10" r="6.5"/><path d="m15 15 6 6"/></svg>
+      </Button><Button aria-label="打开工作区" title="打开已有工作区" onClick={()=>send({action:'choose_workspace'})}>
+        <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d="M3 18V6a2 2 0 0 1 2-2h4l2 3h8a2 2 0 0 1 2 2v2M3 18l3-7h16l-3 7H3Z"/></svg>
       </Button><Button aria-label="新建工作区" title="新建工作区" onClick={()=>setCreatingWorkspace(true)}><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d="M13 7H9L7 4H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h15a2 2 0 0 0 2-2v-6M18 2v8m-4-4h8"/></svg></Button></div>
     {sessionSearchOpen&&!navCollapsed&&<TextInput className="session-search" autoFocus type="search" aria-label="按会话标题搜索" placeholder="搜索会话标题" value={sessionQuery} onChange={e=>setSessionQuery(e.target.value)}
       onKeyDown={e=>{if(e.key==='Escape'){e.preventDefault();setSessionSearchOpen(false);setSessionQuery('');sessionSearchButton.current?.focus();}}}/>}
@@ -510,7 +524,9 @@ return <div className={'shell'+(navCollapsed?' navigation-collapsed':'')}>
   update={progress=>send({action:'question_draft',task_id:chat.task_id,progress})}
   submit={()=>send({action:'question_submit',task_id:chat.task_id,round_id:chat.question_round?.id,
     operation_id:crypto.randomUUID(),expected_version:chat.version})}/>}
-    chooseFile={(start,end)=>{fileRange.current={value:text,start,end};chooseFiles();}} references={references} workspace={state.workspace} skills={skillRegistry?.registered} compact={chat && !state.busy && state.configured ? ()=>send({action:'compact',task_id:chat.task_id}):undefined} pending={!!fileSubmission||draftLoading} insertCard={insertCard} openCard={openCard} message={composerMessage} value={text} change={updateComposerText} submit={submit}><div className="compose-footer"><Button aria-label="添加附件" disabled={!!fileSubmission||draftLoading} onClick={()=>{fileRange.current=null;chooseFiles();}}><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d="M12 4v16M4 12h16"/></svg></Button><WorkspacePedias key={state.workspace} workspace={state.workspace} pedias={state.pedias||[]} activeIds={state.active_pedia_ids||[]} send={send}/><PrecisionSelect precision={precision.precision} onChange={precision.choose}/>{state.configured?<FixedSelect aria-label="选择模型" value={state.model} disabled={state.busy||state.configuring||configuring} onChange={e=>send({action:'select_model',model:e.target.value})}>{Array.from(new Set([state.model,...(state.models||[])])).filter(Boolean).map(m=><option key={m} value={m}>{m}</option>)}</FixedSelect>:<Button onClick={()=>openSettings()}>配置模型 <span aria-hidden="true" className="disclosure-indicator"/></Button>}{state.busy?<Button className="send" aria-label="停止" disabled={!chat||state.busy_task_id!==chat.task_id} onClick={()=>send({action:'stop',task_id:chat?.task_id})}>■</Button>:<Button className="send" aria-label="发送" disabled={(!text.trim()&&!draftFiles.length)||state.configuring||!!fileSubmission||draftLoading} onClick={submit}><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 20V4m-7 7 7-7 7 7"/></svg></Button>}</div></RichComposer><footer>{state.busy?'智能体正在运行':'就绪'} · Enter 发送 · Shift + Enter 换行</footer></div></>}
+    chooseFile={(start,end)=>{fileRange.current={value:text,start,end};chooseFiles();}} references={references} workspace={state.workspace} skills={skillRegistry?.registered} compact={chat && !state.busy && state.configured ? ()=>send({action:'compact',task_id:chat.task_id}):undefined} pending={!!fileSubmission||draftLoading} insertCard={insertCard} openCard={openCard} message={composerMessage} value={text} change={updateComposerText} submit={submit}><div className="compose-footer"><Button aria-label="添加附件" disabled={!!fileSubmission||draftLoading} onClick={()=>{fileRange.current=null;chooseFiles();}}><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d="M12 4v16M4 12h16"/></svg></Button><WorkspacePedias key={state.workspace} workspace={state.workspace} pedias={state.pedias||[]} activeIds={state.active_pedia_ids||[]} send={send}/><PrecisionSelect precision={precision.precision} onChange={precision.choose}/>{state.configured?<FixedSelect aria-label="选择模型" value={state.model} disabled={state.busy||state.configuring||configuring} onChange={e=>send({action:'select_model',model:e.target.value})}>{Array.from(new Set([state.model,...(state.models||[])])).filter(Boolean).map(m=><option key={m} value={m}>{m}</option>)}</FixedSelect>:<Button onClick={()=>openSettings()}>配置模型 <span aria-hidden="true" className="disclosure-indicator"/></Button>}{state.busy?<Button className="send" aria-label="停止" disabled={!chat||state.busy_task_id!==chat.task_id} onClick={()=>send({action:'stop',task_id:chat?.task_id})}>■</Button>:<Button className="send" aria-label="发送" disabled={(!text.trim()&&!draftFiles.length)||state.configuring||!!fileSubmission||draftLoading} onClick={submit}><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 20V4m-7 7 7-7 7 7"/></svg></Button>}</div></RichComposer>{Boolean(state.unconnected_pedias?.length)&&<p role="status" className="hint">
+    未连接的知识库：{state.unconnected_pedias?.map(item=>item.name).join('、')}
+  </p>}<footer>{state.busy?'智能体正在运行':'就绪'} · Enter 发送 · Shift + Enter 换行</footer></div></>}
 {tab==='materials'&&<LibraryPanel sources={state.archive_sources||[]} reports={state.archive_reports||[]}
   selectedVersion={selectedVersion} openVersion={row=>{closeDetail();setSelectedVersion(row);setDetail('report');}}
   selectedDocument={detail==='archive-document'?archiveDocument?.document.source_id:undefined}
@@ -579,7 +595,16 @@ return <div className={'shell'+(navCollapsed?' navigation-collapsed':'')}>
         <QuestionContents question={ownedPediaLink.entry} terms={ownedPediaLink.terms}
           openTerm={id=>requestOwnedEntry('term',id,ownedPediaLink.owner,tab==='hpedia'?'hpedia':'bulletin')} deleted={{}}/>}
     </MainPanelDialog>}
-</div>{pediaRootSettings&&<PediaRootSettings send={send} onClose={()=>setPediaRootSettings(false)}/>}{librarySettings&&<MainPanelDialog title="图书馆目录" onCancel={()=>setLibrarySettings(false)}>
+</div>{workspaceCopy&&<MainPanelDialog title="打开工作区副本" onCancel={()=>setWorkspaceCopy(null)}>
+    <p>原工作区与副本同时存在。</p>
+    <p>当前位置 {workspaceCopy.original}</p><p>所选位置 {workspaceCopy.copy}</p>
+    <Button type="button" disabled={state.busy} onClick={()=>send({
+      action:'workspace_copy_resolve',path:workspaceCopy.copy,decision:'switch',
+    })}>切换到所选位置</Button>
+    <Button type="button" variant="primary" disabled={state.busy} onClick={()=>send({
+      action:'workspace_copy_resolve',path:workspaceCopy.copy,decision:'fork',
+    })}>作为独立工作区打开</Button>
+  </MainPanelDialog>}{pediaRootSettings&&<PediaRootSettings send={send} onClose={()=>setPediaRootSettings(false)}/>}{librarySettings&&<MainPanelDialog title="图书馆目录" onCancel={()=>setLibrarySettings(false)}>
   {libraryRows.map(([kind,label])=><form key={kind} onSubmit={event=>{
     event.preventDefault();setLibraryLocationError('');send({action:'switch_library',kind,path:libraryDirectories[kind]});
   }}>

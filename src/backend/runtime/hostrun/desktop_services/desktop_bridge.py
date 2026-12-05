@@ -8,8 +8,10 @@ import subprocess
 import sys
 import threading
 import socket
+import sqlite3
 import secrets
 import uuid
+from common import read_json, write_json
 from hostrun.diagnostics import record_event, export_report
 from hostrun.agent_delivery import DeliveryService
 from library.archive.library_materials import MaterialsService
@@ -272,6 +274,7 @@ def knowledge_history_command(services, command, *, token):
 def serve(resolved):
     from hostrun.desktop_worker import DesktopWorker
     from hostrun.workspace_home import check_workspace_home, source_home
+    from hostrun.desktop_services.workspace_identity import inspect_workspace, open_workspace, relocate_path, update_workspace
     from hostrun.skill_registry import SkillRegistry
     code = Path(resolved['code'])
     home = source_home(resolved['runtime'])
@@ -339,6 +342,37 @@ def serve(resolved):
     from automation import agent_scheduling
     scheduler = ScheduleRuntime(application_service, token, resolved, app.version_provider,
                                 library_locations=locations, conversations=service)
+    def local_workspace_data(directory):
+        if not directory:
+            return {}
+        try:
+            return inspect_workspace(Path(directory))
+        except (OSError, RuntimeError, sqlite3.Error):
+            return {}
+
+    def sync_workspace_pedias(directory):
+        data = local_workspace_data(directory)
+        if "pedias" in data:
+            locations.restore_workspace_pedias(directory, data["pedias"])
+        elif directory:
+            local = service.for_workspace(directory)
+            if local:
+                update_workspace(local, pedias=locations.active_pedias(directory))
+
+    initial_workspace = registry['active']
+    if initial_workspace and Path(initial_workspace).is_dir() and not local_workspace_data(initial_workspace).get('id'):
+        try:
+            registry.update(open_workspace(service, registry, initial_workspace, token=token,
+                                           pedias=locations.active_pedias(initial_workspace)))
+            write_json(registry_path, registry)
+        except CommandError:
+            pass
+    if initial_workspace and Path(initial_workspace).is_dir():
+        try:
+            sync_workspace_pedias(initial_workspace)
+        except CommandError:
+            pass
+
     def pedia_references(active_pedias):
         references = []
         for pedia in active_pedias:
@@ -376,7 +410,11 @@ def serve(resolved):
 
     def remember_view():
         active = registry['active']
-        registry['views'][active] = chats[current]['task_id'] if current >= 0 else None
+        selected = chats[current]['task_id'] if current >= 0 else None
+        registry['views'][active] = selected
+        local = service.for_workspace(active) if active and Path(active).is_dir() else None
+        if local:
+            update_workspace(local, selected=selected)
         save_registry()
 
     def save_registry(value=None):
@@ -478,8 +516,11 @@ def serve(resolved):
                     grouped[row['workspace']].append({'task_id': row['task_id'], 'title': row['title'], 'archived': bool(row.get('archived'))})
             active_pedias = locations.active_pedias(registry['active'])
             pedias = locations.catalog()
+            available_pedias = {item['identity'] for item in active_pedias if (Path(item['path']) / 'library.sqlite3').is_file()}
+            unconnected_pedias = [item for item in local_workspace_data(registry['active']).get('pedias', [])
+                                  if item['identity'] not in available_pedias]
             emit('state', {'workspace': registry['active'], 'workspaces': list(grouped), 'workspace_sessions': grouped,
-                           'workspace_names': registry.get('names', {}),
+                           'workspace_names': registry.get('names', {}), 'unconnected_pedias': unconnected_pedias,
                            'archived_chats': [row for row in grouped.get(registry['active'], []) if row['archived']], 'chats': chats, 'current': current, 'draft_precision': draft_precision, 'busy': app.busy, 'busy_task_id': getattr(app, 'task_id', None) if app.busy else None,'materials':materials.list_summaries(token=token,include_version=True),'frontiers':librarian.list_frontiers(token=token),'cards':librarian.list(token=token),'questions':librarian.list_questions(token=token),'pedia_identity':selected_locations['pedia']['identity'], 'pedias':pedias, 'other_pedia_entries':other_pedia_entries(pedias), 'active_pedia_ids':[item['identity'] for item in active_pedias],
                            'pedia_references':pedia_references(active_pedias), 'archive_identity':selected_locations['archive']['identity'],
                            'bulletin_links':bulletin_board_command(librarian, {'action': 'bulletin_list'}, token=token, locations=locations)[1],'themes':knowledge_themes.list(token=token),
@@ -596,19 +637,24 @@ def serve(resolved):
                             emit('reference_files', {'id': request_id, 'files': rows})
                         threading.Thread(target=search, args=(registry['active'], str(cmd.get('query', '')), cmd.get('id'), reference_search), daemon=True).start()
                         continue
-                    if action == 'select_workspace':
-                        directory = Path(cmd.get('path', '')).resolve()
-                        if not cmd.get('path') or not directory.is_dir():
-                            raise CommandError('invalid_workspace', '请选择工作区目录。')
-                        check_workspace_home(directory, home)
-                        cache_root = directory / '.horizon-agent'
-                        if cache_root.resolve() != cache_root:
-                            raise CommandError('invalid_cache_path', '工作区缓存路径不可用。')
-                        cache_root.mkdir(exist_ok=True)
-                        registry['active'] = next((old for old in registry['views'] if Path(old) == directory), str(directory))
+                    if action in ('select_workspace', 'workspace_copy_resolve'):
+                        supplied = cmd.get('path')
+                        decision = cmd.get('decision') if action == 'workspace_copy_resolve' else None
+                        if decision == 'switch' and (app.busy or any(thread.is_alive() for _, thread in scheduler.workers.values())):
+                            raise CommandError('workspace_busy', '工作区有运行中的任务，请等待完成后切换位置。')
+                        try:
+                            proposed = open_workspace(service, registry, supplied, decision=decision, token=token)
+                        except CommandError as error:
+                            if error.code != 'workspace_copy':
+                                raise
+                            emit('workspace_copy_detected', error.details)
+                            continue
+                        workspace = proposed['active']
+                        sync_workspace_pedias(workspace)
+                        save_registry(proposed)
+                        registry.update(proposed)
                         chats, current = restore_view()
                         draft_precision = 'serious'
-                        remember_view()
                     elif action == 'knowledge_writing':
                         from library.pedia.writing import field_counts, requirements
 
@@ -657,8 +703,13 @@ def serve(resolved):
                                 'views': {**registry['views'], workspace: None},
                                 'names': {**registry.get('names', {}), workspace: name.strip()},
                             }
-                            def register_workspace(token):
-                                proposed['provision_token'] = token
+                            def register_workspace(provision_token):
+                                catalog = read_json(locations.pedia_settings, {})
+                                active_ids = catalog.get('workspaces', {}).get(workspace, [])
+                                entries = [item for item in catalog.get('entries', []) if item['identity'] in active_ids]
+                                proposed.update(open_workspace(service, proposed, workspace, token=token,
+                                                               name=name.strip(), pedias=entries))
+                                proposed['provision_token'] = provision_token
                                 save_registry(proposed)
 
                             locations.provision_workspace(
@@ -683,6 +734,7 @@ def serve(resolved):
                         if directory in registry['views']:
                             del registry['views'][directory]
                             registry.get('names', {}).pop(directory, None)
+                            registry.get('identities', {}).pop(directory, None)
                             if directory == registry['active']:
                                 registry['active'] = next(iter(registry['views']), '')
                                 chats, current = restore_view()
@@ -723,6 +775,14 @@ def serve(resolved):
                         workspace = registry['active']
                         before = locations.active_pedias(workspace)
                         locations.set_pedia_active(workspace, cmd.get('identity'), cmd['active'])
+                        local = service.for_workspace(workspace)
+                        if local:
+                            active = locations.active_pedias(workspace)
+                            known = {item['identity'] for item in active}
+                            missing = [item for item in local_workspace_data(workspace).get('pedias', [])
+                                       if item['identity'] not in known and
+                                       not any(entry['identity'] == item['identity'] for entry in locations.catalog())]
+                            update_workspace(local, pedias=[*active, *missing])
                         if locations.active_pedias(workspace) != before:
                             app.notify_pedia_scope(workspace)
                             for worker, _ in list(scheduler.workers.values()):
@@ -1167,6 +1227,10 @@ def serve(resolved):
                                 manifest = turn_home / 'agent' / 'attachments' / (digest+'.json')
                                 files = json.loads(manifest.read_text(encoding='utf8'))
                                 selected = next((item for item in files if item['id']==identity), None)
+                                if selected:
+                                    target_workspace = turn.get('workspace')
+                                    data = local_workspace_data(target_workspace)
+                                    selected = {**selected, 'path': relocate_path(selected['path'], data.get('origins', []), target_workspace)}
                                 if selected:
                                     emit('open_selected_chat_path', selected['path'])
                                     break
