@@ -45,7 +45,7 @@ def prepare_session_cache(task):
         return
     if saved_precision(task) == 'strict':
         from cache.task_cache import strict_staging_root
-        directory = strict_staging_root(task['workspace'],task['task_id']) / 'cache'
+        directory = strict_staging_root(task['workspace'], task.get('storage_task_id', task['task_id'])) / 'cache'
     else:
         base = Path(task['workspace'])
         root = base / '.horizon' / 'cache' if task.get('workspace_storage') else base / '.horizon-agent'
@@ -621,6 +621,8 @@ class AgentService:
             turn.update(workspace=task['workspace'], cache_directory=task['cache_directory'])
             if task.get('workspace_storage'):
                 turn['workspace_storage'] = True
+            if task.get('storage_task_id'):
+                turn['storage_task_id'] = task['storage_task_id']
         if command.get('attachments'):
             import re
             digest = command['attachments']

@@ -555,3 +555,81 @@ def test_workspace_state_reopens_two_independent_same_name_conversations(tmp_pat
         assert reopened.read_task(task["task_id"], token="launch") == task
         assert task["messages"][-1]["text"] == f"Workspace {index}"
         assert task.get("archived", False) == (index == 0)
+
+def test_workspace_identity_distinguishes_a_move_from_an_independent_copy(tmp_path):
+    import shutil
+    from hostrun.agent.workspace_agent_service import WorkspaceAgentService
+    from hostrun.desktop_services.workspace_identity import open_workspace
+    from hostrun.agent_service import CommandError
+
+    home = tmp_path / "profile"
+    original, moved, copied = [tmp_path / name for name in ("Original", "Moved", "Copied")]
+    original.mkdir()
+    registry = {"active": "", "views": {}}
+    service = WorkspaceAgentService(AgentService(home, token="launch"), lambda: registry["views"])
+    registry = open_workspace(service, registry, original, token="launch")
+    first = registry["identities"][str(original)]
+    turn = service.begin_turn({"schema_version": 1, "operation_id": "pending-turn", "draft": True,
+                               "workspace": str(original), "expected_version": 1,
+                               "text": "Portable history"}, token="launch")
+
+    shutil.move(original, moved)
+    registry = open_workspace(service, registry, moved, token="launch")
+    assert str(original) not in registry["views"]
+    assert registry["identities"][str(moved)] == first
+    assert service.read_turn(turn["turn_id"], token="launch")["status"] == "recovery_required"
+
+    shutil.copytree(moved, copied)
+    with pytest.raises(CommandError, match="副本"):
+        open_workspace(service, registry, copied, token="launch")
+    registry = open_workspace(service, registry, copied, decision="fork", token="launch")
+    assert registry["identities"][str(copied)] != first
+    assert registry["identities"][str(moved)] == first
+    tasks = service.list_tasks(token="launch")
+    assert {task["workspace"] for task in tasks} == {str(moved), str(copied)}
+    assert len({task["task_id"] for task in tasks}) == 2
+    assert all(task["messages"][0]["text"] == "Portable history" for task in tasks)
+
+def test_workspace_copy_preserves_independent_strict_drafts_and_portable_file_links(tmp_path):
+    import shutil
+    from hostrun.agent.workspace_agent_service import WorkspaceAgentService
+    from hostrun.desktop_services.composer_references import file_candidates, referenced_files
+    from hostrun.desktop_services.strict_output import StrictOutput
+    from hostrun.desktop_services.workspace_identity import inspect_workspace, open_workspace
+
+    profile = tmp_path / "profile"
+    original = tmp_path / "Original"
+    original.mkdir()
+    registry = {"active": "", "views": {}}
+    conversations = WorkspaceAgentService(AgentService(profile, token="launch"), lambda: registry["views"])
+    pedia = {"identity": "0" * 32, "name": "Portable knowledge"}
+    registry = open_workspace(conversations, registry, original, token="launch", pedias=[pedia])
+    document = original / "notes.txt"
+    document.write_text("reference content", encoding="utf-8")
+    [reference] = list(file_candidates(str(original), "notes"))
+    message = f"[notes]({reference['target']})"
+    turn = conversations.begin_turn({"schema_version": 1, "operation_id": "first", "draft": True,
+                                     "precision": "strict", "workspace": str(original), "expected_version": 1,
+                                     "text": message}, token="launch")
+    source_pending = StrictOutput(None, turn).stage(b"awaiting review")
+    conversations.draft(str(original), turn["task_id"], token="launch", value={"text": message, "files": []})
+    assert not (original / "formal.txt").exists()
+
+    fork = tmp_path / "Fork"
+    shutil.copytree(original, fork)
+    registry = open_workspace(conversations, registry, fork, token="launch", decision="fork")
+    [copy_turn] = AgentService(fork / ".horizon", token="launch").list_turns(token="launch")
+    assert copy_turn["status"] == "recovery_required"
+    assert inspect_workspace(fork)["pedias"] == [pedia]
+    copy_pending = StrictOutput(None, copy_turn).stage(b"awaiting review")
+    assert copy_pending.read_bytes() == source_pending.read_bytes()
+    assert copy_pending.is_relative_to(fork) and source_pending.is_relative_to(original)
+    assert not (fork / "formal.txt").exists()
+
+    draft = conversations.draft(str(fork), copy_turn["task_id"], token="launch")
+    assert draft["text"] != message
+    [file] = referenced_files(str(fork), draft["text"])
+    assert file["path"] == str(fork / "notes.txt")
+    conversations.draft(str(fork), copy_turn["task_id"], token="launch", value={"text": "", "files": []})
+    assert conversations.draft(str(fork), copy_turn["task_id"], token="launch")["text"] == ""
+    assert conversations.draft(str(original), turn["task_id"], token="launch")["text"] == message

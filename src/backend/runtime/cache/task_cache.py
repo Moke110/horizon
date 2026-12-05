@@ -108,7 +108,7 @@ class TaskCache:
         if self.directory and self._task.get('task_id'):
             strict = self._task.get('precision') == 'strict'
             try:
-                strict_root = strict_staging_root(self._task['workspace'],self._task['task_id']) / 'cache'
+                strict_root = strict_staging_root(self._task['workspace'], self._task.get('storage_task_id', self._task['task_id'])) / 'cache'
             except CommandError:
                 if strict:
                     raise
@@ -117,7 +117,8 @@ class TaskCache:
                     roots.insert(0,strict_root)
                 else:
                     roots.append(strict_root)
-                legacy_root = Path(self._task['workspace']).resolve() / 'tmp' / self._task['task_id'] / 'cache'
+                identity = self._task.get('storage_task_id', self._task['task_id'])
+                legacy_root = Path(self._task['workspace']).resolve() / 'tmp' / identity / 'cache'
                 if legacy_root.resolve() == legacy_root:
                     roots.append(legacy_root)
         paths = [root / (ref[6:] + "." + EXTENSIONS.get(media_type,"bin")) for root in roots]

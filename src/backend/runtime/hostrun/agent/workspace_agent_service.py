@@ -29,6 +29,9 @@ class WorkspaceAgentService:
             self._stores[root] = AgentService(root, token=self.application._token)
         return self._stores[root]
 
+    def forget_workspace(self, workspace):
+        self._stores.pop(Path(workspace).resolve() / '.horizon', None)
+
     def _available(self):
         yield self.application
         workspaces = tuple(self._workspaces())
@@ -172,9 +175,26 @@ class WorkspaceAgentService:
         if path.resolve() != path:
             raise CommandError("invalid_workspace", "草稿目录不可重定向。")
         if value is None:
-            return read_json(path, {"text": "", "files": []})
+            from hostrun.desktop_services.workspace_identity import inspect_workspace, relocate_path
+            state = inspect_workspace(workspace)
+            alias = state.get("draft_aliases", {}).get(key)
+            if not path.exists() and alias:
+                fallback = path.with_name(str(UUID(alias)) + ".json")
+                if fallback.resolve() == fallback:
+                    path = fallback
+            draft = read_json(path, {"text": "", "files": []})
+            text = draft["text"]
+            for identity in (*state.get("reference_aliases", []),):
+                text = text.replace(f"#horizon-local/{identity}/", f"#horizon-local/{state['id']}/")
+            files = [{**file, "path": relocate_path(file.get("path"), state.get("origins", []), workspace)}
+                     for file in draft["files"]]
+            return {"text": text, "files": files}
         if value["text"] or value["files"]:
             write_json(path, value)
         else:
-            path.unlink(missing_ok=True)
+            from hostrun.desktop_services.workspace_identity import inspect_workspace
+            if inspect_workspace(workspace).get("draft_aliases", {}).get(key):
+                write_json(path, value)
+            else:
+                path.unlink(missing_ok=True)
         return value
