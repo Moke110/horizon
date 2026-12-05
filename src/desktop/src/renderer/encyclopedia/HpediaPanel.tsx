@@ -88,7 +88,7 @@ export function HpediaPanel({questions,terms,deleted={},detailHost,openDetail,cl
   boardLink?:{kind:string;id:string};
   renderFrontiers:(matches:(text:string,state:string,ids:string[],tracked:boolean)=>boolean, createRequest:number, lookup?:{id:string;version:number;nonce:string}, showLocal?:boolean, localOwner?:string)=>React.ReactNode;
   closeDetail:()=>void;
-  cardEditor:Pick<React.ComponentProps<typeof KnowledgeCardPanel>,'materials'|'selected'|'viewEvent'|'commandError'>;
+  cardEditor:Pick<React.ComponentProps<typeof KnowledgeCardPanel>,'selected'|'viewEvent'|'commandError'>;
   deleted?:Record<string,string>;
   questions:Question[];
   terms:CardSummary[];
@@ -268,7 +268,7 @@ export function HpediaPanel({questions,terms,deleted={},detailHost,openDetail,cl
   const editTerm=(term:CardSummary|null)=>{
     const nonce=crypto.randomUUID();
     setTermRequest(term?{kind:'open',id:term.card_id,version:term.version,nonce}:{kind:'create',nonce});
-    openDetail();
+    if(boardLink)openDetail();else closeDetail();
   };
   const requestEntry=(kind:PediaEntryType)=>{
     if(scope){
@@ -292,9 +292,10 @@ export function HpediaPanel({questions,terms,deleted={},detailHost,openDetail,cl
     }
   },[creation,pediaIdentity]);
   const visibleTerms=terms.filter(matchesTerm);
-  const detail=termRequest?<KnowledgeCardPanel {...cardEditor} cards={terms} onCommand={send}
-    embedded showList={false} termMode openRequest={termRequest}
-    onCommitted={(id,version)=>setTermRequest({kind:'open',id,version,nonce:crypto.randomUUID()})}/>:selectedTerm?<article aria-label="术语">
+  const termEditor=termRequest&&<KnowledgeCardPanel {...cardEditor} cards={terms} onCommand={send}
+    embedded showList={false} termMode openRequest={termRequest} onDismiss={boardLink?undefined:()=>setTermRequest(null)}
+    onCommitted={(id,version)=>setTermRequest({kind:'open',id,version,nonce:crypto.randomUUID()})}/>;
+  const detail=boardLink&&termEditor?termEditor:selectedTerm?<article aria-label="术语">
     <button type="button" onClick={()=>setSelectedTerm(null)}>返回问题</button>
     <TermContents term={selectedTerm}/>
   </article>:editing?<form className="hpedia-form" onSubmit={event=>{
@@ -332,6 +333,7 @@ export function HpediaPanel({questions,terms,deleted={},detailHost,openDetail,cl
 
   if(boardLink)return detailHost?createPortal(<>{deleted[deletedLookup]?<p role="status">{deletedLookup} · 条目已删除</p>:detail}{error&&<p role="alert">{error}</p>}</>,detailHost):null;
   return <><section className="hpedia-panel" aria-label={knowledgeLabel()}>
+    {termEditor}
     <ModuleHeading icon="hpedia" title={knowledgeLabel()}>
       <PediaCatalog pedias={pedias} scope={scope} send={send} onScope={next=>{
         setScope?.(next);

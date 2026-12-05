@@ -130,7 +130,7 @@ def test_import_reconciles_status_and_content_of_archived_terms(tmp_path):
         assert (term["status"],term["title"],term["known"]) == (status,title,status=="active")
 
 
-def test_missing_citation_blocks_only_affected_entries(tmp_path):
+def test_import_discards_legacy_term_citations(tmp_path):
     source, dest = [workspace(tmp_path / name) for name in ("source", "dest")]
     bad = add_term(source, "bad", "missing citation")
     good = add_term(source, "good", "independent")
@@ -138,6 +138,7 @@ def test_missing_citation_blocks_only_affected_entries(tmp_path):
     entry = next(item for item in package["entries"] if item["id"] == bad)
     entry["content"]["sources"] = [{"material_id":"missing","locator":"p1","excerpt":"some text"}]
     card = dest.request_import("batch",package,**GUI)
-    assert {item["id"]:item["status"] for item in card["items"]} == {bad:"blocked",good:"create"}
+    assert {item["id"]:item["status"] for item in card["items"]} == {bad:"create",good:"create"}
     dest.decide_import("batch", {}, **GUI)
-    assert [term["card_id"] for term in dest.list(**AUTH)] == [good]
+    assert {term["card_id"] for term in dest.list(**AUTH)} == {bad,good}
+    assert all("sources" not in entry["content"] for entry in dest.export_entries(**AUTH)["entries"])

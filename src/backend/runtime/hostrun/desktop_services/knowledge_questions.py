@@ -13,7 +13,7 @@ from library.pedia.database import attach_pedia, pedia_execute
 
 
 ENTRY_FIELDS = {
-    'term': ('t', 'card_id', {'title', 'content', 'aliases', 'sources', 'relations', 'validity', 'tracked', 'certainty'}),
+    'term': ('t', 'card_id', {'title', 'content', 'aliases', 'relations', 'validity', 'tracked', 'certainty'}),
     'qna': ('q', 'question_id', {'question', 'answer', 'validity', 'tracked', 'certainty'}),
     'frontier': ('f', 'frontier_id', {'question', 'description', 'relations', 'status', 'tracked'}),
     'progress': ('', 'progress_id', {'content', 'source_ids'}),

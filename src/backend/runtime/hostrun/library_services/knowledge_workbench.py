@@ -228,7 +228,6 @@ class KnowledgeWorkbenchService:
         }
         if kind == "card":
             result["questionable"] = bool(row.get("questionable", False))
-            result["source_pending"] = bool(row.get("source_pending", False))
         return result
 
     def search(self, query="", *, token, kind=None, scope="active",
