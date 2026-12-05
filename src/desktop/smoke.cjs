@@ -354,6 +354,12 @@ const server = net.createServer(socket => socket.on('data', chunk => {
       web:{url:'https://example.com/',metadata:{},status:'available',anchors:[{id:'body',start:0,end:22}]},
     }}) + '\n');
   }
+  if (chunk.toString().includes('"action":"ready"') || chunk.toString().includes('"action":"skills_get"')) {
+    socket.write(JSON.stringify({kind:'skill_registry',data:{
+      root:'fixture',registered:[{name:'update-term',description:'Update terms'}],
+      available:[],conflicts:[],unavailable:[],error:'',
+    }})+'\n');
+  }
   if (!chunk.toString().includes('"action":"ready"')) return;
   socket.write(JSON.stringify({kind:'state',data:libraryState}) + '\n');
 }));

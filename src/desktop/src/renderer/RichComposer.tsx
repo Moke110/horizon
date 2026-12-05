@@ -8,7 +8,7 @@ import {composerTrigger, matchesQuery} from './composerTrigger';
 
 type Link = {start:number; end:number; url:string};
 export type ComposerReference={group:string;title:string;id:string;target:string};
-type Props = {questionPanel?:ReactNode;children:ReactNode;chooseFile:(start:number,end:number)=>void;references:ComposerReference[];workspace?:string;compact?:()=>void;pending:boolean;insertCard:React.RefObject<((card:BulletinLink)=>void)|null>;openCard:(target:string)=>void;value:string; change:(value:string)=>void; submit:()=>void; message:React.RefObject<(()=>string)|null>};
+type Props = {questionPanel?:ReactNode;children:ReactNode;chooseFile:(start:number,end:number)=>void;references:ComposerReference[];workspace?:string;skills?:{name:string;description:string}[];compact?:()=>void;pending:boolean;insertCard:React.RefObject<((card:BulletinLink)=>void)|null>;openCard:(target:string)=>void;value:string; change:(value:string)=>void; submit:()=>void; message:React.RefObject<(()=>string)|null>};
 
 function source(node: Node): string {
   if (node.nodeType === Node.TEXT_NODE) return node.textContent || '';
@@ -122,7 +122,7 @@ function markup(value:string,caret:number,links:Link[]) {
   return result;
 }
 
-export function RichComposer({value,change,submit,message,insertCard,openCard,pending,compact,references,workspace,chooseFile,questionPanel,children}:Props) {
+export function RichComposer({value,change,submit,message,insertCard,openCard,pending,compact,skills=[],references,workspace,chooseFile,questionPanel,children}:Props) {
   const [trigger,setTrigger]=useState<ReturnType<typeof composerTrigger>>(null);
   const editor=useRef<HTMLDivElement>(null);
   const links=useRef<Link[]>([]);
@@ -245,9 +245,9 @@ export function RichComposer({value,change,submit,message,insertCard,openCard,pe
     replace(trigger.start,trigger.end,'['+label+']('+row.target+')');
   };
   const commands = trigger?.marker==='/' ? [
-    ...(compact ? ['compact'] : []),
-    'update-term', 'update-qna', 'update-frontier', 'update-knowledge', 'initiate-term', 'initiate-qna', 'initiate-frontier',
-  ].filter(name=>matchesQuery(name,trigger.query)) : [];
+    ...(compact ? [{name:'compact',description:'压缩会话'}] : []),
+    ...skills,
+  ].filter(({name,description})=>matchesQuery(name,trigger.query)||matchesQuery(description,trigger.query)) : [];
   const confirmCommand=(name:string)=>{
     if (!trigger) return;
     if (name==='compact') {
@@ -287,7 +287,7 @@ export function RichComposer({value,change,submit,message,insertCard,openCard,pe
         }}>选择其他文件…</button>
       </div>}
       {commands.length>0 && <div className="composer-candidate" role="group" aria-label="指令候选">
-        {commands.map(name=><button key={name} onMouseDown={event=>event.preventDefault()}
+        {commands.map(({name,description})=><button key={name} title={description} onMouseDown={event=>event.preventDefault()}
           onClick={()=>confirmCommand(name)}>/{name}</button>)}
       </div>}
     </div>}
@@ -333,8 +333,8 @@ export function RichComposer({value,change,submit,message,insertCard,openCard,pe
         else replace(lineStart,lineStart,'  ');
         redraw(current.current,Math.max(lineStart,start+(event.shiftKey?-Math.min(2,list[1].length):2)));
       }
-      if(event.key==='Enter' && !event.shiftKey && commands.length && (commands[0]==='compact' || trigger?.query!==commands[0])){
-        event.preventDefault();confirmCommand(commands[0]);return;
+      if(event.key==='Enter' && !event.shiftKey && commands.length && (commands[0].name==='compact' || trigger?.query!==commands[0].name)){
+        event.preventDefault();confirmCommand(commands[0].name);return;
       }
       if(event.key==='Enter') {
         event.preventDefault();
