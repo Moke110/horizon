@@ -592,9 +592,13 @@ def test_workspace_identity_distinguishes_a_move_from_an_independent_copy(tmp_pa
 
 def test_workspace_copy_preserves_independent_strict_drafts_and_portable_file_links(tmp_path):
     import shutil
+    import json
+    from types import SimpleNamespace
     from hostrun.agent.workspace_agent_service import WorkspaceAgentService
     from hostrun.desktop_services.composer_references import file_candidates, referenced_files
+    from hostrun.desktop_services.strict_delivery import StrictDelivery
     from hostrun.desktop_services.strict_output import StrictOutput
+    from hostrun.desktop_services.term_review import ReviewRequired
     from hostrun.desktop_services.workspace_identity import inspect_workspace, open_workspace
 
     profile = tmp_path / "profile"
@@ -610,7 +614,20 @@ def test_workspace_copy_preserves_independent_strict_drafts_and_portable_file_li
     message = f"[notes]({reference['target']})"
     turn = conversations.begin_turn({"schema_version": 1, "operation_id": "first", "draft": True,
                                      "precision": "strict", "workspace": str(original), "expected_version": 1,
-                                     "text": message}, token="launch")
+                                     "text": message + f" Deliver to {original / 'formal.txt'}."}, token="launch")
+    child = conversations.start_child({
+        "schema_version": 1, "operation_id": "writer", "task_id": turn["task_id"],
+        "input_version": turn["input_version"], "role": "char-executor",
+        "input_text": json.dumps({"prompt": "Stage a formal file"}),
+    }, token="launch")
+    candidate = conversations.finish_child({
+        "schema_version": 1, "operation_id": "proposal", "child_id": child["child_id"],
+        "expected_version": child["version"], "status": "succeeded", "candidate": True,
+        "result": json.dumps({"delivery": {"text": "awaiting review", "target": str(original / "formal.txt")}}),
+    }, token="launch")
+    source_worker = SimpleNamespace(home=profile, service=conversations, service_token="launch", task_id=turn["task_id"],
+                                    library_locations=None)
+    StrictDelivery(source_worker, turn).stage(candidate)
     source_pending = StrictOutput(None, turn).stage(b"awaiting review")
     conversations.draft(str(original), turn["task_id"], token="launch", value={"text": message, "files": []})
     assert not (original / "formal.txt").exists()
@@ -625,6 +642,14 @@ def test_workspace_copy_preserves_independent_strict_drafts_and_portable_file_li
     assert copy_pending.read_bytes() == source_pending.read_bytes()
     assert copy_pending.is_relative_to(fork) and source_pending.is_relative_to(original)
     assert not (fork / "formal.txt").exists()
+    copy_worker = SimpleNamespace(home=profile, service=conversations, service_token="launch",
+                                  task_id=copy_turn["task_id"], library_locations=None)
+    copy_delivery = StrictDelivery(copy_worker, copy_turn)
+    assert copy_delivery.has_registered_delivery()
+    with pytest.raises(ReviewRequired, match="仍在等待"):
+        copy_delivery.result("")
+    restored_target, _, _ = copy_delivery._candidate(candidate)
+    assert restored_target == str(fork / "formal.txt")
 
     draft = conversations.draft(str(fork), copy_turn["task_id"], token="launch")
     assert draft["text"] != message
