@@ -5,7 +5,7 @@ import pytest
 from hostrun.agent_service import CommandError
 from hostrun.cli import main
 from hostrun.librarian import Librarian
-from library.locations import LibraryLocations
+from library.locations import LibraryLocations, PediaLocations
 from library.pedia.knowledge_cards import KnowledgeCardService
 
 
@@ -49,3 +49,36 @@ def test_pedia_library_is_independent_and_selection_persists(tmp_path, capsys):
     assert [frontier["question"] for frontier in owner.list_frontiers(token=token)] == ["Frontier?"]
     assert [term["title"] for term in legacy.list(token=token)] == ["Legacy"]
     assert locations.current("archive") == archive
+
+def test_workspace_provisioning_rolls_back_new_pedia_if_registry_cannot_be_written(tmp_path):
+    home = tmp_path / "profile"
+    locations = PediaLocations(tmp_path, home)
+    first = locations.create_pedia("First", str(tmp_path / "first"), "private")
+    second = locations.create_pedia("Second", str(tmp_path / "second"), "private")
+    workspace = str(tmp_path / "work")
+    new_pedia_dir = tmp_path / "new-pedia"
+    locations.set_pedia_active("legacy", first["identity"], True)
+
+    def unavailable_registry():
+        raise PermissionError("registry unavailable")
+
+    arguments = {
+        "name": "Testing desk", "pedia_path": str(new_pedia_dir),
+    }
+    identities = [first["identity"], second["identity"]]
+    with pytest.raises(PermissionError, match="registry unavailable"):
+        locations.provision_workspace(workspace, identities, register=unavailable_registry, **arguments)
+
+    reopened = PediaLocations(tmp_path, home)
+    assert reopened.catalog() == [first, second]
+    assert reopened.active_pedias(workspace) == []
+    assert reopened.active_pedias("legacy") == [first]
+    assert not list(new_pedia_dir.iterdir())
+
+    reopened.provision_workspace(workspace, identities, register=lambda: None, **arguments)
+    reloaded = PediaLocations(tmp_path, home)
+    active = reloaded.active_pedias(workspace)
+    assert active[:2] == [first, second]
+    assert active[2]["name"] == "Testing desk"
+    assert active[2]["path"] == str(new_pedia_dir)
+    assert reloaded.active_pedias("legacy") == [first]
