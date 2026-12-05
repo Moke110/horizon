@@ -316,10 +316,16 @@ def serve(resolved):
     app.events, app.answers = queue.Queue(), queue.Queue()
     app.closed, app.busy, app.process = False, False, None
     app.cancelled = threading.Event()
-    service = AgentService(home, token=token)
+    from hostrun.agent.workspace_agent_service import WorkspaceAgentService
+    application_service = AgentService(home, token=token)
+    registry_path = home / 'workspaces.json'
+    registry = json.loads(registry_path.read_text(encoding='utf8')) if registry_path.exists() else {'active': '', 'views': {}}
+    service = WorkspaceAgentService(application_service, lambda: registry['views'])
     app.home = service.home
     app.service, app.service_token = service, token
-    deliveries = DeliveryService(service)
+    deliveries = DeliveryService(application_service)
+    def task_deliveries(task_id):
+        return DeliveryService(service.locate("task", task_id, token=token))
     materials = MaterialsService(service.home,token=token)
     reports = ReportService(service.home, token=token)
     frontier = FrontierService(service.home,token=token,locations=locations,on_change=lambda event:app.events.put(('frontier_changed',event['frontier_id'])))
@@ -331,9 +337,8 @@ def serve(resolved):
     app.version_provider = query_versions
     from automation.schedule_runtime import ScheduleRuntime
     from automation import agent_scheduling
-    scheduler = ScheduleRuntime(service, token, resolved, app.version_provider, library_locations=locations)
-    registry_path = service.home / 'workspaces.json'
-    registry = json.loads(registry_path.read_text(encoding='utf8')) if registry_path.exists() else {'active': '', 'views': {}}
+    scheduler = ScheduleRuntime(application_service, token, resolved, app.version_provider,
+                                library_locations=locations, conversations=service)
     def pedia_references(active_pedias):
         references = []
         for pedia in active_pedias:
@@ -488,7 +493,7 @@ def serve(resolved):
                            'gui_term_confirmations':[card for origin in ('gui', 'gui:hpedia')
                                 for card in librarian.confirmations(token=token,origin=origin)
                                 if card['status']=='pending'],
-                           'deliveries':deliveries.list(task_id,token=token) if task_id else [], 'delivery_enabled':deliveries.channel is not None, 'schedules':service.list_schedules(token=token), 'configuring': configuring.is_set(), 'model': facts['model'], 'provider': facts['provider'], 'configured': facts['configured'], 'models': facts.get('models', []), 'providers': providers(), 'trace': trace, 'turns': turns, 'children': children})
+                           'deliveries':task_deliveries(task_id).list(task_id,token=token) if task_id else [], 'delivery_enabled':deliveries.channel is not None, 'schedules':service.list_schedules(token=token), 'configuring': configuring.is_set(), 'model': facts['model'], 'provider': facts['provider'], 'configured': facts['configured'], 'models': facts.get('models', []), 'providers': providers(), 'trace': trace, 'turns': turns, 'children': children})
     def start_turn(turn):
         nonlocal current, response
         refresh_chats()
@@ -531,7 +536,10 @@ def serve(resolved):
 
     def delivery_command(command):
         try:
-            deliveries.handle(command,token=token)
+            entity = "turn" if command.get("turn_id") else "delivery"
+            identity = command.get("turn_id") or command.get("delivery_id")
+            target = service.locate(entity, identity, token=token) if identity else application_service
+            DeliveryService(target, channel=deliveries.channel).handle(command, token=token)
         except CommandError as exc:
             emit('command_error',{'schema_version':1,'operation_id':command.get('operation_id'),'code':exc.code,'message':str(exc)})
         except Exception:
@@ -562,6 +570,22 @@ def serve(resolved):
                         raise CommandError('invalid_pedia', '请先选择可用的百科。')
                     if configuring.is_set() and action in ('configure', 'refresh_models', 'select_model', 'send'):
                         raise CommandError('configuration_busy', '正在查询模型，请稍后重试')
+                    if action in ('save_composer_draft', 'load_composer_draft'):
+                        workspace, task_id = cmd.get('workspace'), cmd.get('task_id')
+                        if action == 'save_composer_draft':
+                            text, files = cmd.get('text'), cmd.get('files', [])
+                            if not isinstance(text, str) or not isinstance(files, list):
+                                raise CommandError('invalid_draft', '会话草稿格式无效。')
+                            if len(text) > 1_000_000 or len(files) > 32:
+                                raise CommandError('invalid_draft', '会话草稿过大。')
+                            service.draft(workspace, task_id, token=token, value={'text': text, 'files': files})
+                        else:
+                            try:
+                                draft = service.draft(workspace, task_id, token=token)
+                            except (OSError, ValueError):
+                                draft = {'text': '', 'files': [], 'error': '无法读取工作区会话草稿。'}
+                            emit('composer_draft', {'workspace': workspace, 'task_id': task_id, 'id': cmd.get('id'), **draft})
+                        continue
                     if action == 'reference_files':
                         from itertools import islice
                         reference_search.set()
@@ -1057,7 +1081,8 @@ def serve(resolved):
                             if app.busy:
                                 raise CommandError('busy', 'Wait until the current turn finishes')
                             from hostrun.desktop_services.knowledge_questions import KnowledgeQuestions
-                            turn = KnowledgeQuestions(service, librarian.library, token).submit({
+                            owner = service.locate('task', task_id, token=token)
+                            turn = KnowledgeQuestions(owner, librarian.library, token).submit({
                                 'schema_version': 1, 'task_id': task_id,
                                 'operation_id': cmd.get('operation_id'),
                                 'expected_version': cmd.get('expected_version'),
@@ -1107,7 +1132,8 @@ def serve(resolved):
                             for turn in service.list_turns(chats[current]['task_id'],token=token) if chats and current >= 0 else []:
                                 digest = turn.get('attachments')
                                 if not digest: continue
-                                manifest = service.home / 'agent' / 'attachments' / (digest+'.json')
+                                turn_home = service.turn_home(turn['turn_id'], token=token)
+                                manifest = turn_home / 'agent' / 'attachments' / (digest+'.json')
                                 files = json.loads(manifest.read_text(encoding='utf8'))
                                 selected = next((item for item in files if item['id']==identity), None)
                                 if selected:
@@ -1130,6 +1156,7 @@ def serve(resolved):
                             files = (cmd.get('files') or []) + referenced_files(registry['active'], text)
                             files.extend(library_images(librarian, text, selected_locations['archive']['identity'], token=token))
                             extras = {}
+                            target = {'draft': True, 'precision': draft_precision, 'workspace': registry['active']} if current < 0 or cmd.get('draft') is True else {'task_id': chats[current]['task_id']}
                             if files:
                                 from hostrun.desktop_services.conversation_files import stage
                                 if any(item['mime'].startswith('image/') for item in files):
@@ -1139,10 +1166,10 @@ def serve(resolved):
                                         creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
                                     if check.returncode or not json.loads(check.stdout).get('images'):
                                         raise CommandError('unsupported_images','请切换支持图片的模型或移除图片。')
-                                extras['attachments'] = stage(service.home,files)
+                                owner = service.for_workspace(registry['active'], create=True) if target.get('draft') else service.locate("task", target['task_id'], token=token)
+                                extras['attachments'] = stage(owner.home, files)
                                 if not text: text = ' '.join(item['name'] for item in files)
                             if not text: continue
-                            target = {'draft': True, 'precision': draft_precision, 'workspace': registry['active']} if current < 0 or cmd.get('draft') is True else {'task_id': chats[current]['task_id']}
                             turn = service.begin_turn({'schema_version':1,'operation_id':cmd['operation_id'],**target,'expected_version':cmd['expected_version'],'text':text,**extras},token=token)
                             if files: emit('attachments_accepted',cmd['operation_id'])
                             latest = next(t for t in service.list_turns(turn['task_id'],token=token) if t['turn_id'] == turn['turn_id'])

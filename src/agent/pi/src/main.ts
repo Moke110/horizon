@@ -65,6 +65,7 @@ async function main() {
   const termReview = values.kind === "term_review";
   const settings = SettingsManager.inMemory({ retry: { enabled: false }, images:{autoResize:false}, packages: [] });
   const agentDir = join(home, "agent", "pi");
+  const sessionState = join(process.env.HORIZON_SESSION_HOME || home, "agent", "pi");
   await mkdir(agentDir, { recursive: true });
   const models = await ModelRuntime.create({ authPath: join(agentDir, "auth.json"),
     modelsPath: null, refreshOnCreate: false, allowModelNetwork: false });
@@ -323,7 +324,7 @@ Ask Executor to prepare task artifacts and inspect the resulting evidence. Do no
       if (!businessRole) throw Error("Unsupported child role");
       if (p.role === "char-reviewer" && precision && (precision !== "strict" || !p.reviewOf))
         throw Error("Reviewer requires a registered Strict delivery receipt");
-      const plan = values["turn-id"] && sessionId ? sessionPlan(agentDir,sessionId,role) : undefined;
+      const plan = values["turn-id"] && sessionId ? sessionPlan(sessionState,sessionId,role) : undefined;
       const planItems = plan?.read() ?? [];
       const prior = planItems.find(item => item.id === p.itemId);
       const accepting = p.accept === true;
@@ -572,7 +573,7 @@ Ask Executor to prepare task artifacts and inspect the resulting evidence. Do no
     execute: async (callId, params) => {
       if (!sessionId || childRole || sessionManager.getSessionId() !== sessionId ||
           (params.sessionId !== undefined && params.sessionId !== sessionId)) throw Error("Session plan access denied");
-      const store = sessionPlan(agentDir, sessionId, role);
+      const store = sessionPlan(sessionState, sessionId, role);
       if (params.action === "summaries") return result(JSON.stringify(store.summaries()));
       if (precision === "strict" && ["create_task","append_subtask","edit_item","create","update","remove_subtask","finish_task"].includes(params.action)) {
         const reviewed = await requestLibrary(callId, {type:"strict_output_request", action:"plan", text:JSON.stringify(params)});
@@ -662,7 +663,7 @@ Ask Executor to prepare task artifacts and inspect the resulting evidence. Do no
   const sessionId = values["session-id"];
   if (sessionId) {
     if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(sessionId)) throw new Error("Invalid session identity");
-    const sessionDir = join(agentDir, "sessions", sessionId);
+    const sessionDir = join(sessionState, "sessions", sessionId);
     await mkdir(sessionDir, { recursive: true });
     const files = (await readdir(sessionDir)).filter(name => name.endsWith(".jsonl"));
     if (files.length > 1) throw new Error("Ambiguous persisted session");
@@ -710,7 +711,7 @@ Ask Executor to prepare task artifacts and inspect the resulting evidence. Do no
     }
     else {
       if (sessionId && !childRole) {
-        const store = sessionPlan(agentDir,sessionId,role);
+        const store = sessionPlan(sessionState,sessionId,role);
         for (const item of store.read()) {
           if (["active","in-progress"].includes(item.status) && item.dispatchId && !item.report) {
             const reason="上一轮执行中断，未收到执行者的验收证据。";

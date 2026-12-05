@@ -47,7 +47,9 @@ def prepare_session_cache(task):
         from cache.task_cache import strict_staging_root
         directory = strict_staging_root(task['workspace'],task['task_id']) / 'cache'
     else:
-        directory = Path(task['workspace']) / '.horizon-agent' / task['cache_directory']
+        base = Path(task['workspace'])
+        root = base / '.horizon' / 'cache' if task.get('workspace_storage') else base / '.horizon-agent'
+        directory = root / task['cache_directory']
     if directory.resolve() != directory:
         raise CommandError('invalid_cache_path', '工作区缓存路径不可用。')
     try:
@@ -594,6 +596,8 @@ class AgentService:
             task = AgentService._insert_task(db, str(uuid.uuid4()), text[:24], validate_precision(saved_precision(command)))
             if 'workspace' in command:
                 task.update(workspace_fields(command['workspace'], text, task['session_id']))
+                if command.get('workspace_storage') is True:
+                    task['workspace_storage'] = True
         else:
             row = db.execute('SELECT result FROM agent_tasks WHERE task_id=?',(command.get('task_id'),)).fetchone()
             if not row: raise CommandError('not_found','Unknown task')
@@ -615,6 +619,8 @@ class AgentService:
         turn = {'schema_version':1,'turn_id':operation,'operation_id':operation,'entity_id':operation,'task_id':task['task_id'],'session_id':task['session_id'],'input_version':task['version'],'version':1,'status':'running','text':text,'precision':saved_precision(task),'started_at':time.time_ns() // 1_000_000,'result':'','error':'','attempts':[]}
         if task.get('workspace'):
             turn.update(workspace=task['workspace'], cache_directory=task['cache_directory'])
+            if task.get('workspace_storage'):
+                turn['workspace_storage'] = True
         if command.get('attachments'):
             import re
             digest = command['attachments']

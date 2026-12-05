@@ -17,7 +17,7 @@ MAX_ARTIFACT_BYTES = 10 * 1024 * 1024
 def strict_staging_root(workspace, task_id):
     if not isinstance(task_id,str) or not re.fullmatch(r'[a-zA-Z0-9-]+', task_id):
         raise CommandError('invalid_cache_path', '严格模式的会话标识无效。')
-    root = Path(workspace).resolve() / 'tmp' / task_id
+    root = Path(workspace).resolve() / '.horizon' / 'strict' / task_id
     if root.resolve() != root:
         raise CommandError('invalid_cache_path', '严格模式的暂存目录不可重定向。')
     return root
@@ -47,7 +47,12 @@ class TaskCache:
         self.directory = ""
         self._task = task or {}
         if task and task.get("workspace"):
-            root = Path(task["workspace"]) / ".horizon-agent"
+            base = Path(task["workspace"])
+            if task.get("workspace_storage"):
+                self.home = base / ".horizon"
+                root = self.home / "cache"
+            else:
+                root = base / ".horizon-agent"
             directory = root / task["cache_directory"]
             if directory.parent != root or directory.resolve() != directory:
                 raise CommandError("invalid_cache_path", "会话缓存路径不可用")
@@ -110,8 +115,11 @@ class TaskCache:
             else:
                 if strict:
                     roots.insert(0,strict_root)
-                elif strict_root.resolve() == strict_root:
+                else:
                     roots.append(strict_root)
+                legacy_root = Path(self._task['workspace']).resolve() / 'tmp' / self._task['task_id'] / 'cache'
+                if legacy_root.resolve() == legacy_root:
+                    roots.append(legacy_root)
         paths = [root / (ref[6:] + "." + EXTENSIONS.get(media_type,"bin")) for root in roots]
         if any(path.resolve() != path for path in paths):
             raise CommandError("invalid_cache_path", "缓存原件路径不可用")

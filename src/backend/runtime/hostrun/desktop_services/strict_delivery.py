@@ -148,8 +148,19 @@ class StrictDelivery:
         self.worker = worker
         self.turn = turn
 
+    def _state_home(self):
+        resolve_home = getattr(getattr(self.worker, "service", None), "turn_home", None)
+        return resolve_home(self.turn["turn_id"], token=self.worker.service_token) if resolve_home else self.worker.home
+
     def _connect(self):
-        return database_connection(self.worker.home)
+        return database_connection(self._state_home())
+
+    def _library_connection(self, library):
+        from library.pedia.database import pedia_connection
+        home = self._state_home()
+        if home == self.worker.home:
+            return library.connect()
+        return pedia_connection(home, library.locations)
 
     @staticmethod
     def _initialize(db):
@@ -336,7 +347,7 @@ class StrictDelivery:
         if status in ("approved", "differences"):
             library = self._pedia_library()
             if self._active_pedias(library) is not None:
-                with library.connect() as db, db:
+                with self._library_connection(library) as db, db:
                     db.execute("BEGIN IMMEDIATE")
                     reviewed = db.execute("SELECT basis FROM strict_delivery_review_basis WHERE child_id=?",
                                           (child_id,)).fetchone()
@@ -349,7 +360,7 @@ class StrictDelivery:
         if status == "pending":
             worker = self.worker
             library = self._pedia_library()
-            with library.connect() as db, db:
+            with self._library_connection(library) as db, db:
                 db.execute("BEGIN")
                 self.wait_for_pedia_edits(db=db)
                 terms, questions, _, basis = self._pedia_snapshot(db, library)
@@ -361,7 +372,7 @@ class StrictDelivery:
             findings = ([] if self._active_pedias(library) == []
                         else review_batches(review_data, terms, questions, lambda request: _check(worker, request)))
             status = "differences" if findings else "approved"
-            with library.connect() as db, db:
+            with self._library_connection(library) as db, db:
                 db.execute("BEGIN IMMEDIATE")
                 self.wait_for_pedia_edits(db=db)
                 if self._pedia_snapshot(db, library)[3] != basis:
@@ -404,7 +415,7 @@ class StrictDelivery:
         findings = json.loads(candidate[1])
         ids = {item["item_id"] for item in findings if item.get("item_id")}
         entries = {}
-        with library.connect() as db, db:
+        with self._library_connection(library) as db, db:
             db.execute("BEGIN IMMEDIATE")
             self.wait_for_pedia_edits(db=db)
             all_terms, questions, identity, basis = self._pedia_snapshot(db, library)
@@ -458,7 +469,7 @@ class StrictDelivery:
                      previous_rejections=[change["reason"] for prior in context["previous"]
                                           for change in prior["changes"] if change["action"] == "rebuild"])
         library = self._pedia_library()
-        with library.connect() as db, db:
+        with self._library_connection(library) as db, db:
             db.execute("BEGIN IMMEDIATE")
             prior = db.execute("SELECT result FROM strict_delivery_audits WHERE child_id=?", (candidate_id,)).fetchone()[0]
             if prior:
@@ -646,7 +657,7 @@ class StrictDelivery:
                 }
 
     def update_previews(self, library):
-        with library.connect() as db, db:
+        with self._library_connection(library) as db, db:
             self._initialize(db)
             return list(self._update_rows(db, library))
 
@@ -655,7 +666,7 @@ class StrictDelivery:
 
         if choice not in ("approve", "decline"):
             raise CommandError("invalid_decision", "请选择同意或退回此版本。")
-        with library.connect() as db, db:
+        with self._library_connection(library) as db, db:
             self._initialize(db)
             db.execute("BEGIN IMMEDIATE")
             candidate_id = preview.get("candidate_id")
