@@ -81,6 +81,10 @@ if(process.env.HORIZON_SMOKE_QUESTION_ONLY) {
     answer:'Explains [[term:legacy-term]] and [[term:related-term]].',
   });
 }
+const frontierPanelOnly = process.env.HORIZON_SMOKE_FRONTIER_PANEL_ONLY === '1';
+const frontierProgress = [{progress_id:'seed-progress',frontier_id:'following',version:2,content:'Saved progress',source_ids:['d-html']}];
+let frontierReview;
+let frontierRequest;
 if(process.env.HORIZON_SMOKE_TERM_ONLY) {
   libraryState.cards.push({card_id:'another-term',version:1,title:'Another term',aliases:[],content:'Other definition',status:'active'});
 }
@@ -203,12 +207,36 @@ const server = net.createServer(socket => socket.on('data', chunk => {
     if(line.includes('"action":"voyager_create"'))unexpectedDraftPlans++;
     if(line.includes('"action":"frontier_tracking"')){
       socket.write(JSON.stringify({kind:'frontier_tracking',data:{frontier_id:JSON.parse(line).frontier_id,
-        progress:[]}})+'\n');
+        progress:frontierPanelOnly ? frontierProgress : []}})+'\n');
     }
     if(line.includes('"action":"frontier_open"')){
       socket.write(JSON.stringify({kind:'frontier_view',data:{...libraryState.frontiers[0],
         operation_id:'seed',read_operation_id:JSON.parse(line).operation_id,
         description:'Board notes',relations:[]}})+'\n');
+    }
+    if (frontierPanelOnly && /"action":"progress_(create|update|confirm)"/.test(line)) {
+      const command = JSON.parse(line);
+      const emit = (kind,data) => socket.write(JSON.stringify({kind,data})+'\n');
+      if (command.action !== 'progress_confirm') {
+        if (command.content === 'Conflict draft') {
+          emit('command_error',{operation_id:command.operation_id,code:'version_conflict',message:'Progress changed'});
+          continue;
+        }
+        frontierRequest = command;
+        frontierReview = {entity:'progress',operation_id:command.operation_id,status:'pending',expires_at:Date.now()/1000+60,
+          changes:[[command.action==='progress_create'?'create':'update',command]]};
+      } else {
+        frontierReview = {...frontierReview,status:command.choice==='confirm'?'confirmed':'rejected'};
+      }
+      emit('frontier_confirmation',frontierReview);
+      if (frontierReview.status === 'confirmed') {
+        const previous = frontierProgress.find(row => row.progress_id === frontierRequest.progress_id);
+        const saved = {...frontierRequest, version:(previous?.version??0)+1, progress_id:previous?.progress_id??'new-progress'};
+        if (previous) Object.assign(previous,saved);
+        else frontierProgress.push(saved);
+        emit('frontier_tracking',{frontier_id:'following',progress:frontierProgress});
+      }
+      emit('state',{...libraryState,gui_term_confirmations:[frontierReview]});
     }
     if(process.env.HORIZON_SMOKE_TERM_ONLY && (line.includes('"action":"card_update"') || line.includes('"action":"card_confirm"'))){
       const command=JSON.parse(line);
@@ -330,6 +358,57 @@ app.on('browser-window-created', (_, win) => win.webContents.once('did-finish-lo
     if(process.env.HORIZON_SMOKE_QUESTION_ONLY){
       await require('./smoke-question.cjs').verifyQuestionEditor(win.webContents);
       return finish('PASS question modal, legacy references, confirmed save and reopen',0);
+    }
+    if (frontierPanelOnly) {
+      await win.webContents.executeJavaScript(`(async () => {
+        async function wait(find) {
+          for (let i = 0; i < 100; i++) {
+            const found = find();
+            if (found) return found;
+            await new Promise(resolve => setTimeout(resolve, 20));
+          }
+          throw Error('Missing Frontier UI: ' + find);
+        }
+        const named = (root, text) => [...root.querySelectorAll('button')].find(button => button.textContent.trim() === text);
+        const modal = label => document.querySelector('dialog[open][aria-label="' + label + '"]');
+        (await wait(() => document.querySelector('button:is([aria-label="知识库"],[aria-label="Knowledge"])'))).click();
+        (await wait(() => document.querySelector('.hpedia-panel input[value=frontier]'))).click();
+        (await wait(() => document.querySelector('.frontier-tracking button[data-result]'))).click();
+        const details = await wait(() => modal('前沿详情'));
+        await wait(() => details.textContent.includes('Board notes') && details.textContent.includes('版本 1') &&
+          details.textContent.includes('Saved progress') && details.textContent.includes('Shared title'));
+        named(details,'编辑前沿').click();
+        const editor = await wait(() => modal('编辑前沿'));
+        if (!editor.querySelector('[role="radiogroup"]') || !editor.querySelector('[role="switch"]'))
+          throw Error('Missing status segments or tracking toggle');
+        editor.querySelector('[aria-label="关闭"]').click();
+        named(await wait(()=>modal('前沿详情')), '新增进展').click();
+        const add = await wait(()=>modal('新增进展'));
+        add.querySelector('textarea').value = 'Discarded progress';
+        add.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}));
+        named(await wait(()=>modal('前沿详情')), '新增进展').click();
+        const retry = await wait(()=>modal('新增进展'));
+        const draft = retry.querySelector('textarea');
+        if(draft.value) throw Error('Closed progress draft was restored');
+        draft.value = 'Conflict draft';
+        named(retry,'保存修改').click();
+        await wait(() => retry.querySelector('[role="alert"]')?.textContent.includes('Progress changed'));
+        if(draft.value!=='Conflict draft') throw Error('Version conflict lost progress draft');
+        draft.value = 'New progress';
+        retry.querySelector('input[type=checkbox][value=d-html]').click();
+        named(retry,'保存修改').click();
+        (await wait(() => named(retry.querySelector('[aria-label="进展变更确认"]') ?? document.createElement('div'),'确认'))).click();
+        const after = await wait(() => modal('前沿详情'));
+        const created = await wait(() => [...after.querySelectorAll('article')].find(row => row.textContent.includes('New progress')));
+        named(created,'编辑进展').click();
+        const edit = await wait(()=>modal('编辑进展'));
+        if(!edit.querySelector('input[type=checkbox][value=d-html]').checked) throw Error('Progress source was not reloaded');
+        edit.querySelector('textarea').value='Edited progress';
+        named(edit,'保存修改').click();
+        (await wait(() => named(edit.querySelector('[aria-label="进展变更确认"]') ?? document.createElement('div'),'确认'))).click();
+        await wait(() => modal('前沿详情')?.textContent.includes('Edited progress'));
+      })()`);
+      return finish('PASS Frontier details, status switch, progress draft dismissal, error, create, edit and source readback', 0);
     }
     if(process.env.HORIZON_SMOKE_TERM_ONLY){
       await require('./smoke-term.cjs').verifyTermEditor(win.webContents);
@@ -727,8 +806,10 @@ app.on('browser-window-created', (_, win) => win.webContents.once('did-finish-lo
           if(kind==='frontier'&&(!cards()[0].textContent.includes('关注中')||!cards()[0].querySelector('.library-test-tag')))
             throw Error('Foreign frontier lost its status or test tag');
           cards()[0].click();
-          await wait(()=>document.querySelector('.workspace-detail')?.textContent.includes(detail));
-          if(!document.querySelector('.workspace-detail').textContent.includes('Second Pedia'))throw Error('Detail lost Pedia ownership');
+          const host=kind==='frontier'?'dialog[aria-label="前沿详情"][open]':'.workspace-detail';
+          const owned=await wait(()=>document.querySelector(host)?.textContent.includes(detail)&&document.querySelector(host));
+          if(!owned.textContent.includes('Second Pedia'))throw Error('Detail lost Pedia ownership');
+          if(kind==='frontier')owned.querySelector('button[aria-label="关闭详情"]').click();
         }
         await choose('local');
         for(const [kind,field] of [['term','释义'],['question','题干'],['frontier','前沿题目']]){
@@ -736,12 +817,13 @@ app.on('browser-window-created', (_, win) => win.webContents.once('did-finish-lo
           (await wait(()=>document.querySelector('.pedia-create-popup:popover-open button[value='+kind+']'))).click();
           const editor=await wait(()=>{
             const host=kind==='term'?document.querySelector('dialog[aria-label="新建术语"][open]'):
-              document.querySelector('.workspace-detail');
+              kind==='frontier'?document.querySelector('dialog[aria-label="新建前沿"][open]'):
+              document.querySelector('dialog[aria-label="新建问答"][open]');
             return host&&[...host.querySelectorAll('form label')].some(label=>label.textContent===field)&&host;
           });
           if(document.querySelector('dialog[aria-label="选择目标知识库"][open],dialog[aria-label="Select destination Knowledge collection"][open]'))
             throw Error('Single collection prompted for a destination');
-          editor.querySelector('button[aria-label="'+(kind==='term'?'关闭':'关闭详情')+'"]').click();
+          editor.querySelector('button[aria-label="关闭"]').click();
           await wait(()=>!editor.isConnected);
           if(scope.textContent.trim()!=='First Pedia'||query.value!=='Shared marker')
             throw Error('Closing '+kind+' creation lost its search scope');
@@ -761,8 +843,8 @@ app.on('browser-window-created', (_, win) => win.webContents.once('did-finish-lo
         destinationSelect.dispatchEvent(new Event('change',{bubbles:true}));
         await new Promise(resolve=>setTimeout(resolve,0));
         destination.querySelector('button[type=submit]').click();
-        await wait(()=>document.querySelector('.workspace-detail .hpedia-form'));
-        document.querySelector('button[aria-label="关闭详情"]').click();
+        const editor=await wait(()=>document.querySelector('dialog[aria-label="新建问答"][open]'));
+        editor.querySelector('button[aria-label="关闭"]').click();
         if(query.value!=='12345678-1234-4234-8234-123456789abc' ||
             !['所有知识库','All Knowledge collections'].includes(scope.textContent.trim()) ||
             search.querySelector('[aria-label="类型"] input:checked')?.value!=='term')
@@ -1332,7 +1414,7 @@ app.on('browser-window-created', (_, win) => win.webContents.once('did-finish-lo
       const marker={term:'Related term',question:'Prompt marker',frontier:'following'}[kind];
       await renderer(`(async()=>{
         for(let n=0;n<100;n++){
-          const body=document.querySelector('.detail-body');
+          const body=document.querySelector('.detail-body, dialog[aria-label="前沿详情"][open]');
           if(body && (body.textContent.includes(${JSON.stringify(marker)}) ||
               [...body.querySelectorAll('input,textarea')].some(el=>el.value===${JSON.stringify(marker)})))return;
           await new Promise(r=>setTimeout(r,25));

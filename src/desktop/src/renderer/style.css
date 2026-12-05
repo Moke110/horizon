@@ -293,7 +293,10 @@ select{font:inherit;background:var(--field-rest);color:var(--text-2);border:1px 
 .bulletin-panel small { color: var(--text-1); margin-left: 8px; }
 
 .frontier-tracking { border-top: 1px solid var(--border-visible); margin-top: 18px; }
-.frontier-detail section { margin-top: 18px; }
+.frontier-detail section section { margin-top: 18px; }
+.frontier-fields { display: grid; gap: 8px; border: 0; margin: 0; padding: 0; min-width: 0; }
+.frontier-detail .frontier-switch { display: inline-flex; align-items: center; justify-self: start; gap: 6px; }
+.frontier-description { white-space: pre-wrap; overflow-wrap: anywhere; }
 .frontier-detail article { border-bottom: 1px solid var(--border-visible); padding-block: 8px; }
 .frontier-detail textarea { display: block; width: 100%; }
 .frontier-detail input[type="checkbox"] { width: auto; }

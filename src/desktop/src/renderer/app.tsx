@@ -90,8 +90,8 @@ function TermConfirmationCard({card,decide,terms=[],sources=[]}:{card:TermConfir
     </div>;})}
     {card.error&&<p role="alert">{card.error.message}</p>}
     {status==='pending'?<div className="confirmation-actions">
-      <Button onClick={()=>decide('confirm')}>确认</Button>
-      <Button onClick={()=>decide('reject')}>取消</Button>
+      <Button type="button" onClick={()=>decide('confirm')}>确认</Button>
+      <Button type="button" onClick={()=>decide('reject')}>取消</Button>
     </div>:<p>{({confirmed:'已确认',rejected:'已取消',expired:'已过期',returned:'已退回',revising:'正在复审',cancelled:'已取消'} as Record<string,string>)[status]}</p>}
   </article>;
 }
@@ -103,7 +103,7 @@ const [state,setState]=useState<{conversation_knowledge_history?:ConversationKno
 const [text,setText]=useState(''),[live,setLive]=useState<LiveActivity|null>(null),[tab,setTab]=useState('chat'),[settings,setSettings]=useState(false),[notice,setNotice]=useState('');
 type OwnedPediaLink = {owner:string;id:string} & (
   {kind:'term';entry:KnowledgeCard} | {kind:'question';entry:Question;terms:CardSummary[]} |
-  {kind:'frontier';entry:Frontier;progress:{progress_id:string;title?:string;content?:string;summary?:string}[]}
+  {kind:'frontier';entry:Frontier;progress:{progress_id:string;title?:string;content?:string;summary?:string;source_ids?:string[]}[]}
 );
 const [ownedPediaLink,setOwnedPediaLink]=useState<OwnedPediaLink|null>(null);
 const pendingPediaLink=useRef<{request:string;panel:'bulletin'|'hpedia'}|null>(null);
@@ -355,8 +355,10 @@ const openArchiveSource=(source:ArchiveSource)=>{
   send({action:'source_open',source_id:source.source_id,task_id:chat?.task_id});
 };
 const openArchiveReport=(id:string)=>{closeDetail();requestedReport.current=id;send({action:'archive_report_open',report_id:id});};
-const renderFrontiers=(matches:React.ComponentProps<typeof FrontierTracking>['matches'],createRequest:number,lookup?:React.ComponentProps<typeof FrontierTracking>['lookup'],showLocal=true,ownerName?:string,boardFrontier?:FrontierSummary)=><FrontierTracking ownerName={ownerName} detailOwner={state.pedias?.find(pedia=>pedia.identity===state.pedia_identity)?.name} deleted={state.hpedia_deleted} lookup={lookup} boardFrontier={boardFrontier} terms={state.cards||[]} matches={matches} createRequest={createRequest} frontiers={showLocal?state.frontiers||[]:[]} sources={state.archive_sources||[]} reports={state.archive_reports||[]} frontier={frontierView}
-    viewEvent={frontierViewEvent} error={frontierError} detailHost={detail==='frontier'?detailHost:null}
+const renderGuiConfirmation=(card:TermConfirmation)=><TermConfirmationCard key={card.operation_id} card={card} terms={state.cards||[]} sources={state.archive_sources||[]}
+  decide={choice=>send({action:card.entity==='question'?'question_confirm':card.entity==='source'?'source_confirm':card.entity==='frontier'?'frontier_confirm':card.entity==='progress'?'progress_confirm':card.entity==='test_cleanup'?'test_cleanup_confirm':'card_confirm',operation_id:card.operation_id,choice})}/>;
+const renderFrontiers=(matches:React.ComponentProps<typeof FrontierTracking>['matches'],createRequest:number,lookup?:React.ComponentProps<typeof FrontierTracking>['lookup'],showLocal=true,ownerName?:string,boardFrontier?:FrontierSummary)=><FrontierTracking ownerName={ownerName} detailOwner={state.pedias?.find(pedia=>pedia.identity===state.pedia_identity)?.name} deleted={state.hpedia_deleted} lookup={lookup} boardFrontier={boardFrontier} terms={state.cards||[]} matches={matches} createRequest={createRequest} frontiers={showLocal?state.frontiers||[]:[]} sources={state.archive_sources||[]} reports={state.archive_reports||[]} opened={detail==='frontier'} closeDetail={dismissDetail}
+    renderReview={id=>{const card=state.gui_term_confirmations?.find(item=>item.operation_id===id);return card?renderGuiConfirmation(card):null;}}
     openDetail={()=>{closeDetail();setDetail('frontier');}} send={send} openSource={openArchiveSource} openReport={openArchiveReport}
     />;
 const navigation:[PanelName,string][]=[
@@ -438,14 +440,11 @@ return <div className={'shell'+(navCollapsed?' navigation-collapsed':'')}>
   <option value="system">跟随系统</option><option value="light">浅色</option><option value="dark">深色</option>
 </select></label></div></aside><div className="workzone" data-workspace={tab} ref={workzone}><main>{conversationOpen && <><ModuleHeading icon="chat" title={chat?.title||'新会话'}/><div className="tabs"><Button className={tab==='chat'?'active':''} onClick={()=>navigate('chat')}><span>对话</span></Button><Button className={tab==='todos'?'active':''} onClick={()=>navigate('todos')}>{todoLabel()}</Button><Button className={tab==='knowledge-history'?'active':''} onClick={()=>{setHistoryEntry(null);navigate('knowledge-history');}}>知识库变更</Button></div></>}{notice&&<div className="notice" role="alert">{notice}<Button onClick={()=>setNotice('')}>×</Button></div>}
 {state.migration_reviews?.map(review=><MigrationReviewCard key={review.id} review={review} decide={target=>send({action:'hpedia_migration_decide',review_id:review.id,target})}/>)}
-{state.gui_term_confirmations?.map(card=><TermConfirmationCard key={card.operation_id} card={card} terms={state.cards||[]} sources={state.archive_sources||[]}
-  decide={choice=>send({action:card.entity==='question'?'question_confirm':card.entity==='source'?'source_confirm':card.entity==='frontier'?'frontier_confirm':card.entity==='progress'?'progress_confirm':card.entity==='test_cleanup'?'test_cleanup_confirm':'card_confirm',operation_id:card.operation_id,choice})}/>)}
-  {ownedPediaLink && detail==='owned-pedia' && detailHost ? createPortal(
+{state.gui_term_confirmations?.filter(card=>detail!=='frontier'||!['frontier','progress'].includes(card.entity??'')).map(renderGuiConfirmation)}
+  {ownedPediaLink && ownedPediaLink.kind!=='frontier' && detail==='owned-pedia' && detailHost ? createPortal(
     <><p>{state.pedias?.find(pedia=>pedia.identity===ownedPediaLink.owner)?.name}</p>{ownedPediaLink.kind==='term' ? <TermContents term={ownedPediaLink.entry}/> :
-    ownedPediaLink.kind==='question' ? <QuestionContents question={ownedPediaLink.entry} terms={ownedPediaLink.terms}
-      openTerm={id=>requestOwnedEntry('term',id,ownedPediaLink.owner,tab==='hpedia'?'hpedia':'bulletin')} deleted={{}}/> :
-    <><h2>{ownedPediaLink.entry.question}</h2><p>{ownedPediaLink.entry.description}</p>
-      {ownedPediaLink.progress.map(update=><p key={update.progress_id}>{update.title} {update.content || update.summary}</p>)}</>}</>,
+    <QuestionContents question={ownedPediaLink.entry} terms={ownedPediaLink.terms}
+      openTerm={id=>requestOwnedEntry('term',id,ownedPediaLink.owner,tab==='hpedia'?'hpedia':'bulletin')} deleted={{}}/>}</>,
     detailHost
   ) : null}
 {tab==='todos'?<ConversationTodos items={todos} session={chat?.task_id ?? ''} expanded={todoExpanded}
@@ -519,7 +518,19 @@ return <div className={'shell'+(navCollapsed?' navigation-collapsed':'')}>
         </section>}
       </div>
     </MainPanelDialog>}
-  {detail && !['report','archive-document','archive-report','source-url'].includes(detail) && <>
+  {detail==='owned-pedia' && ownedPediaLink?.kind==='frontier' &&
+    <MainPanelDialog title="前沿详情" closeLabel="关闭详情" onCancel={dismissDetail}>
+      <section aria-label="前沿详情" className="frontier-detail">
+        <h3>{ownedPediaLink.entry.question}</h3>
+        <p>{state.pedias?.find(pedia=>pedia.identity===ownedPediaLink.owner)?.name} · 版本 {ownedPediaLink.entry.version}</p>
+        <p className="frontier-description">{ownedPediaLink.entry.description}</p>
+        {ownedPediaLink.progress.map(update=><article key={update.progress_id}>
+          <p>{update.title} {update.content || update.summary}</p>
+          {Boolean(update.source_ids?.length)&&<ul aria-label="进展来源">{update.source_ids?.map(id=><li key={id}>{id}</li>)}</ul>}
+        </article>)}
+      </section>
+    </MainPanelDialog>}
+  {detail && !['report','archive-document','archive-report','source-url','frontier'].includes(detail) && ownedPediaLink?.kind!=='frontier' && <>
     <div className="detail-resize" role="separator" tabIndex={0} aria-label="调整详情宽度" aria-orientation="vertical"
       onPointerDown={event=>{dragStart.current={x:event.clientX,width:event.currentTarget.nextElementSibling!.getBoundingClientRect().width};event.currentTarget.setPointerCapture(event.pointerId);}}
       onPointerMove={event=>{const drag=dragStart.current;if(drag)resizeDetail(drag.width+drag.x-event.clientX);}}

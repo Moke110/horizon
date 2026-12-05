@@ -124,7 +124,7 @@ export function HpediaPanel({questions,terms,deleted={},detailHost,openDetail,cl
 
   useEffect(()=>{
     const unsubscribe=window.horizon.subscribe(event=>{
-    if(event.kind==='question_view'){
+    if(event.kind==='question_view'&&boardLink?.kind==='question'&&event.data.question_id===boardLink.id){
       const value=event.data as Question;
       if(value.status==='deleted'){
         setQuestion(null);
