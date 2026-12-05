@@ -679,6 +679,23 @@ def serve(resolved):
                             for worker, _ in list(scheduler.workers.values()):
                                 worker.notify_pedia_scope(workspace)
                         state()
+                    elif action in ('pedia_root_get', 'pedia_root_preview', 'pedia_root_migrate', 'pedia_root_connect'):
+                        try:
+                            if action == 'pedia_root_preview':
+                                emit('pedia_root_preview', locations.preview_pedia_root(cmd.get('path')))
+                            elif action == 'pedia_root_get':
+                                emit('pedia_root', {'root': str(locations.pedia_root)})
+                            else:
+                                if (app.busy or any(thread.is_alive() for _, thread in scheduler.workers.values())
+                                        or librarian.pedia_occupied(token=token)):
+                                    raise CommandError('library_busy', '知识库正在使用，请在任务结束后重试。')
+                                if action == 'pedia_root_migrate':
+                                    locations.migrate_pedia_root(cmd.get('path'))
+                                else:
+                                    locations.connect_pedia_root(cmd.get('path'), cmd.get('revision'), cmd.get('choices'))
+                                emit('pedia_root', {'root': str(locations.pedia_root), 'saved': True})
+                        except (CommandError, OSError) as error:
+                            emit('pedia_root_error', {'message': str(error), 'code': getattr(error, 'code', None)})
                     elif action in ('pedia_create', 'pedia_browse', 'pedia_rename'):
                         try:
                             if (app.busy or any(thread.is_alive() for _, thread in scheduler.workers.values())

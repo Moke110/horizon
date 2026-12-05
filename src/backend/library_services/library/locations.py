@@ -257,6 +257,12 @@ class PediaLocations(LibraryLocations):
                 identity = None
             if identity == item["identity"]:
                 destination.unlink()
+        from library.pedia_roots import METADATA
+        metadata = path / METADATA
+        if path == self.pedia_root / item["identity"] and metadata.is_file() and not metadata.is_symlink():
+            value = read_json(metadata, {})
+            if isinstance(value, dict) and value.get("identity") == item["identity"]:
+                metadata.unlink()
         stage = path / (".pedia-" + item["identity"])
         stage.unlink(missing_ok=True)
         stage.with_name(stage.name + "-journal").unlink(missing_ok=True)
@@ -313,7 +319,28 @@ class PediaLocations(LibraryLocations):
 
     @property
     def pedia_root(self):
-        return self.home / "horizon-knowledge-bases"
+        root = read_json(self.pedia_settings, {}).get("root")
+        return Path(root) if root else self.home / "horizon-knowledge-bases"
+
+    def migrate_pedia_root(self, directory):
+        from library.pedia_roots import migrate
+
+        with self.guard, file_lock(self.pedia_lock):
+            return migrate(self, self._catalog(writing=True), directory)
+
+    def preview_pedia_root(self, directory):
+        from library.pedia_roots import connect
+
+        with self.guard, file_lock(self.pedia_lock):
+            return connect(self, self._catalog(), directory)
+
+    def connect_pedia_root(self, directory, revision, choices):
+        from library.pedia_roots import connect
+
+        if not isinstance(revision, str):
+            raise CommandError("pedia_root_changed", "请先预览知识库目录。")
+        with self.guard, file_lock(self.pedia_lock):
+            return connect(self, self._catalog(writing=True), directory, revision=revision, choices=choices)
 
     def create_pedia(self, name, directory=None, visibility="private"):
         self.home.mkdir(parents=True, exist_ok=True)
@@ -408,6 +435,13 @@ class PediaLocations(LibraryLocations):
                     db.execute("INSERT INTO library_identity VALUES (?, ?)", ("pedia", identity))
                 destination = path / DATABASE
                 os.rename(stage, destination)
+                if managed:
+                    from library.pedia_roots import record_metadata
+                    try:
+                        record_metadata(item)
+                    except OSError:
+                        self._discard_unregistered_pedia(item)
+                        raise
             finally:
                 Path(stage).unlink(missing_ok=True)
         except (OSError, RuntimeError, ValueError, sqlite3.Error) as error:
@@ -429,8 +463,19 @@ class PediaLocations(LibraryLocations):
             item = next((entry for entry in catalog["entries"] if entry["identity"] == identity), None)
             if item is None:
                 raise CommandError("invalid_pedia", "原百科条目不可用")
+            old = {**item}
             item["name"] = name.strip()
-            write_json(self.pedia_settings, catalog)
+            path = Path(item["path"])
+            managed = path.name == identity and path.is_dir() and path.resolve() == path
+            if managed:
+                from library.pedia_roots import record_metadata
+                record_metadata(item)
+            try:
+                write_json(self.pedia_settings, catalog)
+            except OSError:
+                if managed:
+                    record_metadata(old)
+                raise
             return item
 
     def browse_pedia(self, identity):

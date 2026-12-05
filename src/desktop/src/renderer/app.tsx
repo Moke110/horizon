@@ -1,3 +1,4 @@
+import {PediaRootSettings} from './settings/PediaRootSettings';
 import {CreateWorkspaceDialog} from './CreateWorkspaceDialog';
 import {ConversationKnowledgeHistory,knowledgeEntryKey,type ConversationKnowledgeEntry} from './ConversationKnowledgeHistory';
 import {ConversationTodos,todoLabel,type Todo} from './ConversationTodos';
@@ -167,6 +168,7 @@ useEffect(()=>window.horizon.subscribe(event=>{
 }),[state.provider,state.providers]);
 const [appearance,setAppearance]=useState('system');
 const [librarySettings,setLibrarySettings]=useState(false);
+const [pediaRootSettings,setPediaRootSettings]=useState(false);
 const libraryRows = [['archive', '资料库']] as const;
 const [libraryDirectories,setLibraryDirectories]=useState<Record<string,string>>({});
 const [libraryLocationError,setLibraryLocationError]=useState('');
@@ -429,6 +431,7 @@ return <div className={'shell'+(navCollapsed?' navigation-collapsed':'')}>
   }}>
   <Button role="menuitem" onClick={()=>chooseOption(()=>appearanceMenu.current?.showPopover())}>外观</Button>
   <Button role="menuitem" onClick={()=>chooseOption(()=>openSettings(document.querySelector<HTMLElement>('button.settings') || undefined))}>模型设置</Button>
+  <Button role="menuitem" onClick={()=>chooseOption(()=>setPediaRootSettings(true))}>知识库存储</Button>
   <Button role="menuitem" onClick={()=>chooseOption(()=>send({action:'exit'}))}>退出Horizon</Button>
 </div><div id="appearance-options" popover="auto" ref={appearanceMenu} onToggle={event=>{
   if(event.newState==='open') event.currentTarget.querySelector('select')?.focus();
@@ -531,7 +534,7 @@ return <div className={'shell'+(navCollapsed?' navigation-collapsed':'')}>
         <QuestionContents question={ownedPediaLink.entry} terms={ownedPediaLink.terms}
           openTerm={id=>requestOwnedEntry('term',id,ownedPediaLink.owner,tab==='hpedia'?'hpedia':'bulletin')} deleted={{}}/>}
     </MainPanelDialog>}
-</div>{librarySettings&&<MainPanelDialog title="图书馆目录" onCancel={()=>setLibrarySettings(false)}>
+</div>{pediaRootSettings&&<PediaRootSettings send={send} onClose={()=>setPediaRootSettings(false)}/>}{librarySettings&&<MainPanelDialog title="图书馆目录" onCancel={()=>setLibrarySettings(false)}>
   {libraryRows.map(([kind,label])=><form key={kind} onSubmit={event=>{
     event.preventDefault();setLibraryLocationError('');send({action:'switch_library',kind,path:libraryDirectories[kind]});
   }}>
