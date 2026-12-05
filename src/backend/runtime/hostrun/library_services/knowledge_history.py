@@ -288,11 +288,12 @@ class KnowledgeHistoryService:
 
     @staticmethod
     def _preview_token(kind, identifier, target_version, current_version,
-                       changes):
+                       changes, owner):
         payload = {
             "namespace": _PREVIEW_NAMESPACE,
             "kind": kind,
             "id": identifier,
+            "owner": owner,
             "target_version": target_version,
             "current_version": current_version,
             "changes": changes,
@@ -379,8 +380,9 @@ class KnowledgeHistoryService:
                 writing["error"] = str(error)
             result["writing"] = {"description": writing}
         result["can_undo"] = True
+        owner = pedia_execute(db, "SELECT identity FROM {pedia}.library_identity").fetchone()[0]             if meta.get("location") == "pedia" and getattr(service, "locations", None) is not None else None
         result["preview_token"] = self._preview_token(
-            kind, identifier, target_version, current["version"], result["changes"])
+            kind, identifier, target_version, current["version"], result["changes"], owner)
         return result, updated
 
     @staticmethod

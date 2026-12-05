@@ -11,6 +11,10 @@ The Archive registers exactly one original per new document ID. Imported entries
 
 Agent-created development records explicitly flagged as tests carry the `测试` label. Cleanup previews the marked records, derived links and retained references. Genuine inbound references, including completed reports that cover a test document, block removal of the item they still use. A cleanup confirmation revalidates its preview and never includes unmarked records.
 
+## Pedia transfer
+
+A version 1 transfer package contains entries with stable IDs. The desktop can scope transfer requests and pending review events to a Pedia using its `owner` identity. An ordinary import preflights prospective new or edited text and reports invalid fields under each item's `writing_issues`. An explicit desktop backup restore preserves historical text and detached question sources. Both modes require confirmation against the same current Pedia state. Review never updates a committed entry.
+
 ## Local knowledge workbench search
 
 The authenticated read-only desktop action `knowledge_search` searches persisted records owned by the Card, Theme and Frontier services in one database snapshot. The response event has the same name and echoes the supplied `operation_id`. It includes `results`, `total`, `offset` and `limit`. Each result has `kind`, `id`, `title`, `summary`, `status` and `version`. Selecting a result reads the complete committed record from its owner before it can be edited. Saves and citation reads retain each owner's version and operation checks.
@@ -28,6 +32,8 @@ Term history reads only legacy receipts, with the newest historical version in `
 Theme and Frontier history reads the same immutable operation receipts as before an upgrade. Undo preview shows the selected edit's original field values, current values, proposed values, and any overlap with later changes. A later change to the same field blocks undo even if it subsequently returned to the value set by the selected edit. Fields already at their original value are skipped. The Frontier owner validates changes to its question, description, status and relations. Evidence and relation lists are compared as units. Theme relationships restored by undo must still pass the owner's relation checks.
 
 `knowledge_undo` requires the previewed `expected_version` and `preview_token` issued by the current desktop bridge process. Under one write transaction the service rechecks the current version, current source availability, proposed changes and owner validation. A stale or conflicting preview yields an error and makes no change. Undoing an edit or an earlier undo creates a new version only when values change. It leaves historical versions intact, preserves unrelated later edits, and commits the new state, operation receipt and event together. Undo returns the committed record and an identical retry returns that same receipt. Historical and current reads project the removed status of saved source references, including for an old receipt whose source was later deleted. Archived Cards and Themes and deleted Frontiers keep readable history. Creation, archival and deletion cannot be undone through this action.
+
+When a Frontier undo would restore its summary, its preview includes `writing.description` with the proposed token count and limit. A summary that fails current writing rules must be corrected through `corrections.description` before confirming. The preview token is bound to the Pedia for Pedia-owned entries. Corrections create a new version and leave the historical summary intact.
 
 ## Entity and validation
 

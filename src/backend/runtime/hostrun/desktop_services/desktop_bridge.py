@@ -1026,17 +1026,20 @@ def serve(resolved):
                     elif action in ('hpedia_export', 'hpedia_import', 'hpedia_import_decide', 'hpedia_import_pending'):
                         if exiting.is_set():
                             raise CommandError('exiting', 'Desktop is exiting')
-                        with locations.read_pedia(cmd.get('owner')):
+                        owner = cmd.get('owner')
+                        with locations.read_pedia(owner):
                             if action == 'hpedia_export':
                                 emit('hpedia_export', librarian.export_entries(token=token))
                             elif action == 'hpedia_import_pending':
-                                emit('hpedia_import_pending', librarian.pending_imports(token=token, origin='gui'))
-                            elif action == 'hpedia_import':
-                                emit('hpedia_import_review', librarian.request_import(
-                                    cmd.get('operation_id'), cmd.get('package'), token=token, origin='gui'))
+                                reviews = librarian.pending_imports(token=token, origin='gui')
+                                emit('hpedia_import_pending', {'owner': owner, 'reviews': reviews} if owner else reviews)
                             else:
-                                emit('hpedia_import_review', librarian.decide_import(
-                                    cmd.get('operation_id'), cmd.get('choices'), token=token, origin='gui'))
+                                operation_id = cmd.get('operation_id')
+                                if action == 'hpedia_import':
+                                    review = librarian.request_import(operation_id, cmd.get('package'), token=token, origin='gui')
+                                else:
+                                    review = librarian.decide_import(operation_id, cmd.get('choices'), token=token, origin='gui')
+                                emit('hpedia_import_review', {**review, 'owner': owner} if owner else review)
                         if action == 'hpedia_import_decide':
                             state()
                     elif action in ('question_list' ,'question_open','question_create',

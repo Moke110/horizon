@@ -203,3 +203,23 @@ def test_import_flags_fields_but_explicit_backup_restore_preserves_legacy_text(t
     assert corrected.view(term, **AUTH)["content"] == " a" * 100
     assert corrected.view_question(qna, **AUTH)["answer"] == "a" + " a" * 499
     assert corrected.view_frontier(frontier, **AUTH)["description"] == "短摘要。"
+
+def test_import_identifies_unavailable_term_and_detached_source_fields(tmp_path):
+    dest = workspace(tmp_path / "dest")
+    term = add_term(dest, "existing", "有效术语")
+    qna = "q-" + "9" * 32
+    entry = {"kind":"question","id":qna,"content":{
+        "prompt":"说明是什么？","answer":"简短说明。","term_ids":["t-" + "8"*32],
+        "legacy_sources":"参考资料：应由备份恢复保存",
+    }}
+    package = {"schema_version":1,"entries":[entry]}
+    first = dest.request_import("detached-source", package, **GUI)
+    assert set(first["items"][0]["writing_issues"]) == {"legacy_sources", "term_ids"}
+    del entry["content"]["legacy_sources"]
+    second = dest.request_import("missing-term", package, **GUI)
+    assert "term_ids" in second["items"][0]["writing_issues"]
+    entry["content"]["term_ids"] = [term]
+    third = dest.request_import("corrected", package, **GUI)
+    assert third["items"][0]["status"] == "create"
+    dest.decide_import("corrected", {}, **GUI)
+    assert dest.view_question(qna, **AUTH)["term_ids"] == [term]

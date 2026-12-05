@@ -454,6 +454,7 @@ def test_frontier_undo_counts_legacy_summary_and_accepts_corrected_text(tmp_path
 
     home = tmp_path / "home"
     locations = PediaLocations(tmp_path / "project", home)
+    locations.create_pedia("Original", str(tmp_path / "original"), "private")
     frontiers = FrontierService(home, token="s", locations=locations)
     services = {"frontier": frontiers}
     item = create_frontier(frontiers,description="Old valid overview.")
@@ -468,6 +469,23 @@ def test_frontier_undo_counts_legacy_summary_and_accepts_corrected_text(tmp_path
     _, preview = bridge(services,"knowledge_undo_preview","frontier",item["frontier_id"],"preview",target_version=2)
     assert preview["writing"]["description"]["tokens"] == 101
     assert preview["writing"]["description"]["limit"] == 100
+
+    original_owner = locations.current("pedia")["identity"]
+    clone = locations.create_pedia("Clone", str(tmp_path / "clone"), "private")
+    with locations.read_pedia(original_owner), frontiers._connect() as db:
+        owner_rows = {table: pedia_execute(db, f"SELECT * FROM {{pedia}}.{table}").fetchall()
+                      for table in ("frontiers", "frontier_operations")}
+    with locations.read_pedia(clone["identity"]), frontiers._connect() as db, db:
+        for table, rows in owner_rows.items():
+            for row in rows:
+                values = ",".join("?" for _ in row)
+                pedia_execute(db, f"INSERT INTO {{pedia}}.{table} VALUES ({values})", row)
+    with locations.read_pedia(clone["identity"]):
+        with pytest.raises(CommandError, match="预览已变化"):
+            bridge(services,"knowledge_undo","frontier",item["frontier_id"],"cross-owner",
+                   target_version=2, expected_version=2, preview_token=preview["preview_token"],
+                   corrections={"description":" a"*100})
+    locations.browse_pedia(original_owner)
     arguments = dict(target_version=2,expected_version=newer["version"],preview_token=preview["preview_token"])
     with pytest.raises(CommandError,match="超过上限"):
         bridge(services,"knowledge_undo","frontier",item["frontier_id"],"bad-undo",**arguments)

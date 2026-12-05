@@ -12,7 +12,7 @@ type Review = {operation_id:string; items:Item[]; status:string; mode?:Mode};
 const labels:Record<string,string> = {restore:'条目已删除',create:'新增',skip:'内容相同，跳过',different:'版本不同',conflict:'身份冲突',blocked:'等待依赖',invalid:'需要修正'};
 const display = (value:unknown) => typeof value==='string' ? value : JSON.stringify(value);
 const fieldLabels:Record<string,string>={title:'标题',content:'释义',aliases:'别名',prompt:'题干',answer:'解答',
-  term_ids:'关联术语 ID',question:'关注问题',description:'前沿摘要'};
+  term_ids:'关联术语 ID',legacy_sources:'历史资料来源',question:'关注问题',description:'前沿摘要'};
 const itemText=(value:unknown)=>Array.isArray(value)?value.join('\n'):display(value)??'';
 const listFields=new Set(['aliases','term_ids']);
 
@@ -24,6 +24,7 @@ function ImportReview({card,owner}:{card:Review;owner:string}){
     const entries=card.items.map(item=>{
       const content={...item.content};
       for(const [field,value] of Object.entries(corrections[item.id]??{})){
+        if(field==='legacy_sources'&&!value.trim()){delete content[field];continue;}
         content[field]=listFields.has(field)?value.split('\n').map(line=>line.trim()).filter(Boolean):value;
       }
       return {kind:item.kind,id:item.id,content};
@@ -70,8 +71,8 @@ export function HpediaTransfer({owner}:{owner:string}){
   const [message,setMessage] = useState('');
   useEffect(()=>{
     const unsubscribe=window.horizon.subscribe(event=>{
-      if(event.kind==='hpedia_import_pending') setReviews(event.data);
-      if(event.kind==='hpedia_import_review'){
+      if(event.kind==='hpedia_import_pending'&&event.data?.owner===owner) setReviews(event.data.reviews);
+      if(event.kind==='hpedia_import_review'&&event.data?.owner===owner){
         const card:Review=event.data;
         setReviews(current=>[...current.filter(row=>row.operation_id!==card.operation_id),
           ...(card.status==='pending'?[card]:[])]);

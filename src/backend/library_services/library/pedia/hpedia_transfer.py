@@ -173,6 +173,8 @@ def review(db, librarian, package):
         if not preserve and item["status"] in ("create", "restore", "different"):
             previous = local["content"] if local and item["status"] == "different" else {}
             issues = _writing_errors(kind, item["content"], previous)
+            if kind == "question" and "legacy_sources" in item["content"]:
+                issues["legacy_sources"] = {"message": "历史资料来源需要通过恢复百科备份保留，或清除此字段后导入。"}
             if issues:
                 item.update(status="invalid", writing_issues=issues)
         grouped.setdefault(identity[2:], []).append(item)
@@ -182,15 +184,24 @@ def review(db, librarian, package):
             for item in group:
                 item.update(status="conflict", reason="导入文件中出现重复的 ID 主体")
 
-    available = set(current) | {item["id"] for item in items}
+    declared = set(current) | {item["id"] for item in items}
+    available = declared.copy()
+    archived = {identity for identity, entry in current.items()
+                if entry["kind"] == "term" and entry["content"].get("status") == "archived"}
     available.difference_update(item["id"] for item in items if item["status"] in ("blocked", "conflict", "invalid"))
     # Drop blocked dependents to a fixed point; valid cycles of term links remain importable.
     while True:
         before = len(available)
         for item in items:
-            if item["status"] in ("conflict", "blocked", "invalid"):
+            if item["status"] in ("conflict", "blocked"):
                 continue
-            if dependencies(item) - available:
+            refs = item["content"].get("term_ids")
+            if (not preserve and item["kind"] == "question" and isinstance(refs, list)
+                    and any(isinstance(ref, str) and (ref not in declared or ref in archived) for ref in refs)):
+                item["status"] = "invalid"
+                item.setdefault("writing_issues", {})["term_ids"] = {"message": "关联术语不可用，请选择有效术语。"}
+                available.discard(item["id"])
+            elif item["status"] != "invalid" and dependencies(item) - available:
                 item.update(status="blocked", reason="依赖的条目有冲突或尚未导入")
                 available.discard(item["id"])
         if len(available) == before:
