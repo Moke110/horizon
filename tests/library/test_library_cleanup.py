@@ -15,6 +15,8 @@ def create(librarian, kind, operation, *, testing=False, **fields):
     if kind == "source":
         return seed_source(librarian, **fields, tags=["测试"] if testing else [])
     command = {"operation_id": operation, "schema_version": 1, **fields}
+    if kind == "frontier":
+        command.setdefault("description", "用来验证清理的前沿摘要")
     if testing:
         command["test_data"] = True
     origin = AGENT if testing else GUI

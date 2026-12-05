@@ -12,10 +12,13 @@ if str(ROOT) not in sys.path:
 
 
 @pytest.fixture(autouse=True)
-def _clean_location_handoff(monkeypatch):
-    """Commands export the resolved locations for child runs; keep tests isolated."""
+def _clean_location_handoff(monkeypatch, tmp_path):
+    """Isolate the default application home and inherited child-run locations."""
     for name in ("HORIZON_CODE", "HORIZON_ARCHIVE", "HORIZON_RUNTIME", "HORIZON_HOME", "HORIZON_DATA_HOME", "KL_HOME"):
         monkeypatch.delenv(name, raising=False)
+    user = str(tmp_path / "user")
+    monkeypatch.setenv("HOME", user)
+    monkeypatch.setenv("USERPROFILE", user)
 
 
 def cli_locations(home) -> list[str]:

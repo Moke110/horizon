@@ -398,6 +398,8 @@ def test_cli_exposes_the_console_command():
 def test_cli_dispatches_console_with_the_resolved_layout(tmp_path, monkeypatch):
     code = tmp_path / "checkout"
     archive = tmp_path / "papers"
+    home = tmp_path / "application"
+    monkeypatch.setenv("HORIZON_HOME", str(home))
     captured: dict = {}
 
     def fake_serve(home, **kwargs):
@@ -410,7 +412,7 @@ def test_cli_dispatches_console_with_the_resolved_layout(tmp_path, monkeypatch):
     rc = cli.main(["--code", str(code), "--archive", str(archive), "console"])
 
     assert rc == 0
-    assert captured["home"] == code.resolve() / ".horizon"
+    assert captured["home"] == home.resolve()
     assert captured["resolved"]["archive"] == str(archive.resolve())
 
 

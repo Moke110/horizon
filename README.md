@@ -47,11 +47,27 @@ npm --prefix src/desktop run build
 
 ## Desktop interface
 
-Open Settings to configure the provider, model and API key. Existing conversations and library records use the same data home at `%LOCALAPPDATA%/Horizon/data`. Use `HORIZON_DATA_HOME` to select another absolute path.
+Open Settings to configure the provider, model and API key. The desktop and CLI use `~/.horizon` for application settings and registrations. To use another absolute directory, set `$env:HORIZON_HOME = 'D:\Horizon Data'` in PowerShell before starting either entry point.
 
 On first launch, the bundled Electron runtime is copied to `%LOCALAPPDATA%/Horizon/desktop-runtime/` to avoid Windows sandbox startup failures on workspace disks. Code, configuration and archives stay in their original locations; the renderer sandbox stays enabled. Closing the window keeps the application running in the tray. Use Exit Horizon to stop its workers.
 
-Choose a local directory from the top of the sidebar. The first message creates a conversation in that workspace. Returning to a workspace restores the last conversation you viewed. Archive a conversation from the sidebar and restore it under **已归档会话**. Workspace conversations have their own temporary files under `.horizon-agent/`. The Library, sources and automatic task list are shared.
+Choose a local directory from the top of the sidebar. Your first message creates a conversation there. The workspace's `.horizon/` directory holds conversations, task plans, review state and pending Strict-mode drafts. Returning to a workspace restores the last conversation you viewed. Archive a conversation from the sidebar and restore it under **已归档会话**.
+
+### Storage, upgrade and recovery
+
+Knowledge bases default to `horizon-knowledge-bases/` inside the application data directory. Name a new knowledge base and Horizon assigns its directory a stable ID. Renaming the knowledge base keeps that directory. In Settings, use **迁移知识库** to copy and verify registered knowledge bases before switching roots, or **连接已有知识库根目录** to preview and connect a root you already have. Review missing bases and choose the desired copy if the same ID appears with different content.
+
+When Horizon discovers old data, review the sources and destinations in the startup upgrade dialog before confirming migration. The old files remain available. Reconnect locations marked **等待连接** and use **重试未完成项** to resume. The Archive's original documents stay in their original locations.
+
+Move or copy the entire workspace, including its hidden `.horizon/` directory. Opening it after a move recovers its identity. If both copies are available, choose whether to switch to the new location or open it as an independent workspace. Pending drafts still need approval and interrupted tasks can be retried explicitly. If a knowledge base is unavailable, reconnect the original base by its stable ID to restore its links.
+
+### Skills and knowledge writing
+
+Skills Settings discovers external skill files under `~/.agents/skills/<name>/SKILL.md` by default. You can change the skill root, rediscover skills, and register the ones you want to use. Resolve duplicate names before registering. Bundled skills remain available after changing the root. Type `/` in the composer, filter by name or description, then select a skill and add any arguments before sending. `/compact` compacts the current session.
+
+The bundled `write-horizon-term`, `write-horizon-qna` and `write-horizon-frontier` skills define the rules used by the editors and maintenance commands. Use `/update-term`, `/update-qna`, `/update-frontier` or `/update-knowledge` to maintain existing knowledge, or `/initiate-term`, `/initiate-qna` and `/initiate-frontier` to initialize it. Review pending changes when prompted.
+
+Term definitions and Frontier summaries allow 100 tokens. QnA answers allow 500 tokens and require at least one valid Term link. Frontier progress allows 12,000 UTF-8 bytes and up to 32 ordered Archive links. The editor shows limits and keeps a draft when a check fails. Use **导入百科文件** to preview and correct new imports, or **恢复百科备份** and confirm to preserve historical wording. When an undo would restore an over-limit value, edit that value in the preview before saving.
 
 ### Questions, Knowledge changes and to-dos
 
