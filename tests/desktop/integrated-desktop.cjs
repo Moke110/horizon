@@ -88,6 +88,83 @@ const verify = async phase => {
   reports.push('QnA legacy reference reloaded');
   close(question);
 
+  const aliasLabel = '验收用甲湾尺';
+  const addAlias = async (editor, value, byEnter = false) => {
+    button(editor, '新增别名').click();
+    const field = await wait(() => editor.querySelector('input[aria-label="编辑别名"]'));
+    field.focus();
+    input(field, value);
+    await new Promise(resolve => requestAnimationFrame(resolve));
+    if (byEnter) field.dispatchEvent(new KeyboardEvent('keydown', {key:'Enter', bubbles:true}));
+    else field.blur();
+    await wait(() => button(editor, value));
+  };
+  await choose('term');
+  const openTerm = async () => {
+    (await wait(() => [...document.querySelectorAll('[data-result]')].find(el =>
+      el.querySelector('.workbench-result-title')?.textContent.trim() === '甲湾标尺'))).click();
+    return wait(() => modal('编辑术语')?.querySelector('.term-aliases') && modal('编辑术语'));
+  };
+  let aliasEditor = await openTerm();
+  const comparison = aliasEditor.querySelector('[role="radiogroup"][aria-label="确定性"]');
+  if (getComputedStyle(aliasEditor.querySelector('fieldset')).borderTopWidth !== '0px' ||
+      Math.abs(comparison.getBoundingClientRect().height -
+        comparison.querySelector('input:checked + span').getBoundingClientRect().height) > 2)
+    throw Error('Term editor expected a borderless fieldset and full-height selected certainty segment');
+  if (phase === 'write') {
+    await addAlias(aliasEditor, '弃用验收别名');
+    close(aliasEditor);
+    aliasEditor = await openTerm();
+    if (button(aliasEditor, '弃用验收别名')) throw Error('Parent dismissal retained alias');
+    await addAlias(aliasEditor, '待编辑验收别名', true);
+    button(aliasEditor, '待编辑验收别名').click();
+    const alias = await wait(() => aliasEditor.querySelector('input[aria-label="编辑别名"]'));
+    input(alias, aliasLabel);
+    await new Promise(resolve => requestAnimationFrame(resolve));
+    alias.blur();
+    await wait(() => button(aliasEditor, aliasLabel));
+    await addAlias(aliasEditor, '空白删除验收别名');
+    button(aliasEditor, '空白删除验收别名').click();
+    const blank = await wait(() => aliasEditor.querySelector('input[aria-label="编辑别名"]'));
+    blank.focus();
+    input(blank, '  ');
+    await new Promise(resolve => requestAnimationFrame(resolve));
+    blank.blur();
+    await wait(() => !button(aliasEditor, '空白删除验收别名'));
+    await addAlias(aliasEditor, '垃圾桶删除验收别名');
+    aliasEditor.querySelector('[aria-label="删除别名 垃圾桶删除验收别名"]').click();
+    await wait(() => !button(aliasEditor, '垃圾桶删除验收别名'));
+    const picker = aliasEditor.querySelector('.term-picker');
+    const search = picker.querySelector('input');
+    for (const title of ['回流带','静潮窗']) {
+      search.focus();
+      input(search,title);
+      (await wait(() => [...picker.querySelectorAll('[role=option]')].find(option =>
+        option.textContent === title))).click();
+      await wait(() => picker.querySelector('[aria-label="移除'+title+'"]'));
+    }
+    picker.querySelector('[aria-label="移除静潮窗"]').click();
+    await wait(() => !picker.querySelector('[aria-label="移除静潮窗"]'));
+    aliasEditor.querySelector('button[type=submit]').click();
+    const review = await wait(() => document.querySelector('[aria-label="术语变更确认"]'));
+    button(review, '确认').click();
+    await wait(() => !review.isConnected);
+    aliasEditor = await openTerm();
+  }
+  await wait(() => button(aliasEditor, aliasLabel));
+  const termPicker = aliasEditor.querySelector('[role=combobox]');
+  if (!termPicker || !aliasEditor.querySelector('[aria-label="移除回流带"]') || aliasEditor.querySelector('[aria-label="移除静潮窗"]'))
+    throw Error('Term editor did not persist the shared selector choices');
+  close(aliasEditor);
+  const filter = await wait(() => document.querySelector('.dictionary-search [role=combobox]'));
+  const before = getComputedStyle(filter.closest('.term-field')).backgroundColor;
+  filter.focus();
+  if (getComputedStyle(filter.closest('.term-field')).backgroundColor !== before) throw Error('Term field changed color on focus');
+  input(filter,aliasLabel);
+  (await wait(() => [...filter.closest('.term-picker').querySelectorAll('[role=option]')]
+    .find(option => option.textContent === '甲湾标尺'))).click();
+  (await wait(() => filter.closest('.term-picker').querySelector('[aria-label="移除甲湾标尺"]'))).click();
+  reports.push('Inline Term aliases persisted and shared selector found a saved synonym');
   await go('白板');
   const boardQuestion = await wait(() => result('甲湾读数怎样校准'));
   boardQuestion.focus();

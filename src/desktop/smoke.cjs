@@ -90,7 +90,7 @@ const frontierProgress = [{progress_id:'seed-progress',frontier_id:'following',v
 let frontierReview;
 let frontierRequest;
 if(process.env.HORIZON_SMOKE_TERM_ONLY) {
-  libraryState.cards.push({card_id:'another-term',version:1,title:'Another term',aliases:[],content:'Other definition',status:'active'});
+  libraryState.cards.push({card_id:'another-term',version:1,title:'Another term',aliases:['other nickname'],content:'Other definition',status:'active'});
 }
 const schedulePanelOnly = process.env.HORIZON_SMOKE_SCHEDULE_PANEL_ONLY === '1';
 if (schedulePanelOnly) {

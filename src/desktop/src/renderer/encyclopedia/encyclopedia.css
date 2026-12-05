@@ -1,6 +1,5 @@
-#hpedia-create,.term-list-actions {display:flex;align-items:center;gap:8px}
+#hpedia-create {display:flex;align-items:center;gap:8px}
 #hpedia-create {flex:none}
-.term-list-actions {flex-wrap:wrap}
 .shell .workzone:is([data-workspace="hpedia"],[data-workspace="bulletin"]) {
   & :is(.gui-dialog,.term-options,.child-result) {
     background:var(--surface-1);color:var(--text-1);border-color:var(--border-visible);
@@ -13,13 +12,13 @@
   & :is(button,.gui-file-picker label) {
     background:var(--action-rest);color:var(--text-2);border-color:var(--border-visible);
   }
-  & :is(button,.gui-file-picker label):is(:hover,:active,[aria-current=true],[aria-pressed=true]) {
+  & :is(button,.gui-file-picker label):not(.term-chip):is(:hover,:active,[aria-current=true],[aria-pressed=true]) {
     background:var(--action-active);
   }
   & :is(input:not([type=checkbox]),textarea,select,.term-field) {
     background:var(--field-rest);color:var(--text-2);border-color:var(--border-visible);
   }
-  & :is(input:not([type=checkbox]),textarea,select,.term-field):is(:hover,:focus-visible) {
+  & :is(input:not([type=checkbox],.term-field input),textarea,select):is(:hover,:focus-visible) {
     background:var(--field-active);
   }
   & :is(input,textarea)::placeholder {color:var(--text-1);opacity:1}
@@ -32,8 +31,6 @@
 .shell .workzone:is([data-workspace="hpedia"],[data-workspace="bulletin"]) .module-card-summary {
   display:block;overflow:visible;-webkit-line-clamp:unset;
 }
-.term-list-actions {margin-block:8px}
-
 .workzone[data-workspace="hpedia"] > main { position:relative; }
 .hpedia-panel { padding-bottom:90px; }
 .hpedia-panel .dictionary-heading { justify-content:flex-start; gap:16px; }
@@ -103,3 +100,16 @@
 .shell .workzone[data-workspace="hpedia"] :is(.pedia-scope-popup,.pedia-create-popup) button:is(:hover,[aria-current="true"]) {
   background:var(--action-active);
 }
+
+.knowledge-workbench .term-editor-fields,
+fieldset.term-editor-fields { border: 0; padding: 0; margin: 0; min-width: 0; }
+.term-editor-fields .segmented-options { align-items: stretch; padding-block: 0; }
+.term-editor-fields .segmented-options label { margin: 0; }
+.term-editor-fields .segmented-options span { align-content: center; }
+.term-aliases { display: grid; gap: 4px; margin-block: 8px; }
+.term-alias-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 4px; }
+.term-alias-row > button:first-child,
+.term-alias-add { display: flex; width: 100%; justify-content: flex-start; align-items: center; gap: 6px; overflow-wrap: anywhere; }
+.term-alias-remove { opacity: 0; }
+.term-alias-row:hover .term-alias-remove,
+.term-alias-row:focus-within .term-alias-remove { opacity: 1; }

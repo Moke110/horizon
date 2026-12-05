@@ -10,7 +10,7 @@
 .term-options[hidden] { display: none; }
 .term-options span { color: var(--text-1); font-size: 12px; }
 .term-chip { max-width: 100%; overflow-wrap: anywhere; font-size: 12px; padding: 4px 10px; line-height: 18px; border: 1px solid var(--border-visible); border-radius: 99px; background: var(--action-rest); }
-.term-chip:hover, .term-chip[aria-selected="true"], .term-chip.chosen { border-color: var(--border-visible); background: var(--action-active); }
+.term-chip[aria-selected="true"] { outline: 2px solid var(--theme); outline-offset: -2px; }
 .term-chip.chosen { padding-block: 2px; }
 .term-chip.chosen span { margin-left: 6px; }
 
@@ -20,3 +20,6 @@
 .hpedia-panel .dictionary-query-row > label { display: inline-flex; align-items: center; gap: var(--button-gap); }
 .hpedia-panel .dictionary-search label select { display: flex; align-items: center; gap: var(--button-gap); width: max-content; white-space: nowrap; }
 .hpedia-panel .dictionary-query-row label select { margin: 0; }
+
+.term-picker .term-field input.gui-text:is(:hover,:focus,:focus-visible) { background: var(--border-none); }
+.shell .term-picker button.term-chip:is(:hover,[aria-selected="true"],.chosen) { background: var(--action-rest); }

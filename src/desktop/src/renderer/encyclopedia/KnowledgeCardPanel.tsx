@@ -3,7 +3,8 @@ import {Button} from '../common/elements/Button';
 import {FixedSelect} from '../common/elements/ChoiceElements';
 import React,{useEffect,useRef,useState} from 'react';
 import {MainPanelDialog, MultilineInput, TextInput} from '../common/elements/FormElements';
-import {TermLists} from './TermLists';
+import {InlineAliases} from './TermLists';
+import {TermPicker} from './DictionarySearch';
 import {TestTag} from '../library/TestCleanupPanel';
 
 import {ConvergenceSelect,entryState,entryStateLabel,type Certainty,type Convergence,type EntryState} from './ConvergenceSelect';
@@ -158,12 +159,12 @@ export function KnowledgeCardPanel({cards,selected,viewEvent,commandError,onComm
   const cardName=(id:string)=>cards.find(c=>c.card_id===id)?.title||id;
   const conflict=latest?cardDiff(draft(),latest,cardName):[];
   const locked=!creating&&isFullCard(selected)&&selected.status==='archived'&&!editing;
-  const fields=<fieldset disabled={loading||saving}>
+  const fields=<fieldset className={termMode?"term-editor-fields":undefined} disabled={loading||saving}>
   {termMode?<><label>标题<TextInput required value={title} onChange={e=>setTitle(e.target.value)}/></label>
+  <InlineAliases aliases={lines(aliases)} onChange={values=>setAliases(values.join('\n'))}/>
   <label>释义<MultilineInput required value={content} onChange={e=>setContent(e.target.value)}/></label>
-  <TermLists aliases={lines(aliases)} relations={relations}
-    terms={cards.filter(card=>card.card_id!==editing?.card_id)} termName={cardName}
-    onAliases={values=>setAliases(values.join('\n'))} onRelations={setRelations}/>
+  <TermPicker cards={cards.filter(card=>card.card_id!==editing?.card_id)}
+    selected={relations} onChange={setRelations} disabled={loading||saving}/>
   </>:<>
   <label>标题<TextInput required disabled={loading} value={title} onChange={e=>setTitle(e.target.value)}/></label>
   <label>{termMode?'释义':'内容'}<MultilineInput required disabled={loading} value={content} onChange={e=>setContent(e.target.value)}/></label>
