@@ -3,7 +3,8 @@ import {Button} from '../common/elements/Button';
 import {FixedSelect} from '../common/elements/ChoiceElements';
 import React,{useEffect,useRef,useState} from 'react';
 import {MainPanelDialog, MultilineInput, TextInput} from '../common/elements/FormElements';
-import {TermLists} from './TermLists';
+import {InlineAliases} from './TermLists';
+import {TermPicker} from './DictionarySearch';
 import {TestTag} from '../library/TestCleanupPanel';
 
 import {ConvergenceSelect,entryState,entryStateLabel,type Certainty,type Convergence,type EntryState} from './ConvergenceSelect';
@@ -42,7 +43,7 @@ const cardDiff=(draft:CardDraft,committed:KnowledgeCard,cardName:(id:string)=>st
 
 const isFullCard=(value:KnowledgeCard|null|undefined):value is KnowledgeCard=>!!value&&typeof value.card_id==='string'&&Array.isArray(value.aliases)&&Array.isArray(value.relations);
 
-type Pending={kind:'load';card_id:string;operation_id:string}|{kind:'save';operation_id:string;card_id?:string}|{kind:'conflict';card_id:string;operation_id:string};
+type Pending={kind:'load';card_id:string;operation_id:string}|{kind:'save'|'delete';operation_id:string;card_id?:string}|{kind:'conflict';card_id:string;operation_id:string};
 type OpenRequest={kind:'create';nonce:string}|{kind:'open';nonce:string;id:string;version:number};
 
 export function KnowledgeCardPanel({cards,selected,viewEvent,commandError,onCommand,embedded=false,showList=true,openRequest=null,onCommitted,termMode=false,onDismiss}:{cards:CardSummary[];selected:KnowledgeCard|null;viewEvent:CardViewEvent|null;commandError:CardCommandError|null;onCommand:(c:unknown)=>void;embedded?:boolean;showList?:boolean;openRequest?:OpenRequest|null;termMode?:boolean;onDismiss?:()=>void;onCommitted?:(card_id:string,version:number)=>void}){
@@ -51,7 +52,6 @@ export function KnowledgeCardPanel({cards,selected,viewEvent,commandError,onComm
   const [editing,setEditing]=useState<{card_id:string;version:number}|null>(null);
   const [latest,setLatest]=useState<KnowledgeCard|null>(null);
   const [loading,setLoading]=useState(false),[saving,setSaving]=useState(false),[message,setMessage]=useState('');
-  const [reason,setReason]=useState('');
   const pending=useRef<Pending|null>(null);
   const committed=useRef(onCommitted);
   committed.current=onCommitted;
@@ -59,12 +59,12 @@ export function KnowledgeCardPanel({cards,selected,viewEvent,commandError,onComm
   dismiss.current=onDismiss;
   const send=(operation_id:string,action:string,extra:object={})=>onCommand({action,schema_version:1,operation_id,...extra});
   const draft=():CardDraft=>({title,content,aliases,relations,convergence});
-  const clearDraft=()=>{setEditing(null);setLatest(null);setTitle('');setContent('');setAliases('');setRelations([]);setConvergence(entryState());setReason('');};
+  const clearDraft=()=>{setEditing(null);setLatest(null);setTitle('');setContent('');setAliases('');setRelations([]);setConvergence(entryState());};
   const populate=(card:KnowledgeCard)=>{const next=draftFrom(card);setEditing({card_id:card.card_id,version:card.version});setTitle(next.title);setContent(next.content);setAliases(next.aliases);setRelations(next.relations);setConvergence(next.convergence);setLatest(null);};
   const load=(card:Pick<CardSummary,'card_id'>)=>{
     const operation_id=crypto.randomUUID();
     pending.current={kind:'load',card_id:card.card_id,operation_id};
-    setLoading(true);setSaving(false);setLatest(null);setMessage('正在读取完整已提交版本…');
+    setLoading(true);setSaving(false);setLatest(null);setMessage('正在读取术语…');
     send(operation_id,'card_open',{card_id:card.card_id});
   };
   useEffect(()=>window.horizon.subscribe(event=>{
@@ -86,11 +86,11 @@ export function KnowledgeCardPanel({cards,selected,viewEvent,commandError,onComm
   const save=()=>{
     if(loading||saving||latest)return;
     if(staleDraft){setMessage('当前草稿属于另一条知识卡片；请重新载入本记录后再保存。');return;}
-    const payload={title,content,aliases:lines(aliases),relations,...convergence,...(reason.trim()?{reason:reason.trim()}:{})};
+    const payload={title,content,aliases:lines(aliases),relations,...convergence};
     const operation_id=crypto.randomUUID();
     pending.current={kind:'save',operation_id,card_id:editing?.card_id};
     setSaving(true);setLatest(null);
-    setMessage(editing?`正在审核修改（基于版本 ${editing.version}）…`:'正在审核新增术语…');
+    setMessage(editing?`正在审核修改…`:'正在审核新增术语…');
     if(editing){send(operation_id,'card_update',{card_id:editing.card_id,expected_version:editing.version,...payload});}
     else{send(operation_id,'card_create',payload);}
   };
@@ -103,21 +103,20 @@ export function KnowledgeCardPanel({cards,selected,viewEvent,commandError,onComm
       pending.current=null;setLoading(false);setSaving(false);
       if(selected.status==='archived'){setEditing(null);setLatest(null);setMessage('已归档的知识卡片为只读。');return;}
       populate(selected);
-      setMessage(`已载入版本 ${selected.version}，保存将按该版本校验。`);
+      setMessage('');
       return;
     }
     if(work.kind==='conflict'){
       if(work.card_id!==selected.card_id||work.operation_id!==selected.read_operation_id)return;
       pending.current=null;setLoading(false);setSaving(false);setLatest(selected);
-      setMessage(`保存未提交：该卡片已更新到版本 ${selected.version}。下方显示草稿与当前已提交内容的差异；不会自动覆盖，草稿已保留。`);
+      setMessage('术语已被修改。草稿已保留，请核对当前内容。');
       return;
     }
     if(viewEvent.operation_id!==work.operation_id||selected.operation_id!==work.operation_id)return;
     if(work.card_id&&work.card_id!==selected.card_id)return;
     pending.current=null;setSaving(false);setLatest(null);
     setEditing({card_id:selected.card_id,version:selected.version});
-    setReason('');
-    setMessage(work.card_id?`已保存为版本 ${selected.version}。`:`已创建为版本 ${selected.version}。`);
+    setMessage(work.card_id?'已保存。':'已创建。');
     committed.current?.(selected.card_id,selected.version);
   },[viewEvent,selected]);
 
@@ -129,20 +128,20 @@ export function KnowledgeCardPanel({cards,selected,viewEvent,commandError,onComm
         const current=commandError.details?.current;
         if(isFullCard(current)){
           pending.current=null;setSaving(false);setLoading(false);setLatest(current);
-          setMessage(`保存未提交：该卡片已更新到版本 ${current.version}。下方显示草稿与当前已提交内容的差异；不会自动覆盖，草稿已保留。`);
+          setMessage('术语已被修改。草稿已保留，请核对当前内容。');
           return;
         }
         if(work.card_id){
           const operation_id=crypto.randomUUID();
           pending.current={kind:'conflict',card_id:work.card_id,operation_id};
           setSaving(false);setLoading(true);
-          setMessage('保存未提交：内容已被更新，正在读取最新版本以显示差异…');
+          setMessage('保存未提交：内容已被更新，正在读取当前内容以显示差异…');
           send(operation_id,'card_open',{card_id:work.card_id});
           return;
         }
       }
       pending.current=null;setLoading(false);setSaving(false);
-      setMessage(`${work.kind==='load'?'读取':work.kind==='conflict'?'读取最新版本':'保存'}未完成：${commandError.message||commandError.code||'请检查后重试'}${work.kind==='save'?'；草稿已保留。':'。'}`);
+      setMessage(`${work.kind==='load'?'读取':work.kind==='conflict'?'读取当前内容':work.kind==='delete'?'删除':'保存'}未完成：${commandError.message||commandError.code||'请检查后重试'}${work.kind==='save'?'；草稿已保留。':'。'}`);
       return;
     }
   },[commandError]);
@@ -158,12 +157,12 @@ export function KnowledgeCardPanel({cards,selected,viewEvent,commandError,onComm
   const cardName=(id:string)=>cards.find(c=>c.card_id===id)?.title||id;
   const conflict=latest?cardDiff(draft(),latest,cardName):[];
   const locked=!creating&&isFullCard(selected)&&selected.status==='archived'&&!editing;
-  const fields=<fieldset disabled={loading||saving}>
+  const fields=<fieldset className={termMode?"term-editor-fields":undefined} disabled={loading||saving}>
   {termMode?<><label>标题<TextInput required value={title} onChange={e=>setTitle(e.target.value)}/></label>
+  <InlineAliases aliases={lines(aliases)} onChange={values=>setAliases(values.join('\n'))}/>
   <label>释义<MultilineInput required value={content} onChange={e=>setContent(e.target.value)}/></label>
-  <TermLists aliases={lines(aliases)} relations={relations}
-    terms={cards.filter(card=>card.card_id!==editing?.card_id)} termName={cardName}
-    onAliases={values=>setAliases(values.join('\n'))} onRelations={setRelations}/>
+  <TermPicker cards={cards.filter(card=>card.card_id!==editing?.card_id)}
+    selected={relations} onChange={setRelations} disabled={loading||saving}/>
   </>:<>
   <label>标题<TextInput required disabled={loading} value={title} onChange={e=>setTitle(e.target.value)}/></label>
   <label>{termMode?'释义':'内容'}<MultilineInput required disabled={loading} value={content} onChange={e=>setContent(e.target.value)}/></label>
@@ -173,25 +172,24 @@ export function KnowledgeCardPanel({cards,selected,viewEvent,commandError,onComm
   </FixedSelect></label>
   </>}
   <ConvergenceSelect value={convergence} onChange={setConvergence}/>
-  <label>本次保存理由（可选）<TextInput maxLength={500} value={reason} onChange={e=>setReason(e.target.value)} placeholder="例如：补充别名"/></label>
-  <p>理由会写入版本历史。</p>
   </fieldset>;
   const status=<>
   {locked&&<p>已归档的知识卡片以只读方式显示；不会创建或覆盖任何记录。</p>}
   {message&&<p role="status">{message}</p>}
-  {latest&&<section className="child-result" role="alert"><h3>版本冲突：草稿与当前已提交版本 {latest.version} 的差异</h3>
-  <p>你的保存没有覆盖他人已提交的内容。逐项核对后再决定：采用最新版本作为基线会保留你的草稿文字，但提交时会写入一个新的版本。</p>
-  {conflict.length===0?<p>当前草稿与已提交内容一致；可直接重新保存。</p>:<ul>{conflict.map(row=><li key={row.field}><strong>{row.label}</strong><br/>你的草稿：{row.mine}<br/>已提交（v{latest.version}）：{row.theirs}</li>)}</ul>}
-  <Button type="button" disabled={loading||saving||latest.status==='archived'} onClick={()=>{setEditing({card_id:latest.card_id,version:latest.version});setLatest(null);setMessage(`已把草稿改为基于最新版本 ${latest.version}；请核对后保存。`);}}>保留草稿，基于最新版本重试</Button>
-  <Button type="button" disabled={loading||saving} onClick={()=>{if(latest.status==='archived'){clearDraft();setMessage('该卡片已归档，已放弃草稿。');}else{populate(latest);setMessage(`已放弃草稿并载入版本 ${latest.version}。`);}}}>放弃草稿</Button>
+  {latest&&<section className="child-result" role="alert"><h3>草稿与当前内容的差异</h3>
+  {conflict.length===0?<p>当前草稿与已提交内容一致；可直接重新保存。</p>:<ul>{conflict.map(row=><li key={row.field}><strong>{row.label}</strong><br/>你的草稿：{row.mine}<br/>当前内容：{row.theirs}</li>)}</ul>}
+  <Button type="button" disabled={loading||saving||latest.status==='archived'} onClick={()=>{setEditing({card_id:latest.card_id,version:latest.version});setLatest(null);setMessage('草稿已保留。请核对后保存。');}}>保留草稿并重试</Button>
+  <Button type="button" disabled={loading||saving} onClick={()=>{if(latest.status==='archived'){clearDraft();setMessage('该卡片已归档，已放弃草稿。');}else{populate(latest);setMessage('已重新载入术语。');}}}>重新载入术语</Button>
   </section>}
-  {!creating&&isFullCard(selected)&&(!openId||selected.card_id===openId)&&<section className="child-result"><h3>当前已提交版本</h3>
+  {!creating&&isFullCard(selected)&&(!openId||selected.card_id===openId)&&<div className="term-editor-actions">
   <CopyEntryId id={selected.card_id}/>
-  <p>{selected.title} <TestTag tags={selected.tags}/> · {statusLabel[selected.status]} · 版本 {selected.version}</p><p>{selected.content}</p>
-  <p>别名：{selected.aliases.join('、')||'无'} · 关联：{selected.relations.map(cardName).join('、')||'无'}</p>
-  <p>{entryStateLabel(entryState(selected))} · {selected.known?'已知':'未计入已知'}</p>
-  {termMode&&selected.status!=='deleted'&&<Button disabled={loading||saving} onClick={()=>send(crypto.randomUUID(),'card_delete',{card_id:selected.card_id,expected_version:selected.version})}>删除术语</Button>}
-  </section>}
+  {termMode&&selected.status!=='deleted'&&<Button variant="warning" type="button" disabled={loading||saving} onClick={()=>{
+    const operation_id=crypto.randomUUID();
+    pending.current={kind:'delete',operation_id,card_id:selected.card_id};
+    setSaving(true);
+    send(operation_id,'card_delete',{card_id:selected.card_id,expected_version:selected.version});
+  }}>删除术语</Button>}
+  </div>}
   </>;
   const canSave=!locked&&!staleDraft;
   if(termMode&&onDismiss)return <MainPanelDialog title={creating?'新建术语':'编辑术语'}
@@ -207,9 +205,9 @@ export function KnowledgeCardPanel({cards,selected,viewEvent,commandError,onComm
     {editing&&<Button type="button" disabled={saving} onClick={()=>load(editing)}>取消修改并重新读取</Button>}
   </form>}
   {status}
-  {showList&&<><h3>知识卡片列表</h3><p>列表摘要不用于编辑；编辑会读取完整已提交版本。</p>{cards.length===0&&<p>尚无知识卡片。填写上方表单创建第一张卡片。</p>}
-  {cards.map(card=><section className="child-result" key={card.card_id}><h3>{card.title}</h3><p>{entryStateLabel(entryState(card))} · {statusLabel[card.status]||card.status} · 版本 {card.version}</p>
-  <Button disabled={loading||saving} onClick={()=>load(card)}>{card.status==='archived'?'查看完整版本（只读）':'编辑（读取完整版本）'}</Button>
+  {showList&&<><h3>知识卡片列表</h3><p></p>{cards.length===0&&<p>尚无知识卡片。填写上方表单创建第一张卡片。</p>}
+  {cards.map(card=><section className="child-result" key={card.card_id}><h3>{card.title}</h3><p>{entryStateLabel(entryState(card))} · {statusLabel[card.status]||card.status}</p>
+  <Button disabled={loading||saving} onClick={()=>load(card)}>{card.status==='archived'?'查看（只读）':'编辑'}</Button>
   </section>)}</>}
   </div>;
 }

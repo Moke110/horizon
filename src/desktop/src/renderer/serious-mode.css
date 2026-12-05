@@ -79,25 +79,33 @@
 .compose-footer > .precision-select {
   margin-inline-end: auto;
 }
-.serious-pill {
+.serious-pill,
+input[role="switch"][type="checkbox"] {
+  appearance: none;
   display: inline-flex;
   align-items: center;
   width: 32px;
   height: 18px;
+  flex: none;
   border: 1px solid var(--border-visible);
   border-radius: 20px;
   padding: 2px;
+  background: var(--switch-off);
 }
-.serious-pill span {
+input[role="switch"][type="checkbox"] { cursor: pointer; }
+.serious-pill span,
+input[role="switch"][type="checkbox"]::before {
+  content: '';
   width: 12px;
   height: 12px;
   border-radius: 50%;
-  background: var(--text-1);
+  background: var(--on-theme);
 }
-.serious-switch[aria-checked='true'] .serious-pill {
+.serious-switch[aria-checked='true'] .serious-pill,
+input[role="switch"][type="checkbox"]:checked {
   background: var(--theme);
 }
-.serious-switch[aria-checked='true'] .serious-pill span {
+.serious-switch[aria-checked='true'] .serious-pill span,
+input[role="switch"][type="checkbox"]:checked::before {
   margin-inline-start: auto;
-  background: var(--on-theme);
 }

@@ -24,7 +24,6 @@ from pathlib import Path
 from hostrun.agent_service import CommandError
 from hostrun.library_tags import new_test_tags, visible_tags
 from hostrun.convergence import attributes, compatibility_state, current as current_convergence, validate as validate_convergence
-from hostrun.knowledge_history import set_path, validate_reason
 from library.archive.library_materials import MaterialsService
 
 # Bounded budgets keep a card editable in the desktop form and printable in a
@@ -37,7 +36,7 @@ _MAX_ALIASES = 32
 _MAX_RELATIONS = 32
 _MAX_QUERY_IDS = 100
 
-_RETIRED_FIELDS = {"sources", "provenance", "source_pending", "source_removed"}
+_RETIRED_FIELDS = {"sources", "provenance", "source_pending", "source_removed", "reason"}
 
 
 def _bounded_text(value, *, name, byte_limit, required=True):
@@ -87,22 +86,13 @@ def _project_card(card):
 class KnowledgeCardService:
     """Authenticated public CRUD for local Knowledge Cards."""
 
-    # Metadata the cross-owner history helper reads. Every mutable field is an
-    # atomic inverse-patch unit; only an ordinary update is undoable.
+    # Term receipts from before retirement are readable, without undo.
     HISTORY = {
+        "location": "pedia",
         "kind": "card",
-        "table": "knowledge_cards",
+        "read_only": True,
         "operations": "knowledge_card_operations",
-        "events": "knowledge_card_events",
         "id_field": "card_id",
-        "event_type": "knowledge_card.undo",
-        "editable": (("title",), ("content",), ("aliases",),
-                     ("relations",),
-                     ("questionable",), ("convergence",), ("validity",), ("tracked",), ("certainty",)),
-        "defaults": {("convergence",): current_convergence,
-                     ("validity",): lambda record: attributes(record)["validity"],
-                     ("tracked",): lambda record: attributes(record)["tracked"],
-                     ("certainty",): lambda record: attributes(record)["certainty"]},
     }
 
     def __init__(self, home, *, token, clock=time.time, on_change=None, locations=None, materials=None):
@@ -162,13 +152,14 @@ class KnowledgeCardService:
     @staticmethod
     def _replay(db, command, action, origin="manual"):
         request = {"action": action, "command": command}
-        encoded = json.dumps(request, sort_keys=True)
+        encoded = json.dumps({**request, "internal_receipt": True}, sort_keys=True)
         row = pedia_execute(db, "SELECT request,result FROM {pedia}.knowledge_card_operations WHERE operation_id=?",
                          (command["operation_id"],)).fetchone()
         if row:
             stored = json.loads(row[0])
             stored["command"] = without_retired_term_fields(stored["command"])
-            if json.dumps(stored, sort_keys=True) != encoded:
+            stored.pop("internal_receipt", None)
+            if stored != request:
                 raise CommandError("operation_conflict", "operation_id conflicts")
             return encoded, _read_snapshot(row[1])
         return encoded, None
@@ -195,10 +186,6 @@ class KnowledgeCardService:
         """Project only fields still in the term model."""
         return _project_card(card)
 
-    @staticmethod
-    def history_undoable(record):
-        return record.get("status") == "active"
-
     def _check_term_lock(self, db, term_id, lock_clock=None):
         now = self.clock() if lock_clock is None else lock_clock
         locked = db.execute("""SELECT 1 FROM librarian_term_locks AS lock
@@ -207,18 +194,6 @@ class KnowledgeCardService:
                             (term_id, now)).fetchone()
         if locked:
             raise CommandError("term_locked", "术语正在等待确认")
-
-    def apply_history_undo(self, db, record, fields):
-        """Apply trusted historical editable fields."""
-        self._check_term_lock(db, record["card_id"])
-        updated = json.loads(json.dumps(record))
-        for path, value in fields.items():
-            set_path(updated, path, value)
-        updated.update(attributes(updated))
-        if ("relations",) in fields:
-            self._relations(db, record["card_id"], updated["relations"])
-        updated["known"] = True
-        return updated
 
     @staticmethod
     def _fields(command):
@@ -268,7 +243,6 @@ class KnowledgeCardService:
         self._authorize(token)
         self._validate_command(command)
         command = without_retired_term_fields(command)
-        validate_reason(command.get("reason"), code="invalid_card")
         if origin != "manual":
             raise ValueError("Unknown Knowledge Card origin")
         if action not in ("create", "update", "delete_entry"):

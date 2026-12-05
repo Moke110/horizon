@@ -136,7 +136,7 @@
 }
 .shell .tabs:has(button.active) {
   align-items:stretch;
-  gap:16px;
+  gap:24px;
 }
 .shell .tabs button.gui-button,.shell .tabs button.gui-button:is(:hover,:active,.active) {
   position:relative;
@@ -168,7 +168,7 @@
   background:var(--theme);
 }
 .shell .tabs button.gui-button {
-  padding-block:0!important;
+  padding:0!important;
 }
 .messages article.user {
   box-sizing:border-box;
@@ -231,37 +231,7 @@
   min-height:32px;
   font-size:inherit;
 }
-.tracking-field input[type=checkbox] {
-  order:1;
-  appearance:none;
-  box-sizing:border-box;
-  width:38px;
-  height:22px;
-  min-width:38px;
-  margin:0;
-  padding:2px;
-  border:1px solid var(--border-visible);
-  border-radius:99px;
-  background:var(--field-rest);
-  cursor:pointer;
-  display:flex;
-  align-items:center;
-}
-.tracking-field input::before {
-  content:"";
-  display:block;
-  width:16px;
-  height:16px;
-  border-radius:50%;
-  background:var(--text-1);
-}
-.tracking-field input:checked {
-  background:var(--theme);
-  justify-content:flex-end;
-}
-.tracking-field input:checked::before {
-  background:var(--surface-0);
-}
+.tracking-field input[role=switch] { order: 1; margin: 0; }
 .shell .term-editor fieldset>button[type=submit]+button {
   margin-inline-start:8px!important;
 }

@@ -227,7 +227,7 @@ select{font:inherit;background:var(--field-rest);color:var(--text-2);border:1px 
 .nav button { display: flex; align-items: center; gap: 10px; }
 .nav button[aria-current] { background: var(--action-active); }
 .session-icon { display: none; }
-.navigation-collapsed #workspace-navigation { width: 62px; padding-inline: 8px; }
+.navigation-collapsed #workspace-navigation { width: 64px; padding-inline: 10px; }
 .navigation-collapsed :is(.nav-label, .brand small, .section, .workspace) { display: none; }
 .navigation-collapsed :is(.nav button, .new, .sessions button, .settings) {
   justify-content: center;
@@ -315,6 +315,7 @@ select{font:inherit;background:var(--field-rest);color:var(--text-2);border:1px 
   border: 1px solid var(--border-visible);
   border-radius: 7px;
 }
+.gui-select:not([multiple]) { align-items: center; gap: 8px; white-space: nowrap; }
 .gui-select::picker-icon { margin-inline-start: auto; }
 .gui-select option { padding: 7px 10px; }
 .gui-select option:hover, .gui-select option:focus-visible { background: var(--action-active); }
@@ -401,12 +402,12 @@ dialog.gui-dialog-layer {
   color: var(--text-1);
   box-shadow: 0 8px 32px var(--border-visible);
 }
-dialog.gui-dialog-layer::backdrop { background: var(--surface-0); opacity: .65; }
+dialog.gui-dialog-layer::backdrop { background: var(--border-none); }
 .gui-dialog, .gui-dialog-form { display: flex; flex-direction: column; min-height: 0; }
 .gui-dialog { max-height: calc(80vh - 2px); padding: 16px 20px; }
 .gui-dialog-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; border-bottom: 1px solid var(--border-visible); padding-bottom: 8px; }
 .gui-dialog-heading h2 { margin: 0; font-size: 18px; }
-.gui-dialog-heading .gui-button { border: 0; background: var(--border-none); }
+.shell .gui-dialog-heading button.gui-button { border: 0; background: var(--border-none); }
 .gui-dialog-content { min-height: 0; overflow: auto; }
 .gui-dialog label { display: grid; gap: 5px; margin: 10px 0; }
 .gui-dialog-actions { padding-top: 12px; }
@@ -519,7 +520,7 @@ button {
 }
 :is(.gui-dialog-actions,.gui-variable-actions,
 .knowledge-history-actions,
-.modal-actions,.tabs,.workbench-actions,.workbench-detail-actions,.workbench-filter-actions,
+.modal-actions,.workbench-actions,.workbench-detail-actions,.workbench-filter-actions,
 .compose-footer,.suggestions,.workbench-create,.nav,.term-options) {
   gap: var(--button-gap) !important;
 }
@@ -605,7 +606,8 @@ button[popovertarget]::after { margin-inline-start: 8px; }
 
 .bulletin-panel .dictionary-search :is(input[type=search],select.gui-select,.term-field) { box-sizing: border-box; height: var(--button-height); min-height: var(--button-height); }
 .bulletin-panel .dictionary-search select.gui-select { display: flex; align-items: center; justify-content: space-between; min-width: 0; }
-.bulletin-panel .dictionary-search select.gui-select::picker-icon { margin-inline-start: auto; }
+.bulletin-panel .dictionary-search select.gui-select:not([multiple]) { align-items: center; gap: 8px; white-space: nowrap; }
+.gui-select::picker-icon { margin-inline-start: auto; }
 .bulletin-panel .dictionary-search .term-field { height: auto; }
 
 .module-card-container { container-type: inline-size; min-width: 0; margin: 8px 18px 0; }
@@ -680,7 +682,7 @@ body, .shell main {background:var(--surface-0);color:var(--text-1)}
 .shell .modal-actions button:last-child {color:var(--on-theme)}
 .shell button.gui-button-primary:enabled:is(:hover,:active,[aria-selected=true],[aria-current=true]),
 .shell > aside button.gui-button-primary:enabled:is(:hover,:active,[aria-selected=true],[aria-current=true]) {background:var(--action-active);color:var(--text-2)}
-dialog.modal::backdrop {background:var(--surface-0);opacity:.65}
+dialog.modal::backdrop {background:var(--border-none)}
 dialog.modal {position:fixed;inset:0;margin:auto;color:var(--text-1)}
 .modal :is(input,select),.console :is(input,select) {background:var(--field-rest);color:var(--text-2);border-color:var(--border-visible)}
 .modal :is(input,select):is(:hover,:focus-visible) {background:var(--field-active)}
@@ -770,7 +772,7 @@ dialog.modal {position:fixed;inset:0;margin:auto;color:var(--text-1)}
 .brand .session-mark { width: 48px; height: 48px; flex: none; }
 .shell #workspace-navigation .brand { flex: 0 0 auto; min-height: 72px; padding-block: 0 24px; }
 .navigation-collapsed aside .brand { padding-inline: 0; justify-content: center; }
-.navigation-collapsed aside .brand .session-mark { width: 32px; height: 32px; }
+.navigation-collapsed aside .brand .session-mark { width: 44px; height: 44px; }
 .compose-footer button[aria-label="添加附件"] {
   border: 0; box-shadow: none; background: var(--border-none); display: grid; place-items: center; padding: 5px;
 }
@@ -819,3 +821,29 @@ dialog.modal {position:fixed;inset:0;margin:auto;color:var(--text-1)}
 .conversation-knowledge-history article:focus-visible { outline:2px solid var(--theme); outline-offset:-2px; }
 .knowledge-question-card .knowledge-text-neutral { background:var(--field-active); color:var(--text-2); }
 .question-answer-message { white-space:pre-wrap; overflow-wrap:anywhere; }
+
+.welcome { margin-top: clamp(12px, 5vh, 44px); }
+.welcome .session-mark { width: 200px; height: 200px; }
+.conversation-empty { padding: 12px 30px; }
+.navigation-collapsed .window-bar { padding-left: 14px; }
+.shell.navigation-collapsed .window-bar .navigation-toggle {
+  width: 36px;
+  min-width: 36px;
+  min-height: 36px;
+  max-height: 36px;
+  height: 36px;
+  padding: 0;
+  background: var(--action-active);
+}
+.shell .compose-footer :is(button, select) { font-size: 14px; }
+.shell .compose-footer :is(button:not(.send), select) { color: var(--text-1); }
+.shell .compose-footer .workspace-pedias-trigger { border: 0; }
+.shell .compose-footer .precision-select { width: auto; field-sizing: content; }
+.shell .compose-footer button.send {
+  width: 28.8px;
+  min-width: 28.8px;
+  height: 28.8px;
+  min-height: 28.8px;
+  max-height: 28.8px;
+  padding: 0;
+}

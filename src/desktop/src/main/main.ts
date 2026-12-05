@@ -67,6 +67,15 @@ ipcMain.on('command',async(event,value)=>{
    }
    return;
  }
+ if(value?.action==='choose_workspace_directory'){
+   try {
+     const selected=await dialog.showOpenDialog(win,{properties:['openDirectory','createDirectory']});
+     send({kind:'workspace_directory_result',data:{id:value.id,path:selected.filePaths[0]}});
+   } catch {
+     send({kind:'workspace_directory_result',data:{id:value.id,error:'无法打开目录选择器。'}});
+   }
+   return;
+ }
  if(value?.action==='choose_library_directory'||value?.action==='choose_workspace'){
    try {
      const selected=await dialog.showOpenDialog(win,{properties:['openDirectory','createDirectory']});

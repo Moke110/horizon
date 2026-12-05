@@ -7,6 +7,7 @@ await build({entryPoints:['src/renderer/app.tsx'],outfile:'dist/app.js',external
 const palette = JSON.parse(await readFile('src/palette.json','utf8'));
 const themeVariables = Object.entries(palette.light).map(([token,light]) =>
   `  --${token}:light-dark(${light},${palette.dark[token]});`);
+themeVariables.push('  --switch-off:'+palette.light['surface-0']+';');
 themeVariables.push('  --on-theme:'+palette.light['text-2']+';');
 await appendFile('dist/app.css', '\n:root {\n'+themeVariables.join('\n')+'\n}\n');
 await copyFile('src/renderer/index.html','dist/index.html');

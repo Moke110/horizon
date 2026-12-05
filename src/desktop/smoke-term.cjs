@@ -9,7 +9,7 @@ async function exerciseTermEditor(wait) {
     Object.getOwnPropertyDescriptor(prototype,'value').set.call(element,value);
     element.dispatchEvent(new Event(element instanceof HTMLSelectElement?'change':'input',{bubbles:true}));
   };
-  const aliasInput=()=>dialog('编辑别名')?.querySelector('input[aria-label="编辑别名"]');
+  const aliasInput=()=>dialog('编辑术语')?.querySelector('input[aria-label="编辑别名"]');
   const optionButton=(root,name)=>root.querySelector('button[aria-label="'+name+'"]');
   const locale=navigator.languages.find(language=>/^(zh|en)(-|$)/i.test(language)) || document.documentElement.lang;
   const name=locale.toLowerCase().startsWith('en')?'Knowledge':'知识库';
@@ -25,22 +25,29 @@ async function exerciseTermEditor(wait) {
     throw Error('Term editor exposed its collection or a retired citation');
   if(!editor.querySelector('[role="radiogroup"][aria-label="确定性"] input:checked')||!editor.querySelector('input[role="switch"]'))
     throw Error('Term editor did not expose certainty and tracking controls');
-  optionButton(editor,'编辑别名').click();
-  let alias=await wait(aliasInput);
-  const original=alias.value;
-  setField(alias,'discard this alias');
-  optionButton(dialog('编辑别名'),'关闭').click();
-  optionButton(editor,'编辑别名').click();
+  const addAlias=async value=>{
+    optionButton(editor,'新增别名').click();
+    const alias=await wait(aliasInput);
+    setField(alias,value);
+    return alias;
+  };
+  let alias=await addAlias('discard this alias');
+  alias.blur();
+  optionButton(editor,'关闭').click();
+  editor=await edit();
+  if(editor.textContent.includes('discard this alias'))throw Error('Closing the parent retained a draft alias');
+  alias=await addAlias('saved alias');
+  alias.dispatchEvent(new KeyboardEvent('keydown',{bubbles:true,key:'Enter'}));
+  const saved=await wait(()=>[...editor.querySelectorAll('.term-alias-row button')].find(button=>button.textContent==='saved alias'));
+  saved.click();
   alias=await wait(aliasInput);
-  if(alias.value!==original)throw Error('Closing alias editor retained an unsaved draft');
-  setField(alias,'saved alias');
-  dialog('编辑别名').querySelector('button[type="submit"]').click();
-  optionButton(editor,'编辑关联术语').click();
-  const relation=await wait(()=>dialog('编辑关联术语'));
-  setField(relation.querySelector('select[aria-label="关联术语"]'),'another-term');
-  await new Promise(resolve=>requestAnimationFrame(resolve));
-  relation.querySelector('button[type="submit"]').click();
-  await wait(()=>optionButton(editor,'编辑关联术语').textContent.includes('1'));
+  setField(alias,'saved alias edited');
+  alias.blur();
+  const relation=editor.querySelector('[role="combobox"]');
+  relation.focus();
+  setField(relation,'other nickname');
+  (await wait(()=>[...editor.querySelectorAll('[role="option"]')].find(option=>option.textContent==='Another term'))).click();
+  await wait(()=>optionButton(editor,'移除Another term'));
   editor.querySelector('button[type="submit"]').click();
   const confirm=await wait(()=>Array.from(document.querySelectorAll('article[aria-label="术语变更确认"] button'))
     .find(button=>button.textContent==='确认'));
@@ -48,12 +55,8 @@ async function exerciseTermEditor(wait) {
   confirm.click();
   await wait(()=>!confirm.isConnected);
   editor=await edit();
-  optionButton(editor,'编辑别名').click();
-  if((await wait(aliasInput)).value!=='saved alias')throw Error('Confirmed alias did not persist');
-  optionButton(dialog('编辑别名'),'关闭').click();
-  optionButton(editor,'编辑关联术语').click();
-  if((await wait(()=>dialog('编辑关联术语'))).querySelector('select[aria-label="关联术语"]').value!=='another-term')
-    throw Error('Confirmed term relation did not persist');
+  if(!editor.textContent.includes('saved alias edited'))throw Error('Confirmed alias did not persist');
+  if(!optionButton(editor,'移除Another term'))throw Error('Confirmed relation did not persist');
 }
 
 module.exports = {verifyTermEditor};

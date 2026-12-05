@@ -164,11 +164,13 @@ def test_legacy_uuid_and_reference_survive_reopening_librarian(tmp_path):
     import sqlite3
     import uuid
     from hostrun.knowledge_history import KnowledgeHistoryService
+    from tests.support.legacy_terms import seed_legacy_term_receipt
 
     cards = KnowledgeCardService(tmp_path, token=TOKEN)
     old = str(uuid.uuid4()).upper()
     term = cards.create({"schema_version": 1, "operation_id": "seed", "title": "old",
                          "content": "definition"}, token=TOKEN)
+    seed_legacy_term_receipt(cards, term)
     with sqlite3.connect(tmp_path / "horizon.sqlite3") as db:
         db.execute("UPDATE knowledge_cards SET card_id=?, result=?", (old,json.dumps({**term,"card_id":old})))
         db.execute("UPDATE knowledge_card_operations SET result=replace(result,?,?)", (term["card_id"],old))

@@ -5,7 +5,8 @@ immutable operation receipt that stores the full snapshot it produced and the
 request that produced it. History is therefore derived by joining that version
 chain by operation id; there is no backfill, shadow store or copied history
 table. Undo commits a new owner version from trusted historical editable fields
-and leaves every earlier snapshot, receipt and event untouched.
+and leaves every earlier snapshot, receipt and event untouched. Term receipts
+written after history retirement are internal only.
 
 This module is the shared helper the owners expose through their ``HISTORY``
 table metadata and callbacks. It never imports an owner, so owners can import
@@ -23,6 +24,7 @@ import secrets
 from contextlib import contextmanager
 
 from hostrun.agent_service import CommandError
+from library.pedia.database import pedia_execute
 from hostrun.managed_database import database_connection
 
 KINDS = ("card", "theme", "frontier")
@@ -71,6 +73,10 @@ class KnowledgeHistoryService:
 
     @contextmanager
     def _connect(self, service):
+        if service.HISTORY.get("location") == "pedia":
+            with service._connect() as db:
+                yield db
+            return
         with database_connection(service.home) as db:
             try:
                 yield db
@@ -127,11 +133,13 @@ class KnowledgeHistoryService:
     @staticmethod
     def _operation_items(db, meta, identifier):
         """Join the immutable receipts into a version chain for one record."""
-        rows = db.execute(
-            f"SELECT request, result FROM {meta['operations']} "
-            "WHERE json_extract(result, ?) = ? ORDER BY rowid",
-            (f"$.{meta['id_field']}", identifier),
-        ).fetchall()
+        table = meta["operations"]
+        if meta.get("read_only"):
+            table = "{pedia}." + table
+        rows = pedia_execute(
+            db, f"SELECT request, result FROM {table} WHERE json_extract(result, ?) = ? ORDER BY rowid",
+            (f"$.{meta['id_field']}", identifier)).fetchall()
+        # Current-term receipts support idempotency without extending legacy history.
         by_version = {}
         items = []
         for request, result in rows:
@@ -145,13 +153,15 @@ class KnowledgeHistoryService:
             version = snapshot.get("version")
             if type(version) is not int or version in by_version:
                 continue
-            by_version[version] = snapshot
             try:
                 data = json.loads(request) if isinstance(request, str) else {}
             except (TypeError, ValueError):
                 data = {}
             if not isinstance(data, dict):
                 data = {}
+            if data.get("internal_receipt") is True:
+                continue
+            by_version[version] = snapshot
             action = data.get("action")
             origin = data.get("origin")
             command = data.get("command")
@@ -188,7 +198,8 @@ class KnowledgeHistoryService:
             "target_version": item["target_version"],
             "before": project(before, removed) if before is not None else None,
             "after": project(item["after"], removed),
-            "can_preview": item["action"] in _UNDOABLE_ACTIONS
+            "can_preview": not service.HISTORY.get("read_only")
+            and item["action"] in _UNDOABLE_ACTIONS
             and item.get("origin") != "keeper"
             and item["before"] is not None
             and service.history_undoable(current),
@@ -204,16 +215,19 @@ class KnowledgeHistoryService:
         self._page(limit, offset)
         with self._connect(service) as db:
             db.execute("BEGIN")
-            current = service._read(db, identifier)
-            removed = service.history_removed(db)
             items = self._operation_items(db, meta, identifier)
+            if meta.get("read_only") and items:
+                current = items[0]["after"]
+            else:
+                current = service._read(db, identifier)
+            removed = service.history_removed(db)
             entries = [self._entry(service, item, current, removed)
                        for item in items[offset:offset + limit]]
         return {
             "operation_id": operation_id,
             "kind": kind,
             "id": identifier,
-            "current_version": current["version"],
+            "current_version": None if meta.get("read_only") and not items else current["version"],
             "total": len(items),
             "offset": offset,
             "limit": limit,
@@ -292,7 +306,7 @@ class KnowledgeHistoryService:
         target_version = self._target_version(command.get("target_version"))
         with self._connect(service) as db:
             db.execute("BEGIN")
-            current = service._read(db, identifier)
+            current = None if meta.get("read_only") else service._read(db, identifier)
             plan, _ = self._plan(db, service, meta, kind, identifier,
                                  target_version, current)
         return {"operation_id": operation_id, **plan}
@@ -305,7 +319,8 @@ class KnowledgeHistoryService:
             "kind": kind,
             "id": identifier,
             "target_version": target_version,
-            "current_version": current["version"],
+            "current_version": (items[0]["after"]["version"] if items else None)
+            if meta.get("read_only") else current["version"],
             "preview_token": None,
             "can_undo": False,
             "code": None,
@@ -313,6 +328,9 @@ class KnowledgeHistoryService:
         }
         if target is None:
             result["code"] = "not_found"
+            return result, None
+        if meta.get("read_only"):
+            result["code"] = "undo_not_supported"
             return result, None
         if target["action"] not in _UNDOABLE_ACTIONS or target["before"] is None \
                 or target.get("origin") == "keeper":
@@ -412,6 +430,8 @@ class KnowledgeHistoryService:
         kind, identifier, operation_id = self._identity(command)
         service, meta = self._owner(kind)
         self._authorize(service, token)
+        if meta.get("read_only"):
+            raise CommandError("undo_not_supported", "术语历史为只读")
         encoded = self._encoded_receipt(command)
 
         with self._connect(service) as db:

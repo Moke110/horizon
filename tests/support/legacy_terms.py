@@ -34,3 +34,17 @@ def seed_archived_term(service, command, *, token):
         pedia_execute(db, "INSERT INTO {pedia}.knowledge_card_events(operation_id,event) VALUES(?,?)",
                       (command["operation_id"], json.dumps(event)))
     return result
+
+
+def seed_legacy_term_receipt(service, card, *, reason=None):
+    """Represent an operation receipt written before Term history was retired."""
+    with service._connect() as db:
+        request, = pedia_execute(
+            db, "SELECT request FROM {pedia}.knowledge_card_operations WHERE operation_id=?",
+            (card["operation_id"],)).fetchone()
+        receipt = json.loads(request)
+        receipt.pop("internal_receipt", None)
+        if reason is not None:
+            receipt["command"]["reason"] = reason
+        pedia_execute(db, "UPDATE {pedia}.knowledge_card_operations SET request=? WHERE operation_id=?",
+                      (json.dumps(receipt, sort_keys=True), card["operation_id"]))

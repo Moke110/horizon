@@ -10,7 +10,7 @@ from pathlib import Path
 from threading import RLock
 from uuid import uuid4
 
-from common import file_lock, write_json
+from common import file_lock, read_json, write_json
 from hostrun.agent_service import CommandError
 
 KINDS = ("archive", "pedia")
@@ -226,23 +226,62 @@ class PediaLocations(LibraryLocations):
         self.pedia_lock = self.home / "pedia-catalog.lock"
         self._pedia_read_scope = ContextVar("pedia_read_scope", default=None)
 
-    def _catalog(self):
-        try:
-            return json.loads(self.pedia_settings.read_text(encoding="utf-8"))
-        except FileNotFoundError:
-            return {"entries": [], "selected": None}
+    @property
+    def _workspace_journal(self):
+        return self.home / "workspace-provision.json"
+
+    def _recover_workspace(self, transaction):
+        registry = read_json(self.home / "workspaces.json", {})
+        if registry.get("provision_token") != transaction["token"]:
+            write_json(self.pedia_settings, transaction["previous"])
+            item = transaction.get("pedia")
+            if item is not None:
+                self._discard_unregistered_pedia(item)
+        self._workspace_journal.unlink(missing_ok=True)
+
+    def _discard_unregistered_pedia(self, item):
+        path = Path(item["path"])
+        if path.resolve() != path:
+            return
+        destination = path / DATABASE
+        if destination.exists():
+            try:
+                identity = self._read_identity(path, "pedia")
+            except ValueError:
+                # The destination no longer identifies the staged Pedia.
+                identity = None
+            if identity == item["identity"]:
+                destination.unlink()
+        stage = path / (".pedia-" + item["identity"])
+        stage.unlink(missing_ok=True)
+        stage.with_name(stage.name + "-journal").unlink(missing_ok=True)
+
+    def _catalog(self, *, writing=False):
+        transaction = read_json(self._workspace_journal)
+        if transaction is not None:
+            try:
+                self._recover_workspace(transaction)
+            except (OSError, sqlite3.Error) as error:
+                if writing:
+                    raise OSError("Workspace provisioning recovery is still pending") from error
+                registry = read_json(self.home / "workspaces.json", {})
+                if registry.get("provision_token") != transaction["token"]:
+                    return transaction["previous"]
+        return read_json(self.pedia_settings, {"entries": [], "selected": None})
 
     def catalog(self):
-        return self._catalog()["entries"]
+        with self.guard, file_lock(self.pedia_lock):
+            return self._catalog()["entries"]
 
     def active_pedias(self, workspace):
-        catalog = self._catalog()
-        identities = catalog.get("workspaces", {}).get(workspace, [])
-        return [item for item in catalog["entries"] if item["identity"] in identities]
+        with self.guard, file_lock(self.pedia_lock):
+            catalog = self._catalog()
+            identities = catalog.get("workspaces", {}).get(workspace, [])
+            return [item for item in catalog["entries"] if item["identity"] in identities]
 
     def set_pedia_active(self, workspace, identity, active):
         with self.guard, file_lock(self.pedia_lock):
-            catalog = self._catalog()
+            catalog = self._catalog(writing=True)
             if not workspace or not any(item["identity"] == identity for item in catalog["entries"]):
                 raise CommandError("invalid_pedia", "请选择工作区和百科")
             workspaces = catalog.setdefault("workspaces", {})
@@ -263,51 +302,104 @@ class PediaLocations(LibraryLocations):
             self._pedia_read_scope.reset(scope)
 
     def create_pedia(self, name, directory, visibility):
+        self.home.mkdir(parents=True, exist_ok=True)
+        with self.guard, file_lock(self.pedia_lock):
+            catalog = self._catalog(writing=True)
+            with self._new_pedia(catalog, name, directory, visibility) as item:
+                write_json(self.pedia_settings, {
+                    **catalog, "entries": [*catalog["entries"], item], "selected": item["identity"],
+                })
+                return item
+
+    def provision_workspace(self, workspace, identities, *, name, pedia_path, register):
+        """Use the workspace registry replacement as the commit marker for the catalog."""
+        self.home.mkdir(parents=True, exist_ok=True)
+        with self.guard, file_lock(self.pedia_lock):
+            catalog = self._catalog(writing=True)
+            if (not isinstance(identities, list)
+                    or any(not isinstance(identity, str) for identity in identities)
+                    or not set(identities) <= {item["identity"] for item in catalog["entries"]}):
+                raise CommandError("invalid_pedia", "请选择有效的知识库")
+            transaction = {"token": uuid4().hex, "previous": catalog}
+
+            def prepare(item=None):
+                if item is not None:
+                    transaction["pedia"] = item
+                write_json(self._workspace_journal, transaction)
+
+            entries = list(catalog["entries"])
+            selected = set(identities)
+            try:
+                if pedia_path is None:
+                    prepare()
+                else:
+                    with self._new_pedia(catalog, name, pedia_path, "private", prepare=prepare) as item:
+                        entries.append(item)
+                        selected.add(item["identity"])
+                write_json(self.pedia_settings, {
+                    **catalog, "entries": entries,
+                    "workspaces": {**catalog.get("workspaces", {}), workspace: sorted(selected)},
+                })
+                register(transaction['token'])
+            except Exception:
+                if self._workspace_journal.exists():
+                    try:
+                        self._recover_workspace(transaction)
+                    except (OSError, sqlite3.Error):
+                        # A locked file can be recovered on the next catalog access.
+                        pass
+                raise
+            try:
+                self._workspace_journal.unlink()
+            except OSError:
+                # The registry already records the commit; recovery only removes the journal.
+                pass
+
+    @contextmanager
+    def _new_pedia(self, catalog, name, directory, visibility, *, prepare=None):
         if not isinstance(name, str) or not name.strip() or visibility != "private":
             raise CommandError("invalid_pedia", "请输入百科名称并选择私人")
         if not isinstance(directory, str) or not Path(directory).is_absolute():
             raise CommandError("invalid_pedia", "请选择本地目录")
         try:
             path = Path(directory).resolve()
-            self.home.mkdir(parents=True, exist_ok=True)
-            with self.guard, file_lock(self.pedia_lock):
-                catalog = self._catalog()
-                if any((parent / DATABASE).exists() for parent in path.parents):
-                    raise ValueError("nested Library directory")
-                if self.home.is_relative_to(path) or any(
-                    Path(item["path"]).is_relative_to(path) or path.is_relative_to(item["path"])
-                    for item in catalog["entries"]
-                ):
-                    raise ValueError("directory overlaps an existing encyclopedia")
-                path.mkdir(parents=True, exist_ok=True)
-                if any(path.iterdir()):
-                    raise ValueError("directory is not empty")
-                identity = uuid4().hex
-                handle, stage = tempfile.mkstemp(prefix=".pedia-", dir=path)
-                os.close(handle)
-                try:
-                    with closing(sqlite3.connect(stage)) as db, db:
-                        db.execute("BEGIN IMMEDIATE")
-                        _initialize_schema(db, "pedia")
-                        db.execute("INSERT INTO library_identity VALUES (?, ?)", ("pedia", identity))
-                    destination = path / DATABASE
-                    os.rename(stage, destination)
-                    item = {"kind": "pedia", "name": name.strip(), "path": str(path),
-                            "identity": identity, "visibility": visibility}
-                    try:
-                        write_json(self.pedia_settings, {**catalog, "entries": [*catalog["entries"], item], "selected": identity})
-                    except OSError:
-                        destination.unlink()
-                        raise
-                    return item
-                finally:
-                    Path(stage).unlink(missing_ok=True)
+            if any((parent / DATABASE).exists() for parent in path.parents):
+                raise ValueError("nested Library directory")
+            if self.home.is_relative_to(path) or any(
+                Path(item["path"]).is_relative_to(path) or path.is_relative_to(item["path"])
+                for item in catalog["entries"]
+            ):
+                raise ValueError("directory overlaps an existing encyclopedia")
+            path.mkdir(parents=True, exist_ok=True)
+            if any(path.iterdir()):
+                raise ValueError("directory is not empty")
+            identity = uuid4().hex
+            item = {"kind": "pedia", "name": name.strip(), "path": str(path),
+                    "identity": identity, "visibility": visibility}
+            if prepare is not None:
+                prepare(item)
+            stage = path / (".pedia-" + identity)
+            stage.touch(exist_ok=False)
+            try:
+                with closing(sqlite3.connect(stage)) as db, db:
+                    db.execute("BEGIN IMMEDIATE")
+                    _initialize_schema(db, "pedia")
+                    db.execute("INSERT INTO library_identity VALUES (?, ?)", ("pedia", identity))
+                destination = path / DATABASE
+                os.rename(stage, destination)
+            finally:
+                Path(stage).unlink(missing_ok=True)
         except (OSError, RuntimeError, ValueError, sqlite3.Error) as error:
             raise CommandError("invalid_pedia", "请选择空目录，且目录不能与已有图书馆重叠") from error
+        try:
+            yield item
+        except Exception:
+            destination.unlink()
+            raise
 
     def browse_pedia(self, identity):
         with self.guard, file_lock(self.pedia_lock):
-            catalog = self._catalog()
+            catalog = self._catalog(writing=True)
             item = next((item for item in catalog["entries"] if item["identity"] == identity), None)
             if item is None:
                 raise CommandError("invalid_pedia", "原百科条目不可用")
@@ -325,7 +417,8 @@ class PediaLocations(LibraryLocations):
         return super().select(kind, directory, occupied=occupied)
 
     def _selected_pedia(self):
-        catalog = self._catalog()
+        with file_lock(self.pedia_lock):
+            catalog = self._catalog()
         explicit = self._pedia_read_scope.get()
         identity = catalog["selected"] if explicit is None else explicit
         return next((item for item in catalog["entries"] if item["identity"] == identity), None)

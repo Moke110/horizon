@@ -1,5 +1,11 @@
 # Desktop acceptance
 
+## 2026-12-05 Spec 33 desktop integration
+
+Windows Electron with the production Python bridge verified the conversation home and navigation, shared inputs and dialogs, owning-Pedia editing and deletion, inline aliases and related Terms, and read-only legacy Term history. The integrated write and restart checks read back Term edits and separated inline and leading QnA sources from the answer while preserving source text on save. The Term tests also covered a retired history receipt after deletion. Evidence is under `tmp/tests/t446-live5/` and `tmp/tests/t33fix-live2/`. [Spec 33](https://github.com/Moke110/horizon/issues/445)
+
+The native workspace exercise used the real Windows directory picker to cancel, reject an occupied destination and retry, and activate two existing Pedias plus a new same-name Pedia. A locked workspace registry triggered rollback before a successful retry. Restart retained the name, directory identity, active scope and legacy workspaces. Automated storage checks covered interruptions before and after the registry commit, and deferred rollback while both files were unavailable. Evidence is under `tmp/tests/t33fix-native/`. [Ticket 33-6](https://github.com/Moke110/horizon/issues/451)
+
 ## 2026-12-05 desktop GUI integration
 
 The [GUI design](../GUI.md) incorporates 40 annotations from the local HTML preview. The integrated Windows Electron checks exercised navigation and both themes, shared dialogs, populated and empty Pedia scopes, the three entry types, responsive card widths, and shared source and schedule cards. The compatibility tests covered retired Term sources, legacy QnA references, and historical pending schedule runs. [Annotation-by-annotation evidence](https://github.com/Moke110/horizon/issues/444)

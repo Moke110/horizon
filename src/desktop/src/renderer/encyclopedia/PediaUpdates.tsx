@@ -1,3 +1,4 @@
+import {FixedSelect} from '../common/elements/ChoiceElements';
 import {useState} from 'react';
 import {Button} from '../common/elements/Button';
 
@@ -91,10 +92,10 @@ function SuggestionPreview({card, decide}:{card:PediaSuggestion;decide:DecideSug
   return <article className="child-result">
     <h3>新增术语 · {card.title}</h3>
     {card.targets.length===0 && <p role="status">请先激活一本百科。</p>}
-    {card.targets.length>0 && <label>目标百科 <select value={target?.identity||''} onChange={event=>setSelection(event.target.value)}>
+    {card.targets.length>0 && <label>目标百科 <FixedSelect value={target?.identity||''} onChange={event=>setSelection(event.target.value)}>
       {card.targets.length>1 && <option value="">请选择百科</option>}
       {card.targets.map(item=><option key={item.identity} value={item.identity}>{item.name}</option>)}
-    </select></label>}
+    </FixedSelect></label>}
     {original!==null && <p role="status">目标百科已收录此名称。确认将保留当前内容。</p>}
     <dl>
       {original!==null && <><dt>当前内容</dt><dd className="hpedia-text">{original}</dd></>}
