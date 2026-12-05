@@ -281,7 +281,7 @@ app.on('browser-window-created', (_, win) => win.webContents.once('did-finish-lo
             if (lefts.size !== ${columns}) throw Error(kind + ': expected ${columns} columns at width ${width}, saw ' + lefts.size);
             const bounds = card.getBoundingClientRect();
             if (kind === 'question') questionWidth = bounds.width;
-            else if (Math.abs(bounds.width - questionWidth) > 1) throw Error('Frontier and QnA card widths differ');
+            else if (Math.abs(bounds.width - questionWidth) > 1) throw Error('Frontier and QnA card widths differ at ' + innerWidth + ': ' + bounds.width + ' vs ' + questionWidth + '; list width=' + list.clientWidth + '; panel width=' + panel.clientWidth + '; panel overflow=' + panel.scrollHeight + '/' + panel.clientHeight);
             const title = card.querySelector('.workbench-result-title');
             if (title.scrollWidth > title.clientWidth || title.getBoundingClientRect().height < parseFloat(getComputedStyle(title).lineHeight) * 2)
               throw Error('Long ' + kind + ' title did not wrap');
