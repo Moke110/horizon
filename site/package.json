@@ -1,0 +1,6 @@
+{
+  "name": "horizon-product-guide",
+  "private": true,
+  "scripts": { "build": "vitepress build ." },
+  "devDependencies": { "vitepress": "1.6.4" }
+}
