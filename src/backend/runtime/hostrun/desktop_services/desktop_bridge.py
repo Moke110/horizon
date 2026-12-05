@@ -271,6 +271,45 @@ def knowledge_history_command(services, command, *, token):
     raise CommandError("invalid_command", "Unknown knowledge history action")
 
 
+def _storage_upgrade_gate(incoming, outgoing, upgrade):
+    plan = upgrade.preview()
+    if not plan["items"] or plan["complete"]:
+        return True
+
+    def write(kind, data):
+        outgoing.write(json.dumps({"kind": kind, "data": data}, ensure_ascii=False) + "\n")
+        outgoing.flush()
+
+    write("storage_upgrade_preview", plan)
+    for line in incoming:
+        try:
+            command = json.loads(line)
+        except ValueError:
+            continue
+        if not isinstance(command, dict):
+            continue
+        action = command.get("action")
+        if action == "storage_upgrade_apply":
+            try:
+                plan = upgrade.apply(command.get("revision"))
+            except (CommandError, OSError, ValueError) as error:
+                write("storage_upgrade_error", str(error))
+                write("storage_upgrade_preview", upgrade.preview())
+            else:
+                write("storage_upgrade_result", plan)
+        elif action in ("ready", "storage_upgrade_refresh"):
+            write("storage_upgrade_preview", upgrade.preview())
+        elif action == "storage_upgrade_continue":
+            if not plan["confirmed"]:
+                write("exit_ready", None)
+                return False
+            return True
+        elif action == "exit":
+            write("exit_ready", None)
+            return False
+    return False
+
+
 def serve(resolved):
     from hostrun.desktop_worker import DesktopWorker
     from hostrun.workspace_home import check_workspace_home, source_home
@@ -280,7 +319,6 @@ def serve(resolved):
     home = source_home(resolved['runtime'])
     skill_registry = SkillRegistry(home, code)
     locations = PediaLocations(resolved.get("sample_project", code), home)
-    selected_locations = {kind: locations.current(kind) for kind in ("archive", "pedia")}
     executable = desktop_runtime.executable(code)
     env = dict(os.environ)
     env.pop('ELECTRON_RUN_AS_NODE', None)
@@ -313,6 +351,22 @@ def serve(resolved):
         raise
     finally:
         listener.close()
+    pending_workspace_upgrades = set()
+    if resolved.get("production_upgrade"):
+        from hostrun.desktop_services.storage_upgrade import StorageUpgrade
+        upgrade = StorageUpgrade(home, code)
+        if not _storage_upgrade_gate(incoming, outgoing, upgrade):
+            outgoing.close()
+            incoming.close()
+            connection.close()
+            return
+        pending_workspace_upgrades = {item["source"] for item in upgrade.preview()["items"]
+                                      if item["kind"] == "workspace" and item["status"] != "complete"}
+        current_archive = read_json(home / "library-locations.json", {}).get("archive")
+        offline_archive = upgrade.unavailable_archive()
+        if offline_archive and (not current_archive or current_archive == str(offline_archive)):
+            locations.archive_unavailable = offline_archive
+    selected_locations = {kind: locations.current(kind) for kind in ("archive", "pedia")}
     app = DesktopWorker()
     app.library_locations = locations
     app.resolved, app.home = resolved, Path(resolved['runtime'])
@@ -360,14 +414,15 @@ def serve(resolved):
                 update_workspace(local, pedias=locations.active_pedias(directory))
 
     initial_workspace = registry['active']
-    if initial_workspace and Path(initial_workspace).is_dir() and not local_workspace_data(initial_workspace).get('id'):
+    if (initial_workspace and initial_workspace not in pending_workspace_upgrades
+            and Path(initial_workspace).is_dir() and not local_workspace_data(initial_workspace).get('id')):
         try:
             registry.update(open_workspace(service, registry, initial_workspace, token=token,
                                            pedias=locations.active_pedias(initial_workspace)))
             write_json(registry_path, registry)
         except CommandError:
             pass
-    if initial_workspace and Path(initial_workspace).is_dir():
+    if initial_workspace and initial_workspace not in pending_workspace_upgrades and Path(initial_workspace).is_dir():
         try:
             sync_workspace_pedias(initial_workspace)
         except CommandError:
@@ -639,6 +694,8 @@ def serve(resolved):
                         continue
                     if action in ('select_workspace', 'workspace_copy_resolve'):
                         supplied = cmd.get('path')
+                        if isinstance(supplied, str) and str(Path(supplied).resolve()) in pending_workspace_upgrades:
+                            raise CommandError('workspace_upgrade_pending', '该旧工作区尚未迁移。重新启动 Horizon 后可重试。')
                         decision = cmd.get('decision') if action == 'workspace_copy_resolve' else None
                         if decision == 'switch' and (app.busy or any(thread.is_alive() for _, thread in scheduler.workers.values())):
                             raise CommandError('workspace_busy', '工作区有运行中的任务，请等待完成后切换位置。')
@@ -1245,6 +1302,8 @@ def serve(resolved):
                                 raise CommandError('session_changed', '会话已切换，请核对后重新发送。')
                             if not registry['active']:
                                 raise CommandError('workspace_required', '请先选择工作区。')
+                            if registry['active'] in pending_workspace_upgrades:
+                                raise CommandError('workspace_upgrade_pending', '该旧工作区尚未迁移。重新启动 Horizon 后可重试。')
                             if not isinstance(cmd.get('operation_id'), str) or not cmd['operation_id'].strip() or type(cmd.get('expected_version')) is not int:
                                 raise CommandError('invalid_command', 'operation_id and expected_version are required')
                             text = str(cmd['text']).strip()
@@ -1288,6 +1347,8 @@ def serve(resolved):
                         emit('command_error', {'operation_id': cmd.get('operation_id'), 'message': str(exc)})
                     emit('document_intake_error' if cmd.get('action') in ('source_register_file', 'source_register_content') else 'notice', str(exc))
     state()
+    if locations.archive_unavailable:
+        emit('notice', '旧资料库暂未连接。重新连接后重启 Horizon 并重试迁移。')
     threading.Thread(target=commands, daemon=True).start()
     emit('console_done', None)
     from hostrun.managed_desktop import consume_activation

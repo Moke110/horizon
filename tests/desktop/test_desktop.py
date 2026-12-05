@@ -68,7 +68,7 @@ def test_desktop_boots_with_stable_home_without_legacy_install(tmp_path, monkeyp
     from hostrun import desktop
     import sys
     home = tmp_path / 'data'
-    monkeypatch.setenv('HORIZON_DATA_HOME', str(home))
+    monkeypatch.setenv('HORIZON_HOME', str(home))
     monkeypatch.setattr(sys, 'argv', ['desktop', '--code', str(tmp_path / 'code'), '--archive', str(tmp_path / 'archive')])
     monkeypatch.setattr(desktop.desktop_processes, 'install', lambda: None)
     observed = []
@@ -106,7 +106,7 @@ def test_authenticated_bridge_replayed_send_runs_model_once(tmp_path, monkeypatc
     import socket
     from hostrun import desktop_bridge as bridge
     from hostrun.agent_service import AgentService
-    monkeypatch.setenv('HORIZON_DATA_HOME', str(tmp_path))
+    monkeypatch.setenv('HORIZON_HOME', str(tmp_path))
     monkeypatch.setattr(bridge.desktop_runtime, 'executable', lambda code: Path('electron'))
     monkeypatch.setattr(bridge.embedded_agent, 'runtime', lambda *a, **k: {'model': 'test', 'provider': 'test', 'configured': True})
     def hard_exit(code):
@@ -826,3 +826,152 @@ def test_sample_cli_handoff_uses_sample_home_even_with_explicit_code(tmp_path, m
 
     assert observed == [str(tmp_path / "tmp" / "development-sample" / "runtime")]
     assert not (tmp_path / "real-profile").exists()
+
+def test_legacy_profile_preview_is_read_only_and_confirmed_offline_workspace_retries(tmp_path, monkeypatch):
+    from hostrun.agent_service import AgentService
+    from hostrun.desktop_services.storage_upgrade import StorageUpgrade
+    from common import read_json, write_json
+
+    source, home = tmp_path / "Old app", tmp_path / "New app"
+    workspace = tmp_path / "Workspace"
+    workspace.mkdir()
+    legacy = AgentService(source, token="test")
+    turn = legacy.begin_turn({"schema_version": 1, "operation_id": "old", "draft": True,
+                              "text": "History", "workspace": str(workspace), "expected_version": 1}, token="test")
+    write_json(source / "workspaces.json", {"active": str(workspace), "views": {str(workspace): turn["task_id"]}})
+    write_json(source / "agent/model.json", {"provider":"test","model":"kept"})
+    parked = tmp_path / "Unplugged"
+    workspace.rename(parked)
+    before = (source / "horizon.sqlite3").read_bytes()
+    monkeypatch.setenv("HORIZON_DATA_HOME", str(source))
+    migration = StorageUpgrade(home, tmp_path / "checkout")
+
+    preview = migration.preview()
+    assert not home.exists()
+    assert any(item["kind"] == "workspace" and item["status"] == "offline" for item in preview["items"])
+    partial = migration.apply(preview["revision"])
+    assert not partial["complete"]
+    assert read_json(home / "agent/model.json")["model"] == "kept"
+    assert read_json(home / "workspaces.json")["views"][str(workspace)] == turn["task_id"]
+    assert not workspace.exists()
+    assert (source / "horizon.sqlite3").read_bytes() == before
+
+    parked.rename(workspace)
+    final = migration.apply(migration.preview()["revision"])
+    assert final["complete"]
+    local = AgentService(workspace / ".horizon", token="test")
+    assert local.read_turn(turn["turn_id"], token="test")["status"] == "recovery_required"
+    assert local.read_task(turn["task_id"], token="test")["messages"][0]["text"] == "History"
+    assert (source / "horizon.sqlite3").read_bytes() == before
+
+def test_upgrade_rejects_changed_preview_and_preserves_newer_target_configuration(tmp_path, monkeypatch):
+    from common import read_json, write_json
+    from hostrun.agent_service import AgentService, CommandError
+    from hostrun.desktop_services.storage_upgrade import StorageUpgrade
+
+    legacy, home = tmp_path / "old", tmp_path / "new"
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    service = AgentService(legacy, token="s")
+    turn = service.begin_turn({"schema_version": 1, "operation_id": "seed", "draft": True,
+                               "workspace": str(workspace), "expected_version": 1, "text": "Portable"},
+                              token="s")
+    write_json(legacy / "agent/model.json", {"provider":"old"})
+    write_json(home / "agent/model.json", {"provider":"current"})
+    monkeypatch.setenv("HORIZON_DATA_HOME", str(legacy))
+    migration = StorageUpgrade(home, tmp_path / "code")
+    stale = migration.preview()["revision"]
+    write_json(legacy / "agent/model.json", {"provider":"updated legacy"})
+    with pytest.raises(CommandError, match="重新预览"):
+        migration.apply(stale)
+    assert not (workspace / ".horizon").exists()
+
+    result = migration.apply(migration.preview()["revision"])
+    assert any(item["id"]=="agent/model.json" and item["status"]=="failed" for item in result["items"])
+    assert read_json(home / "agent/model.json") == {"provider":"current"}
+    assert read_json(legacy / "agent/model.json") == {"provider":"updated legacy"}
+    assert AgentService(workspace / ".horizon", token="s").read_turn(turn["turn_id"], token="s")["status"] == "recovery_required"
+
+def test_upgrade_waits_for_archive_and_preserves_its_original_location(tmp_path, monkeypatch):
+    from hostrun.desktop_services.storage_upgrade import StorageUpgrade
+    from library.locations import LibraryLocations, PediaLocations
+
+    legacy_code, new_code = tmp_path / "old checkout", tmp_path / "new checkout"
+    legacy, home = tmp_path / "old profile", tmp_path / "new profile"
+    old = LibraryLocations(legacy_code, settings_home=legacy)
+    archive = old.select("archive", str(legacy_code / "original archive"), occupied=lambda:False)
+    original = Path(archive["path"])
+    parked = tmp_path / "unplugged archive"
+    before = (original / "library.sqlite3").read_bytes()
+    original.rename(parked)
+    monkeypatch.setenv("HORIZON_DATA_HOME", str(legacy))
+    upgrade = StorageUpgrade(home, new_code)
+    preview = upgrade.preview()
+    assert upgrade.offline_archive() == original
+    assert any(item["status"]=="offline" and item.get("waiting_for")==str(original) for item in preview["items"])
+    upgrade.apply(preview["revision"])
+    locations = PediaLocations(new_code, home)
+    locations.archive_unavailable = upgrade.unavailable_archive()
+    assert locations.current("archive")["path"] != str(original)
+    assert not original.exists()
+
+    parked.rename(original)
+    assert upgrade.apply(upgrade.preview()["revision"])["complete"]
+    restored = PediaLocations(new_code, home).current("archive")
+    assert restored == archive
+    assert (original / "library.sqlite3").read_bytes() == before
+
+@pytest.mark.parametrize("workspace_manifest", ["{", '{"views":{},"identities":[]}'])
+def test_upgrade_reports_bad_manifests_without_blocking_other_items(tmp_path, monkeypatch, workspace_manifest):
+    from common import read_json, write_json
+    from hostrun.agent_service import AgentService
+    from hostrun.desktop_services.storage_upgrade import StorageUpgrade
+
+    legacy, home, workspace = [tmp_path / part for part in ("legacy","home","workspace")]
+    workspace.mkdir()
+    old = AgentService(legacy,token="check")
+    turn = old.begin_turn({"schema_version":1,"operation_id":"old","draft":True,"expected_version":1,
+                           "workspace":str(workspace),"text":"Still readable"},token="check")
+    (legacy / "workspaces.json").write_text(workspace_manifest,encoding="utf-8")
+    write_json(legacy / "pedia-catalog.json", {"entries":{"bad":"shape"}})
+    write_json(legacy / "agent/model.json",{"provider":"old"})
+    monkeypatch.setenv("HORIZON_DATA_HOME",str(legacy))
+    upgrade = StorageUpgrade(home,tmp_path / "code")
+    preview = upgrade.preview()
+    assert {item["id"] for item in preview["items"] if item["status"]=="failed"} == {"workspace-registry","pedia-registry"}
+    result = upgrade.apply(preview["revision"])
+    assert not result["complete"]
+    assert read_json(home / "agent/model.json") == {"provider":"old"}
+    assert AgentService(workspace / ".horizon",token="check").read_turn(turn["turn_id"],token="check")["status"] == "recovery_required"
+    assert str(workspace) in read_json(home / "workspaces.json")["views"]
+    assert (legacy / "workspaces.json").read_text(encoding="utf-8") == workspace_manifest
+    assert not (home / "pedia-catalog.json").exists()
+
+
+def test_upgrade_keeps_offline_single_pedia_and_old_profile_visible(tmp_path, monkeypatch):
+    from common import write_json
+    from hostrun.desktop_services.storage_upgrade import StorageUpgrade
+    from library.locations import LibraryLocations, PediaLocations
+
+    legacy, home, code = [tmp_path / part for part in ("legacy","home","code")]
+    directory = code / "pre-catalog pedia"
+    original = LibraryLocations(code).select("pedia",str(directory),occupied=lambda:False)
+    parked = tmp_path / "parked"
+    directory.rename(parked)
+    write_json(code / ".horizon" / "install" / "config.json",{"host":{}})
+    monkeypatch.setenv("HORIZON_DATA_HOME",str(legacy))
+    upgrade = StorageUpgrade(home,code)
+    preview = upgrade.preview()
+    offline = {item["id"] for item in preview["items"] if item["status"]=="offline"}
+    assert offline == {"legacy-profile", "legacy-pedia:" + str(directory)}
+    assert not upgrade.apply(preview["revision"])["complete"]
+    assert not directory.exists()
+
+    legacy.mkdir()
+    write_json(legacy / "pedia-catalog.json", {"entries": [], "selected": None})
+    parked.rename(directory)
+    assert upgrade.apply(upgrade.preview()["revision"])["complete"]
+    migrated = PediaLocations(code,home).current("pedia")
+    assert migrated["identity"] == original["identity"]
+    assert migrated["path"] != str(directory)
+    assert Path(migrated["path"],"library.sqlite3").read_bytes() == (directory / "library.sqlite3").read_bytes()

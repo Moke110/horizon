@@ -90,7 +90,7 @@ def main():
     run.mkdir(parents=True, exist_ok=True)
     home = run / "runtime"
     result.unlink(missing_ok=True)
-    os.environ.update(HORIZON_DATA_HOME=str(home), HORIZON_ACCEPTANCE_RESULT=str(result),
+    os.environ.update(HORIZON_HOME=str(home), HORIZON_ACCEPTANCE_RESULT=str(result),
                       HORIZON_ACCEPTANCE_PHASE=args.phase,
                       HORIZON_ACCEPTANCE_MAIN=str(code / "src/desktop/dist/main.cjs"))
     if args.phase == "write":

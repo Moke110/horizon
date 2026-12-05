@@ -35,7 +35,7 @@ async function saveHpediaExport(data: unknown) {
 createInterface({input:bridge}).on('line',line=>{try {const e=JSON.parse(line); if(e.kind==='open_selected_chat_path'){void shell.openPath(e.data);return;} if(e.kind==='hpedia_export'){void saveHpediaExport(e.data);return;} if(e.kind==='private_pdf'){selectOriginal(e.data);return;} if(e.kind==='composer_draft'){
   const {workspace,task_id,files}=e.data;
   e.data.files=restoreChatFiles(files,JSON.stringify([workspace,task_id]));
-} if(e.kind==='exit_ready'){quitNow();}else if(e.kind==='activate'){win?.restore();win?.show();win?.focus();}else send(e);}catch{}}).on('close',quitNow);
+} if(e.kind==='storage_upgrade_result'){loadAppearance();if(win)updateWindow(win);} if(e.kind==='exit_ready'){quitNow();}else if(e.kind==='activate'){win?.restore();win?.show();win?.focus();}else send(e);}catch{}}).on('close',quitNow);
 function showWindow() {
   if (win.isMinimized()) win.restore();
   win.show();

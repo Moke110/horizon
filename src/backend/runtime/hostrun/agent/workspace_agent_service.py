@@ -33,7 +33,6 @@ class WorkspaceAgentService:
         self._stores.pop(Path(workspace).resolve() / '.horizon', None)
 
     def _available(self):
-        yield self.application
         workspaces = tuple(self._workspaces())
         paths = dict.fromkeys(Path(path).resolve() for path in
                               (*workspaces, *(root.parent for root in tuple(self._stores))) if path)
@@ -44,6 +43,7 @@ class WorkspaceAgentService:
                 continue
             if store is not None:
                 yield store
+        yield self.application
 
     def locate(self, entity, identity, *, token):
         self.application._authorize(token)
@@ -76,23 +76,28 @@ class WorkspaceAgentService:
 
     def list_tasks(self, *, token):
         self.application._authorize(token)
-        return [
-            task for store in self._available() for task in store.list_tasks(token=token)
-        ]
+        tasks = {}
+        for store in self._available():
+            for task in store.list_tasks(token=token):
+                tasks.setdefault(task["task_id"], task)
+        return list(tasks.values())
 
     def list_turns(self, task_id=None, *, token):
         self.application._authorize(token)
         if task_id:
             return self.locate("task", task_id, token=token).list_turns(task_id, token=token)
-        return [
-            turn for store in self._available() for turn in store.list_turns(token=token)
-        ]
+        turns = {}
+        for store in self._available():
+            for turn in store.list_turns(token=token):
+                turns.setdefault(turn["turn_id"], turn)
+        return list(turns.values())
 
     def recoverable_turns(self, *, token):
         self.application._authorize(token)
-        return [
-            turn for store in self._available() for turn in store.recoverable_turns(token=token)
-        ]
+        migrated = read_json(self.home / "storage-upgrade.json", {}).get("confirmed")
+        return [turn for turn in self.list_turns(token=token) if turn["status"] == "running"
+                and (not turn.get("workspace") or
+                     (Path(turn["workspace"]).is_dir() and (turn.get("workspace_storage") or not migrated)))]
 
     def list_schedules(self, *, token):
         return self.application.list_schedules(token=token)

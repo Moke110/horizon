@@ -34,15 +34,17 @@ def _run(args, home):
         if not acquired:
             signal_activation(home)
             return
-        retire_legacy_feedback(home)
         record_event(home,'desktop_started',pid=os.getpid())
         try:
             if getattr(args, "sample", False):
+                retire_legacy_feedback(home)
                 from hostrun.development_sample import prepare_sample
                 prepare_sample(home.parent)
                 from hostrun.desktop_services.workspace_upgrade import prepare_workspaces
                 prepare_workspaces(home.parent, home)
                 resolved["sample_project"] = str(home.parent)
+            else:
+                resolved["production_upgrade"] = True
             serve(resolved)
         except Exception as exc:
             record_event(home,'error',code=type(exc).__name__,pid=os.getpid())

@@ -181,7 +181,10 @@ class LibraryLocations:
 
     def current(self, kind):
         with self._locked():
-            path = self._target(kind, self._configured())
+            configured = self._configured()
+            path = self._target(kind, configured)
+            if kind in configured and not (path / DATABASE).is_file():
+                raise CommandError("invalid_library_location", "已登记的图书馆等待连接。")
             return {"kind": kind, "path": str(path), "identity": self._open(path, kind)}
 
     def select(self, kind, directory, *, occupied):
@@ -230,6 +233,33 @@ class PediaLocations(LibraryLocations):
         self.pedia_settings = self.home / "pedia-catalog.json"
         self.pedia_lock = self.home / "pedia-catalog.lock"
         self._pedia_read_scope = ContextVar("pedia_read_scope", default=None)
+        self.archive_unavailable = None
+        receipt = read_json(self.home / "storage-upgrade.json", {})
+        imported = read_json(self.home / "storage-upgrade-archive.json", {})
+        waiting = next((item["waiting_for"] for item in receipt.get("descriptors", [])
+                        if item["id"] == "library-locations.json" and item.get("waiting_for")), None)
+        if waiting or imported.get("path"):
+            registered = self._configured().get("archive")
+            completed = receipt.get("items", {}).get("library-locations.json", {}).get("status") == "complete"
+            if waiting and not completed and (not registered or registered == waiting):
+                self.archive_unavailable = waiting
+            if imported.get("path") == registered and registered and not (Path(registered) / DATABASE).is_file():
+                self.archive_unavailable = registered
+
+    def _disconnected_archive(self):
+        return LibraryLocations(self.home / "unconnected-archive").current("archive")
+
+    def _target(self, kind, paths):
+        if kind == "archive":
+            migrated = read_json(self.home / "storage-upgrade-archive.json", {})
+            if migrated.get("path") and migrated["path"] == paths.get("archive"):
+                path = Path(migrated["path"])
+                try:
+                    if path.resolve() == path and self._read_identity(path, kind) == migrated.get("identity"):
+                        return path
+                except (OSError, ValueError, sqlite3.Error):
+                    raise CommandError("invalid_library_location", "原资料库不可用。") from None
+        return super()._target(kind, paths)
 
     @property
     def _workspace_journal(self):
@@ -502,6 +532,8 @@ class PediaLocations(LibraryLocations):
             return item
 
     def select(self, kind, directory, *, occupied):
+        if kind == "archive" and self.archive_unavailable:
+            raise CommandError("invalid_library_location", "旧资料库等待连接，恢复后再更改位置。")
         if kind == "pedia":
             raise CommandError("invalid_pedia", "请从百科目录选择要浏览的百科")
         return super().select(kind, directory, occupied=occupied)
@@ -514,9 +546,13 @@ class PediaLocations(LibraryLocations):
         return next((item for item in catalog["entries"] if item["identity"] == identity), None)
 
     def path(self, kind):
+        if kind == "archive" and self.archive_unavailable:
+            return Path(self._disconnected_archive()["path"])
         return Path(self.current(kind)["path"]) if kind == "pedia" else super().path(kind)
 
     def current(self, kind):
+        if kind == "archive" and self.archive_unavailable:
+            return self._disconnected_archive()
         if kind != "pedia":
             return super().current(kind)
         with self.guard:
