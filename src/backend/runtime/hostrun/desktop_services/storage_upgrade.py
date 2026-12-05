@@ -362,8 +362,11 @@ class StorageUpgrade:
         checkout = self.code / ".horizon"
         workspace_config = source / "workspaces.json"
         legacy, registry_error = self._read_mapping(workspace_config)
-        views, names = legacy.get("views", {}), legacy.get("names", {})
-        if (not isinstance(views, dict) or not isinstance(names, dict)
+        views = legacy.get("views", {})
+        names = legacy.get("names", {})
+        identities = legacy.get("identities", {})
+        if (not isinstance(views, dict) or not isinstance(names, dict) or not isinstance(identities, dict)
+                or any(not isinstance(value, str) for value in identities.values())
                 or any(value is not None and not isinstance(value, str) for value in views.values())
                 or any(not isinstance(value, str) for value in names.values())
                 or not isinstance(legacy.get("active", ""), str)):
@@ -434,7 +437,7 @@ class StorageUpgrade:
                 add("pedia", "pedia:" + entry["identity"], directory / DATABASE,
                     locations.pedia_root / entry["identity"], available=_present(directory / DATABASE),
                     pedia_identity=entry["identity"])
-        elif not catalog_path.is_file():
+        else:
             settings_path = self._library_settings(source)
             settings, _ = self._read_mapping(settings_path)
             old = settings.get("pedia")

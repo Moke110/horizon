@@ -921,7 +921,8 @@ def test_upgrade_waits_for_archive_and_preserves_its_original_location(tmp_path,
     assert restored == archive
     assert (original / "library.sqlite3").read_bytes() == before
 
-def test_upgrade_reports_bad_manifests_without_blocking_other_items(tmp_path, monkeypatch):
+@pytest.mark.parametrize("workspace_manifest", ["{", '{"views":{},"identities":[]}'])
+def test_upgrade_reports_bad_manifests_without_blocking_other_items(tmp_path, monkeypatch, workspace_manifest):
     from common import read_json, write_json
     from hostrun.agent_service import AgentService
     from hostrun.desktop_services.storage_upgrade import StorageUpgrade
@@ -931,7 +932,7 @@ def test_upgrade_reports_bad_manifests_without_blocking_other_items(tmp_path, mo
     old = AgentService(legacy,token="check")
     turn = old.begin_turn({"schema_version":1,"operation_id":"old","draft":True,"expected_version":1,
                            "workspace":str(workspace),"text":"Still readable"},token="check")
-    (legacy / "workspaces.json").write_text("{",encoding="utf-8")
+    (legacy / "workspaces.json").write_text(workspace_manifest,encoding="utf-8")
     write_json(legacy / "pedia-catalog.json", {"entries":{"bad":"shape"}})
     write_json(legacy / "agent/model.json",{"provider":"old"})
     monkeypatch.setenv("HORIZON_DATA_HOME",str(legacy))
@@ -943,7 +944,7 @@ def test_upgrade_reports_bad_manifests_without_blocking_other_items(tmp_path, mo
     assert read_json(home / "agent/model.json") == {"provider":"old"}
     assert AgentService(workspace / ".horizon",token="check").read_turn(turn["turn_id"],token="check")["status"] == "recovery_required"
     assert str(workspace) in read_json(home / "workspaces.json")["views"]
-    assert (legacy / "workspaces.json").read_text(encoding="utf-8") == "{"
+    assert (legacy / "workspaces.json").read_text(encoding="utf-8") == workspace_manifest
     assert not (home / "pedia-catalog.json").exists()
 
 
@@ -967,6 +968,7 @@ def test_upgrade_keeps_offline_single_pedia_and_old_profile_visible(tmp_path, mo
     assert not directory.exists()
 
     legacy.mkdir()
+    write_json(legacy / "pedia-catalog.json", {"entries": [], "selected": None})
     parked.rename(directory)
     assert upgrade.apply(upgrade.preview()["revision"])["complete"]
     migrated = PediaLocations(code,home).current("pedia")
