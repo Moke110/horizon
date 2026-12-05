@@ -71,6 +71,16 @@ for(const [prompt,validity] of [['q2','valid'],['q3','questionable']]) {
 }
 libraryState.pedia_identity='local';
 libraryState.pedias=[{identity:'local',name:'First Pedia'}];
+const schedulePanelOnly = process.env.HORIZON_SMOKE_SCHEDULE_PANEL_ONLY === '1';
+if (schedulePanelOnly) {
+  libraryState.schedules = [
+    {schedule_id:'legacy', version:1, title:'Legacy held', scope:'Legacy prompt', workspace:libraryState.workspace,
+      status:'active', next_at:160, last_trigger_at:100, covered_until:100, interval_seconds:60,
+      active_run:{status:'coverage_pending'}},
+    {schedule_id:'paused', version:1, title:'Paused timer', scope:'Timer prompt', workspace:libraryState.workspace,
+      status:'paused', next_at:170, interval_seconds:60},
+  ];
+}
 if(process.env.HORIZON_SMOKE_PEDIA_SCOPE_ONLY) {
   libraryState.pedias.push({identity:'other',name:'Second Pedia'});
   libraryState.other_pedia_entries={other:{
@@ -142,7 +152,8 @@ const server = net.createServer(socket => socket.on('data', chunk => {
       const cmd = JSON.parse(line);
       socket.write(JSON.stringify({kind:'retriever_sources',data:{added:[],cards:[
         {id:'public',name:'Public source',description:'Open catalog',key_label:null,configuration:'public',
-          enabled:cmd.enabled ?? true,connected:true,connection:'连接成功'}
+          enabled:cmd.enabled ?? true,connected:true,connection:'连接成功'},
+        ...(schedulePanelOnly ? [{id:'missing',name:'Missing source',description:'Requires configuration',key_label:'API Key',configuration:'missing',enabled:false,connected:false,connection:'尚未连接'}] : [])
       ]}})+'\n');
     }
     if(line.includes('"action":"archive_report_open"')&&JSON.parse(line).report_id==='r-html'){
@@ -150,7 +161,20 @@ const server = net.createServer(socket => socket.on('data', chunk => {
     }
     if(line.includes('"action":"schedule_command"')){
       const cmd=JSON.parse(line);
-      socket.write(JSON.stringify({kind:'command_error',data:{operation_id:cmd.operation_id,code:'version_conflict',message:'Schedule changed'}})+'\n');
+      if (schedulePanelOnly && cmd.command.title === "Rejected timer") {
+        socket.write(JSON.stringify({kind:'command_error',data:{operation_id:cmd.operation_id,code:'version_conflict',message:'Schedule changed'}})+'\n');
+      } else if (schedulePanelOnly) {
+        const fields = cmd.command;
+        const previous = libraryState.schedules.find(schedule => schedule.schedule_id === fields.schedule_id);
+        const schedule = {...previous, ...fields,
+          schedule_id:previous?.schedule_id ?? 'new', version:(previous?.version ?? 0) + 1,
+          status:fields.action === 'pause' ? 'paused' : fields.action === 'resume' ? 'active' : previous?.status ?? 'active'};
+        libraryState.schedules = [...libraryState.schedules.filter(row => row !== previous), schedule];
+        socket.write(JSON.stringify({kind:'schedule_saved',data:{operation_id:cmd.operation_id}})+'\n');
+        socket.write(JSON.stringify({kind:'state',data:libraryState})+'\n');
+      } else {
+        socket.write(JSON.stringify({kind:'command_error',data:{operation_id:cmd.operation_id,code:'version_conflict',message:'Schedule changed'}})+'\n');
+      }
     }
     if(line.includes('"action":"voyager_create"'))unexpectedDraftPlans++;
     if(line.includes('"action":"frontier_tracking"')){
@@ -234,6 +258,73 @@ app.on('browser-window-created', (_, win) => win.webContents.once('did-finish-lo
     win.webContents.focus();
     win.webContents.debugger.attach();
     await win.webContents.debugger.sendCommand('Emulation.setFocusEmulationEnabled',{enabled:true});
+    if (schedulePanelOnly) {
+      await win.webContents.executeJavaScript(`(async () => {
+        async function wait(find) {
+          for (let i = 0; i < 100; i++) {
+            const found = find();
+            if (found) return found;
+            await new Promise(resolve => setTimeout(resolve, 20));
+          }
+          throw Error('Missing schedule UI: ' + find);
+        }
+        const go = async label => (await wait(() => document.querySelector('button[aria-label="' + label + '"]'))).click();
+        const exact = (root, caption) => [...root.querySelectorAll('button')].find(button => button.textContent.trim() === caption);
+        await go('信息源');
+        const source = await wait(() => [...document.querySelectorAll('main article')].find(card => card.textContent.includes('Public source')));
+        const snapshot = card => {
+          const style = getComputedStyle(card);
+          const control = card.querySelector('[role="switch"]').parentElement;
+          return [card.getBoundingClientRect().width, style.paddingInlineStart, style.fontSize, style.backgroundColor,
+            control.getBoundingClientRect().left, getComputedStyle(control).borderInlineStartWidth].join('/');
+        };
+        const sourceGeometry = snapshot(source);
+        if (!source.textContent.includes('连接成功') || !document.querySelector('main').textContent.includes('尚未配置 API Key'))
+          throw Error('Expected connected and missing-configuration source states');
+        await go('自动任务');
+        const card = title => [...document.querySelectorAll('main article')].find(row => row.querySelector('h3')?.textContent === title);
+        const legacy = await wait(() => card('Legacy held'));
+        if (snapshot(legacy) !== sourceGeometry) throw Error('Source and timer card geometry differs');
+        if (['下次执行','上次触发','已覆盖至','放弃待复核执行'].some(label => legacy.textContent.includes(label)))
+          throw Error('Removed actions and timestamps are still present');
+        const toggle = title => card(title).querySelector('[role="switch"]');
+        if (toggle('Legacy held').getAttribute('aria-checked') !== 'true' || toggle('Paused timer').getAttribute('aria-checked') !== 'false')
+          throw Error('Expected enabled and paused timer states');
+        toggle('Paused timer').click();
+        await wait(() => toggle('Paused timer').getAttribute('aria-checked') === 'true');
+        toggle('Paused timer').click();
+        await wait(() => toggle('Paused timer').getAttribute('aria-checked') === 'false');
+        const set = (input, value) => {
+          Object.getOwnPropertyDescriptor(Object.getPrototypeOf(input), 'value').set.call(input,value);
+          input.dispatchEvent(new Event('input',{bubbles:true}));
+        };
+        exact(document, '新建自动任务').click();
+        const create = await wait(() => document.querySelector('dialog[aria-label="新建自动任务"][open]'));
+        const [name, scope, next, interval] = create.querySelectorAll('input, textarea');
+        const selectedWorkspace = create.querySelector('select').value;
+        const nextValue = next.value;
+        if (!selectedWorkspace || !nextValue || create.querySelector('form').checkValidity()) throw Error('Unexpected initial fields or validation');
+        set(name, 'New timer');
+        set(scope, 'New prompt');
+        set(interval, '15');
+        exact(create,'保存修改').click();
+        await wait(() => !create.isConnected && card('New timer'));
+        exact(card('New timer'), '修改').click();
+        const edit = await wait(() => document.querySelector('dialog[aria-label="编辑自动任务"][open]'));
+        const values = [...edit.querySelectorAll('input, textarea')].map(input => input.value);
+        if (values.join('/') !== ['New timer','New prompt',nextValue,'15'].join('/') || edit.querySelector('select').value !== selectedWorkspace)
+          throw Error('Saved timer fields did not reload');
+        const editName = edit.querySelector('input');
+        set(editName, 'Rejected timer');
+        exact(edit,'保存修改').click();
+        await wait(() => edit.querySelector('[role="alert"]')?.textContent === 'Schedule changed');
+        if (editName.disabled || editName.value !== 'Rejected timer') throw Error('Save failure lost or locked the timer draft');
+        set(editName, 'Edited timer');
+        exact(edit,'保存修改').click();
+        await wait(() => !edit.isConnected && card('Edited timer'));
+      })()`);
+      return finish('PASS shared source and schedule cards, legacy controls retired, timer create/edit/reopen and pause/resume', 0);
+    }
     if (process.env.HORIZON_SMOKE_LIBRARY_ONLY) {
       await win.webContents.executeJavaScript(`(async () => {
         async function wait(find) {
@@ -601,9 +692,9 @@ app.on('browser-window-created', (_, win) => win.webContents.once('did-finish-lo
         const opener = openPanel(label) || Array.from(document.querySelectorAll('.tabs button')).find(b=>b.textContent===label);
         const actual = await measureHeader(opener, workspace);
         if (workspace === 'retriever') {
-          const toggle = await wait(()=>document.querySelector('.source-card [role="switch"]'));
+          const toggle = await wait(()=>document.querySelector('.configuration-card [role="switch"]'));
           const card = toggle.closest('article');
-          const left = card.querySelector('.source-details').getBoundingClientRect();
+          const left = card.querySelector('.configuration-details').getBoundingClientRect();
           const right = toggle.parentElement.getBoundingClientRect();
           if (Math.abs(left.width/(left.width+right.width)-0.9)>0.01 ||
               card.querySelector('details') || !card.textContent.includes('无需 API Key') ||
@@ -754,16 +845,15 @@ app.on('browser-window-created', (_, win) => win.webContents.once('did-finish-lo
       modelDialog.dispatchEvent(new Event('cancel',{cancelable:true}));
       await wait(()=>!modelDialog.isConnected && document.activeElement===optionsOpener);
       navigation.querySelector('button[aria-label="自动任务"]').click();
-      const createPlan = await wait(() => Array.from(document.querySelectorAll('main button')).find(b=>b.textContent==='新建计划'));
+      const createPlan = await wait(() => Array.from(document.querySelectorAll('main button')).find(b=>b.textContent==='新建自动任务'));
       const limitSummary = Array.from(document.querySelectorAll('main summary')).find(s=>s.textContent==='执行上限');
-      if(limitSummary || document.querySelector('form[aria-label="计划配置"]')) throw Error('Schedule list exposed configuration before a user choice');
+      if(limitSummary || document.querySelector('dialog[aria-label="新建自动任务"] form')) throw Error('Schedule list exposed configuration before a user choice');
       createPlan.click();
-      const plan = await wait(()=>document.querySelector('form[aria-label="计划配置"]'));
-      if(plan.querySelectorAll('input').length!==4) throw Error('Schedule edit fields must be directly available together');
+      const plan = await wait(()=>document.querySelector('dialog[aria-label="新建自动任务"] form'));
+      if(plan.querySelectorAll('input,textarea').length!==4) throw Error('Schedule edit fields must be directly available together');
       const titleField=plan.querySelector('input');
-      const inputSetter=Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set;
-      for(const [field,value] of [[titleField,'Preserved plan'],[plan.querySelectorAll('input')[1],'Test task']]){
-        inputSetter.call(field,value);field.dispatchEvent(new Event('input',{bubbles:true}));
+      for(const [field,value] of [[titleField,'Preserved plan'],[plan.querySelector('textarea'),'Test task']]){
+        Object.getOwnPropertyDescriptor(Object.getPrototypeOf(field),'value').set.call(field,value);field.dispatchEvent(new Event('input',{bubbles:true}));
       }
       plan.requestSubmit();
       await wait(()=>document.querySelector('[role=alert]')?.textContent.includes('Schedule changed'));

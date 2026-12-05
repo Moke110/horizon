@@ -21,6 +21,8 @@ def command(service, value, *, token):
     service._authorize(token)
     if not isinstance(value, dict) or (type(value.get('schema_version')) is not int or value['schema_version'] != 1) or not isinstance(value.get('operation_id'), str) or not value['operation_id'].strip():
         raise CommandError('invalid_command', 'schema_version and operation_id required')
+    if value.get('action') not in (None, 'create', 'edit', 'pause', 'resume'):
+        raise CommandError('invalid_command', 'Unknown schedule action')
     operation=value['operation_id']; request=json.dumps({'schedule_command':value},sort_keys=True)
     with service._connect() as db:
         initialize(db); db.execute('BEGIN IMMEDIATE')
@@ -46,9 +48,6 @@ def command(service, value, *, token):
             if not isinstance(directory, str) or not Path(directory).is_absolute() or not Path(directory).is_dir():
                 raise CommandError('invalid_workspace', '请选择自动任务的工作区目录。')
             result['workspace'] = str(Path(directory).resolve())
-        if value.get('action')=='abandon_run':
-            if not result['active_run'] or result['active_run']['status']!='coverage_pending':raise CommandError('version_conflict','Only a coverage review run can be abandoned')
-            result['active_run']=None;result['status']='paused'
         resuming_timer = (value.get('action') == 'resume' and result['status'] == 'paused'
                           and result['scope_kind'] == 'main_task')
         if value.get('action') in ('pause','resume'): result['status']='paused' if value['action']=='pause' else 'active'
