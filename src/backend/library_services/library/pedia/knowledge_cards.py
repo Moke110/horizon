@@ -236,7 +236,8 @@ class KnowledgeCardService:
             self.notify_committed(card)
         return card
 
-    def apply_in_transaction(self, db, action, command, *, token, origin="manual", lock_clock=None, import_id=None):
+    def apply_in_transaction(self, db, action, command, *, token, origin="manual", lock_clock=None,
+                             import_id=None, preserve_historical_content=False):
         """Apply one Knowledge Card write on the caller's open transaction.
 
         The caller owns BEGIN, COMMIT and notification.
@@ -257,7 +258,7 @@ class KnowledgeCardService:
             fields = self._fields(command)
             if "title" not in fields or "content" not in fields:
                 raise CommandError("invalid_card", "title and content are required")
-            if import_id is None:
+            if not preserve_historical_content:
                 validate_term(fields)
             card = {
                 "schema_version": 1,
@@ -308,7 +309,7 @@ class KnowledgeCardService:
                 raise CommandError("invalid_transition", "已归档的知识卡片不能编辑")
             if "status" in command:
                 raise CommandError("invalid_status", "请用归档操作改变知识卡片状态")
-            if import_id is None:
+            if not preserve_historical_content:
                 validate_term(fields, card)
             if "relations" in fields:
                 self._relations(db, card["card_id"], fields["relations"])

@@ -209,7 +209,8 @@ class FrontierService:
             self.notify_committed(frontier)
         return frontier
 
-    def apply_in_transaction(self, db, action, command, *, token, origin="manual", lock_clock=None, import_id=None):
+    def apply_in_transaction(self, db, action, command, *, token, origin="manual", lock_clock=None,
+                             import_id=None, preserve_historical_content=False):
         """Apply one Frontier write on the caller's open transaction.
 
         The caller owns BEGIN, COMMIT and notification. Replays return their
@@ -242,7 +243,7 @@ class FrontierService:
                 "created_at": now,
                 "updated_at": now,
             }
-            if import_id is None:
+            if not preserve_historical_content:
                 validate_frontier({"description": frontier["description"]})
             if frontier["status"] == "resolved":
                 frontier["resolved_at"] = now
@@ -272,7 +273,7 @@ class FrontierService:
                 updated["question"] = _validate_question(command["question"])
             if "description" in command:
                 updated["description"] = frontier_description(command)
-                if import_id is None:
+                if not preserve_historical_content:
                     validate_frontier({"description": updated["description"]}, frontier)
             if "status" in command or "tracked" in command:
                 updated["status"] = _tracking_status(command, frontier["status"])

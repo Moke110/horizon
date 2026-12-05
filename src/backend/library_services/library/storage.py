@@ -4,15 +4,13 @@ from contextlib import contextmanager
 from functools import cached_property
 from copy import copy
 
-from hostrun.managed_database import database_connection
-from library.locations import DATABASE, LibraryConnection, connected_archive_references
-from library.confirmations import attach_confirmations
+from library.locations import DATABASE, connected_archive_references
 
 from library.archive.archive_reports import ArchiveReports, REPORT_ID
 from library.archive.archive_sources import ArchiveSources
 
 from library.pedia import frontier_progress
-from library.pedia.database import attach_pedia
+from library.pedia.database import pedia_connection
 from hostrun import convergence
 from library.pedia import hpedia
 from library.pedia.frontier import FrontierService
@@ -51,20 +49,7 @@ class Library:
             with self._cards._connect() as db:
                 yield db
             return
-        with self.locations.guard, database_connection(self._cards.home, factory=LibraryConnection) as db, db:
-            # Persistent main + rollback journals preserve cross-file commits.
-            archive = self.locations.path("archive")
-            try:
-                self.locations.check_database(archive)
-                mode = "ro" if getattr(self.locations, "archive_unavailable", None) else "rw"
-                db.execute("ATTACH DATABASE ? AS library_archive", ((archive / DATABASE).as_uri() + "?mode=" + mode,))
-            except (OSError, ValueError) as error:
-                raise CommandError("invalid_library_location", "无法访问资料库数据库") from error
-            for schema in ("main", "library_archive"):
-                if db.execute(f"PRAGMA {schema}.journal_mode").fetchone() != ("delete",):
-                    raise CommandError("invalid_library_location", "图书馆事务需要 SQLite 回滚日志")
-            attach_pedia(db, self.locations)
-            attach_confirmations(db, self.locations, archive=True)
+        with pedia_connection(self._cards.home, self.locations, archive=True) as db, db:
             yield db
 
     def list(self, *, token):
@@ -101,9 +86,11 @@ class Library:
     def term_relations(self, db, term_id, relations):
         return self._cards._relations(db, term_id, relations)
 
-    def apply(self, db, action, command, *, token, now=None, origin="manual", import_id=None):
+    def apply(self, db, action, command, *, token, now=None, origin="manual",
+              import_id=None, preserve_historical_content=False):
         return self._cards.apply_in_transaction(
-            db, "delete_entry" if action == "delete" else action, command, token=token, lock_clock=now, origin=origin, import_id=import_id)
+            db, "delete_entry" if action == "delete" else action, command, token=token, lock_clock=now,
+            origin=origin, import_id=import_id, preserve_historical_content=preserve_historical_content)
 
     def list_frontiers(self, *, token):
         return self._frontiers.list(token=token)
@@ -136,10 +123,12 @@ class Library:
     def check_frontier_lock(self, db, frontier_id, *, now=None):
         self._frontiers.check_write_lock(db, frontier_id, now=now)
 
-    def apply_frontier(self, db, action, command, *, token, now, origin="manual", import_id=None):
+    def apply_frontier(self, db, action, command, *, token, now, origin="manual",
+                       import_id=None, preserve_historical_content=False):
         command = {"schema_version": 1, **command}
         return self._frontiers.apply_in_transaction(
-            db, action, command, token=token, lock_clock=now, origin=origin, import_id=import_id)
+            db, action, command, token=token, lock_clock=now, origin=origin,
+            import_id=import_id, preserve_historical_content=preserve_historical_content)
 
     def apply_progress(self, db, action, command, *, now, import_id=None):
         frontier = self._frontiers.read_in_transaction(db, command.get("frontier_id"))
@@ -207,7 +196,7 @@ class Library:
         with self.connect() as db:
             return hpedia.read(db, question_id)
 
-    def apply_question(self, db, action, command, *, now, import_id=None):
+    def apply_question(self, db, action, command, *, now, import_id=None, preserve_historical_content=False):
         def check_question_lock(question_id):
             locked = db.execute("""SELECT 1 FROM librarian_term_locks AS lock
                 JOIN librarian_term_requests AS request ON request.id=lock.request_id
@@ -217,7 +206,8 @@ class Library:
                 raise CommandError("question_locked", "百科问题正在等待确认")
 
         return hpedia.apply(db, action, command, read_term=lambda term_id: self.read_in_transaction(db, term_id),
-                            check_question_lock=check_question_lock, now=now, import_id=import_id)
+                            check_question_lock=check_question_lock, now=now, import_id=import_id,
+                            preserve_historical_content=preserve_historical_content)
 
     def notify_committed(self, term):
         self._cards.notify_committed(term)

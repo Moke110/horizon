@@ -35,9 +35,9 @@ class KnowledgeQuestions:
         self.token = token
 
     @contextmanager
-    def _transaction(self, owners, *, permit_unavailable=False):
+    def _transaction(self, owners, *, archive=False, permit_unavailable=False):
         locations = self.library.locations
-        with pedia_connection(self.service.home, locations) as db, db:
+        with pedia_connection(self.service.home, locations, archive=archive) as db, db:
             current_id = db.execute('SELECT identity FROM library_pedia.library_identity').fetchone()[0]
             aliases = {current_id: 'library_pedia'}
             for owner in sorted(set(owners) - aliases.keys()):
@@ -107,6 +107,7 @@ class KnowledgeQuestions:
             raise CommandError('invalid_questions', 'At least one Knowledge change is required')
         task = self.service.read_task(task_id, token=self.token)
         locations = self.library.locations
+        needs_archive = any(change.get('kind') == 'progress' for change in changes)
         with locations.guard:
             active = {item['identity']: item['name'] for item in locations.active_pedias(task.get('workspace'))}
             owners = [entry.get('owner') for entry in changes] or [maintenance['owner']]
@@ -123,7 +124,7 @@ class KnowledgeQuestions:
                 active = {owner: target['name']}
             if any(not isinstance(owner, str) or owner not in active for owner in owners):
                 raise CommandError('invalid_pedia_target', 'Select an active Knowledge collection')
-            with self._transaction(owners) as (db, aliases):
+            with self._transaction(owners, archive=needs_archive) as (db, aliases):
                 task = self.service.read_task_in_transaction(db, task_id)
                 if current := task.get('question_round'):
                     if current['id'] == round_id and current.get('proposal_request') == changes:
@@ -274,7 +275,7 @@ class KnowledgeQuestions:
                         self._save(db, task)
                         return result
         receipt = review(questions) if review is not None else None
-        with self._transaction(owners) as (db, aliases):
+        with self._transaction(owners, archive=needs_archive) as (db, aliases):
             task = self.service.read_task_in_transaction(db, task_id)
             if task.get('knowledge_conflict'):
                 raise CommandError('knowledge_conflict', 'The Knowledge situation changed during review')
@@ -321,6 +322,7 @@ class KnowledgeQuestions:
                 return self.service.begin_turn(command, token=self.token, on_begin=self._confirm_conflict)
             return self.service.begin_turn(command, token=self.token)
         owners = [entry['owner'] for entry in pending['knowledge_changes']]
+        needs_archive = any(entry['kind'] == 'progress' for entry in pending['knowledge_changes'])
         locations = self.library.locations
         with locations.guard:
             task = self.service.read_task(task_id, token=self.token)
@@ -330,7 +332,7 @@ class KnowledgeQuestions:
                           if item['identity'] == pending['maintenance_owner']}
             current_owners = [owner for owner in owners if owner in active]
             try:
-                with self._transaction(current_owners, permit_unavailable=True) as (db, aliases):
+                with self._transaction(current_owners, archive=needs_archive, permit_unavailable=True) as (db, aliases):
                     return self.service.begin_turn(command, token=self.token, connection=db,
                         on_begin=lambda db, turn: self._commit_changes(db, turn, aliases))
             except (OSError, sqlite3.Error) as error:

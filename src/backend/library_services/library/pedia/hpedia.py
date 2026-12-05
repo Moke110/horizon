@@ -99,7 +99,8 @@ def _question_terms(command, question, prompt, answer):
     return referenced_terms(prompt, answer) if supplied_links else question.get("term_ids", referenced_terms(prompt, answer))
 
 
-def apply(db, action, command, *, read_term, check_question_lock, now, import_id=None):
+def apply(db, action, command, *, read_term, check_question_lock, now, import_id=None,
+          preserve_historical_content=False):
     if type(command.get("schema_version")) is not int or command["schema_version"] != 1:
         raise CommandError("unsupported_schema", "需使用版本 1 的百科问题命令")
     if action == "create":
@@ -144,7 +145,7 @@ def apply(db, action, command, *, read_term, check_question_lock, now, import_id
     prompt = _text(plain_question_text(prompt, title_for_term), "题干")
     if answer_changed or action == "create":
         answer = _text(plain_question_text(answer, title_for_term), "解答")
-        if import_id is None:
+        if not preserve_historical_content:
             validate_qna({"answer": answer}, question)
             old_sources = SOURCE_SECTION.search(previous_answer or "")
             if old_sources is not None:
@@ -152,7 +153,7 @@ def apply(db, action, command, *, read_term, check_question_lock, now, import_id
     elif term_ids != question.get("term_ids", []) and referenced_terms(answer):
         # An intentional relation edit must not reintroduce removed IDs from old inline markup.
         answer = plain_question_text(answer, title_for_term)
-    if import_id is not None and "legacy_sources" in command:
+    if preserve_historical_content and "legacy_sources" in command:
         sources = command["legacy_sources"]
         if not isinstance(sources, str) or len(sources.encode("utf-8")) > 24000:
             raise CommandError("invalid_question", "历史资料来源格式无效。")
