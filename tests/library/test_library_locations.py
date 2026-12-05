@@ -5,7 +5,7 @@ import pytest
 
 from hostrun.agent_service import CommandError
 from hostrun.cli import main
-from hostrun.domain_operations import _DesktopOperations
+from tests.support.domain_fixture import DomainFixture
 from library.locations import LibraryLocations
 from library.pedia.knowledge_cards import KnowledgeCardService
 
@@ -35,12 +35,12 @@ def test_running_archive_switches_its_records_and_originals(tmp_path):
     locations = LibraryLocations(project)
     initial = locations.current("archive")
     cards = KnowledgeCardService(desktop, token=token)
-    legacy = _DesktopOperations(cards, token=token)
+    legacy = DomainFixture(cards, token=token)
     legacy.request_document_file(
         original, {"operation_id": "old", "title": "Old", "summary": "Legacy source"}, token=token, origin="gui",
     )
     legacy.decide("old", "confirm", token=token, origin="gui")
-    library = _DesktopOperations(cards, token=token, locations=locations)
+    library = DomainFixture(cards, token=token, locations=locations)
     assert library.list_sources(token=token) == []
 
     library.request_document_file(
@@ -115,7 +115,7 @@ def test_incomplete_library_does_not_replace_current_location(tmp_path, kind, mi
 def test_pre_split_confirmation_is_not_visible_or_actionable_in_new_library(tmp_path):
     token = "desktop"
     cards = KnowledgeCardService(tmp_path / "desktop", token=token)
-    legacy = _DesktopOperations(cards, token=token)
+    legacy = DomainFixture(cards, token=token)
     original = tmp_path / "original.html"
     original.write_text("<p>Legacy</p>", encoding="utf-8")
     fields = {"operation_id": "same", "title": "Legacy", "summary": "Summary"}
@@ -123,7 +123,7 @@ def test_pre_split_confirmation_is_not_visible_or_actionable_in_new_library(tmp_
 
     locations = LibraryLocations(tmp_path / "project")
     locations.current("archive")
-    library = _DesktopOperations(cards, token=token, locations=locations)
+    library = DomainFixture(cards, token=token, locations=locations)
     assert not library.archive_occupied(token=token)
     assert library.confirmations(token=token, origin="gui") == []
     with pytest.raises(CommandError):

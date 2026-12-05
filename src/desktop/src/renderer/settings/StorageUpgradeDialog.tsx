@@ -12,7 +12,7 @@ type Item = {
   waiting_for?:string;
 };
 type Plan = {source:string;target:string;items:Item[];complete:boolean;confirmed:boolean;revision:string};
-const kinds = {database:'会话与应用数据',confirmations:'图书馆审批',config:'应用设置',workspace:'工作区会话与待审稿',
+const kinds = {database:'会话与应用数据',confirmations:'知识库与资料库待确认事项',config:'应用设置',workspace:'工作区会话与待审稿',
   pedia:'知识库',registry:'登记信息',profile:'旧应用数据'};
 const statuses = {ready:'待迁移',complete:'已核验',offline:'等待连接',failed:'失败'};
 

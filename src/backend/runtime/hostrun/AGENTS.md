@@ -1,4 +1,4 @@
-# Desktop bridge, Agent tasks, trusted source retrieval, local knowledge and Librarian confirmations
+# Desktop bridge, Agent tasks, trusted source retrieval, Knowledge and Archive operations
 
 | File | Responsibility |
 |---|---|
@@ -27,7 +27,7 @@
 | [executor.py](console_services/executor.py) | Single-executor lease: one host drives one knowledge base at a time. |
 | [facilities.py](setup/facilities.py) | Create or attach the Feishu facilities horizon needs, by confirmed names. |
 | [feedback.py](console_services/feedback.py) | Persistent feedback in Feishu: questions, submissions, results, corrections. |
-| [library_cleanup.py](library_services/library_cleanup.py) | Previews removal of marked Library records and affected references. |
+| [library_cleanup.py](library_services/library_cleanup.py) | Previews removal of marked Knowledge and Archive records and affected references. |
 | [library_tags.py](library_services/library_tags.py) | Defines the marker stored on Agent-generated development records. |
 | [initialize.py](setup/initialize.py) | Formal knowledge initialization from literature, requirements and a draft. |
 | [install.py](setup/install.py) | Installation: capability probes, resumable progress, honest report. |
@@ -59,4 +59,4 @@
 
 ## Verification
 
-Verify the desktop owner, library and Retriever at their public seams with the relevant tests under `tests/`.
+Verify the desktop owner, Knowledge, Archive and Retriever at their public seams with the relevant tests under `tests/`.

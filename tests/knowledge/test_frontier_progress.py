@@ -3,7 +3,7 @@ import pytest
 
 from hostrun.agent_service import CommandError
 from library.pedia.knowledge_cards import KnowledgeCardService
-from hostrun.domain_operations import _DesktopOperations
+from tests.support.domain_fixture import DomainFixture
 
 
 def confirm(librarian, entity, action, operation, **fields):
@@ -13,7 +13,7 @@ def confirm(librarian, entity, action, operation, **fields):
 
 
 def test_frontier_preserves_identity_after_last_progress_is_deleted(tmp_path):
-    librarian = _DesktopOperations(KnowledgeCardService(tmp_path, token="s"), token="s")
+    librarian = DomainFixture(KnowledgeCardService(tmp_path, token="s"), token="s")
     librarian.request_frontier("create", {"schema_version": 1, "operation_id": "new",
                                         "question": "Photonic crystals", "description": "Study their optical response."}, token="s", origin="gui")
     assert librarian.list_frontiers(token="s") == []
@@ -35,7 +35,7 @@ def test_frontier_preserves_identity_after_last_progress_is_deleted(tmp_path):
 
 
 def test_pending_progress_keeps_parent_readable_and_reject_preserves_progress(tmp_path):
-    librarian = _DesktopOperations(KnowledgeCardService(tmp_path, token="s"), token="s")
+    librarian = DomainFixture(KnowledgeCardService(tmp_path, token="s"), token="s")
     frontier = confirm(librarian, "frontier", "create", "new", question="新前沿", description="关注新出现的研究问题。")
     frontier_id = frontier["frontier_id"]
     progress = confirm(librarian, "progress", "create", "progress", frontier_id=frontier_id, content="已有进展")
@@ -53,7 +53,7 @@ def test_pending_progress_keeps_parent_readable_and_reject_preserves_progress(tm
     assert librarian.view_frontier(frontier_id, token="s") == frontier
 
 def test_frontier_tracking_preserves_resolution_across_tracking_changes(tmp_path):
-    librarian = _DesktopOperations(KnowledgeCardService(tmp_path, token="s"), token="s")
+    librarian = DomainFixture(KnowledgeCardService(tmp_path, token="s"), token="s")
     item = confirm(librarian, "frontier", "create", "new", question="光子", description="关注光子的传播方式。")
     assert item["tracked"] is True
     for version, fields, tracked, resolved in (
@@ -71,7 +71,7 @@ def test_legacy_frontier_progress_and_board_follow_same_identity(tmp_path):
     import json
     import sqlite3
 
-    librarian = _DesktopOperations(KnowledgeCardService(tmp_path, token="s"), token="s")
+    librarian = DomainFixture(KnowledgeCardService(tmp_path, token="s"), token="s")
     frontier = confirm(librarian, "frontier", "create", "new-frontier", question="Original title", description="The question remains open.")
     original = frontier["frontier_id"]
     progress = confirm(librarian, "progress", "create", "new-progress", frontier_id=original,
@@ -84,7 +84,7 @@ def test_legacy_frontier_progress_and_board_follow_same_identity(tmp_path):
                    (json.dumps({**frontier,"frontier_id":"legacy"}),))
         db.execute("UPDATE frontier_progress SET frontier_id='legacy', result=?",
                    (json.dumps({**progress,"frontier_id":"legacy"}),))
-    librarian = _DesktopOperations(KnowledgeCardService(tmp_path, token="s"), token="s")
+    librarian = DomainFixture(KnowledgeCardService(tmp_path, token="s"), token="s")
     migrated, = librarian.list_frontiers(token="s")
     identity = migrated["frontier_id"]
     assert identity.startswith("f-")
@@ -98,7 +98,7 @@ def test_legacy_frontier_progress_and_board_follow_same_identity(tmp_path):
 
 
 def test_frontier_progress_references_archive_documents_and_reports_without_owning_them(tmp_path):
-    librarian = _DesktopOperations(KnowledgeCardService(tmp_path, token="s"), token="s")
+    librarian = DomainFixture(KnowledgeCardService(tmp_path, token="s"), token="s")
     origin = "agent:research"
     source = b"<!doctype html><p>Source evidence.</p>"
     path = tmp_path / "source.html"
@@ -135,7 +135,7 @@ def test_frontier_progress_references_archive_documents_and_reports_without_owni
 
     confirm(librarian, "progress", "delete", "delete-progress", frontier_id=frontier_id,
             progress_id=progress["progress_id"], expected_version=progress["version"])
-    reopened = _DesktopOperations(KnowledgeCardService(tmp_path, token="s"), token="s")
+    reopened = DomainFixture(KnowledgeCardService(tmp_path, token="s"), token="s")
     assert reopened.list_progress(frontier_id, token="s") == []
     assert reopened.source_original(document_id, token="s")[1] == source
     assert reopened.open_report(report_id, token="s")["html"] == html
@@ -147,7 +147,7 @@ def test_progress_source_disconnects_and_recovers_after_switch(tmp_path):
     locations = LibraryLocations(project)
     original = locations.current("archive")
     locations.current("pedia")
-    librarian = _DesktopOperations(KnowledgeCardService(tmp_path / "state", token="s", locations=locations),
+    librarian = DomainFixture(KnowledgeCardService(tmp_path / "state", token="s", locations=locations),
                           token="s", locations=locations)
     frontier_id = confirm(librarian, "frontier", "create", "frontier", question="Optics", description="Study light propagation.")["frontier_id"]
     source = seed_source(librarian, title="Original evidence", label="Evidence", url="https://example.com")

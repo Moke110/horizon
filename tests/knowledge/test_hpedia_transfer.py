@@ -1,6 +1,6 @@
 from hostrun.agent_service import AgentService
 from library.pedia.knowledge_cards import KnowledgeCardService
-from hostrun.domain_operations import _DesktopOperations
+from tests.support.domain_fixture import DomainFixture
 
 AUTH = {"token": "local"}
 GUI = {**AUTH, "origin": "gui"}
@@ -8,7 +8,7 @@ GUI = {**AUTH, "origin": "gui"}
 
 def workspace(home):
     AgentService(home, **AUTH)
-    return _DesktopOperations(KnowledgeCardService(home, **AUTH), **AUTH)
+    return DomainFixture(KnowledgeCardService(home, **AUTH), **AUTH)
 
 
 def add_term(lib, op, name):

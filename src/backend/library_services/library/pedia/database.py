@@ -25,7 +25,7 @@ def attach_pedia(db, locations, schema="library_pedia"):
     except (OSError, ValueError, sqlite3.Error) as error:
         raise CommandError("invalid_library_location", "无法访问百科数据库") from error
     if db.execute(f"PRAGMA {schema}.journal_mode").fetchone() != ("delete",):
-        raise CommandError("invalid_library_location", "图书馆事务需要 SQLite 回滚日志")
+        raise CommandError("invalid_library_location", "数据事务需要 SQLite 回滚日志")
 
 
 def attach_archive(db, locations):
@@ -37,7 +37,7 @@ def attach_archive(db, locations):
     except (OSError, ValueError, sqlite3.Error) as error:
         raise CommandError("invalid_library_location", "无法访问资料库数据库") from error
     if db.execute("PRAGMA library_archive.journal_mode").fetchone() != ("delete",):
-        raise CommandError("invalid_library_location", "图书馆事务需要 SQLite 回滚日志")
+        raise CommandError("invalid_library_location", "数据事务需要 SQLite 回滚日志")
 
 
 @contextmanager
@@ -51,7 +51,7 @@ def pedia_connection(home, locations, *, archive=False):
             attach_archive(db, locations)
         attach_pedia(db, locations)
         if db.execute("PRAGMA main.journal_mode").fetchone() != ("delete",):
-            raise CommandError("invalid_library_location", "图书馆事务需要 SQLite 回滚日志")
+            raise CommandError("invalid_library_location", "数据事务需要 SQLite 回滚日志")
         attach_confirmations(db, locations, archive=archive)
         yield db
 

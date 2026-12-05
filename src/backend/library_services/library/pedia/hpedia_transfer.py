@@ -1,4 +1,4 @@
-"""Transfer Hpedia records through reviewed Librarian operations."""
+"""Transfer Hpedia records through reviewed Knowledge operations."""
 import json
 import re
 import uuid

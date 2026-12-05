@@ -39,7 +39,7 @@ def test_private_pedia_never_attaches_legacy_or_public_location(tmp_path):
 
 
 def test_pedia_writes_remain_in_the_owning_encyclopedia(tmp_path):
-    from hostrun.domain_operations import _DesktopOperations
+    from tests.support.domain_fixture import DomainFixture
     from library.pedia.knowledge_cards import KnowledgeCardService
 
     home = tmp_path / "data"
@@ -47,7 +47,7 @@ def test_pedia_writes_remain_in_the_owning_encyclopedia(tmp_path):
     locations.current("archive")
     first = locations.create_pedia("First", str(tmp_path / "first"), "private")
     token = "desktop"
-    owner = _DesktopOperations(KnowledgeCardService(home, token=token, locations=locations),
+    owner = DomainFixture(KnowledgeCardService(home, token=token, locations=locations),
                       token=token, locations=locations)
     owner.request("create", {"schema_version": 1, "operation_id": "first", "title": "First",
                              "content": "First encyclopedia"}, token=token, origin="gui")

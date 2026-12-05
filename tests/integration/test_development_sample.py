@@ -2,7 +2,7 @@ from pathlib import Path
 
 from hostrun.development_sample import prepare_sample
 from hostrun.agent_service import AgentService
-from hostrun.domain_operations import _DesktopOperations
+from tests.support.domain_fixture import DomainFixture
 from library.locations import LibraryLocations
 from library.pedia.knowledge_cards import KnowledgeCardService
 from automation.agent_scheduling import list_schedules
@@ -14,7 +14,7 @@ def test_preparing_sample_twice_preserves_ids_and_daily_library(tmp_path):
     home = sample / "runtime"
     prepare_sample(sample)
     locations = LibraryLocations(sample)
-    owner = _DesktopOperations(KnowledgeCardService(home, token="test", locations=locations),
+    owner = DomainFixture(KnowledgeCardService(home, token="test", locations=locations),
                       token="test", locations=locations)
     records = owner.list_sources(token="test")
     ids = {row["horizon_id"] for row in records}
@@ -47,7 +47,7 @@ def test_workspace_upgrade_preserves_new_data_and_user_originals_on_retry(tmp_pa
     locations = LibraryLocations(tmp_path)
     for kind in ('archive', 'pedia'):
         locations.current(kind)
-    owner = _DesktopOperations(KnowledgeCardService(home, token='test', locations=locations), token='test', locations=locations)
+    owner = DomainFixture(KnowledgeCardService(home, token='test', locations=locations), token='test', locations=locations)
     owner.request_document_file(source, {'operation_id':'retained','title':'User original','summary':'Keep'},
                                 token='test',origin='gui')
     retained = owner.decide('retained','confirm',token='test',origin='gui')['results'][0]['source_id']

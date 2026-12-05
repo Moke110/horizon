@@ -73,7 +73,7 @@ def referenced_files(workspace, text):
                       'data': base64.b64encode(data).decode()})
     return files
 
-def library_prompt(librarian, themes, text, owners, *, token):
+def reference_prompt(archive, themes, text, owners, *, token):
     import json
     entries = []
     pattern = r'\]\(#horizon-library/(document|report|theme)/([\w-]+)/([\w-]+)\)'
@@ -86,9 +86,9 @@ def library_prompt(librarian, themes, text, owners, *, token):
                 if kind == 'theme':
                     entry['content'] = themes.view(identity, token=token)
                 elif kind == 'report':
-                    entry['content'] = librarian.open_report(identity, token=token)
+                    entry['content'] = archive.open_report(identity, token=token)
                 else:
-                    package, data = librarian.source_original(identity, token=token)
+                    package, data = archive.source_original(identity, token=token)
                     entry['content'] = package
                     if data:
                         media = package.get('document', {}).get('media_type', 'application/pdf')
@@ -103,17 +103,17 @@ def library_prompt(librarian, themes, text, owners, *, token):
         entries.append(entry)
     return text + '\n\n引用内容：\n' + json.dumps(entries, ensure_ascii=False) if entries else text
 
-def library_images(librarian, text, owner, *, token):
+def archive_images(archive, text, owner, *, token):
     """Include an image original in Pi's normal multimodal attachment manifest."""
     images = []
     for identity, source in dict.fromkeys(re.findall(r'\]\(#horizon-library/document/([\w-]+)/([\w-]+)\)', text)):
         if source != owner:
             continue
-        document = librarian.view_source(identity, token=token)
+        document = archive.view_source(identity, token=token)
         media = document.get('media_type', '')
         if not media.startswith('image/'):
             continue
-        _, data = librarian.source_original(identity, token=token)
+        _, data = archive.source_original(identity, token=token)
         if data:
             images.append({'id': str(uuid.uuid5(uuid.NAMESPACE_URL, source + '/' + identity)),
                            'path': document['file_path'], 'mime': media,

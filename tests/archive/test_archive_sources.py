@@ -10,7 +10,7 @@ import pytest
 
 from hostrun.agent_service import CommandError
 from library.pedia.knowledge_cards import KnowledgeCardService
-from hostrun.domain_operations import _DesktopOperations
+from tests.support.domain_fixture import DomainFixture
 from library.archive.library_materials import MaterialsService
 
 
@@ -21,7 +21,7 @@ def test_library_preserves_legacy_source_and_opens_confirmed_pdf_reference(tmp_p
         "schema_version": 1, "operation_id": "legacy", "title": "历史报道",
         "text": "保留的原始报道", "source_label": "原始来源",
     }, token=token)
-    librarian = _DesktopOperations(KnowledgeCardService(tmp_path, token=token, materials=materials), token=token)
+    librarian = DomainFixture(KnowledgeCardService(tmp_path, token=token, materials=materials), token=token)
     source = librarian.list_sources(token=token)[0]
     assert source["title"] == "历史报道"
     assert source["material_id"] == legacy["material_id"]
@@ -51,7 +51,7 @@ def test_library_preserves_legacy_source_and_opens_confirmed_pdf_reference(tmp_p
 
 def test_source_update_and_deletion_wait_for_confirmation(tmp_path):
     token = "desktop"
-    librarian = _DesktopOperations(KnowledgeCardService(tmp_path, token=token), token=token)
+    librarian = DomainFixture(KnowledgeCardService(tmp_path, token=token), token=token)
     source = seed_source(librarian, title="来源", label="出处", url="https://example.com/")
     edit = {"operation_id": "edit", "source_id": source["source_id"], "expected_version": 1,
             "title": "新标题"}
@@ -79,7 +79,7 @@ def test_removed_archive_original_falls_back_to_source_url(tmp_path):
     materials = MaterialsService(tmp_path, token=token)
     material = seed_pasted(materials,{"schema_version": 1, "operation_id": "original",
         "title": "原文件", "text": "原文", "source_label": "来源"}, token=token)
-    librarian = _DesktopOperations(KnowledgeCardService(tmp_path, token=token, materials=materials), token=token)
+    librarian = DomainFixture(KnowledgeCardService(tmp_path, token=token, materials=materials), token=token)
     material_id = material["material_id"]
     source = seed_source(librarian, title="来源", label="网络来源", material_id=material_id, url="https://example.com/original")
     assert librarian.open_source(source["source_id"], token=token)["original_text"] == "原文"
@@ -92,7 +92,7 @@ def test_removed_archive_original_falls_back_to_source_url(tmp_path):
 
 def test_library_registers_one_original_only_after_confirmation(tmp_path):
     token = "desktop"
-    librarian = _DesktopOperations(KnowledgeCardService(tmp_path, token=token), token=token)
+    librarian = DomainFixture(KnowledgeCardService(tmp_path, token=token), token=token)
     original = b"<!doctype html><p>Original document</p>"
     path = tmp_path / "selected.html"
     path.write_bytes(original)
@@ -103,7 +103,7 @@ def test_library_registers_one_original_only_after_confirmation(tmp_path):
     receipt = librarian.decide("source-register", "confirm", token=token, origin="agent:task")
     source_id = receipt["results"][0]["source_id"]
     assert re.fullmatch(r"d-[0-9a-f]{32}", source_id)
-    reopened = _DesktopOperations(KnowledgeCardService(tmp_path, token=token), token=token)
+    reopened = DomainFixture(KnowledgeCardService(tmp_path, token=token), token=token)
     record = reopened.view_source(source_id, token=token)
     assert record["title"] == "所选文档"
     assert record["summary"] == "原件简介"
@@ -116,7 +116,7 @@ def test_library_registers_one_original_only_after_confirmation(tmp_path):
 
 def test_document_selection_can_register_equal_files_and_cannot_replace_an_original(tmp_path):
     token = "desktop"
-    librarian = _DesktopOperations(KnowledgeCardService(tmp_path, token=token), token=token)
+    librarian = DomainFixture(KnowledgeCardService(tmp_path, token=token), token=token)
     path = tmp_path / "same.html"
     path.write_bytes(b"<p>Same original</p>")
     source_ids = []
@@ -140,7 +140,7 @@ def test_document_selection_can_register_equal_files_and_cannot_replace_an_origi
 def test_imported_offline_document_recovers_only_with_the_same_original(tmp_path):
     token = "desktop"
     origin = "agent:offline-import"
-    librarian = _DesktopOperations(KnowledgeCardService(tmp_path, token=token), token=token)
+    librarian = DomainFixture(KnowledgeCardService(tmp_path, token=token), token=token)
     document_id = "d-72891c893b864dfaa10b698ecc647f3b"
     digest = "dfabed9b097986025c235f3c1b5ae23dfdf0605f15eb8751652bd69853c1a948"
     original = b"<!doctype html><p>Original document</p>"
@@ -165,7 +165,7 @@ def test_imported_offline_document_recovers_only_with_the_same_original(tmp_path
     assert librarian.open_source(document_id, token=token)["available"] is False
     librarian.decide("restore", "confirm", token=token, origin=origin)
 
-    reopened = _DesktopOperations(KnowledgeCardService(tmp_path, token=token), token=token)
+    reopened = DomainFixture(KnowledgeCardService(tmp_path, token=token), token=token)
     restored = reopened.open_source(document_id, token=token)
     assert restored["available"] is True
     assert restored["document"]["source_id"] == document_id
@@ -176,7 +176,7 @@ def test_imported_offline_document_recovers_only_with_the_same_original(tmp_path
 
 def test_import_requires_a_document_identity_and_sha256(tmp_path):
     token = "desktop"
-    librarian = _DesktopOperations(KnowledgeCardService(tmp_path, token=token), token=token)
+    librarian = DomainFixture(KnowledgeCardService(tmp_path, token=token), token=token)
     with pytest.raises(CommandError, match="需要有效的资料库来源变更"):
         librarian.request_source("import", {"operation_id": "url-only",
             "document": {"title": "Only a title", "url": "https://example.com/"}}, token=token, origin="gui")
@@ -185,7 +185,7 @@ def test_import_requires_a_document_identity_and_sha256(tmp_path):
 def test_file_backed_document_reviews_the_selected_bytes_before_publishing(tmp_path):
     token = "desktop"
     home = tmp_path / "home"
-    service = _DesktopOperations(KnowledgeCardService(home, token=token), token=token)
+    service = DomainFixture(KnowledgeCardService(home, token=token), token=token)
     original = tmp_path / "original.html"
     data = b"<h1>Original evidence</h1>"
     original.write_bytes(data)
@@ -203,7 +203,7 @@ def test_file_backed_document_reviews_the_selected_bytes_before_publishing(tmp_p
 @pytest.mark.parametrize("case", ["missing", "changed", "url", "directory", "empty", "metadata-only"])
 def test_invalid_document_selection_has_no_review_or_published_original(tmp_path, case):
     token = "desktop"
-    service = _DesktopOperations(KnowledgeCardService(tmp_path / "home", token=token), token=token)
+    service = DomainFixture(KnowledgeCardService(tmp_path / "home", token=token), token=token)
     original = tmp_path / "selected.html"
     source = original
     if case == "changed":
@@ -225,7 +225,7 @@ def test_invalid_document_selection_has_no_review_or_published_original(tmp_path
 
 def test_selected_local_material_keeps_its_path_and_judgment_on_reconnect(tmp_path):
     token = "desktop"
-    service = _DesktopOperations(KnowledgeCardService(tmp_path / "home", token=token), token=token)
+    service = DomainFixture(KnowledgeCardService(tmp_path / "home", token=token), token=token)
     original = tmp_path / "selected.html"
     original.write_text("Original")
     metadata = dict(operation_id="register", title="Selected", summary="Summary", judgment="questionable")
@@ -246,7 +246,7 @@ def test_selected_local_material_keeps_its_path_and_judgment_on_reconnect(tmp_pa
 @pytest.mark.parametrize("kind", ["web", "text"])
 def test_material_content_remains_readable_offline(tmp_path, monkeypatch, kind):
     token = "desktop"
-    service = _DesktopOperations(KnowledgeCardService(tmp_path, token=token), token=token)
+    service = DomainFixture(KnowledgeCardService(tmp_path, token=token), token=token)
     body = "  First line\nsecond line  "
     address = "https://example.org/article" if kind == "web" else body
     monkeypatch.setattr("library.archive.archive_documents.fetch_original", lambda url: (b"<p>Snapshot</p>", "text/html"))
@@ -255,6 +255,6 @@ def test_material_content_remains_readable_offline(tmp_path, monkeypatch, kind):
     record, = service.decide("intake", "confirm", token=token, origin="gui")["results"]
     assert record["source_kind"] == kind
     assert record["content"] == address
-    reopened = _DesktopOperations(KnowledgeCardService(tmp_path, token=token), token=token)
+    reopened = DomainFixture(KnowledgeCardService(tmp_path, token=token), token=token)
     _, original = reopened.source_original(record["horizon_id"], token=token)
     assert original == (b"<p>Snapshot</p>" if kind == "web" else body.encode())

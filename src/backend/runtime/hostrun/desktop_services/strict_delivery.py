@@ -551,7 +551,7 @@ class StrictDelivery:
                 raise CommandError("invalid_library_location", "本次原子提交涉及过多百科，未写入任何更新。")
             db.execute(f"ATTACH DATABASE ? AS {schema}", (path.as_uri() + "?mode=rw",))
             if db.execute(f"PRAGMA {schema}.journal_mode").fetchone() != ("delete",):
-                raise CommandError("invalid_library_location", "图书馆事务需要 SQLite 回滚日志")
+                raise CommandError("invalid_library_location", "数据事务需要 SQLite 回滚日志")
         old_schema = db.pedia_schema
         db.pedia_schema = schema
         try:

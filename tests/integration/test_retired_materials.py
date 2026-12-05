@@ -13,7 +13,7 @@ def test_retired_material_actions_are_unavailable(tmp_path):
 
 def test_retire_only_proven_pastes_and_their_generated_aliases(tmp_path):
     from tests.support.legacy_materials import seed_pasted
-    from hostrun.domain_operations import _DesktopOperations
+    from tests.support.domain_fixture import DomainFixture
     from library.archive.library_materials import MaterialsService
     from library.archive.retire_pasted import retire_pasted
     from library.pedia.knowledge_cards import KnowledgeCardService
@@ -24,7 +24,7 @@ def test_retire_only_proven_pastes_and_their_generated_aliases(tmp_path):
         record = seed_pasted(materials, dict(schema_version=1, operation_id=name, title=name,
                              source_label="legacy", text="shared snapshot"), token="fixture")
         ids[name] = record["material_id"]
-    library = _DesktopOperations(KnowledgeCardService(tmp_path, token="fixture", materials=materials), token="fixture")
+    library = DomainFixture(KnowledgeCardService(tmp_path, token="fixture", materials=materials), token="fixture")
     assert len(library.list_sources(token="fixture")) == 5
     with materials._connect() as db:
         db.execute("UPDATE library_materials SET result=json_set(result,'$.archived',json('true')) WHERE material_id=?",
@@ -42,7 +42,7 @@ def test_retire_only_proven_pastes_and_their_generated_aliases(tmp_path):
 
 def test_retirement_preserves_direct_frontier_progress_reference(tmp_path):
     from tests.support.legacy_materials import seed_pasted
-    from hostrun.domain_operations import _DesktopOperations
+    from tests.support.domain_fixture import DomainFixture
     from library.archive.library_materials import MaterialsService
     from library.archive.retire_pasted import retire_pasted
     from library.pedia.knowledge_cards import KnowledgeCardService
@@ -50,7 +50,7 @@ def test_retirement_preserves_direct_frontier_progress_reference(tmp_path):
     materials = MaterialsService(tmp_path, token="s")
     pasted = seed_pasted(materials, dict(schema_version=1, operation_id="paste", title="Cited",
                           source_label="historical", text="Evidence"), token="s")
-    service = _DesktopOperations(KnowledgeCardService(tmp_path, token="s", materials=materials), token="s")
+    service = DomainFixture(KnowledgeCardService(tmp_path, token="s", materials=materials), token="s")
     identity = service.list_sources(token="s")[0]["source_id"]
     assert identity == pasted["material_id"]
     service.request_frontier("create", {"operation_id":"new", "question":"Research?", "description":"Investigate the open research question."}, token="s", origin="gui")

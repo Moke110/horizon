@@ -5,22 +5,22 @@
 | [__init__.py](__init__.py) | Lark library: source PDFs and push artifacts live in Drive, registered in Base. |
 | [admin.py](admin.py) | Administrative lark-cli calls that do not belong to one Base yet. |
 | [base.py](base.py) | Thin lark-cli wrappers for the archive tables and Drive folders. |
-| [cli.py](cli.py) | library CLI: Drive blobs, Base registration, quota, reconcile, cleanup. |
+| [Archive source CLI](../archive/source_cli.py) | Archive source CLI: Drive blobs, Base registration, quota, reconcile, cleanup. |
 | [config.py](config.py) | Runtime settings: Base 「配置」 row is the only source of truth. |
 | [drive.py](drive.py) | Drive abstraction: a real lark-cli drive and an in-memory fixture. |
 | [offline.py](offline.py) | Persisted offline Drive + Base for ``--offline`` and local demos. |
-| [service.py](service.py) | Library service: source PDFs and push artifacts in Drive, registered in Base. |
+| [service.py](service.py) | Archive source service: source PDFs and push artifacts in Drive, registered in Base. |
 | [setup.py](setup.py) | Create the 原文 / 推送日志 / 决定 / 配置 tables and the two Drive folders. |
 
 ## Verification
 
-Start with [cli.py](cli.py) to inspect research PDF library management, reconciliation and search.
+Start with [Archive source CLI](../archive/source_cli.py) to inspect research PDF library management, reconciliation and search.
 
-## Desktop library
+## Desktop data stores
 
-The desktop roles read the Archive and encyclopedia. Librarian owns confirmed writes. Library directory validation and persistence live in [locations.py](locations.py).
+KnowledgeOperations and ArchiveOperations own reads, writes and approvals for their respective domains. Directory validation and persistence live in [locations.py](locations.py).
 
-[storage.py](storage.py) connects the Librarian to Archive and Pedia. [confirmations.py](confirmations.py) binds confirmation receipts and locks to their source libraries.
+[storage.py](storage.py) provides shared transaction plumbing for Archive and Pedia. [confirmations.py](confirmations.py) binds confirmation receipts and locks to their owning stores.
 
 ### archive
 

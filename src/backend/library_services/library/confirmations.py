@@ -1,4 +1,4 @@
-"""Scope Librarian confirmations to the collections they can change."""
+"""Scope domain confirmations to the collections they can change."""
 
 from library.locations import LibraryLocations
 

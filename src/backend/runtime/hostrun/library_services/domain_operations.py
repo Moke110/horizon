@@ -622,7 +622,3 @@ class MaintenanceOperations(_Confirmations):
             db.executemany("INSERT INTO librarian_term_locks VALUES(?,?)",
                            [(key, request_id) for key in sorted(keys)])
         return card
-
-
-class _DesktopOperations(KnowledgeOperations, ArchiveOperations, MaintenanceOperations):
-    entities = KnowledgeOperations.entities + ArchiveOperations.entities + MaintenanceOperations.entities
