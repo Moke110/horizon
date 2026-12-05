@@ -14,6 +14,10 @@
 | [0010-materials-and-conversation-input.md](0010-materials-and-conversation-input.md) | 资料身份与会话输入 |
 | [0011-workspaces-and-writer-review.md](0011-workspaces-and-writer-review.md) | 会话工作区、待办与术语审核 |
 | [0012-precision-and-pedia-review.md](0012-precision-and-pedia-review.md) | 精准度、交付审核与百科更新 |
+| [0014-conversation-queries-and-knowledge.md](0014-conversation-queries-and-knowledge.md) | 会话提问、知识库变更与任务验收 |
+| [0015-workspace-creation-and-term-saving.md](0015-workspace-creation-and-term-saving.md) | 工作区创建与术语保存 |
+| [0016-storage-roots.md](0016-storage-roots.md) | 三平台目录、升级迁移与工作区重连 |
+| [0017-knowledge-writing-skills.md](0017-knowledge-writing-skills.md) | 技能登记与三类知识条目的写作规范 |
 
 ## Verification
 
