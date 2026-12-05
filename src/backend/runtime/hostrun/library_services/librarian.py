@@ -5,11 +5,25 @@ import time
 
 from library.pedia import frontier_progress
 from library.pedia.database import pedia_execute
+from library.pedia.knowledge_cards import without_retired_term_fields
 from hostrun import library_cleanup
 from library.pedia import hpedia_identity, hpedia_migration
 from hostrun.agent_service import CommandError
 from library.locations import archive_execute, connected_archive_references
 from library.storage import Library
+
+
+def _term_changes(changes):
+    return [[action, without_retired_term_fields(command)] for action, command in changes]
+
+
+def _read_confirmation(encoded):
+    card = json.loads(encoded)
+    if card.get("entity", "term") == "term":
+        card["changes"] = _term_changes(card["changes"])
+        if "results" in card:
+            card["results"] = [without_retired_term_fields(record) for record in card["results"]]
+    return card
 
 
 class Librarian:
@@ -266,7 +280,7 @@ class Librarian:
             self._expire(db, self.clock())
             rows = db.execute("SELECT result FROM librarian_term_requests WHERE origin=?",
                               (origin,)).fetchall()
-        return [json.loads(row[0]) for row in rows]
+        return [_read_confirmation(row[0]) for row in rows]
 
     def reconciliation_candidates(self, *, token):
         from library.pedia import hpedia
@@ -417,7 +431,7 @@ class Librarian:
                 type(command["test_data"]) is not bool or action not in ("create", "register", "import") or not origin.startswith("agent:")
             ):
                 raise CommandError("invalid_command", "只有 Agent 新建的测试条目可以标记为测试")
-        normalized = [list(change) for change in changes]
+        normalized = _term_changes(changes) if entity == "term" else [list(change) for change in changes]
         payload = {"entity": entity, "changes": normalized} if entity != "term" else normalized
         legacy_encoded = json.dumps(payload, sort_keys=True)
         if handoff is not None:
@@ -430,6 +444,10 @@ class Librarian:
             row = db.execute("SELECT origin,request,result FROM librarian_term_requests WHERE id=?",
                              (request_id,)).fetchone()
             if row:
+                if entity == "term" and row[0] == origin:
+                    prior = json.loads(row[1])
+                    if isinstance(prior, list) and _term_changes(prior) == normalized:
+                        return _read_confirmation(row[2])
                 if handoff is not None and row[:2] == (origin, legacy_encoded):
                     # An earlier build kept only the checked digest. Upgrade its receipt after validation.
                     db.execute("UPDATE librarian_term_requests SET request=? WHERE id=?", (encoded, request_id))
@@ -519,7 +537,7 @@ class Librarian:
                              (request_id, origin)).fetchone()
             if not row:
                 raise CommandError("not_found", "本会话没有该确认请求")
-            card = json.loads(row[0])
+            card = _read_confirmation(row[0])
             if expected_entity is not None and card.get("entity", "term") != expected_entity:
                 raise CommandError("not_found", "本会话没有该类型的确认请求")
             if card["status"] != "pending":

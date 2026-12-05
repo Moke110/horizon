@@ -1,9 +1,8 @@
-from tests.support.legacy_materials import seed_pasted, bound_references, seed_removed
 """Focused public-behavior tests for K2: manual Knowledge Cards and known state.
 
 The seam under test is KnowledgeCardService (public application service) and the
 authenticated desktop bridge, persisted in the stable data home. Tests cover
-manual entry without an external source, references to material snapshots,
+manual entry and historical term data,
 edit/archive, version conflicts with a visible diff, replay,
 persistence and the public list, open and query reads that carry committed
 versions for Voyager/Editor. No live source, model or GUI is contacted.
@@ -11,29 +10,12 @@ versions for Voyager/Editor. No live source, model or GUI is contacted.
 
 import threading
 
-from tests.support.legacy_terms import seed_archived_term
+from tests.support.legacy_terms import seed_archived_term, seed_term_sources
 
 import pytest
 
 from hostrun.agent_service import CommandError
 from library.pedia.knowledge_cards import KnowledgeCardService
-from library.archive.library_materials import MaterialsService
-
-
-def captured_source(materials, monkeypatch):
-    from hostrun import library_web
-
-    excerpt = "Calibrated optical sensors measure received radiation every day."
-    body = (f"<html><head><title>Observatory report</title></head><body><article>"
-            f"<h1>Observatory report</h1><p>{(excerpt + ' ') * 6}</p>"
-            f"</article></body></html>").encode()
-    monkeypatch.setattr(library_web, "fetch_public",
-                        lambda url, headers: (200, {"Content-Type": "text/html; charset=utf-8"}, body))
-    material = materials.register_web({
-        "schema_version": 1, "operation_id": "public-source",
-        "url": "https://example.org/observatory",
-    }, token="s")
-    return material, {"material_id": material["material_id"], "locator": "Results", "excerpt": excerpt}
 
 
 def card_command(**overrides):
@@ -43,7 +25,6 @@ def card_command(**overrides):
         "title": "单细胞扰动预测",
         "content": "扰动预测模型用表达谱推断未见基因扰动后的细胞响应。",
         "aliases": ["扰动响应预测", "perturbation prediction"],
-        "sources": [],
         "relations": [],
         "questionable": False,
     }
@@ -51,21 +32,19 @@ def card_command(**overrides):
     return command
 
 
-def test_minimal_card_defaults_optional_fields_and_derives_user_statement(tmp_path):
+def test_minimal_card_defaults_optional_fields(tmp_path):
     service = KnowledgeCardService(tmp_path, token="s")
     created = service.create({"schema_version": 1, "operation_id": "card-minimal",
                               "title": "最小卡片", "content": "只有必填字段。"}, token="s")
     assert created["aliases"] == []
-    assert created["sources"] == []
+    assert not {"sources", "provenance", "source_pending"} & created.keys()
     assert created["relations"] == []
     assert created["questionable"] is False
-    assert created["provenance"] == "user_statement"
-    assert created["source_pending"] is True
     assert created["known"] is True
     assert created["status"] == "active"
 
 
-def test_manual_card_without_source_is_user_statement_pending_and_known(tmp_path):
+def test_manual_card_is_known(tmp_path):
     service = KnowledgeCardService(tmp_path, token="s")
     created = service.create(card_command(), token="s")
 
@@ -73,10 +52,7 @@ def test_manual_card_without_source_is_user_statement_pending_and_known(tmp_path
     assert created["title"] == "单细胞扰动预测"
     assert created["content"] == "扰动预测模型用表达谱推断未见基因扰动后的细胞响应。"
     assert created["aliases"] == ["扰动响应预测", "perturbation prediction"]
-    assert created["sources"] == []
     assert created["relations"] == []
-    assert created["provenance"] == "user_statement"
-    assert created["source_pending"] is True
     assert created["questionable"] is False
     assert created["known"] is True
     assert created["status"] == "active"
@@ -86,60 +62,31 @@ def test_manual_card_without_source_is_user_statement_pending_and_known(tmp_path
     assert summary["content"] == "扰动预测模型用表达谱推断未见基因扰动后的细胞响应。"
     assert (summary["card_id"], summary["version"], summary["status"]) == (
         created["card_id"], 1, "active")
-    assert summary["provenance"] == "user_statement"
-    assert summary["source_pending"] is True
     assert service.view(created["card_id"], token="s") == created
 
     reopened = KnowledgeCardService(tmp_path, token="s")
     assert reopened.view(created["card_id"], token="s") == created
 
 
-def test_source_requires_a_verified_snapshot_and_matching_excerpt(tmp_path, monkeypatch):
+def test_legacy_term_source_fields_retire_without_affecting_entry_or_replay(tmp_path):
     service = KnowledgeCardService(tmp_path, token="s")
-    material, citation = captured_source(service.materials, monkeypatch)
-    sourced = service.create(card_command(
-        operation_id="card-source-1", sources=[citation]), token="s")
-    assert sourced["provenance"] == "sourced"
-    assert sourced["source_pending"] is False
-    source = sourced["sources"][0]
-    assert source["content_hash"] == material["snapshot"]["content_hash"]
-    assert source["snapshot_id"] == material["snapshot"]["snapshot_id"]
-    assert source["material_version"] == material["version"]
-    assert source["excerpt"] == citation["excerpt"]
-    with pytest.raises(CommandError) as fabricated:
-        service.create(card_command(operation_id="bad-quote",
-            sources=[{**citation, "excerpt": "No such excerpt exists."}]), token="s")
-    assert fabricated.value.code == "invalid_source"
-    with pytest.raises(CommandError) as dangling:
-        service.create(card_command(operation_id="bad-source",
-            sources=[{**citation, "material_id": "missing"}]), token="s")
-    assert dangling.value.code == "not_found"
-
-    # A caller cannot claim external support without a located source, cannot
-    # make a manual card not-known, and cannot create it already archived.
-    claimed = service.create(card_command(
-        operation_id="card-claim-1", sources=[],
-        provenance="sourced", source_pending=False, known=False,
-        status="archived",
-    ), token="s")
-    assert claimed["provenance"] == "user_statement"
-    assert claimed["source_pending"] is True
-    assert claimed["known"] is True
-    assert claimed["status"] == "active"
-
-
-def test_card_preserves_its_reference_to_a_previously_removed_material(tmp_path, monkeypatch):
+    created = service.create(card_command(), token="s")
+    seed_term_sources(service, created)
     service = KnowledgeCardService(tmp_path, token="s")
-    material, citation = captured_source(service.materials, monkeypatch)
-    card = service.create(card_command(sources=[citation]), token="s")
-    refs = bound_references(service.materials, material["material_id"])
-    assert len(refs) == 1
-    assert refs[0]["owner_id"].startswith(f"card:{card['card_id']}:")
-    seed_removed(service.materials, material["material_id"])
-    current = service.query(token="s", card_ids=[card["card_id"]])[0]
-    assert current["version"] == card["version"]
-    assert current["sources"] == [{**card["sources"][0], "status": "removed"}]
-    assert service.list(token="s")[0]["source_removed"] is True
+
+    assert service.create(card_command(sources=[{"material_id": "missing"}]), token="s") == created
+    assert service.view(created["card_id"], token="s") == created
+    assert service.query(token="s") == [created]
+    assert "sources" not in service.list(token="s")[0]
+
+    updated = service.update({
+        "schema_version": 1, "operation_id": "legacy-update",
+        "card_id": created["card_id"], "expected_version": created["version"],
+        "title": "旧条目已更新", "sources": [{"material_id": "missing"}],
+    }, token="s")
+    assert "sources" not in updated
+    assert updated["version"] == 2
+    assert KnowledgeCardService(tmp_path, token="s").view(created["card_id"], token="s") == updated
 
 
 def test_relation_requires_an_existing_different_card(tmp_path):
@@ -156,11 +103,10 @@ def test_relation_requires_an_existing_different_card(tmp_path):
     assert service.view(card["card_id"], token="s") == card
 
 
-def test_edit_persists_fields_and_recomputes_evidence(tmp_path, monkeypatch):
+def test_edit_persists_fields_and_status(tmp_path):
     service = KnowledgeCardService(tmp_path, token="s")
     created = service.create(card_command(), token="s")
     related = service.create(card_command(operation_id="related"), token="s")
-    _, citation = captured_source(service.materials, monkeypatch)
     edited = service.update({
         "schema_version": 1, "operation_id": "card-edit-1",
         "card_id": created["card_id"], "expected_version": created["version"],
@@ -168,7 +114,6 @@ def test_edit_persists_fields_and_recomputes_evidence(tmp_path, monkeypatch):
         "content": "更新后的内容：扰动预测需要区分训练分布内与分布外基因。",
         "aliases": ["扰动预测", "perturbation response"],
         "recall_terms": ["分布外"],
-        "sources": [citation],
         "relations": [related["card_id"]],
         "questionable": True,
     }, token="s")
@@ -177,11 +122,8 @@ def test_edit_persists_fields_and_recomputes_evidence(tmp_path, monkeypatch):
     assert edited["title"] == "扰动响应预测"
     assert edited["aliases"] == ["扰动预测", "perturbation response"]
     assert "recall_terms" not in edited
-    assert edited["sources"][0]["material_id"] == citation["material_id"]
     assert edited["relations"] == [related["card_id"]]
     assert edited["questionable"] is True
-    assert edited["provenance"] == "sourced"
-    assert edited["source_pending"] is False
     assert edited["known"] is True
 
     reopened = KnowledgeCardService(tmp_path, token="s")
@@ -190,38 +132,7 @@ def test_edit_persists_fields_and_recomputes_evidence(tmp_path, monkeypatch):
     assert (summary["card_id"], summary["version"], summary["status"]) == (
         created["card_id"], 2, "active")
     assert summary["title"] == "扰动响应预测"
-    assert summary["provenance"] == "sourced"
-    assert summary["source_pending"] is False
     assert summary["questionable"] is True
-
-    local = seed_pasted(service.materials,{
-        "schema_version": 1, "operation_id": "material",
-        "title": "笔记", "text": "组会讨论记录", "source_label": "手录资料",
-    }, token="s")
-    local_citation = {"material_id": local["material_id"], "excerpt": "组会讨论", "locator": "首段"}
-    labelled = service.update({
-        "schema_version": 1, "operation_id": "card-edit-label",
-        "card_id": edited["card_id"], "expected_version": edited["version"],
-        "sources": [local_citation], "questionable": False,
-    }, token="s")
-    assert labelled["version"] == 3
-    assert labelled["sources"][0]["source_kind"] == "user_input"
-    assert labelled["provenance"] == "user_statement"
-    assert labelled["source_pending"] is True
-    assert labelled["questionable"] is False
-    assert labelled["known"] is True
-
-    # Removing the last source returns the card to a user statement pending
-    # support.
-    unsourced = service.update({
-        "schema_version": 1, "operation_id": "card-edit-2",
-        "card_id": labelled["card_id"], "expected_version": labelled["version"],
-        "sources": [],
-    }, token="s")
-    assert unsourced["version"] == 4
-    assert unsourced["provenance"] == "user_statement"
-    assert unsourced["source_pending"] is True
-    assert unsourced["known"] is True
 
 
 def test_stale_expected_version_returns_current_view_and_diff_without_overwrite(tmp_path):
@@ -340,7 +251,7 @@ def test_concurrent_create_with_same_operation_id_is_idempotent(tmp_path):
     assert len(service.list(token="s")) == 1
 
 
-def test_validation_rejects_unbounded_or_false_evidence_input(tmp_path):
+def test_validation_rejects_unbounded_input(tmp_path):
     service = KnowledgeCardService(tmp_path, token="s")
     cases = [
         (card_command(title=""), "invalid_card"),
@@ -350,16 +261,6 @@ def test_validation_rejects_unbounded_or_false_evidence_input(tmp_path):
         (card_command(aliases=[123]), "invalid_card"),
         (card_command(aliases=["词" * 86]), "invalid_card"),
         (card_command(aliases=["词"] * 33), "invalid_card"),
-        (card_command(sources=[""]), "invalid_card"),
-        (card_command(sources=["s" * 2049]), "invalid_card"),
-        (card_command(sources=["https://example.org"] * 33), "invalid_card"),
-        (card_command(sources=[123]), "invalid_card"),
-        (card_command(sources={"label": "not a list"}), "invalid_card"),
-        (card_command(sources=[{"label": "标" * 167}]), "invalid_card"),
-        (card_command(sources=[{"label": "x", "locator": "l" * 2001}]), "invalid_card"),
-        (card_command(sources=[{"label": "x", "excerpt": "e" * 4001}]), "invalid_card"),
-        (card_command(sources=[{"label": "  ", "locator": ""}]), "invalid_card"),
-        (card_command(sources=[{"label": "x", "unexpected": "y"}]), "invalid_card"),
         (card_command(relations=["r" * 513]), "invalid_card"),
         (card_command(relations=["r"] * 33), "invalid_card"),
         (card_command(questionable="yes"), "invalid_card"),
@@ -407,8 +308,6 @@ def test_public_query_returns_committed_cards_with_pinnable_versions(tmp_path):
 
     pinned = service.query(token="s", card_ids=[second["card_id"]])
     assert pinned == [service.view(second["card_id"], token="s")]
-    assert pinned[0]["provenance"] == "user_statement"
-    assert pinned[0]["source_pending"] is True
     assert pinned[0]["known"] is True
     # Reading through the public query never mutates the pinned card.
     assert service.view(second["card_id"], token="s") == second
@@ -439,7 +338,6 @@ def test_desktop_bridge_routes_card_commands_and_authenticates(tmp_path):
     kind, created = bridge(service, {"action": "card_create",
                                      **card_command()}, token="s")
     assert kind == "card_view"
-    assert created["provenance"] == "user_statement"
 
     kind, opened = bridge(service, {"action": "card_open",
                                     "card_id": created["card_id"]}, token="s")

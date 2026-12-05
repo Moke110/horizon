@@ -143,11 +143,10 @@ def test_short_chinese_mixed_language_and_normalized_queries_are_offline(tmp_pat
     page = search(workbench, "光学")
     row = next(row for row in page["results"] if row["id"] == optical["card_id"])
     assert set(row) == {"kind", "id", "version", "title", "summary", "status",
-                        "questionable", "source_pending"}
+                        "questionable"}
     assert row["title"] == "光学传感器标定"
     assert row["summary"] == "每天测量接收到的辐射。"
     assert row["questionable"] is False
-    assert row["source_pending"] is True
     theme_row = next(row for row in page["results"]
                      if row["kind"] == "theme")
     assert set(theme_row) == {"kind", "id", "version", "title", "summary",
@@ -187,7 +186,6 @@ def test_scopes_kinds_and_known_flags(tmp_path):
     by_id = {row["id"]: row for row in page["results"]}
     assert by_id[doubting["card_id"]]["questionable"] is True
     assert by_id[doubting["card_id"]]["status"] == "active"
-    assert by_id[doubting["card_id"]]["source_pending"] is True
 
     assert found(search(workbench, kind="card")) == {
         ("card", active["card_id"]), ("card", doubting["card_id"])}

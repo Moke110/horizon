@@ -7,11 +7,6 @@ creation, editing and archiving with an ``expected_version`` guard.
 
 Known state is not inferred from reading, retrieval or ratings. Only a card
 created or updated through this authenticated service is known while active.
-Sources pin a saved material version and verified excerpt. Only captured
-external materials yield ``sourced`` provenance. A card without one is
-stored with ``provenance: user_statement`` and ``source_pending: true``; callers
-cannot relabel it as externally supported. ``questionable`` is a separate
-explicit flag and never turns an unsourced statement into an external fact.
 
 ``query`` is the read-only public seam for read-only consumers: it returns
 full committed cards with their versions so a caller can pin what it read.
@@ -37,15 +32,12 @@ from library.archive.library_materials import MaterialsService
 _TITLE_BYTES = 500
 _CONTENT_BYTES = 20000
 _ALIAS_BYTES = 256
-_SOURCE_LOCATOR_BYTES = 2000
-_SOURCE_EXCERPT_BYTES = 4000
 _CARD_ID_BYTES = 128
 _MAX_ALIASES = 32
-_MAX_SOURCES = 16
 _MAX_RELATIONS = 32
 _MAX_QUERY_IDS = 100
 
-_SOURCE_FIELDS = ("material_id", "excerpt", "locator")
+_RETIRED_FIELDS = {"sources", "provenance", "source_pending", "source_removed"}
 
 
 def _bounded_text(value, *, name, byte_limit, required=True):
@@ -77,38 +69,19 @@ def _validate_questionable(value):
     return value
 
 
-def _bounded_sources(value):
-    if not isinstance(value, list) or len(value) > _MAX_SOURCES:
-        raise CommandError("invalid_card", "来源数量超出限制")
-    citations = {}
-    for source in value:
-        if not isinstance(source, dict) or source.keys() != set(_SOURCE_FIELDS):
-            raise CommandError("invalid_card", "每项来源需要已保存的资料、摘录和定位")
-        citation = {
-            "material_id": _bounded_text(source["material_id"], name="资料", byte_limit=_CARD_ID_BYTES),
-            "excerpt": _bounded_text(source["excerpt"], name="摘录", byte_limit=_SOURCE_EXCERPT_BYTES),
-            "locator": _bounded_text(source["locator"], name="定位", byte_limit=_SOURCE_LOCATOR_BYTES),
-        }
-        citations[_source_key(citation)] = citation
-    return list(citations.values())
+def without_retired_term_fields(card):
+    return {field: value for field, value in card.items() if field not in _RETIRED_FIELDS}
 
 
 def _read_snapshot(encoded):
-    card = json.loads(encoded)
+    return _project_card(json.loads(encoded))
+
+
+def _project_card(card):
+    card = without_retired_term_fields(card)
     card.pop("recall_terms", None)
     card.update(attributes(card))
     return card
-
-
-def _source_key(source):
-    return tuple(source[field] for field in _SOURCE_FIELDS)
-
-
-def _provenance(sources):
-    """Derive provenance from recorded citations, never from caller claims."""
-    if any(source["source_kind"] in ("public_web", "academic") for source in sources):
-        return "sourced", False
-    return "user_statement", True
 
 
 class KnowledgeCardService:
@@ -124,7 +97,7 @@ class KnowledgeCardService:
         "id_field": "card_id",
         "event_type": "knowledge_card.undo",
         "editable": (("title",), ("content",), ("aliases",),
-                     ("sources",), ("relations",),
+                     ("relations",),
                      ("questionable",), ("convergence",), ("validity",), ("tracked",), ("certainty",)),
         "defaults": {("convergence",): current_convergence,
                      ("validity",): lambda record: attributes(record)["validity"],
@@ -193,7 +166,9 @@ class KnowledgeCardService:
         row = pedia_execute(db, "SELECT request,result FROM {pedia}.knowledge_card_operations WHERE operation_id=?",
                          (command["operation_id"],)).fetchone()
         if row:
-            if row[0] != encoded:
+            stored = json.loads(row[0])
+            stored["command"] = without_retired_term_fields(stored["command"])
+            if stored != request:
                 raise CommandError("operation_conflict", "operation_id conflicts")
             return encoded, _read_snapshot(row[1])
         return encoded, None
@@ -214,14 +189,11 @@ class KnowledgeCardService:
         return json.dumps(event)
 
     def history_removed(self, db):
-        """Material ids whose pinned snapshots were permanently removed."""
-        return self.materials.removed_references(db)
+        return None
 
     def history_project(self, card, removed):
-        """Project a stored snapshot without reporting removed sources live."""
-        if "recall_terms" in card:
-            card = {field: value for field, value in card.items() if field != "recall_terms"}
-        return self._project_sources({**card, **attributes(card)}, removed)
+        """Project only fields still in the term model."""
+        return _project_card(card)
 
     @staticmethod
     def history_undoable(record):
@@ -237,7 +209,7 @@ class KnowledgeCardService:
             raise CommandError("term_locked", "术语正在等待确认")
 
     def apply_history_undo(self, db, record, fields):
-        """Apply trusted historical editable fields, reusing pinned citations."""
+        """Apply trusted historical editable fields."""
         self._check_term_lock(db, record["card_id"])
         updated = json.loads(json.dumps(record))
         for path, value in fields.items():
@@ -245,8 +217,6 @@ class KnowledgeCardService:
         updated.update(attributes(updated))
         if ("relations",) in fields:
             self._relations(db, record["card_id"], updated["relations"])
-        updated["provenance"], updated["source_pending"] = _provenance(
-            updated["sources"])
         updated["known"] = True
         return updated
 
@@ -262,8 +232,6 @@ class KnowledgeCardService:
         if "aliases" in command:
             fields["aliases"] = _bounded_strings(command["aliases"], name="aliases",
                                                 byte_limit=_ALIAS_BYTES, max_items=_MAX_ALIASES)
-        if "sources" in command:
-            fields["sources"] = _bounded_sources(command["sources"])
         if "relations" in command:
             fields["relations"] = _bounded_strings(command["relations"], name="relations",
                                                    byte_limit=_CARD_ID_BYTES,
@@ -274,32 +242,6 @@ class KnowledgeCardService:
             fields["convergence"] = validate_convergence(command["convergence"])
             fields["questionable"] = fields["convergence"] != "resolved"
         return fields
-
-    def validate_import_sources(self, db, content):
-        for source in _bounded_sources(content.get("sources", [])):
-            self.materials.validate_knowledge_source(db, source["material_id"], source["excerpt"])
-
-    def _resolve_sources(self, db, card_id, sources, previous=()):
-        existing = {_source_key(source): source for source in previous}
-        resolved = []
-        for source in sources:
-            pinned = existing.get(_source_key(source))
-            if pinned is None:
-                reference = self.materials.knowledge_reference(
-                    db, source["material_id"], source["excerpt"], card_id=card_id, token=self._token)
-                pinned = {**source, **reference}
-            resolved.append(pinned)
-        return resolved
-
-    @staticmethod
-    def _project_sources(card, removed_materials):
-        removed = any(source["material_id"] in removed_materials for source in card["sources"])
-        if not removed:
-            return card
-        return {**card, "sources": [
-            {**source, "status": "removed"} if source["material_id"] in removed_materials else source
-            for source in card["sources"]
-        ]}
 
     def _relations(self, db, card_id, relations):
         for relation in relations:
@@ -325,6 +267,7 @@ class KnowledgeCardService:
         """
         self._authorize(token)
         self._validate_command(command)
+        command = without_retired_term_fields(command)
         validate_reason(command.get("reason"), code="invalid_card")
         if origin != "manual":
             raise ValueError("Unknown Knowledge Card origin")
@@ -339,8 +282,6 @@ class KnowledgeCardService:
             fields = self._fields(command)
             if "title" not in fields or "content" not in fields:
                 raise CommandError("invalid_card", "title and content are required")
-            sources = self._resolve_sources(db, card_id, fields.get("sources", []))
-            provenance, source_pending = _provenance(sources)
             card = {
                 "schema_version": 1,
                 "operation_id": command["operation_id"],
@@ -349,10 +290,7 @@ class KnowledgeCardService:
                 "title": fields["title"],
                 "content": fields["content"],
                 "aliases": fields.get("aliases", []),
-                "sources": sources,
                 "relations": self._relations(db, card_id, fields.get("relations", [])),
-                "provenance": provenance,
-                "source_pending": source_pending,
                 "questionable": fields.get("questionable", False),
                 "known": True,
                 "origin": "manual",
@@ -393,8 +331,6 @@ class KnowledgeCardService:
                 raise CommandError("invalid_transition", "已归档的知识卡片不能编辑")
             if "status" in command:
                 raise CommandError("invalid_status", "请用归档操作改变知识卡片状态")
-            if "sources" in fields:
-                fields["sources"] = self._resolve_sources(db, card["card_id"], fields["sources"], card["sources"])
             if "relations" in fields:
                 self._relations(db, card["card_id"], fields["relations"])
             updated = dict(card)
@@ -404,8 +340,6 @@ class KnowledgeCardService:
             if "validity" in command or "tracked" in command:
                 updated["questionable"] = updated["validity"] == "questionable"
                 updated["convergence"] = compatibility_state(updated)
-            updated["provenance"], updated["source_pending"] = _provenance(
-                updated["sources"])
             updated["status"] = "active"
             updated["known"] = True
             event_type = "knowledge_card.updated"
@@ -444,8 +378,7 @@ class KnowledgeCardService:
         with self._connect() as db:
             db.execute("BEGIN")
             cards = self.query_all_in_transaction(db)
-            removed = self.materials.removed_references(db)
-        return [self._summary(self._project_sources(card, removed)) for card in cards]
+        return [self._summary(card) for card in cards]
 
     def query(self, *, token, card_ids=None, include_archived=False):
         """Read committed cards for read-only consumers, carrying versions.
@@ -471,8 +404,7 @@ class KnowledgeCardService:
                 cards = self.query_all_in_transaction(db)
             else:
                 cards = [self._read(db, card_id) for card_id in identifiers]
-            removed = self.materials.removed_references(db)
-        return [self._project_sources(card, removed) for card in cards
+        return [card for card in cards
                 if include_archived or (card["status"] == "active" and card["known"])]
 
     @staticmethod
@@ -484,9 +416,6 @@ class KnowledgeCardService:
             "content": card["content"],
             "aliases": card.get("aliases", []),
             "status": card["status"],
-            "provenance": card["provenance"],
-            "source_pending": card["source_pending"],
-            "source_removed": any(source.get("status") == "removed" for source in card["sources"]),
             "questionable": card["questionable"],
             **attributes(card),
             **({"convergence": card["convergence"]} if "convergence" in card else {}),
@@ -498,7 +427,7 @@ class KnowledgeCardService:
         self._authorize(token)
         with self._connect() as db:
             db.execute("BEGIN")
-            return self._project_sources(self._read(db, card_id), self.materials.removed_references(db))
+            return self._read(db, card_id)
 
     @staticmethod
     def _read(db, card_id):
@@ -518,14 +447,12 @@ class KnowledgeCardService:
     def _conflict(self, command, card, fields):
         submitted = {}
         changed = []
-        for name in ("title", "content", "aliases", "sources",
+        for name in ("title", "content", "aliases",
                      "relations", "questionable", "convergence", "validity", "tracked", "certainty"):
             if name not in fields:
                 continue
             submitted[name] = fields[name]
             current_value = current_convergence(card) if name == "convergence" else card[name]
-            if name == "sources":
-                current_value = [{key: source[key] for key in _SOURCE_FIELDS} for source in current_value]
             if fields[name] != current_value:
                 changed.append(name)
         error = CommandError("version_conflict", "知识卡片已被修改，请查看差异后重试")

@@ -1,4 +1,3 @@
-from tests.support.legacy_materials import seed_removed
 """Public-behavior tests for K5: knowledge history, preview and non-covering undo.
 
 The seam under test is the authenticated desktop bridge
@@ -8,7 +7,7 @@ and version chain; undo commits a new owner version and never rewrites an old
 snapshot, request or event. No live source, model or GUI is contacted.
 """
 
-from tests.support.legacy_terms import seed_archived_term
+from tests.support.legacy_terms import seed_archived_term, seed_term_sources
 
 import pytest
 
@@ -623,50 +622,29 @@ def test_undo_rechecks_related_card_on_confirm(tmp_path):
     assert themes.view(theme["theme_id"], token="s") == second
 
 
-def test_removed_source_invalidates_available_citation_preview(tmp_path, monkeypatch):
+def test_legacy_term_sources_are_excluded_from_history_and_undo(tmp_path):
     services = owners(tmp_path)
     cards = services["card"]
-    material, citation = captured_source(cards.materials, monkeypatch)
-    first = create_card(cards, sources=[citation])
-    second = update_card(cards, first, "remove-citation", sources=[])
-    _, preview = bridge(services, "knowledge_undo_preview", "card",
-                        first["card_id"], "preview", target_version=2)
-    assert preview["can_undo"]
-    seed_removed(cards.materials, material["material_id"])
-    with pytest.raises(CommandError) as rejected:
-        bridge(services, "knowledge_undo", "card", first["card_id"], "undo",
-               expected_version=2, target_version=2, preview_token=preview["preview_token"])
-    assert rejected.value.code == "preview_conflict"
-    assert cards.view(first["card_id"], token="s") == second
-    _, rechecked = bridge(services, "knowledge_undo_preview", "card",
-                          first["card_id"], "fresh-preview", target_version=2)
-    assert _change(rechecked, "sources")["proposed"][0]["status"] == "removed"
-
-
-def test_removed_source_is_projected_removed_in_history(tmp_path, monkeypatch):
-    services = owners(tmp_path)
-    cards = services["card"]
-    material, citation = captured_source(cards.materials, monkeypatch)
-    created = create_card(cards, sources=[citation])
+    created = create_card(cards)
+    seed_term_sources(cards, created)
     second = update_card(cards, created, "card-update-2", title="修改标题")
-    seed_removed(cards.materials, material["material_id"])
 
     kind, page = bridge(services, "knowledge_history", "card",
-                        created["card_id"], "history-removed")
+                        created["card_id"], "legacy-source-history")
     assert kind == "knowledge_history"
     assert _versions(page) == [2, 1]
     for entry in page["entries"]:
-        source = entry["after"]["sources"][0]
-        assert source["status"] == "removed"
-        assert source["excerpt"] == citation["excerpt"]
-        assert source["material_id"] == material["material_id"]
+        assert "sources" not in entry["after"]
 
-    kind, preview = bridge(services, "knowledge_undo_preview", "card",
-                           created["card_id"], "preview-removed",
-                           target_version=1)
-    assert kind == "knowledge_undo_preview"
-    assert preview["can_undo"] is False
-    assert preview["code"] == "undo_not_supported"
+    _, preview = bridge(services, "knowledge_undo_preview", "card",
+                        created["card_id"], "legacy-source-preview", target_version=2)
+    assert preview["can_undo"]
+    bridge(services, "knowledge_undo", "card", created["card_id"], "legacy-source-undo",
+                         expected_version=second["version"], target_version=2,
+                         preview_token=preview["preview_token"])
+    restored = cards.view(created["card_id"], token="s")
+    assert restored["title"] == created["title"]
+    assert "sources" not in restored
 
 
 def test_undo_notifies_the_owner_after_commit_for_indexes_and_ui(tmp_path):

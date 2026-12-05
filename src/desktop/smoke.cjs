@@ -71,6 +71,9 @@ for(const [prompt,validity] of [['q2','valid'],['q3','questionable']]) {
 }
 libraryState.pedia_identity='local';
 libraryState.pedias=[{identity:'local',name:'First Pedia'}];
+if(process.env.HORIZON_SMOKE_TERM_ONLY) {
+  libraryState.cards.push({card_id:'another-term',version:1,title:'Another term',aliases:[],content:'Other definition',status:'active'});
+}
 if(process.env.HORIZON_SMOKE_PEDIA_SCOPE_ONLY) {
   libraryState.pedias.push({identity:'other',name:'Second Pedia'});
   libraryState.other_pedia_entries={other:{
@@ -104,6 +107,8 @@ const webOriginal = '<style>' + webCss + 'article > p + p {color: #197142}</styl
   '<h1 style="color: #724ab3; background-color: #f5ebff">Original HTML snapshot</h1><script>bad()</script>';
 
 let modeRequest;
+let termEditFixture = {...libraryState.cards[0], known:true, relations:[]};
+let pendingTermEdit;
 const server = net.createServer(socket => socket.on('data', chunk => {
   for (const line of chunk.toString().trim().split('\n')) {
     if(line.includes('"action":"send"') && JSON.parse(line).text.includes('](#horizon-card/term/related-term)')){
@@ -151,6 +156,23 @@ const server = net.createServer(socket => socket.on('data', chunk => {
         operation_id:'seed',read_operation_id:JSON.parse(line).operation_id,
         description:'Board notes',relations:[]}})+'\n');
     }
+    if(process.env.HORIZON_SMOKE_TERM_ONLY && (line.includes('"action":"card_update"') || line.includes('"action":"card_confirm"'))){
+      const command=JSON.parse(line);
+      if(command.action==='card_update'){
+        if("sources" in command)throw Error('Term save sent retired sources');
+        if(command.expected_version!==termEditFixture.version)throw Error('Term save did not send the committed version');
+        pendingTermEdit=command;
+        const review={operation_id:command.operation_id,status:'pending',
+          expires_at:Date.now()/1000+60,changes:[['update',command]]};
+        socket.write(JSON.stringify({kind:'term_confirmation',data:review})+'\n');
+        socket.write(JSON.stringify({kind:'state',data:{...libraryState,gui_term_confirmations:[review]}})+'\n');
+      }else{
+        termEditFixture={...termEditFixture,...pendingTermEdit,version:termEditFixture.version+1};
+        libraryState.cards[0]=termEditFixture;
+        socket.write(JSON.stringify({kind:'state',data:libraryState})+'\n');
+      }
+      continue;
+    }
     if(line.includes('"action":"card_create"') || line.includes('"action":"card_confirm"')){
       const command=JSON.parse(line);
       const review={operation_id:command.operation_id,status:command.action==='card_create'?'pending':'confirmed',
@@ -161,7 +183,10 @@ const server = net.createServer(socket => socket.on('data', chunk => {
     const command = JSON.parse(line);
     const view = command.action === 'question_open'
       ? {kind:'question_view',data:libraryState.questions.find(row=>row.question_id===command.question_id)}
-      : {kind:'card_view',data:{...libraryState.cards[0],questionable:true,sources:[],relations:[],known:true,read_operation_id:command.operation_id}};
+      : {kind:'card_view',data:{
+        ...(process.env.HORIZON_SMOKE_TERM_ONLY?termEditFixture:libraryState.cards[0]),
+        questionable:true,sources:[{title:'Retired source fixture'}],relations:termEditFixture.relations,known:true,read_operation_id:command.operation_id,
+      }};
     socket.write(JSON.stringify(view)+'\n');
   }
   const questionLine = chunk.toString().split('\n')
@@ -223,6 +248,10 @@ app.on('browser-window-created', (_, win) => win.webContents.once('did-finish-lo
     win.webContents.focus();
     win.webContents.debugger.attach();
     await win.webContents.debugger.sendCommand('Emulation.setFocusEmulationEnabled',{enabled:true});
+    if(process.env.HORIZON_SMOKE_TERM_ONLY){
+      await require('./smoke-term.cjs').verifyTermEditor(win.webContents);
+      return finish('PASS term editor, draft dismissal, confirmed save and reopen', 0);
+    }
     if (process.env.HORIZON_SMOKE_LIBRARY_ONLY) {
       await win.webContents.executeJavaScript(`(async () => {
         async function wait(find) {

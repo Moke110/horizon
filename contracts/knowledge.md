@@ -62,11 +62,9 @@ For a Frontier command error, the bridge's `command_error` carries the failed `o
 
 ## Knowledge Cards
 
-Cards have a stable ID, committed version, operation ID, manual origin and timestamps. Each requires title and content. Aliases and recall terms each allow 32 entries of up to 256 UTF-8 bytes. Relations contain at most 32 existing card IDs. Self-relations are rejected.
+Cards have a stable ID, committed version, operation ID, manual origin and timestamps. Each requires title and content. Aliases allow 32 entries of up to 256 UTF-8 bytes. Relations contain at most 32 existing card IDs. Self-relations are rejected.
 
-Source input has the shape `{material_id, locator, excerpt}`. The service verifies the excerpt against the saved material text and pins the version, hash, title, source kind and snapshot ID when available. Whitespace is normalized for validation. The locator is supplied by the Explorer. Unchanged citations preserve their pinned versions. Citation owners appear in material deletion impact. After permanent removal, card reads mark that source `removed` and retain the historical citation and excerpt.
-
-At least one verified citation from captured public web or academic material yields `provenance: sourced`. Local user input or an empty citation list yields `user_statement` and `source_pending: true`. The independent `questionable` flag records doubt. Archival excludes a card from the active known set and leaves its history readable. Reading, rating and retrieval leave known state unchanged.
+The independent `questionable` flag records doubt. Archival excludes a card from the active known set and leaves its history readable. Reading, rating and retrieval leave known state unchanged. Legacy term source fields are ignored on write and omitted from reads, exports and version differences. Earlier operation receipts remain readable. Materials and Frontier progress sources have their own access paths.
 
 ### Commands and queries
 
@@ -74,7 +72,7 @@ At least one verified citation from captured public web or academic material yie
 - `card_open` reads the full committed card. It echoes a supplied read operation as `read_operation_id`. `card_list` and desktop state `cards` contain active and historical archived summaries. Historical archive records remain read-only. New archive requests are rejected.
 - `card_query` calls the authenticated Librarian term query. It returns active known cards with committed versions by default. Callers may pass a bounded `card_ids` selection or opt in to archived records with `include_archived`.
 
-A card mutation, its receipt, new material bindings and its event commit together. An identical replay returns the original committed result. Reusing its operation ID for a different command fails.
+A card mutation, its receipt and its event commit together. An identical replay returns the original committed result. Reusing its operation ID for a different command fails.
 
 A stale edit returns `version_conflict` with the operation ID, expected and current versions, current card, submitted fields and differing field names. The desktop retains the draft and shows differences. The Explorer can explicitly adopt the latest version as a new base or discard the draft.
 
