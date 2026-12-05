@@ -27,7 +27,7 @@ const emit = (event: object) => {
 const { values } = parseArgs({ options: {
   "attachments-file": { type: "string" }, "check-image": {type:"boolean"}, "prompt-file": {type:"string"},
   home: { type: "string" }, kind: { type: "string", default: "agent" },
-  "child-role": { type: "string" },
+  "child-role": { type: "string" }, "skill-file": { type: "string", multiple: true },
   compact: {type:"boolean"}, task: { type: "string" }, "session-id": { type: "string" }, "history-file": { type: "string" }, "history-stdin": { type: "boolean" }, "turn-id": { type: "string" }, check: { type: "boolean" },
 } });
 
@@ -65,6 +65,7 @@ async function main() {
   const termReview = values.kind === "term_review";
   const settings = SettingsManager.inMemory({ retry: { enabled: false }, images:{autoResize:false}, packages: [] });
   const agentDir = join(home, "agent", "pi");
+  const sessionState = join(process.env.HORIZON_SESSION_HOME || home, "agent", "pi");
   await mkdir(agentDir, { recursive: true });
   const models = await ModelRuntime.create({ authPath: join(agentDir, "auth.json"),
     modelsPath: null, refreshOnCreate: false, allowModelNetwork: false });
@@ -122,6 +123,17 @@ async function main() {
     throw Error("术语审核超过模型上下文预算");
   const reading = values.kind === "kb_read";
   const skill = judgement ? "" : await readFile(join(horizonSkill, "SKILL.md"), "utf8");
+  const invokedSkills = judgement || childRole ? [] : await Promise.all((values["skill-file"] ?? []).map(async entry => {
+    if (entry === join(horizonSkill, "SKILL.md")) return "";
+    const name = dirname(entry).split(/[\\/]/u).at(-1);
+    try {
+      if (await realpath(entry) !== entry || (await stat(entry)).size > 256 * 1024)
+        throw Error("Invalid Skill path or size");
+      return `User-invoked skill /${name}:\n${await readFile(entry, "utf8")}`;
+    } catch {
+      throw Error(`无法加载技能 /${name}，请检查 SKILL.md。`);
+    }
+  }));
   const precision = process.env.HORIZON_TASK_PRECISION;
   const maintenance = !judgement && !childRole && Boolean(values["turn-id"]) &&
     process.env.HORIZON_KNOWLEDGE_MAINTENANCE === "update-term";
@@ -152,7 +164,7 @@ Use the installed interpreter implicitly through horizon_cli; no shell or extern
 Desktop Main turns expose read_file, delegate and library read tools. Delegate file and library changes to Executor.
 For every Library entry created to exercise or verify functionality, including a term, Hpedia question, Archive source, frontier or progress, set testData to true. Mark only test records that way. Library cleanup requires Explorer confirmation.
 Never modify application code or credentials. Never bypass validators or user review. Never repeat an ambiguous delivery.
-Ask Executor to prepare task artifacts and inspect the resulting evidence. Do not claim delivery without tool evidence.\n${retrievalInstructions}\n${reviewInstruction}\n${skill}\n${maintenanceSkill}` });
+Ask Executor to prepare task artifacts and inspect the resulting evidence. Do not claim delivery without tool evidence.\n${retrievalInstructions}\n${reviewInstruction}\n${skill}\n${maintenanceSkill}\n${invokedSkills.filter(Boolean).join("\n\n")}` });
   await loader.reload();
   const result = (text: string) => ({ content: [{ type: "text" as const, text }], details: {} });
   const modules = new Set(["archive.cli", "editor.cli", "writer.cli", "horizon.cli", "hostrun.cli",
@@ -312,7 +324,7 @@ Ask Executor to prepare task artifacts and inspect the resulting evidence. Do no
       if (!businessRole) throw Error("Unsupported child role");
       if (p.role === "char-reviewer" && precision && (precision !== "strict" || !p.reviewOf))
         throw Error("Reviewer requires a registered Strict delivery receipt");
-      const plan = values["turn-id"] && sessionId ? sessionPlan(agentDir,sessionId,role) : undefined;
+      const plan = values["turn-id"] && sessionId ? sessionPlan(sessionState,sessionId,role) : undefined;
       const planItems = plan?.read() ?? [];
       const prior = planItems.find(item => item.id === p.itemId);
       const accepting = p.accept === true;
@@ -561,7 +573,7 @@ Ask Executor to prepare task artifacts and inspect the resulting evidence. Do no
     execute: async (callId, params) => {
       if (!sessionId || childRole || sessionManager.getSessionId() !== sessionId ||
           (params.sessionId !== undefined && params.sessionId !== sessionId)) throw Error("Session plan access denied");
-      const store = sessionPlan(agentDir, sessionId, role);
+      const store = sessionPlan(sessionState, sessionId, role);
       if (params.action === "summaries") return result(JSON.stringify(store.summaries()));
       if (precision === "strict" && ["create_task","append_subtask","edit_item","create","update","remove_subtask","finish_task"].includes(params.action)) {
         const reviewed = await requestLibrary(callId, {type:"strict_output_request", action:"plan", text:JSON.stringify(params)});
@@ -651,7 +663,7 @@ Ask Executor to prepare task artifacts and inspect the resulting evidence. Do no
   const sessionId = values["session-id"];
   if (sessionId) {
     if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(sessionId)) throw new Error("Invalid session identity");
-    const sessionDir = join(agentDir, "sessions", sessionId);
+    const sessionDir = join(sessionState, "sessions", sessionId);
     await mkdir(sessionDir, { recursive: true });
     const files = (await readdir(sessionDir)).filter(name => name.endsWith(".jsonl"));
     if (files.length > 1) throw new Error("Ambiguous persisted session");
@@ -699,7 +711,7 @@ Ask Executor to prepare task artifacts and inspect the resulting evidence. Do no
     }
     else {
       if (sessionId && !childRole) {
-        const store = sessionPlan(agentDir,sessionId,role);
+        const store = sessionPlan(sessionState,sessionId,role);
         for (const item of store.read()) {
           if (["active","in-progress"].includes(item.status) && item.dispatchId && !item.report) {
             const reason="上一轮执行中断，未收到执行者的验收证据。";

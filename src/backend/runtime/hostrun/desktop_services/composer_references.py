@@ -19,7 +19,7 @@ def workspace_key(directory):
 
 def _private_artifact_path(relative):
     parts = [part.casefold() for part in relative.parts]
-    return ('.horizon-agent' in parts or (
+    return (any(part in ('.horizon', '.horizon-agent') for part in parts) or (
         len(parts) >= 2 and parts[0] == 'tmp'
         and bool(re.fullmatch(r'[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}',parts[1]))
     ))

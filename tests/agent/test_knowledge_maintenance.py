@@ -24,11 +24,13 @@ def test_workspace_scan_reads_nested_material_and_excludes_private_directories(t
 
 
 @pytest.mark.parametrize("command", ["update-term", "initiate-term"])
-def test_maintenance_reviews_bound_collection_after_activation_changes(tmp_path, monkeypatch, command):
+@pytest.mark.parametrize("workspace_store", [False, True])
+def test_maintenance_reviews_bound_collection_after_activation_changes(tmp_path, monkeypatch, command, workspace_store):
     from queue import Queue
     from types import SimpleNamespace
 
     from hostrun.agent_service import AgentService
+    from hostrun.agent.workspace_agent_service import WorkspaceAgentService
     from hostrun.desktop_services.knowledge_maintenance import maintain_knowledge, maintenance_context
     from hostrun.desktop_services.knowledge_questions import KnowledgeQuestions
     from hostrun.librarian import Librarian
@@ -41,7 +43,8 @@ def test_maintenance_reviews_bound_collection_after_activation_changes(tmp_path,
     (workspace / 'input' / 'source.txt').write_text('Alpha must use the revised definition. Independent and Dependent are sourced terms.', encoding='utf8')
     locations = PediaLocations(workspace, home)
     locations.current('archive')
-    service = AgentService(home, token='test')
+    application = AgentService(home, token='test')
+    service = WorkspaceAgentService(application, lambda: [str(workspace)]) if workspace_store else application
     turn = service.begin_turn(dict(schema_version=1, operation_id='start', text=f"/{command} Alpha input",
                                   workspace=str(workspace), draft=True, expected_version=1), token='test')
     cards = KnowledgeCardService(home, token='test', locations=locations)
@@ -77,7 +80,11 @@ def test_maintenance_reviews_bound_collection_after_activation_changes(tmp_path,
 
     library = Librarian(cards, token='test', locations=locations).library
     task = service.read_task(worker.task_id, token='test')
-    questions = KnowledgeQuestions(service, library, 'test')
+    owner_store = service.locate('task', task['task_id'], token='test') if workspace_store else service
+    questions = KnowledgeQuestions(owner_store, library, 'test')
+    if workspace_store:
+        assert not application.list_tasks(token='test')
+        assert AgentService(workspace / '.horizon', token='test').read_task(task['task_id'], token='test')['knowledge_maintenance']
     proposal = dict(owner=owners['Alpha'], kind='term', action='update',
                     id=entries['Alpha']['card_id'], fields={'content': 'Revised'})
     changes = [proposal]

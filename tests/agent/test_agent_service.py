@@ -520,3 +520,38 @@ def test_workspace_archive_survives_restart_and_preserves_history(tmp_path):
     reopened.set_archived(identity, str(tmp_path), False, token='s')
     tasks,_ = task_snapshot(reopened,None,workspace=str(tmp_path),token='s')
     assert tasks[0]['messages'][0]['text'] == '潮位'
+
+def test_workspace_state_reopens_two_independent_same_name_conversations(tmp_path):
+    from hostrun.agent_service import AgentService
+    from hostrun.agent.workspace_agent_service import WorkspaceAgentService
+
+    home = tmp_path / "profile"
+    workspaces = [tmp_path / "workspace A", tmp_path / "workspace B"]
+    for workspace in workspaces:
+        workspace.mkdir()
+
+    def open_service():
+        return WorkspaceAgentService(AgentService(home, token="launch"), lambda: [str(workspace) for workspace in workspaces])
+
+    service = open_service()
+    turns = [
+        service.begin_turn({"schema_version": 1, "operation_id": f"start-{index}",
+                            "draft": True, "workspace": str(workspace), "expected_version": 1,
+                            "text": "Same conversation"}, token="launch")
+        for index, workspace in enumerate(workspaces)
+    ]
+    for index, turn in enumerate(turns):
+        service.commit_turn({"schema_version": 1, "operation_id": "complete", "turn_id": turn["turn_id"],
+                             "expected_version": 1, "status": "completed", "result": f"Workspace {index}"},
+                            token="launch")
+    service.set_archived(turns[0]["task_id"], str(workspaces[0]), True, token="launch")
+
+    reopened = open_service()
+    assert len(reopened.list_tasks(token="launch")) == 2
+    assert len(reopened.list_tasks(token="launch")) == 2
+    assert not AgentService(home, token="launch").list_tasks(token="launch")
+    for index, workspace in enumerate(workspaces):
+        [task] = AgentService(workspace / ".horizon", token="launch").list_tasks(token="launch")
+        assert reopened.read_task(task["task_id"], token="launch") == task
+        assert task["messages"][-1]["text"] == f"Workspace {index}"
+        assert task.get("archived", False) == (index == 0)

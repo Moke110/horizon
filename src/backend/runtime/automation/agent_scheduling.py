@@ -117,12 +117,22 @@ def finish_run(service, run_id, *, covered_until, token, defer_remainder=False):
 
 
 
-def bind_run(service, run, *, token):
+def bind_run(service, run, *, token, conversations=None):
     """Atomically bind a still-active schedule claim to one task/turn."""
     service._authorize(token)
-    with service._connect() as db:
+    store = service
+    if conversations is not None and conversations is not service and run.get('workspace'):
+        store = conversations.for_workspace(run['workspace'], create=True)
+    with store._connect() as db:
+        schedules = 'agent_schedules'
+        if store is not service:
+            db.execute('ATTACH DATABASE ? AS application', (str(service._database),))
+            for schema in ('main', 'application'):
+                if db.execute(f'PRAGMA {schema}.journal_mode').fetchone() != ('delete',):
+                    raise CommandError('invalid_workspace', '计划与工作区的原子写入需要 SQLite 回滚日志。')
+            schedules = 'application.agent_schedules'
         db.execute('BEGIN IMMEDIATE')
-        row=db.execute('SELECT result FROM agent_schedules WHERE schedule_id=?',(run['schedule_id'],)).fetchone()
+        row = db.execute(f'SELECT result FROM {schedules} WHERE schedule_id=?', (run['schedule_id'],)).fetchone()
         if not row:raise CommandError('not_found','Unknown schedule')
         plan=json.loads(row[0]);current=plan['active_run']
         timer = plan.get('scope_kind') == 'main_task'
@@ -135,6 +145,8 @@ def bind_run(service, run, *, token):
                     return turn
         if not current or current['run_id']!=run['run_id']:raise CommandError('version_conflict','Claim changed')
         if current.get('turn_id'):
+            if conversations is not None:
+                return conversations.read_turn(current['turn_id'], token=token)
             return json.loads(db.execute('SELECT result FROM agent_turns WHERE turn_id=?',(current['turn_id'],)).fetchone()[0])
         if plan['status']!='active':raise CommandError('version_conflict','Schedule paused')
         run = current
@@ -150,6 +162,8 @@ def bind_run(service, run, *, token):
             fields = workspace_fields(run['workspace'], text, session_id)
             task.update(fields, last_activity=int(time.time() * 1000))
             turn.update(fields)
+            if store is not service:
+                task['workspace_storage'] = turn['workspace_storage'] = True
             prepare_session_cache(task)
         if timer:
             task['title'] = plan['title']
@@ -163,7 +177,7 @@ def bind_run(service, run, *, token):
         else:
             plan['active_run'].update(task_id=task_id,turn_id=turn_id)
         plan['version'] += 1
-        db.execute('UPDATE agent_schedules SET result=? WHERE schedule_id=?',(json.dumps(plan),run['schedule_id']))
+        db.execute(f'UPDATE {schedules} SET result=? WHERE schedule_id=?',(json.dumps(plan),run['schedule_id']))
         db.execute('INSERT INTO agent_events(operation_id,event) VALUES(?,?)',(turn_id,json.dumps({'schema_version':1,'type':'agent.schedule_run_bound','task_id':task_id,'turn_id':turn_id,'schedule_id':run['schedule_id']})))
     return turn
 

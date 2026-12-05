@@ -177,7 +177,9 @@ class DesktopWorker:
                 try:
                     from hostrun.desktop_services.knowledge_maintenance import maintenance_context
                     context = maintenance_context(self.service.read_task(self.task_id, token=token))
-                    result = KnowledgeQuestions(self.service, library, token).start(
+                    locate = getattr(self.service, 'locate', None)
+                    owner = locate('task', self.task_id, token=token) if locate else self.service
+                    result = KnowledgeQuestions(owner, library, token).start(
                         self.task_id, event.get("requestId"), event.get("changes"),
                         review=StrictOutput(self, turn).review_proposal if strict and context is None else None,
                         maintenance=context)
@@ -586,14 +588,34 @@ class DesktopWorker:
                 argv.append('--compact')
             if prompt_file:
                 argv.extend(['--prompt-file',str(prompt_file)])
+            service = getattr(self, 'service', None)
+            resolve_turn_home = getattr(service, 'turn_home', None)
+            state_home = self.home
+            if turn and resolve_turn_home:
+                state_home = resolve_turn_home(turn['turn_id'], token=self.service_token)
+            elif compact and getattr(service, 'locate', None):
+                state_home = service.locate('task', self.task_id, token=self.service_token).home
             if turn and turn.get('attachments'):
-                argv.extend(['--attachments-file',str(self.home/'agent'/'attachments'/(turn['attachments']+'.json'))])
+                argv.extend(['--attachments-file', str(state_home / 'agent' / 'attachments' / (turn['attachments'] + '.json'))])
             if turn:
                 argv.extend(['--turn-id', turn['turn_id']])
                 self._attempt(turn)
+            if turn and not compact:
+                from hostrun.skill_registry import SkillRegistry
+                registry = SkillRegistry(self.home, Path(self.resolved['code']))
+                try:
+                    chosen = registry.invocations(turn.get('text', task))
+                except ValueError as error:
+                    failure = {'category': 'configuration', 'retryable': True,
+                               'attempts': 0, 'message': str(error)}
+                    self.events.put(('notice', str(error)))
+                    raise
+                for skill in chosen:
+                    argv.extend(['--skill-file', str(skill)])
             if session_id is not None and history:
                 argv.append('--history-stdin')
             env = _agent_environment()
+            env['HORIZON_SESSION_HOME'] = str(state_home)
             if turn:
                 env['HORIZON_TASK_PRECISION'] = turn.get('precision', 'serious')
                 from hostrun.desktop_services.knowledge_maintenance import maintenance_context

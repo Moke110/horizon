@@ -1,4 +1,4 @@
-import {chooseChatFiles,chatFiles,discardChatFile,openDraftFile} from "./chatFiles";
+import {chooseChatFiles,chatFiles,discardChatFile,openDraftFile,restoreChatFiles} from "./chatFiles";
 import {loadAppearance,saveAppearance,windowColors,updateWindow,modes} from './appearance';
 import {app,BrowserWindow,dialog,ipcMain,Tray,Menu,nativeTheme,nativeImage,shell} from 'electron';
 import {join,basename,extname} from 'node:path';
@@ -32,7 +32,10 @@ async function saveHpediaExport(data: unknown) {
     send({kind:'notice',data:'百科文件保存失败'});
   }
 }
-createInterface({input:bridge}).on('line',line=>{try {const e=JSON.parse(line); if(e.kind==='open_selected_chat_path'){void shell.openPath(e.data);return;} if(e.kind==='hpedia_export'){void saveHpediaExport(e.data);return;} if(e.kind==='private_pdf'){selectOriginal(e.data);return;} if(e.kind==='exit_ready'){quitNow();}else if(e.kind==='activate'){win?.restore();win?.show();win?.focus();}else send(e);}catch{}}).on('close',quitNow);
+createInterface({input:bridge}).on('line',line=>{try {const e=JSON.parse(line); if(e.kind==='open_selected_chat_path'){void shell.openPath(e.data);return;} if(e.kind==='hpedia_export'){void saveHpediaExport(e.data);return;} if(e.kind==='private_pdf'){selectOriginal(e.data);return;} if(e.kind==='composer_draft'){
+  const {workspace,task_id,files}=e.data;
+  e.data.files=restoreChatFiles(files,JSON.stringify([workspace,task_id]));
+} if(e.kind==='exit_ready'){quitNow();}else if(e.kind==='activate'){win?.restore();win?.show();win?.focus();}else send(e);}catch{}}).on('close',quitNow);
 function showWindow() {
   if (win.isMinimized()) win.restore();
   win.show();
@@ -54,7 +57,7 @@ ipcMain.on('command',async(event,value)=>{
  }
  if(value?.action==='discard_chat_file'){discardChatFile(value.id);return;}
  if(value?.action==='open_draft_file'){void openDraftFile(value.id);return;}
- if(value?.action==='send'){
+ if(value?.action==='send'||value?.action==='save_composer_draft'){
    try{value={...value,files:chatFiles(value.attachmentIds??[],JSON.stringify([value.workspace,value.task_id]))}; delete value.attachmentIds;}
    catch(error){send({kind:'command_error',data:{operation_id:value.operation_id,message:String(error)}});return;}
  }

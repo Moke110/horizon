@@ -44,6 +44,7 @@ import {KnowledgeWorkbench} from './encyclopedia/KnowledgeWorkbench';
 import {EditorReportView,type ReportVersion} from './library/EditorReports';
 import {CleanupEntries,TestCleanupPanel,TestTag,type CleanupPlan} from './library/TestCleanupPanel';
 import {FeishuSetup} from './settings/FeishuSetup';
+import {SkillSettings,type SkillRegistryState} from './settings/SkillSettings';
 type Child={child_id:string;session_id:string;parent_session_id:string;role:string;input_version:number;status:string;artifact_ref:string;result?:string;error?:string};
 type TermConfirmation={entity?:'question'|'source'|'report'|'frontier'|'progress'|'test_cleanup';operation_id:string;status:string;expires_at:number;changes:[string,Record<string,unknown>][];summaries?:string[];cleanup?:CleanupPlan;error?:{code:string;message:string}};
 
@@ -101,6 +102,14 @@ declare global {interface Window {horizon:{send:(c:unknown)=>void;subscribe:(f:(
 const childRoleLabel=(role:string)=>role;
 function App(){
 const [state,setState]=useState<{conversation_knowledge_history?:ConversationKnowledgeEntry[];busy_task_id?:string;archive_identity?:string;archived_chats?:Pick<Chat,"task_id"|"title">[];workspace?:string;workspace_names?:Record<string,string>;workspaces?:string[];workspace_sessions?:Record<string,{task_id:string;title:string;archived:boolean}[]>;pedia_identity?:string;pedias?:PediaRecord[];other_pedia_entries?:Record<string,PediaEntries>;active_pedia_ids?:string[];pedia_references?:{kind:string;identity:string;id:string;title:string}[];hpedia_deleted?:Record<string,string>;migration_reviews?:MigrationReview[];archive_sources?:ArchiveSource[];archive_reports?:ArchiveReport[];materials?:(MaterialSummary&{version?:number})[];frontiers?:FrontierSummary[];cards?:CardSummary[];questions?:Question[];bulletin_links?:BulletinLink[];term_confirmations?:TermConfirmation[];gui_term_confirmations?:TermConfirmation[];themes?:ThemeSummary[];deliveries?:{delivery_id:string;version:number;status:string;attempts:unknown[];receipts:unknown[];checked?:boolean}[];delivery_enabled?:boolean;schedules?:Schedule[];trace?:TraceEvent[];draft_precision?:Precision;chats:Chat[];current:number;busy:boolean;model:string;provider:string;turns:{turn_id:string;status:string;version:number;error?:string;failure?:{category:string;retryable:boolean;attempts:number;message:string}}[];children:Child[];configured:boolean;configuring:boolean;providers:{id:string;label:string}[];models:string[]}>({chats:[],current:0,busy:false,model:'',provider:'',turns:[],children:[],configured:false,configuring:false,providers:[],models:[]});
+const [skillSettings,setSkillSettings]=useState(false);
+const [skillRegistry,setSkillRegistry]=useState<SkillRegistryState>();
+useEffect(()=>{
+  const unsubscribe=window.horizon.subscribe(event=>{
+    if(event.kind==='skill_registry')setSkillRegistry(event.data);
+  });
+  return unsubscribe;
+},[]);
 const [text,setText]=useState(''),[live,setLive]=useState<LiveActivity|null>(null),[tab,setTab]=useState('chat'),[settings,setSettings]=useState(false),[notice,setNotice]=useState('');
 type OwnedPediaLink = {owner:string;id:string} & (
   {kind:'term';entry:KnowledgeCard} | {kind:'question';entry:Question;terms:CardSummary[]} |
@@ -241,7 +250,26 @@ const owner=JSON.stringify([state.workspace,chat?.task_id??null]);
 const draftOwner=useRef(owner);
 const savedDrafts=useRef(new Map<string,{text:string;files:DraftFile[]}>());
 const filePicker=useRef('');
+const draftLoad=useRef('');
+const [loadedDraft,setLoadedDraft]=useState('');
+const draftLoading=Boolean(state.workspace && loadedDraft!==owner);
+const savedDraft=useRef<{owner:string;text:string;files:string}>({owner:'',text:'',files:''});
+useEffect(()=>{
+  if(!state.workspace)return;
+  const id=crypto.randomUUID();
+  draftLoad.current=id;
+  send({action:'load_composer_draft',workspace:state.workspace,task_id:chat?.task_id??null,id});
+},[owner]);
+useEffect(()=>{
+  if(!state.workspace || loadedDraft!==owner)return;
+  const files=draftFiles.map(file=>file.id);
+  const fingerprint=JSON.stringify(files);
+  if(savedDraft.current.owner===owner && savedDraft.current.text===text && savedDraft.current.files===fingerprint)return;
+  savedDraft.current={owner,text,files:fingerprint};
+  send({action:'save_composer_draft',workspace:state.workspace,task_id:chat?.task_id??null,text,attachmentIds:files});
+},[owner,loadedDraft,text,draftFiles]);
 const chooseFiles=()=>{
+  if(draftLoading)return;
   filePicker.current=crypto.randomUUID();
   send({action:'choose_chat_files',requestId:filePicker.current,workspace:state.workspace,task_id:chat?.task_id??null});
 };
@@ -250,6 +278,7 @@ React.useLayoutEffect(()=>{
   if(text || draftFiles.length)savedDrafts.current.set(draftOwner.current,{text,files:draftFiles});
   else savedDrafts.current.delete(draftOwner.current);
   draftOwner.current=owner;
+  setLoadedDraft('');
   const restored=savedDrafts.current.get(owner);
   savedDrafts.current.delete(owner);
   filePicker.current='';fileRange.current=null;pending.current={};
@@ -257,6 +286,20 @@ React.useLayoutEffect(()=>{
 },[owner]);
 const fileMarkup=(file:DraftFile)=>'['+file.name.replace(/([\\\[\]])/g,'\\$1')+'](#horizon-file/'+file.id+')';
 useEffect(()=>window.horizon.subscribe(event=>{
+  if(event.kind==='composer_draft'){
+    if(event.data.id!==draftLoad.current)return;
+    const {workspace,task_id,text,files}=event.data as {workspace:string;task_id:string|null;text:string;files:DraftFile[]};
+    const key=JSON.stringify([workspace,task_id]);
+    if(key!==draftOwner.current)return;
+    if(!event.data.error){
+      savedDraft.current={owner:key,text,files:JSON.stringify(files.map(file=>file.id))};
+      setText(text);setDraftFiles(files);
+    }else{
+      setNotice(event.data.error);
+    }
+    setLoadedDraft(key);
+    return;
+  }
   if(event.kind==='chat_files_selected'){
     const added=event.data as DraftFile[];
     if(!filePicker.current || event.requestId!==filePicker.current){
@@ -293,6 +336,7 @@ const removeFile=(file:DraftFile)=>{
   window.horizon.send({action:'discard_chat_file',id:file.id});
 };
 const updateComposerText=(value:string)=>{
+  if(draftLoading)return;
   const removed=draftFiles.filter(file=>!file.preview && !value.includes(fileMarkup(file)));
   if(removed.length){
     for(const file of removed)window.horizon.send({action:'discard_chat_file',id:file.id});
@@ -309,7 +353,7 @@ const newDraft=(workspace?:string)=>{
 };
 const homeLinks=(state.bulletin_links || []).filter(card=>card.owner && state.active_pedia_ids?.includes(card.owner));
 const composerMessage=useRef<(()=>string)|null>(null);
-const submit=()=>{if((!text.trim()&&!draftFiles.length)||state.busy||state.configuring||fileSubmission)return;setLive(null);const operation_id=crypto.randomUUID();pending.current[operation_id]=text;if(draftFiles.length){fileRequest.current.set(operation_id,{owner,files:draftFiles});setFileSubmission(operation_id);}send({action:'send',workspace:state.workspace,task_id:chat?.task_id??null,draft:!chat,attachmentIds:draftFiles.map(file=>file.id),text:composerMessage.current?.()??text,operation_id,expected_version:state.chats[state.current]?.version||1});if(!draftFiles.length)setText('');};
+const submit=()=>{if((!text.trim()&&!draftFiles.length)||state.busy||state.configuring||fileSubmission||draftLoading)return;setLive(null);const operation_id=crypto.randomUUID();pending.current[operation_id]=text;if(draftFiles.length){fileRequest.current.set(operation_id,{owner,files:draftFiles});setFileSubmission(operation_id);}send({action:'send',workspace:state.workspace,task_id:chat?.task_id??null,draft:!chat,attachmentIds:draftFiles.map(file=>file.id),text:composerMessage.current?.()??text,operation_id,expected_version:state.chats[state.current]?.version||1});if(!draftFiles.length)setText('');};
 const navigate=(next:string)=>{closeDetail();setTab(next);};
 const requestOwnedEntry=(kind:string,id:string,owner:string,panel:'bulletin'|'hpedia')=>{
   if(panel==='hpedia'&&(kind==='term'||kind==='question')){
@@ -432,6 +476,7 @@ return <div className={'shell'+(navCollapsed?' navigation-collapsed':'')}>
   <Button role="menuitem" onClick={()=>chooseOption(()=>appearanceMenu.current?.showPopover())}>外观</Button>
   <Button role="menuitem" onClick={()=>chooseOption(()=>openSettings(document.querySelector<HTMLElement>('button.settings') || undefined))}>模型设置</Button>
   <Button role="menuitem" onClick={()=>chooseOption(()=>setPediaRootSettings(true))}>知识库存储</Button>
+  <Button role="menuitem" onClick={()=>chooseOption(()=>setSkillSettings(true))}>技能设置</Button>
   <Button role="menuitem" onClick={()=>chooseOption(()=>send({action:'exit'}))}>退出Horizon</Button>
 </div><div id="appearance-options" popover="auto" ref={appearanceMenu} onToggle={event=>{
   if(event.newState==='open') event.currentTarget.querySelector('select')?.focus();
@@ -465,7 +510,7 @@ return <div className={'shell'+(navCollapsed?' navigation-collapsed':'')}>
   update={progress=>send({action:'question_draft',task_id:chat.task_id,progress})}
   submit={()=>send({action:'question_submit',task_id:chat.task_id,round_id:chat.question_round?.id,
     operation_id:crypto.randomUUID(),expected_version:chat.version})}/>}
-    chooseFile={(start,end)=>{fileRange.current={value:text,start,end};chooseFiles();}} references={references} workspace={state.workspace} compact={chat && !state.busy && state.configured ? ()=>send({action:'compact',task_id:chat.task_id}):undefined} pending={!!fileSubmission} insertCard={insertCard} openCard={openCard} message={composerMessage} value={text} change={updateComposerText} submit={submit}><div className="compose-footer"><Button aria-label="添加附件" disabled={!!fileSubmission} onClick={()=>{fileRange.current=null;chooseFiles();}}><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d="M12 4v16M4 12h16"/></svg></Button><WorkspacePedias key={state.workspace} workspace={state.workspace} pedias={state.pedias||[]} activeIds={state.active_pedia_ids||[]} send={send}/><PrecisionSelect precision={precision.precision} onChange={precision.choose}/>{state.configured?<FixedSelect aria-label="选择模型" value={state.model} disabled={state.busy||state.configuring||configuring} onChange={e=>send({action:'select_model',model:e.target.value})}>{Array.from(new Set([state.model,...(state.models||[])])).filter(Boolean).map(m=><option key={m} value={m}>{m}</option>)}</FixedSelect>:<Button onClick={()=>openSettings()}>配置模型 <span aria-hidden="true" className="disclosure-indicator"/></Button>}{state.busy?<Button className="send" aria-label="停止" disabled={!chat||state.busy_task_id!==chat.task_id} onClick={()=>send({action:'stop',task_id:chat?.task_id})}>■</Button>:<Button className="send" aria-label="发送" disabled={(!text.trim()&&!draftFiles.length)||state.configuring||!!fileSubmission} onClick={submit}><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 20V4m-7 7 7-7 7 7"/></svg></Button>}</div></RichComposer><footer>{state.busy?'智能体正在运行':'就绪'} · Enter 发送 · Shift + Enter 换行</footer></div></>}
+    chooseFile={(start,end)=>{fileRange.current={value:text,start,end};chooseFiles();}} references={references} workspace={state.workspace} skills={skillRegistry?.registered} compact={chat && !state.busy && state.configured ? ()=>send({action:'compact',task_id:chat.task_id}):undefined} pending={!!fileSubmission||draftLoading} insertCard={insertCard} openCard={openCard} message={composerMessage} value={text} change={updateComposerText} submit={submit}><div className="compose-footer"><Button aria-label="添加附件" disabled={!!fileSubmission||draftLoading} onClick={()=>{fileRange.current=null;chooseFiles();}}><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d="M12 4v16M4 12h16"/></svg></Button><WorkspacePedias key={state.workspace} workspace={state.workspace} pedias={state.pedias||[]} activeIds={state.active_pedia_ids||[]} send={send}/><PrecisionSelect precision={precision.precision} onChange={precision.choose}/>{state.configured?<FixedSelect aria-label="选择模型" value={state.model} disabled={state.busy||state.configuring||configuring} onChange={e=>send({action:'select_model',model:e.target.value})}>{Array.from(new Set([state.model,...(state.models||[])])).filter(Boolean).map(m=><option key={m} value={m}>{m}</option>)}</FixedSelect>:<Button onClick={()=>openSettings()}>配置模型 <span aria-hidden="true" className="disclosure-indicator"/></Button>}{state.busy?<Button className="send" aria-label="停止" disabled={!chat||state.busy_task_id!==chat.task_id} onClick={()=>send({action:'stop',task_id:chat?.task_id})}>■</Button>:<Button className="send" aria-label="发送" disabled={(!text.trim()&&!draftFiles.length)||state.configuring||!!fileSubmission||draftLoading} onClick={submit}><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 20V4m-7 7 7-7 7 7"/></svg></Button>}</div></RichComposer><footer>{state.busy?'智能体正在运行':'就绪'} · Enter 发送 · Shift + Enter 换行</footer></div></>}
 {tab==='materials'&&<LibraryPanel sources={state.archive_sources||[]} reports={state.archive_reports||[]}
   selectedVersion={selectedVersion} openVersion={row=>{closeDetail();setSelectedVersion(row);setDetail('report');}}
   selectedDocument={detail==='archive-document'?archiveDocument?.document.source_id:undefined}
@@ -544,7 +589,8 @@ return <div className={'shell'+(navCollapsed?' navigation-collapsed':'')}>
     <Button type="submit">切换{label}</Button>
   </form>)}
   {libraryLocationError&&<p role="alert">{libraryLocationError}</p>}
-</MainPanelDialog>}{creatingWorkspace&&<CreateWorkspaceDialog pedias={state.pedias??[]} send={send}
+</MainPanelDialog>}{skillSettings&&<SkillSettings registry={skillRegistry} send={send} onClose={()=>setSkillSettings(false)}/>}
+{creatingWorkspace&&<CreateWorkspaceDialog pedias={state.pedias??[]} send={send}
   onCancel={()=>setCreatingWorkspace(false)} onCreated={()=>{setCreatingWorkspace(false);navigate('chat');}}/>}{settings&&<MainPanelDialog title="模型设置" onCancel={()=>{if(!configuring)setSettings(false);}}
   saveDisabled={state.busy||state.configuring||configuring} saveLabel={configuring?'正在查询…':'确认并查询模型'}
   onSave={event=>{
