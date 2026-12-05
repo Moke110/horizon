@@ -25,6 +25,7 @@ export function SchedulePanel({schedules, workspace, workspaces, onCommand}: {
   const [scope, setScope] = useState('');
   const [minutes, setMinutes] = useState(60);
   const [nextAt, setNextAt] = useState(() => localDateTime(Math.floor(Date.now()/1000) + 3600));
+  const availableWorkspaces = [...new Set([...(workspaces||[]), ...(editing?.workspace?[editing.workspace]:[])])];
 
   const pending = useRef<string|null>(null);
   const [saving,setSaving] = useState(false);
@@ -86,7 +87,7 @@ export function SchedulePanel({schedules, workspace, workspaces, onCommand}: {
         <label>任务名称<TextInput autoFocus required maxLength={200} value={title} onChange={e=>setTitle(e.target.value)}/></label>
         <label>运行工作区<select required value={runWorkspace} onChange={e=>setRunWorkspace(e.target.value)}>
           <option value="">请选择工作区</option>
-          {(workspaces||[]).map(path=><option key={path} value={path}>{path}</option>)}
+          {availableWorkspaces.map(path=><option key={path} value={path}>{path}</option>)}
         </select></label>
         <label>主智能体任务<MultilineInput required maxLength={16000} value={scope} onChange={e=>setScope(e.target.value)}/></label>
         <label>下次执行（本地时间）<TextInput type="datetime-local" required step={1} value={nextAt} onChange={e=>setNextAt(e.target.value)}/></label>

@@ -2,10 +2,10 @@
 #hpedia-create {flex:none}
 .term-list-actions {flex-wrap:wrap}
 .shell .workzone:is([data-workspace="hpedia"],[data-workspace="bulletin"]) {
-  & :is(.workspace-detail,.gui-dialog,.term-options,.child-result) {
+  & :is(.gui-dialog,.term-options,.child-result) {
     background:var(--surface-1);color:var(--text-1);border-color:var(--border-visible);
   }
-  & :is(.dictionary-heading,.dictionary-search,.frontier-tracking,.frontier-detail article,fieldset,.detail-toolbar) {
+  & :is(.dictionary-heading,.dictionary-search,.frontier-tracking,.frontier-detail article,fieldset) {
     color:var(--text-1);border-color:var(--border-visible);
   }
   & :is(.workbench-result-title,h1,h2,h3,legend,.term-field) {color:var(--text-2)}

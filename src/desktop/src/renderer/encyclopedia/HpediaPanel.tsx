@@ -12,7 +12,6 @@ import {MainPanelDialog,MultilineInput} from '../common/elements/FormElements';
 import {FixedSelect} from '../common/elements/ChoiceElements';
 import {TestTag} from '../library/TestCleanupPanel';
 import React, {useEffect, useId, useRef, useState} from 'react';
-import {createPortal} from 'react-dom';
 import {PediaCatalog,type PediaRecord} from './PediaCatalog';
 import type {FrontierSummary} from './KnowledgePanel';
 import {KnowledgeCardPanel,type CardSummary,type KnowledgeCard} from './KnowledgeCardPanel';
@@ -77,7 +76,7 @@ export type PediaEntries = {terms:CardSummary[]; questions:Question[]; frontiers
 export type PediaEntryType = 'term'|'question'|'frontier';
 type PediaCreation = {kind:PediaEntryType;owner:string};
 
-export function HpediaPanel({questions,terms,deleted={},detailHost,openDetail,closeDetail,cardEditor,send,renderFrontiers,frontierRows=[],boardLink,scope:requestedScope='',setScope,requestCreation,creation,consumeCreation,pedias=[],pediaIdentity,otherPediaEntries={},openOwnedEntry}:{
+export function HpediaPanel({questions,terms,deleted={},dismissBoard,closeDetail,cardEditor,send,renderFrontiers,frontierRows=[],boardLink,scope:requestedScope='',setScope,requestCreation,creation,consumeCreation,pedias=[],pediaIdentity,otherPediaEntries={},openOwnedEntry}:{
   pedias?:PediaRecord[];
   pediaIdentity?:string;
   otherPediaEntries?:Record<string,PediaEntries>;
@@ -95,8 +94,7 @@ export function HpediaPanel({questions,terms,deleted={},detailHost,openDetail,cl
   deleted?:Record<string,string>;
   questions:Question[];
   terms:CardSummary[];
-  detailHost:HTMLElement|null;
-  openDetail:()=>void;
+  dismissBoard?:()=>void;
   send:(command:unknown)=>void;
 }) {
   const [deletedLookup,setDeletedLookup]=useState('');
@@ -192,7 +190,6 @@ export function HpediaPanel({questions,terms,deleted={},detailHost,openDetail,cl
 
   const openTerm=(id:string)=>{
     if(deleted[id]){
-      if(boardLink)openDetail();else closeDetail?.();
       setDeletedLookup(id);return;
     }
     setDeletedLookup('');
@@ -247,7 +244,7 @@ export function HpediaPanel({questions,terms,deleted={},detailHost,openDetail,cl
   const editTerm=(term:CardSummary|null)=>{
     const nonce=crypto.randomUUID();
     setTermRequest(term?{kind:'open',id:term.card_id,version:term.version,nonce}:{kind:'create',nonce});
-    if(boardLink)openDetail();else closeDetail();
+    closeDetail();
   };
   const requestEntry=(kind:PediaEntryType)=>{
     if(scope){
@@ -272,7 +269,7 @@ export function HpediaPanel({questions,terms,deleted={},detailHost,openDetail,cl
   },[creation,pediaIdentity]);
   const visibleTerms=terms.filter(matchesTerm);
   const termEditor=termRequest&&<KnowledgeCardPanel {...cardEditor} cards={terms} onCommand={send}
-    embedded showList={false} termMode openRequest={termRequest} onDismiss={boardLink?undefined:()=>setTermRequest(null)}
+    embedded showList={false} termMode openRequest={termRequest} onDismiss={boardLink?dismissBoard:()=>setTermRequest(null)}
     onCommitted={(id,version)=>setTermRequest({kind:'open',id,version,nonce:crypto.randomUUID()})}/>;
   const questionEditor=editing&&<MainPanelDialog title={question?'编辑问答':'新建问答'}
     onCancel={()=>{setEditing(false);setError('');}}
@@ -287,7 +284,7 @@ export function HpediaPanel({questions,terms,deleted={},detailHost,openDetail,cl
       {error&&<p role="alert">{error}</p>}
     </div>
   </MainPanelDialog>;
-  const detail=boardLink&&termEditor?termEditor:selectedTerm?<article aria-label="术语">
+  const detail=selectedTerm?<article aria-label="术语">
     <button type="button" onClick={()=>setSelectedTerm(null)}>返回问题</button>
     <TermContents term={selectedTerm}/>
   </article>:question?<article aria-label={knowledgeText('知识库问题','Knowledge question')}>
@@ -305,7 +302,15 @@ export function HpediaPanel({questions,terms,deleted={},detailHost,openDetail,cl
     }
   },[boardLink]);
 
-  if(boardLink)return detailHost?createPortal(<>{deleted[deletedLookup]?<p role="status">{deletedLookup} · 条目已删除</p>:detail}{questionEditor}{!editing&&error&&<p role="alert">{error}</p>}</>,detailHost):null;
+  if(boardLink) {
+    if(boardLink.kind==='term')return termEditor;
+    if(editing)return questionEditor;
+    return <MainPanelDialog title={selectedTerm?'术语详情':'问答详情'} closeLabel="关闭详情" onCancel={dismissBoard??closeDetail}>
+      {deleted[deletedLookup]?<><p role="status">{deletedLookup} · 条目已删除</p>
+        <Button type="button" onClick={()=>setDeletedLookup('')}>返回问题</Button></>:detail}
+      {error&&<p role="alert">{error}</p>}
+    </MainPanelDialog>;
+  }
   return <><section className="hpedia-panel" aria-label={knowledgeLabel()}>
     {termEditor}
     {questionEditor}
@@ -353,7 +358,7 @@ export function HpediaPanel({questions,terms,deleted={},detailHost,openDetail,cl
             onOpen={()=>openOwnedEntry?.('frontier',row.frontier_id,pedia.identity)}/>);
       })}
     </ResultCards>:entryType==='term'?<ResultCards label={knowledgeText('知识库术语结果','Knowledge term results')}>{showLocal&&visibleTerms.map(term=><ResultCard key={term.card_id} status={localOwner}
-      entry={filterState(term)} title={term.title} summary={[term.content,term.aliases?.join('、')].filter(Boolean).join('\n')} selected={!!detailHost && termRequest?.kind==='open' && termRequest.id===term.card_id}
+      entry={filterState(term)} title={term.title} summary={[term.content,term.aliases?.join('、')].filter(Boolean).join('\n')} selected={termRequest?.kind==='open' && termRequest.id===term.card_id}
       onOpen={()=>editTerm(term)}/>)}{otherPedias.flatMap(pedia=>otherPediaEntries[pedia.identity].terms
         .filter(matchesTerm)
         .map(term=><ResultCard key={pedia.identity+term.card_id} status={scope?undefined:pedia.name}
@@ -369,7 +374,6 @@ export function HpediaPanel({questions,terms,deleted={},detailHost,openDetail,cl
           summary={termLinkLabels(row.answer,terms)} selected={false}
           onOpen={()=>openOwnedEntry?.('question',row.question_id,pedia.identity)}/>);
     })}</ResultCards>}
-    {detailHost&&createPortal(<>{detail&&pediaName&&<p>{pediaName}</p>}{detail}</>,detailHost)}
   </section>
   {pedias.length>0&&<>
     <Button type="button" variant="primary" aria-label="新建条目" title="新建条目" className="pedia-create-trigger"
