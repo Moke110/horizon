@@ -136,7 +136,7 @@
 }
 .shell .tabs:has(button.active) {
   align-items:stretch;
-  gap:16px;
+  gap:24px;
 }
 .shell .tabs button.gui-button,.shell .tabs button.gui-button:is(:hover,:active,.active) {
   position:relative;
@@ -168,7 +168,7 @@
   background:var(--theme);
 }
 .shell .tabs button.gui-button {
-  padding-block:0!important;
+  padding:0!important;
 }
 .messages article.user {
   box-sizing:border-box;

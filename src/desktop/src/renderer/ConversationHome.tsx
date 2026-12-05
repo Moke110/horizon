@@ -1,4 +1,5 @@
 import {useEffect, useRef, useState} from 'react';
+import {BrandMark} from './SeriousMode';
 import {Button} from './common/elements/Button';
 import type {BulletinLink} from './encyclopedia/BulletinBoard';
 
@@ -15,7 +16,13 @@ function sample(links: BulletinLink[]) {
   return pool.slice(0, 4);
 }
 
-export function ConversationHome({links,add}: {links: BulletinLink[];add:(card:BulletinLink)=>void}) {
+export function ConversationHome({workspaceName, active, transition, links, add}: {
+  workspaceName: string;
+  active: boolean;
+  transition?: string;
+  links: BulletinLink[];
+  add: (card: BulletinLink) => void;
+}) {
   const [sampledKeys] = useState(() => sample(links));
   const current = new Map(links.map(link => [linkKey(link), link]));
   const cards = sampledKeys.flatMap(key => current.get(key) ?? []);
@@ -25,8 +32,9 @@ export function ConversationHome({links,add}: {links: BulletinLink[];add:(card:B
     if (selected) dialog.current?.showModal();
   }, [selected]);
   return <section className="welcome">
-    <h1>检索，阅读，总结，成长</h1>
-    <p>询问问题，或是提供想要解读的文件</p>
+    <BrandMark active={active} transition={transition}/>
+    <h1>从知识库中来，回知识库中去</h1>
+    <p>由Horizon维护 {workspaceName} 的知识库，或者在知识库指导下工作</p>
     {cards.length > 0 && <section className="home-board">
       <h2>你正在关注的问题：</h2>
       <div className="home-board-grid">{cards.map(card =>

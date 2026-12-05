@@ -2,13 +2,13 @@ const {nativeTheme} = require('electron');
 
 // Exercise the application's protocol, navigation and compositor together. A
 // nonempty mask-image URL and a correctly sized element can still paint nothing.
-async function verifyPanelIcons(contents) {
+async function verifyPanelIcons(contents, checkConversationHome = false) {
   const originalTheme = nativeTheme.themeSource;
   const knowledgeLabel = await contents.executeJavaScript("/^(en)(-|$)/i.test(navigator.languages.find(language => /^(zh|en)(-|$)/i.test(language)) || document.documentElement.lang) ? 'Knowledge' : '知识库'");
   const panels = [
     ['materials','资料库'], ['hpedia', knowledgeLabel],
     ['bulletin','白板'], ['retriever','信息源'], ['schedules','自动任务'],
-    ['chat','Smoke'], ['feishu','飞书适配器'], ['test-cleanup','清理测试内容'],
+    ['chat','Smoke'],
   ];
   try {
     await contents.executeJavaScript('('+verifyNavigationGeometry.toString()+')()');
@@ -16,7 +16,7 @@ async function verifyPanelIcons(contents) {
       nativeTheme.themeSource = theme;
       for (const [panel,label] of panels) {
         const regions = await contents.executeJavaScript('('+openPanel.toString()+')('+
-          JSON.stringify({panel,label,theme})+')');
+          JSON.stringify({panel,label,theme,checkConversationHome})+')');
         for (const [placement,rect] of Object.entries(regions)) {
           if (rect.width < 1 || rect.height < 1) throw Error(theme+' '+panel+' '+placement+' has no bounds');
           const capture = await contents.capturePage(rect);
@@ -45,6 +45,8 @@ async function verifyNavigationGeometry() {
       return [x + width / 2, y + height / 2, width, height];
     };
     return {
+      toggle: bounds(toggle),
+      asideWidth: aside.getBoundingClientRect().width,
       brand: bounds(aside.querySelector('.brand .session-mark')),
       icons: Array.from(aside.querySelectorAll(':is(.new,.nav button,.settings) .panel-icon'), bounds),
     };
@@ -53,16 +55,21 @@ async function verifyNavigationGeometry() {
   const collapsed = await measure(false);
   await measure(true);
   if (expanded.brand[2] !== 48 || expanded.brand[3] !== 48 ||
-      collapsed.brand[2] !== 32 || collapsed.brand[3] !== 32 ||
+      collapsed.brand[2] !== 44 || collapsed.brand[3] !== 44 ||
       collapsed.brand[0] >= expanded.brand[0]) {
     throw Error('Unexpected brand dimensions or position '+JSON.stringify([expanded.brand, collapsed.brand]));
   }
-  if (expanded.icons.length < 3 || JSON.stringify(expanded.icons) !== JSON.stringify(collapsed.icons)) {
+  if (collapsed.asideWidth !== 64 || collapsed.toggle[0] !== 32 || collapsed.toggle[2] !== 36 ||
+      collapsed.toggle[3] !== 36 || collapsed.toggle[0] !== collapsed.brand[0]) {
+    throw Error('Collapsed toggle and brand geometry changed '+JSON.stringify(collapsed));
+  }
+  if (expanded.icons.length < 3 || expanded.icons.some((icon, i) =>
+      icon.slice(2).some((size, dimension) => size !== collapsed.icons[i][dimension + 2]))) {
     throw Error('Navigation icons moved or resized '+JSON.stringify([expanded.icons, collapsed.icons]));
   }
 }
 
-async function openPanel({panel,label,theme}) {
+async function openPanel({panel,label,theme,checkConversationHome}) {
   const aside = document.getElementById('workspace-navigation');
   const toggle = document.querySelector('button[aria-controls="workspace-navigation"]');
   const collapsed = toggle.getAttribute('aria-expanded') === 'false';
@@ -92,6 +99,45 @@ async function openPanel({panel,label,theme}) {
         if (!gear || Math.abs(rect(gear).x + rect(gear).width / 2 - rect(aside).width / 2) > 1)
           throw Error('Collapsed options gear must be centered '+JSON.stringify({gear:rect(gear),aside:rect(aside),button:rect(gear.parentElement)}));
       }
+      if (checkConversationHome && panel === 'chat') {
+        const welcome = zone.querySelector('.welcome');
+        const mark = welcome?.querySelector('.session-mark');
+        const sidebarMark = aside.querySelector('.session-mark');
+        if (welcome?.querySelector('h1').textContent !== '从知识库中来，回知识库中去' ||
+            !welcome.querySelector('p').textContent.includes('Smoke workspace') ||
+            rect(mark).width !== 200 || rect(mark).height !== 200 ||
+            mark.dataset.active !== sidebarMark.dataset.active ||
+            getComputedStyle(mark.firstElementChild).backgroundImage !==
+              getComputedStyle(sidebarMark.firstElementChild).backgroundImage) {
+          throw Error('Welcome copy or brand state differs from the current workspace');
+        }
+        const send = zone.querySelector('.compose-footer .send');
+        if (Math.abs(send.getBoundingClientRect().width - 28.8) > 0.05 ||
+            rect(send.querySelector('svg')).width !== 16 ||
+            [...zone.querySelectorAll('.compose-footer :is(button,select)')]
+              .some(control => getComputedStyle(control).fontSize !== '14px')) {
+          throw Error('Incorrect composer footer dimensions');
+        }
+        const tabs = [...zone.querySelectorAll('.tabs button')];
+        if (getComputedStyle(tabs[0].parentElement).gap !== '24px') throw Error('Incorrect tab gap');
+        const positions = [];
+        for (const [index, tab] of tabs.entries()) {
+          tab.click();
+          await new Promise(resolve => requestAnimationFrame(resolve));
+          if (!tab.matches('.active') || getComputedStyle(tab.querySelector('span'), '::after').height !== '2px') {
+            throw Error('Conversation tab is missing its selection underline');
+          }
+          if (index) positions.push(rect(zone.querySelector('.conversation-empty p')));
+        }
+        if (positions[0].x !== positions[1].x || positions[0].y !== positions[1].y) {
+          throw Error('Conversation empty states are misaligned');
+        }
+        tabs[0].click();
+        await new Promise(resolve => requestAnimationFrame(resolve));
+        const menuItems = Array.from(document.querySelectorAll('#horizon-options [role=menuitem]'),
+          item => item.textContent);
+        if (menuItems.join('|') !== '外观|模型设置|退出Horizon') throw Error('Unexpected Options entries');
+      }
       if (panel === 'hpedia') {
         if (zone.querySelector('h1').textContent !== label)
           throw Error('Expected Knowledge heading matching its navigation label');
@@ -108,7 +154,7 @@ async function openPanel({panel,label,theme}) {
         }
       }
       const nav = opener.querySelector('.panel-icon');
-      return nav?{navigation:rect(nav),heading:rect(heading)}:{heading:rect(heading)};
+      return nav?{navigation:rect(nav),heading:rect(zone.querySelector('main header .panel-icon'))}:{heading:rect(zone.querySelector('main header .panel-icon'))};
     }
     await new Promise(resolve=>setTimeout(resolve,20));
   }

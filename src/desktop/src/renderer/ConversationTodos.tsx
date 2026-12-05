@@ -46,7 +46,7 @@ export function ConversationTodos({items, session, expanded, setExpanded}: {
     </li>;
   };
 
-  return <section aria-label={todoLabel()}>{items.length
+  return <section className={items.length ? undefined : "conversation-empty"} aria-label={todoLabel()}>{items.length
     ? <ol>{items.filter(item => !item.taskId).map((item, i) => renderItem(item, i,
       item.goal ? items.filter(other => other.taskId === item.id) : []))}</ol>
     : <p>{en ? 'No to-do items' : '暂无待办事项'}</p>}</section>;

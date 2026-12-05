@@ -227,7 +227,7 @@ select{font:inherit;background:var(--field-rest);color:var(--text-2);border:1px 
 .nav button { display: flex; align-items: center; gap: 10px; }
 .nav button[aria-current] { background: var(--action-active); }
 .session-icon { display: none; }
-.navigation-collapsed #workspace-navigation { width: 62px; padding-inline: 8px; }
+.navigation-collapsed #workspace-navigation { width: 64px; padding-inline: 10px; }
 .navigation-collapsed :is(.nav-label, .brand small, .section, .workspace) { display: none; }
 .navigation-collapsed :is(.nav button, .new, .sessions button, .settings) {
   justify-content: center;
@@ -520,7 +520,7 @@ button {
 }
 :is(.gui-dialog-actions,.gui-variable-actions,
 .knowledge-history-actions,
-.modal-actions,.tabs,.workbench-actions,.workbench-detail-actions,.workbench-filter-actions,
+.modal-actions,.workbench-actions,.workbench-detail-actions,.workbench-filter-actions,
 .compose-footer,.suggestions,.workbench-create,.nav,.term-options) {
   gap: var(--button-gap) !important;
 }
@@ -772,7 +772,7 @@ dialog.modal {position:fixed;inset:0;margin:auto;color:var(--text-1)}
 .brand .session-mark { width: 48px; height: 48px; flex: none; }
 .shell #workspace-navigation .brand { flex: 0 0 auto; min-height: 72px; padding-block: 0 24px; }
 .navigation-collapsed aside .brand { padding-inline: 0; justify-content: center; }
-.navigation-collapsed aside .brand .session-mark { width: 32px; height: 32px; }
+.navigation-collapsed aside .brand .session-mark { width: 44px; height: 44px; }
 .compose-footer button[aria-label="添加附件"] {
   border: 0; box-shadow: none; background: var(--border-none); display: grid; place-items: center; padding: 5px;
 }
@@ -821,3 +821,29 @@ dialog.modal {position:fixed;inset:0;margin:auto;color:var(--text-1)}
 .conversation-knowledge-history article:focus-visible { outline:2px solid var(--theme); outline-offset:-2px; }
 .knowledge-question-card .knowledge-text-neutral { background:var(--field-active); color:var(--text-2); }
 .question-answer-message { white-space:pre-wrap; overflow-wrap:anywhere; }
+
+.welcome { margin-top: clamp(12px, 5vh, 44px); }
+.welcome .session-mark { width: 200px; height: 200px; }
+.conversation-empty { padding: 12px 30px; }
+.navigation-collapsed .window-bar { padding-left: 14px; }
+.shell.navigation-collapsed .window-bar .navigation-toggle {
+  width: 36px;
+  min-width: 36px;
+  min-height: 36px;
+  max-height: 36px;
+  height: 36px;
+  padding: 0;
+  background: var(--action-active);
+}
+.shell .compose-footer :is(button, select) { font-size: 14px; }
+.shell .compose-footer :is(button:not(.send), select) { color: var(--text-1); }
+.shell .compose-footer .workspace-pedias-trigger { border: 0; }
+.shell .compose-footer .precision-select { width: auto; field-sizing: content; }
+.shell .compose-footer button.send {
+  width: 28.8px;
+  min-width: 28.8px;
+  height: 28.8px;
+  min-height: 28.8px;
+  max-height: 28.8px;
+  padding: 0;
+}
