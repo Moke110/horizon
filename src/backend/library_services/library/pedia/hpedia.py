@@ -80,12 +80,12 @@ def list_questions(db):
     return [_project(question) for question in questions]
 
 
-def _text(value, label):
+def _text(value, label, *, preserve=False):
     if not isinstance(value, str) or not value.strip() or len(value.encode("utf-8")) > 24000:
         raise CommandError("invalid_question", f"{label}必填且最多 24000 字节")
-    if "[[question:" in value.casefold():
+    if not preserve and "[[question:" in value.casefold():
         raise CommandError("invalid_question", "只有白板可以链接百科问题")
-    return value.strip()
+    return value if preserve else value.strip()
 
 
 def _question_terms(command, question, prompt, answer):
@@ -116,11 +116,13 @@ def apply(db, action, command, *, read_term, check_question_lock, now, import_id
         mark_deleted(db, identity, question["version"] + 1)
         pedia_execute(db, "DELETE FROM {pedia}.hpedia_questions WHERE question_id=?", (identity,))
         return {**question, "status": "deleted"}
-    prompt = _text(command.get("question", command.get("prompt", question.get("prompt"))), "题干")
+    prompt = _text(command.get("question", command.get("prompt", question.get("prompt"))), "题干",
+                   preserve=preserve_historical_content)
     previous_answer = question.get("answer")
     input_answer = command.get("answer", previous_answer)
     answer_changed = input_answer != previous_answer
-    answer = _text(input_answer, "解答") if answer_changed or action == "create" else previous_answer
+    answer = (_text(input_answer, "解答", preserve=preserve_historical_content)
+              if answer_changed or action == "create" else previous_answer)
     term_ids = _question_terms(command, question, prompt, answer)
     if not term_ids:
         raise CommandError("invalid_question", "问答需关联至少一个有效术语")
@@ -142,17 +144,17 @@ def apply(db, action, command, *, read_term, check_question_lock, now, import_id
         except CommandError:
             return term_id
 
-    prompt = _text(plain_question_text(prompt, title_for_term), "题干")
-    if answer_changed or action == "create":
-        answer = _text(plain_question_text(answer, title_for_term), "解答")
-        if not preserve_historical_content:
+    if not preserve_historical_content:
+        prompt = _text(plain_question_text(prompt, title_for_term), "题干")
+        if answer_changed or action == "create":
+            answer = _text(plain_question_text(answer, title_for_term), "解答")
             validate_qna({"answer": answer}, question)
             old_sources = SOURCE_SECTION.search(previous_answer or "")
             if old_sources is not None:
                 question["legacy_sources"] = previous_answer[old_sources.start():]
-    elif term_ids != question.get("term_ids", []) and referenced_terms(answer):
-        # An intentional relation edit must not reintroduce removed IDs from old inline markup.
-        answer = plain_question_text(answer, title_for_term)
+        elif term_ids != question.get("term_ids", []) and referenced_terms(answer):
+            # An intentional relation edit must not reintroduce removed IDs from old inline markup.
+            answer = plain_question_text(answer, title_for_term)
     if preserve_historical_content and "legacy_sources" in command:
         sources = command["legacy_sources"]
         if not isinstance(sources, str) or len(sources.encode("utf-8")) > 24000:

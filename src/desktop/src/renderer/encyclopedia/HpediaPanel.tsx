@@ -12,6 +12,7 @@ import {MainPanelDialog,MultilineInput} from '../common/elements/FormElements';
 import {FixedSelect} from '../common/elements/ChoiceElements';
 import {TestTag} from '../library/TestCleanupPanel';
 import React, {useEffect, useId, useRef, useState} from 'react';
+import {HpediaTransfer} from './HpediaTransfer';
 import {PediaCatalog,type PediaRecord} from './PediaCatalog';
 import type {FrontierSummary} from './KnowledgePanel';
 import {KnowledgeCardPanel,type CardSummary,type KnowledgeCard} from './KnowledgeCardPanel';
@@ -111,6 +112,7 @@ export function HpediaPanel({questions,terms,deleted={},dismissBoard,closeDetail
   dismissBoard?:()=>void;
   send:(command:unknown)=>void;
 }) {
+  const [transferOwner,setTransferOwner]=useState<PediaRecord>();
   const [deletedLookup,setDeletedLookup]=useState('');
   const [frontierCreate,setFrontierCreate]=useState(0);
   const [frontierLookup,setFrontierLookup]=useState<{id:string;version:number;nonce:string;edit?:boolean}>();
@@ -359,7 +361,12 @@ export function HpediaPanel({questions,terms,deleted={},dismissBoard,closeDetail
         setDeletedLookup('');
         closeDetail();
       }}/>
+      {pediaIdentity&&<Button type="button" onClick={()=>setTransferOwner(pedias.find(pedia=>pedia.identity===(scope||pediaIdentity)))}>导入与备份</Button>}
     </ModuleHeading>
+    {transferOwner&&<MainPanelDialog title="导入与备份" onCancel={()=>setTransferOwner(undefined)}>
+      <p>目标知识库：{transferOwner.name}</p>
+      <HpediaTransfer key={transferOwner.identity} owner={transferOwner.identity}/>
+    </MainPanelDialog>}
     {creationKind&&<dialog className="modal" aria-label={knowledgeText('选择目标知识库','Select destination Knowledge collection')}
       ref={node=>{if(node&&!node.open)node.showModal();}}
       onCancel={event=>{event.preventDefault();setCreationKind(null);}}>

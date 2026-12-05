@@ -1026,16 +1026,21 @@ def serve(resolved):
                     elif action in ('hpedia_export', 'hpedia_import', 'hpedia_import_decide', 'hpedia_import_pending'):
                         if exiting.is_set():
                             raise CommandError('exiting', 'Desktop is exiting')
-                        if action == 'hpedia_export':
-                            emit('hpedia_export', librarian.export_entries(token=token))
-                        elif action == 'hpedia_import_pending':
-                            emit('hpedia_import_pending', librarian.pending_imports(token=token, origin='gui'))
-                        elif action == 'hpedia_import':
-                            emit('hpedia_import_review', librarian.request_import(
-                                cmd.get('operation_id'), cmd.get('package'), token=token, origin='gui'))
-                        else:
-                            emit('hpedia_import_review', librarian.decide_import(
-                                cmd.get('operation_id'), cmd.get('choices'), token=token, origin='gui'))
+                        owner = cmd.get('owner')
+                        with locations.read_pedia(owner):
+                            if action == 'hpedia_export':
+                                emit('hpedia_export', librarian.export_entries(token=token))
+                            elif action == 'hpedia_import_pending':
+                                reviews = librarian.pending_imports(token=token, origin='gui')
+                                emit('hpedia_import_pending', {'owner': owner, 'reviews': reviews} if owner else reviews)
+                            else:
+                                operation_id = cmd.get('operation_id')
+                                if action == 'hpedia_import':
+                                    review = librarian.request_import(operation_id, cmd.get('package'), token=token, origin='gui')
+                                else:
+                                    review = librarian.decide_import(operation_id, cmd.get('choices'), token=token, origin='gui')
+                                emit('hpedia_import_review', {**review, 'owner': owner} if owner else review)
+                        if action == 'hpedia_import_decide':
                             state()
                     elif action in ('question_list' ,'question_open','question_create',
                                     'question_update','question_delete','question_confirm'):
@@ -1148,10 +1153,13 @@ def serve(resolved):
                         emit(kind,data)
                     elif action in ('knowledge_history','knowledge_undo_preview','knowledge_undo'):
                         if exiting.is_set():raise CommandError('exiting','Desktop is exiting')
-                        kind,data=knowledge_history_command(
-                            {'card': knowledge_cards, 'theme': knowledge_themes,
-                             'frontier': frontier}, cmd, token=token)
+                        with locations.read_pedia(cmd.get('owner') if cmd.get('kind') != 'theme' else None):
+                            kind,data=knowledge_history_command(
+                                {'card': knowledge_cards, 'theme': knowledge_themes,
+                                 'frontier': frontier}, cmd, token=token)
                         emit(kind,data)
+                        if kind == 'knowledge_undo':
+                            state()
                     elif action in ('materials_open','materials_pdf_resolve'):
                         if exiting.is_set():raise CommandError('exiting','Desktop is exiting')
                         package = material_command(materials,cmd,token=token)

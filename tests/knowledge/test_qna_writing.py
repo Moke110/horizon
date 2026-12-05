@@ -67,7 +67,7 @@ def test_legacy_qna_answer_preserved_until_direct_body_is_actually_rewritten(tmp
     entry = next(item for item in exported["entries"] if item["id"] == old["question_id"])
     assert entry["content"]["legacy_sources"] == changed["legacy_sources"]
     destination = Librarian(KnowledgeCardService(tmp_path / "destination", token="owner"), token="owner")
-    destination.request_import("restore", exported, **gui)
+    destination.request_import("restore", {**exported, "mode":"restore"}, **gui)
     destination.decide_import("restore", {}, **gui)
     restored = destination.view_question(old["question_id"], token="owner")
     assert restored["answer"] == changed["answer"]
