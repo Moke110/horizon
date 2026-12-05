@@ -256,6 +256,7 @@ def test_initial_frontier_quantity_excludes_progress_on_existing_frontier(tmp_pa
     from hostrun.librarian import Librarian
     from library.locations import PediaLocations
     from library.pedia.knowledge_cards import KnowledgeCardService
+    from tests.support.legacy_materials import seed_source
 
     home, workspace = tmp_path / "state", tmp_path / "workspace"
     workspace.mkdir()
@@ -271,7 +272,8 @@ def test_initial_frontier_quantity_excludes_progress_on_existing_frontier(tmp_pa
     librarian.request_frontier("create", dict(schema_version=1, operation_id="existing",
         question="What changes the measurement?", description="An inquiry into variation between readings."), **gui)
     frontier, = librarian.decide("existing", "confirm", **gui)["results"]
-    service = AgentService(home, token="fixture")
+    source = seed_source(librarian, title="Evidence", label="Fixture", url="https://example.com/sample")
+    service = AgentService(workspace / ".horizon", token="fixture")
     turn = service.begin_turn(dict(schema_version=1, operation_id="start", text="/initiate-frontier",
                                   workspace=str(workspace), draft=True, expected_version=1), token="fixture")
     worker = SimpleNamespace(home=home, service=service, service_token="fixture",
@@ -282,8 +284,28 @@ def test_initial_frontier_quantity_excludes_progress_on_existing_frontier(tmp_pa
                              expected_version=1, status="completed"), token="fixture")
     context = maintenance_context(service.read_task(turn["task_id"],token="fixture"))
     progress = dict(owner=owner,kind="progress",action="create",frontier_id=frontier["frontier_id"],
-                    fields={"content": "The measurement changed."})
+                    fields={"content": "The measurement changed.", "source_ids": [source["source_id"]]})
     questions = KnowledgeQuestions(service,librarian.library,"fixture")
     result = questions.start(turn["task_id"],"progress-only",[progress],maintenance=context)
     assert "现有资料支持 0 条，缺少 1 条" in result["questions"][0]["text"]
     assert librarian.list_progress(frontier["frontier_id"],token="fixture") == []
+
+    service.change_questions(turn["task_id"], "draft", {"id": "progress-only", "index": 0, "collapsed": False,
+        "answers": [{"selected": [0]}]}, token="fixture")
+    continuation = questions.submit(dict(schema_version=1, operation_id="accept-shortage", task_id=turn["task_id"],
+                          expected_version=service.read_task(turn["task_id"], token="fixture")["version"],
+                          question_round_id="progress-only"))
+    context = maintenance_context(service.read_task(turn["task_id"], token="fixture"))
+    review = questions.start(turn["task_id"], "progress-approval", [progress], maintenance=context)
+    service.commit_turn(dict(schema_version=1, operation_id="finish-shortage", turn_id=continuation["turn_id"],
+                             expected_version=continuation["version"], status="completed"), token="fixture")
+    assert len(review["questions"]) == 1
+    assert librarian.list_progress(frontier["frontier_id"], token="fixture") == []
+    service.change_questions(turn["task_id"], "draft", {"id": "progress-approval", "index": 0, "collapsed": False,
+        "answers": [{"selected": [0]}]}, token="fixture")
+    questions.submit(dict(schema_version=1, operation_id="approve-progress", task_id=turn["task_id"],
+                          expected_version=service.read_task(turn["task_id"], token="fixture")["version"],
+                          question_round_id="progress-approval"))
+    stored, = librarian.list_progress(frontier["frontier_id"], token="fixture")
+    assert stored["source_ids"] == [source["source_id"]]
+    assert stored["content"] == "The measurement changed."
