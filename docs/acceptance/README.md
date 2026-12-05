@@ -1,10 +1,10 @@
 # Desktop acceptance
 
-## 2026-12-05 desktop GUI design preview
+## 2026-12-05 desktop GUI integration
 
-The [GUI design](../GUI.md) incorporates 40 annotations from the local HTML preview. Fixtures covered populated and empty libraries, long titles, conversations, term and QnA editing, Frontier progress, three information sources and three scheduled tasks. Source samples included an unconfigured provider. Task samples included enabled and paused schedules and exercised the removal of the pending-run abandonment action.
+The [GUI design](../GUI.md) incorporates 40 annotations from the local HTML preview. The integrated Windows Electron checks exercised navigation and both themes, shared dialogs, populated and empty Pedia scopes, the three entry types, responsive card widths, and shared source and schedule cards. The compatibility tests covered retired Term sources, legacy QnA references, and historical pending schedule runs. [Annotation-by-annotation evidence](https://github.com/Moke110/horizon/issues/444)
 
-At a 1174 px viewport width, QnA and Frontier cards both started at x = 283 px and measured 285.66 px wide. A long term editor measured 779.51 px against a 779.52 px cap. A shorter schedule editor measured 519.40 px. Closing an edited task with Escape and reopening it restored its saved name. The fixture checks covered whole-QnA term references, term updates without sources and simulated schedule updates. Electron integration, persisted-data compatibility and live scheduling acceptance for these changes remain pending.
+The isolated acceptance runner in `tests/desktop/run_integrated_desktop.py` used the production Python bridge and Electron main/renderer. It opened a saved Library original, Term and legacy QnA reference, added Frontier progress with a Library source, and saved and paused a schedule with a far-future execution date. After explicit exit and restart, the runner reopened the progress, source reference and paused schedule with the saved workspace, local date and interval. The sample Pedia, archive, workspace and schedule were isolated under checkout `tmp/`. This desktop exercise did not trigger a schedule. The scheduling regression suite separately exercised worker execution and legacy run ledgers.
 
 ## 2026-12-05 composer references and single-Pedia maintenance
 

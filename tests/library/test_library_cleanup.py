@@ -1,4 +1,4 @@
-from tests.support.legacy_materials import seed_pasted, seed_removed, seed_source
+from tests.support.legacy_materials import seed_source
 import pytest
 
 from hostrun.agent_service import CommandError
@@ -135,16 +135,17 @@ def test_confirmation_revalidation_returns_durable_failure_and_releases_term_loc
 def test_failed_confirmation_rolls_back_an_earlier_change_in_the_same_batch(tmp_path):
     cards = KnowledgeCardService(tmp_path, token=TOKEN)
     librarian = Librarian(cards, token=TOKEN)
-    material = seed_pasted(cards.materials,{"schema_version": 1, "operation_id": "material-for-review",
-        "title": "原文", "text": "可溯源原文", "source_label": "原始来源"}, token=TOKEN)
-    material_id = material["material_id"]
+    related = create(librarian, "term", "related", title="待删除术语", content="释义")
+    related_id = related["card_id"]
     changes = [
         ("create", {"schema_version": 1, "operation_id": "first", "title": "第一条", "content": "释义"}),
         ("create", {"schema_version": 1, "operation_id": "second", "title": "第二条", "content": "释义",
-                    "sources": [{"material_id": material_id, "locator": "p1", "excerpt": "可溯源原文"}]}),
+                    "relations": [related_id]}),
     ]
     assert librarian.request_batch("batch", changes, token=TOKEN, origin=GUI)["status"] == "pending"
-    seed_removed(cards.materials, material_id)
+    librarian.request("delete", {"schema_version": 1, "operation_id": "remove", "card_id": related_id,
+                                 "expected_version": 1}, token=TOKEN, origin=GUI)
+    assert librarian.decide("remove", "confirm", token=TOKEN, origin=GUI)["status"] == "confirmed"
     result = librarian.decide("batch", "confirm", token=TOKEN, origin=GUI)
     assert result["status"] == "returned"
     assert result["results"] == []
