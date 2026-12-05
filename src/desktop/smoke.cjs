@@ -71,6 +71,16 @@ for(const [prompt,validity] of [['q2','valid'],['q3','questionable']]) {
 }
 libraryState.pedia_identity='local';
 libraryState.pedias=[{identity:'local',name:'First Pedia'}];
+if(process.env.HORIZON_SMOKE_QUESTION_ONLY) {
+  libraryState.cards.push(
+    {card_id:'legacy-term',version:1,title:'Legacy term',aliases:[],status:'active'},
+    {card_id:'replacement',version:1,title:'Replacement term',aliases:['different-word'],status:'active'},
+  );
+  Object.assign(libraryState.questions[0], {
+    prompt:'Prompt [[term:related-term]]',
+    answer:'Explains [[term:legacy-term]] and [[term:related-term]].',
+  });
+}
 const frontierPanelOnly = process.env.HORIZON_SMOKE_FRONTIER_PANEL_ONLY === '1';
 const frontierProgress = [{progress_id:'seed-progress',frontier_id:'following',version:2,content:'Saved progress',source_ids:['d-html']}];
 let frontierReview;
@@ -131,6 +141,7 @@ const webOriginal = '<style>' + webCss + 'article > p + p {color: #197142}</styl
 let modeRequest;
 let termEditFixture = {...libraryState.cards[0], known:true, relations:[]};
 let pendingTermEdit;
+let pendingQuestionEdit;
 const pediaBrowseRequests = [];
 let pediaActivationRequests = 0;
 const server = net.createServer(socket => socket.on('data', chunk => {
@@ -260,6 +271,31 @@ const server = net.createServer(socket => socket.on('data', chunk => {
       }};
     socket.write(JSON.stringify(view)+'\n');
   }
+  if(process.env.HORIZON_SMOKE_QUESTION_ONLY) {
+    const questionLine = chunk.toString().split('\n')
+      .find(line => line.includes('"action":"question_update"') || line.includes('"action":"question_confirm"'));
+    if(questionLine) {
+      const command=JSON.parse(questionLine);
+      if(command.action==='question_update') {
+        if(command.expected_version!==1 || command.term_ids.join()!=='related-term,replacement' ||
+            command.answer.includes('[[term:') || command.question.includes('[[term:'))
+          throw Error('Question update did not submit clean text, references and version');
+        pendingQuestionEdit=command;
+        const review={entity:'question',operation_id:command.operation_id,status:'pending',
+          expires_at:Date.now()/1000+60,changes:[['update',command]]};
+        socket.write(JSON.stringify({kind:'question_confirmation',data:review})+'\n');
+        socket.write(JSON.stringify({kind:'state',data:{...libraryState,gui_term_confirmations:[review]}})+'\n');
+      }else{
+        const item=libraryState.questions[0];
+        const {question:prompt,answer,term_ids,certainty,tracked}=pendingQuestionEdit;
+        Object.assign(item,{prompt,answer,term_ids,certainty,tracked,version:2});
+        socket.write(JSON.stringify({kind:'question_confirmation',data:{operation_id:command.operation_id,status:'confirmed'}})+'\n');
+        socket.write(JSON.stringify({kind:'question_view',data:item})+'\n');
+        socket.write(JSON.stringify({kind:'state',data:libraryState})+'\n');
+      }
+      return;
+    }
+  }
   const questionLine = chunk.toString().split('\n')
     .find(line => line.includes('"action":"question_create"') || line.includes('"action":"question_confirm"'));
   if (questionLine) {
@@ -319,6 +355,10 @@ app.on('browser-window-created', (_, win) => win.webContents.once('did-finish-lo
     win.webContents.focus();
     win.webContents.debugger.attach();
     await win.webContents.debugger.sendCommand('Emulation.setFocusEmulationEnabled',{enabled:true});
+    if(process.env.HORIZON_SMOKE_QUESTION_ONLY){
+      await require('./smoke-question.cjs').verifyQuestionEditor(win.webContents);
+      return finish('PASS question modal, legacy references, confirmed save and reopen',0);
+    }
     if (frontierPanelOnly) {
       await win.webContents.executeJavaScript(`(async () => {
         async function wait(find) {
@@ -777,12 +817,13 @@ app.on('browser-window-created', (_, win) => win.webContents.once('did-finish-lo
           (await wait(()=>document.querySelector('.pedia-create-popup:popover-open button[value='+kind+']'))).click();
           const editor=await wait(()=>{
             const host=kind==='term'?document.querySelector('dialog[aria-label="新建术语"][open]'):
-              kind==='frontier'?document.querySelector('dialog[aria-label="新建前沿"][open]'):document.querySelector('.workspace-detail');
+              kind==='frontier'?document.querySelector('dialog[aria-label="新建前沿"][open]'):
+              document.querySelector('dialog[aria-label="新建问答"][open]');
             return host&&[...host.querySelectorAll('form label')].some(label=>label.textContent===field)&&host;
           });
           if(document.querySelector('dialog[aria-label="选择目标知识库"][open],dialog[aria-label="Select destination Knowledge collection"][open]'))
             throw Error('Single collection prompted for a destination');
-          editor.querySelector('button[aria-label="'+(kind==='question'?'关闭详情':'关闭')+'"]').click();
+          editor.querySelector('button[aria-label="关闭"]').click();
           await wait(()=>!editor.isConnected);
           if(scope.textContent.trim()!=='First Pedia'||query.value!=='Shared marker')
             throw Error('Closing '+kind+' creation lost its search scope');
@@ -802,8 +843,8 @@ app.on('browser-window-created', (_, win) => win.webContents.once('did-finish-lo
         destinationSelect.dispatchEvent(new Event('change',{bubbles:true}));
         await new Promise(resolve=>setTimeout(resolve,0));
         destination.querySelector('button[type=submit]').click();
-        await wait(()=>document.querySelector('.workspace-detail .hpedia-form'));
-        document.querySelector('button[aria-label="关闭详情"]').click();
+        const editor=await wait(()=>document.querySelector('dialog[aria-label="新建问答"][open]'));
+        editor.querySelector('button[aria-label="关闭"]').click();
         if(query.value!=='12345678-1234-4234-8234-123456789abc' ||
             !['所有知识库','All Knowledge collections'].includes(scope.textContent.trim()) ||
             search.querySelector('[aria-label="类型"] input:checked')?.value!=='term')

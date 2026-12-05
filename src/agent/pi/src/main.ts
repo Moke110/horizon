@@ -483,7 +483,7 @@ Ask Executor to prepare task artifacts and inspect the resulting evidence. Do no
   });
   const hpediaQuestion = defineTool({
     name: "hpedia_question", label: "Library Hpedia question",
-    description: "List, view, or propose a create, update or delete for an Hpedia question. Create requires JSON fields prompt and answer, with an explicit [[term:ID]] Dictionary reference in at least one. Use questionId and expected_version for update or delete. Set testData for development test questions.",
+    description: "List, view, or propose a create, update or delete for an Hpedia question. Create requires JSON fields prompt, answer and term_ids containing at least one active term ID. Use questionId and expected_version for update or delete. Set testData for development test questions.",
     parameters: Type.Object({
       action: Type.Union([Type.Literal("list"), Type.Literal("view"), Type.Literal("create"),
         Type.Literal("update"), Type.Literal("delete")]),
