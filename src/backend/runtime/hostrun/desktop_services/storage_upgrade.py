@@ -13,6 +13,9 @@ from common import file_lock, read_json, write_json
 from hostrun.agent_service import AgentService, CommandError
 from hostrun.workspace_home import check_workspace_home
 from hostrun.desktop_services.workspace_identity import _tables
+from library.confirmations import (
+    CONFIRMATION_DATABASE, CONFIRMATION_TABLES, initialize_confirmation_database,
+)
 from library.locations import DATABASE, LibraryLocations, PediaLocations
 from library.pedia_roots import _copy as copy_pedia, _verified_snapshot
 
@@ -166,6 +169,21 @@ def _write_rows(target, source, table, rows):
                                 tuple(row[fields.index(key)] for key in keys)).fetchone()
         if actual != tuple(row):
             raise ValueError(f"{table} 已有不同的记录")
+
+
+def _copy_confirmations(source, target):
+    with _snapshot(source) as old:
+        if not set(CONFIRMATION_TABLES) <= _tables(old):
+            raise ValueError("旧版图书馆审批数据库结构无效。")
+        LibraryLocations.check_database(target.parent, name=target.name, missing_ok=True)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        with closing(sqlite3.connect(target)) as new, new:
+            new.execute("BEGIN IMMEDIATE")
+            if new.execute("PRAGMA journal_mode").fetchone() != ("delete",):
+                raise ValueError("图书馆审批数据库需要 SQLite 回滚日志。")
+            initialize_confirmation_database(new)
+            for table in CONFIRMATION_TABLES:
+                _write_rows(new, old, table, _legacy_rows(old, table))
 
 
 def _task_rows(db, workspace):
@@ -350,6 +368,11 @@ class StorageUpgrade:
     def unavailable_archive(self):
         archive = self._legacy_archive()
         if archive is not None:
+            migrated = read_json(self.home / "storage-upgrade-archive.json", {})
+            locations = PediaLocations(self.code, self.home)
+            if migrated.get("path") == str(archive):
+                registered = locations._configured().get("archive")
+                return archive if registered == str(archive) and not locations.matches_archive_receipt(migrated) else None
             try:
                 LibraryLocations(self.code)._read_identity(archive, "archive")
             except (OSError, ValueError, sqlite3.Error):
@@ -387,6 +410,16 @@ class StorageUpgrade:
 
         if source != self.home and _present(source / SQLITE):
             add("database", "application-database", source / SQLITE, self.home / SQLITE)
+        confirmation_target = self.home / CONFIRMATION_DATABASE
+        confirmation_sources = (
+            ("checkout", checkout / CONFIRMATION_DATABASE),
+            ("profile", source / CONFIRMATION_DATABASE),
+        )
+        seen = {confirmation_target}
+        for placement, path in confirmation_sources:
+            if path not in seen and (path.exists() or path.is_symlink()):
+                add("confirmations", f"library-confirmations:{placement}", path, confirmation_target)
+            seen.add(path)
         for relative in CONFIG_FILES:
             original = next((base / relative for base in (source, checkout) if _present(base / relative)), None)
             if original is None and relative == "electron-profile/appearance.json" and source != self.home:
@@ -508,6 +541,8 @@ class StorageUpgrade:
                             if db.execute("PRAGMA journal_mode").fetchone() != ("delete",):
                                 raise ValueError("旧应用数据库需要完成日志检查点")
                             _copy_file(old, new)
+                    elif item["kind"] == "confirmations":
+                        _copy_confirmations(Path(item["source"]), Path(item["target"]))
                     elif item["kind"] == "config":
                         original = Path(item["source"])
                         record = read_json(original)
