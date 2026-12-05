@@ -160,3 +160,46 @@ def test_import_discards_legacy_term_citations(tmp_path):
     dest.decide_import("batch", {}, **GUI)
     assert {term["card_id"] for term in dest.list(**AUTH)} == {bad,good}
     assert all("sources" not in entry["content"] for entry in dest.export_entries(**AUTH)["entries"])
+
+def test_import_flags_fields_but_explicit_backup_restore_preserves_legacy_text(tmp_path):
+    source, dest = [workspace(tmp_path / name) for name in ("source", "dest")]
+    term = add_term(source, "reference", "示例术语")
+    long_term = " a" * 101
+    long_answer = " a" * 501
+    qna = "q-" + "1" * 32
+    frontier = "f-" + "2" * 32
+    package = {"schema_version":1, "entries":[
+        {"kind":"term","id":term,"content":{"title":"示例术语","content":long_term,"aliases":[]}},
+        {"kind":"question","id":qna,"content":{"prompt":"示例问题","answer":long_answer,"term_ids":[term]}},
+        {"kind":"frontier","id":frontier,"content":{"question":"示例关注问题","description":""}},
+    ]}
+    review = dest.request_import("ordinary", package, **GUI)
+    errors = {item["id"]:item["writing_issues"] for item in review["items"]}
+    assert errors[term]["content"]["limit"] == 100
+    assert errors[qna]["answer"]["limit"] == 500
+    assert "description" in errors[frontier]
+    assert not dest.list(**AUTH)
+    dest.decide_import("ordinary", None, **GUI)
+
+    restore = dest.request_import("backup", {**package,"mode":"restore"}, **GUI)
+    assert all(item["status"]=="create" for item in restore["items"])
+    dest.decide_import("backup", {}, **GUI)
+    assert dest.view(term, **AUTH)["content"] == long_term
+    assert dest.view_question(qna, **AUTH)["answer"] == long_answer
+    assert dest.view_frontier(frontier, **AUTH)["description"] == ""
+
+    exported = {item["id"]:item["content"] for item in dest.export_entries(**AUTH)["entries"]}
+    assert exported[qna]["answer"] == long_answer
+    assert exported[frontier]["description"] == ""
+
+    corrected = workspace(tmp_path / "corrected")
+    corrected_fields = [{**entry, "content": {**entry["content"], **fields}}
+                        for entry, fields in zip(package["entries"], (
+                            {"content":" a" * 100}, {"answer":"a" + " a" * 499}, {"description":"短摘要。"}
+                        ), strict=True)]
+    result = corrected.request_import("ordinary-fixed", {**package,"entries":corrected_fields}, **GUI)
+    assert all(item["status"]=="create" for item in result["items"])
+    corrected.decide_import("ordinary-fixed", {}, **GUI)
+    assert corrected.view(term, **AUTH)["content"] == " a" * 100
+    assert corrected.view_question(qna, **AUTH)["answer"] == "a" + " a" * 499
+    assert corrected.view_frontier(frontier, **AUTH)["description"] == "短摘要。"

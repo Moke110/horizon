@@ -447,3 +447,34 @@ def test_deleted_term_history_preview_is_read_only(tmp_path):
                         "deleted-term-preview", target_version=term["version"])
     assert preview["code"] == "undo_not_supported"
     assert not preview["can_undo"]
+
+def test_frontier_undo_counts_legacy_summary_and_accepts_corrected_text(tmp_path):
+    from library.locations import PediaLocations
+    from library.pedia.database import pedia_execute
+
+    home = tmp_path / "home"
+    locations = PediaLocations(tmp_path / "project", home)
+    frontiers = FrontierService(home, token="s", locations=locations)
+    services = {"frontier": frontiers}
+    item = create_frontier(frontiers,description="Old valid overview.")
+    previous = " a" * 101
+    newer = frontiers.update({
+        "schema_version":1, "operation_id":"entry-update", "frontier_id":item["frontier_id"],
+        "expected_version":1, "description":"New short overview.",
+    },token="s")
+    with frontiers._connect() as db, db:
+        pedia_execute(db, "UPDATE {pedia}.frontier_operations SET result=json_set(result,'$.description',?) WHERE operation_id=?",
+                   (previous,"frontier-create"))
+    _, preview = bridge(services,"knowledge_undo_preview","frontier",item["frontier_id"],"preview",target_version=2)
+    assert preview["writing"]["description"]["tokens"] == 101
+    assert preview["writing"]["description"]["limit"] == 100
+    arguments = dict(target_version=2,expected_version=newer["version"],preview_token=preview["preview_token"])
+    with pytest.raises(CommandError,match="超过上限"):
+        bridge(services,"knowledge_undo","frontier",item["frontier_id"],"bad-undo",**arguments)
+    assert frontiers.view(item["frontier_id"],token="s")["version"] == 2
+    _, reply = bridge(services,"knowledge_undo","frontier",item["frontier_id"],"valid-undo",
+                      corrections={"description":" a"*100},**arguments)
+    assert reply["record"]["description"] == " a"*100
+    with frontiers._connect() as db:
+        assert pedia_execute(db, "SELECT json_extract(result,'$.description') FROM {pedia}.frontier_operations WHERE operation_id=?",
+                          ("frontier-create",)).fetchone() == (previous,)

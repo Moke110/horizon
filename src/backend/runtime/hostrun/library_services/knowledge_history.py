@@ -131,11 +131,14 @@ class KnowledgeHistoryService:
         return value
 
     @staticmethod
+    def _table(meta, name):
+        table = meta[name]
+        return "{pedia}." + table if meta.get("location") == "pedia" else table
+
+    @staticmethod
     def _operation_items(db, meta, identifier):
         """Join the immutable receipts into a version chain for one record."""
-        table = meta["operations"]
-        if meta.get("read_only"):
-            table = "{pedia}." + table
+        table = KnowledgeHistoryService._table(meta, "operations")
         rows = pedia_execute(
             db, f"SELECT request, result FROM {table} WHERE json_extract(result, ?) = ? ORDER BY rowid",
             (f"$.{meta['id_field']}", identifier)).fetchall()
@@ -364,6 +367,17 @@ class KnowledgeHistoryService:
             result["message"] = str(exc)
             return result, None
 
+        if kind == "frontier" and ("description",) in restored:
+            from library.pedia.writing import requirements, token_count, validate_frontier
+
+            summary = updated["description"]
+            writing = {"tokens": token_count(summary),
+                       "limit": requirements("frontier")["token_limits"]["description"]}
+            try:
+                validate_frontier({"description": summary}, current)
+            except CommandError as error:
+                writing["error"] = str(error)
+            result["writing"] = {"description": writing}
         result["can_undo"] = True
         result["preview_token"] = self._preview_token(
             kind, identifier, target_version, current["version"], result["changes"])
@@ -383,12 +397,12 @@ class KnowledgeHistoryService:
             request["origin"] = "keeper"
         encoded = json.dumps(request, sort_keys=True)
         identifier = record[meta["id_field"]]
-        db.execute(
-            f"UPDATE {meta['table']} SET result=? WHERE {meta['id_field']}=?",
-            (json.dumps(record), identifier))
-        db.execute(
-            f"INSERT INTO {meta['operations']} VALUES(?,?,?)",
-            (operation_id, encoded, json.dumps(record)))
+        table, operations, events = (KnowledgeHistoryService._table(meta, name)
+                                     for name in ("table", "operations", "events"))
+        pedia_execute(db, f"UPDATE {table} SET result=? WHERE {meta['id_field']}=?",
+                      (json.dumps(record), identifier))
+        pedia_execute(db, f"INSERT INTO {operations} VALUES(?,?,?)",
+                      (operation_id, encoded, json.dumps(record)))
         event = {
             "schema_version": 1,
             "type": event_type or meta["event_type"],
@@ -403,9 +417,8 @@ class KnowledgeHistoryService:
                 event["proposal_id"] = command["proposal_id"]
         if origin == "keeper":
             event["origin"] = "keeper"
-        db.execute(
-            f"INSERT INTO {meta['events']}(operation_id,event) VALUES(?,?)",
-            (operation_id, json.dumps(event)))
+        pedia_execute(db, f"INSERT INTO {events}(operation_id,event) VALUES(?,?)",
+                      (operation_id, json.dumps(event)))
         return record
 
     @staticmethod
@@ -416,8 +429,9 @@ class KnowledgeHistoryService:
 
     @staticmethod
     def _replay(db, meta, operation_id, encoded):
-        row = db.execute(
-            f"SELECT request, result FROM {meta['operations']}"
+        operations = KnowledgeHistoryService._table(meta, "operations")
+        row = pedia_execute(db,
+            f"SELECT request, result FROM {operations}"
             " WHERE operation_id=?", (operation_id,)).fetchone()
         if row is None:
             return None
@@ -474,6 +488,23 @@ class KnowledgeHistoryService:
             if not hmac.compare_digest(preview_token, plan["preview_token"]):
                 raise CommandError("preview_conflict",
                                    "撤销预览已变化，请重新查看差异")
+
+            corrections = command.get("corrections", {})
+            writing = plan.get("writing", {})
+            if not isinstance(corrections, dict) or set(corrections) - set(writing):
+                raise CommandError("invalid_command", "只能修正本次预览要恢复的字段。")
+            if "description" in writing:
+                from library.pedia.writing import validate_frontier
+
+                summary = corrections.get("description", updated["description"])
+                if not isinstance(summary, str):
+                    raise CommandError("invalid_command", "前沿摘要必须是文本。")
+                try:
+                    validate_frontier({"description": summary}, current)
+                except CommandError as error:
+                    error.details = {**(getattr(error, "details", None) or {}), **plan}
+                    raise
+                updated["description"] = summary
 
             updated["operation_id"] = operation_id
             updated["version"] = current["version"] + 1

@@ -88,6 +88,7 @@ class FrontierService:
 
     HISTORY = {
         "kind": "frontier",
+        "location": "pedia",
         "table": "frontiers",
         "operations": "frontier_operations",
         "events": "frontier_events",
@@ -182,7 +183,11 @@ class FrontierService:
         return record.get("status") in ("following", "paused", "resolved")
 
     def check_write_lock(self, db, frontier_id, *, now=None):
-        if not db.execute("SELECT 1 FROM sqlite_master WHERE name='librarian_term_locks'").fetchone():
+        if not db.execute("""
+            SELECT 1 FROM sqlite_temp_master WHERE name='librarian_term_locks'
+            UNION ALL
+            SELECT 1 FROM sqlite_master WHERE name='librarian_term_locks'
+        """).fetchone():
             return
         if db.execute("""SELECT 1 FROM librarian_term_locks AS lock
             JOIN librarian_term_requests AS request ON request.id = lock.request_id

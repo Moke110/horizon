@@ -41,6 +41,7 @@ import {BulletinBoard,type BulletinLink} from './encyclopedia/BulletinBoard';
 import {convergenceLabel,type Convergence} from './encyclopedia/ConvergenceSelect';
 import type {PediaEntries} from './encyclopedia/HpediaPanel';
 import {type PediaEditorRequest,HpediaPanel,QuestionContents,TermContents,type Question} from './encyclopedia/HpediaPanel';
+import {KnowledgeHistoryPanel} from './encyclopedia/KnowledgeHistoryPanel';
 import {KnowledgeWorkbench} from './encyclopedia/KnowledgeWorkbench';
 import {EditorReportView,type ReportVersion} from './library/EditorReports';
 import {CleanupEntries,TestCleanupPanel,TestTag,type CleanupPlan} from './library/TestCleanupPanel';
@@ -147,11 +148,13 @@ const [editingArchiveDocument,setEditingArchiveDocument]=useState(false);
 const [archiveDocument,setArchiveDocument]=useState<ArchiveDocument|null>(null);
 const [selectedMaterial,setSelectedMaterial]=useState<MaterialPackage|null>(null);
 const [detail,setDetail]=useState<'material'|'report'|'archive-document'|'archive-report'|'source-url'|'frontier'|'owned-pedia'|null>(null);
+const [ownedHistoryOpen,setOwnedHistoryOpen]=useState(false);
 const requestedMaterial=useRef<string|null>(null);
 const detailLauncher=useRef<HTMLElement|null>(null);
 const dismissDetail=()=>{closeDetail();requestAnimationFrame(()=>detailLauncher.current?.focus());};
 const closeDetail=()=>{
   setEditingArchiveDocument(false);
+  setOwnedHistoryOpen(false);
   const active=document.activeElement;
   if(active instanceof HTMLElement && active.matches('button,a,[role=button]') && !active.closest('.gui-dialog-layer')){
     detailLauncher.current=active;
@@ -583,6 +586,11 @@ return <div className={'shell'+(navCollapsed?' navigation-collapsed':'')}>
         {tab==='hpedia'&&<Button type="button" onClick={()=>requestPediaCreation({
           kind:'frontier',id:ownedPediaLink.id,owner:ownedPediaLink.owner,
         })}>编辑前沿</Button>}
+        <Button type="button" aria-expanded={ownedHistoryOpen} aria-controls="knowledge-history"
+          onClick={()=>setOwnedHistoryOpen(open=>!open)}>{ownedHistoryOpen?'收起版本历史':'版本历史'}</Button>
+        {ownedHistoryOpen&&<KnowledgeHistoryPanel kind="frontier" id={ownedPediaLink.id} owner={ownedPediaLink.owner}
+          currentVersion={ownedPediaLink.entry.version} onCommand={send} onClose={()=>setOwnedHistoryOpen(false)}
+          onUndoApplied={()=>requestOwnedEntry('frontier',ownedPediaLink.id,ownedPediaLink.owner,tab==='hpedia'?'hpedia':'bulletin')}/>}
         {ownedPediaLink.progress.map(update=><article key={update.progress_id}>
           <p>{update.title} {update.content || update.summary}</p>
           {Boolean(update.source_ids?.length)&&<ul aria-label="进展来源">{update.source_ids?.map(id=><li key={id}>{id}</li>)}</ul>}

@@ -7,6 +7,7 @@ import {Button} from '../common/elements/Button';
 import {SegmentedChoice} from '../common/elements/SegmentedChoice';
 import {Checkbox} from '../common/elements/ChoiceElements';
 import {TestTag} from '../library/TestCleanupPanel';
+import {KnowledgeHistoryPanel} from './KnowledgeHistoryPanel';
 import {useWritingRules,WritingCount} from './writingRules';
 import React,{useEffect,useRef,useState} from 'react';
 import type {Frontier,FrontierSummary} from './KnowledgePanel';
@@ -62,6 +63,7 @@ export function FrontierTracking({frontiers,terms,deleted={},matches,createReque
 }){
   const [selection,setSelection]=useState<Selection|null>(()=>boardFrontier?{kind:'open',id:boardFrontier.frontier_id,version:boardFrontier.version,nonce:crypto.randomUUID()}:null);
   const [view,setView]=useState<Frontier|null>(null);
+  const [historyOpen,setHistoryOpen]=useState(false);
   const [tracking,setTracking]=useState<Tracking|null>(null);
   const [mode,setMode]=useState<Mode>('view');
   const [draft,setDraft]=useState<Progress|null>(null);
@@ -149,6 +151,7 @@ export function FrontierTracking({frontiers,terms,deleted={},matches,createReque
   },[opened,selection?.nonce]);
 
   function show(next:Selection) {
+    setHistoryOpen(false);
     clearPending();
     setSelection(next);
     setView(null);
@@ -180,6 +183,7 @@ export function FrontierTracking({frontiers,terms,deleted={},matches,createReque
   }
 
   function changeMode(next:Mode) {
+    setHistoryOpen(false);
     clearPending();
     setMessage('');
     setMode(next);
@@ -194,6 +198,7 @@ export function FrontierTracking({frontiers,terms,deleted={},matches,createReque
 
   function cancel() {
     if(mode==='view'||mode==='create'||pending.current){
+      setHistoryOpen(false);
       clearPending();
       closeDetail();
     }else{
@@ -270,6 +275,11 @@ export function FrontierTracking({frontiers,terms,deleted={},matches,createReque
           {view.status!=='deleted'&&<>
             <Button type="button" disabled={!!reviewId} onClick={()=>{setStatus(view.status);setSummary(view.description??'');changeMode('edit');}}>编辑前沿</Button>
           </>}
+          <Button type="button" aria-expanded={historyOpen} aria-controls="knowledge-history"
+            onClick={()=>setHistoryOpen(open=>!open)}>{historyOpen?'收起版本历史':'版本历史'}</Button>
+          {historyOpen&&<KnowledgeHistoryPanel kind="frontier" id={view.frontier_id} currentVersion={view.version}
+            onCommand={command=>send(command as Record<string,unknown>)} onClose={()=>setHistoryOpen(false)}
+            onUndoApplied={()=>show({kind:'open',id:view.frontier_id,version:view.version,nonce:crypto.randomUUID()})}/>}
           <section aria-label="前沿进展">
             <h3>进展</h3>
             {view.status!=='deleted'&&<Button type="button" disabled={!!reviewId} onClick={()=>startProgress(null)}>新增进展</Button>}
