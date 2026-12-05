@@ -82,9 +82,9 @@ def audit(
         except Exception as exc:  # noqa: BLE001 - report as blocked
             return _blocked(home, f"library unavailable: {exc}")
     if library is None:
-        from library.service import Library
+        from archive._source_store import _SourceStore
 
-        library = Library(home)
+        library = _SourceStore(home)
     try:
         sources = library.rows(base_mod.SOURCE)
         pushes = library.rows(base_mod.PUSH)

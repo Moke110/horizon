@@ -18,7 +18,7 @@ from library.archive.library_materials import MaterialsService
 from library.locations import PediaLocations
 from library.pedia.frontier import FrontierService
 from library.pedia.knowledge_cards import KnowledgeCardService
-from hostrun.domain_operations import ArchiveOperations, KnowledgeOperations, MaintenanceOperations
+from hostrun.domain_operations import ArchiveOperations, KnowledgeOperations, MaintenanceOperations, _confirmation_snapshot
 from hostrun.knowledge_history import KnowledgeHistoryService
 from hostrun.knowledge_themes import KnowledgeThemeService
 from hostrun.knowledge_workbench import KnowledgeWorkbenchService
@@ -576,12 +576,16 @@ def serve(resolved):
             available_pedias = {item['identity'] for item in active_pedias if (Path(item['path']) / 'library.sqlite3').is_file()}
             unconnected_pedias = [item for item in local_workspace_data(registry['active']).get('pedias', [])
                                   if item['identity'] not in available_pedias]
+            origins = ['gui', 'gui:hpedia']
+            if task_id:
+                origins.append('agent:' + task_id)
+            confirmations = _confirmation_snapshot(knowledge.library, origins, token=token, now=knowledge.clock())
             emit('state', {'workspace': registry['active'], 'workspaces': list(grouped), 'workspace_sessions': grouped,
                            'workspace_names': registry.get('names', {}), 'unconnected_pedias': unconnected_pedias,
                            'archived_chats': [row for row in grouped.get(registry['active'], []) if row['archived']], 'chats': chats, 'current': current, 'draft_precision': draft_precision, 'busy': app.busy, 'busy_task_id': getattr(app, 'task_id', None) if app.busy else None,'materials':materials.list_summaries(token=token,include_version=True),'frontiers':knowledge.list_frontiers(token=token),'cards':knowledge.list(token=token),'questions':knowledge.list_questions(token=token),'pedia_identity':selected_locations['pedia']['identity'], 'pedias':pedias, 'other_pedia_entries':other_pedia_entries(pedias), 'active_pedia_ids':[item['identity'] for item in active_pedias],
                            'pedia_references':pedia_references(active_pedias), 'archive_identity':selected_locations['archive']['identity'],
                            'bulletin_links':bulletin_board_command(knowledge, {'action': 'bulletin_list'}, token=token, locations=locations)[1],'themes':knowledge_themes.list(token=token),
-                            'term_confirmations':[card for domain in (knowledge, archive, maintenance) for card in domain.confirmations(token=token,origin='agent:'+task_id)
+                            'term_confirmations':[card for card in confirmations['agent:'+task_id]
                                                   if card.get('entity', 'term') not in ('term','question','frontier')] if task_id else [],
                             'migration_reviews':knowledge.migration_reviews(token=token),
                             'conversation_knowledge_history':conversation_history(tasks, task_id) if task_id else [],
@@ -589,7 +593,7 @@ def serve(resolved):
                            'archive_sources':archive.list_sources(token=token),
                            'archive_reports':archive.list_reports(token=token),
                            'gui_term_confirmations':[card for origin in ('gui', 'gui:hpedia')
-                                for domain in (knowledge, archive, maintenance) for card in domain.confirmations(token=token,origin=origin)
+                                for card in confirmations[origin]
                                 if card['status']=='pending'],
                            'deliveries':task_deliveries(task_id).list(task_id,token=token) if task_id else [], 'delivery_enabled':deliveries.channel is not None, 'schedules':service.list_schedules(token=token), 'configuring': configuring.is_set(), 'model': facts['model'], 'provider': facts['provider'], 'configured': facts['configured'], 'models': facts.get('models', []), 'providers': providers(), 'trace': trace, 'turns': turns, 'children': children})
     def start_turn(turn):

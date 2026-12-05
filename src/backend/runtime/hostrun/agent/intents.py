@@ -160,9 +160,9 @@ def run_maintenance(home: Path, *, date: str | None = None, offline: bool = Fals
             write_json(record_path, {**result, "at": now()})
             return result
     if library is None:
-        from library.service import Library
+        from archive._source_store import _SourceStore
 
-        library = Library(home)
+        library = _SourceStore(home)
     try:
         reconcile = library.reconcile(dry_run=False)
         usage = library.usage()

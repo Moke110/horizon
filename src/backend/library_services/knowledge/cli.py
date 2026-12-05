@@ -11,16 +11,19 @@ from archive import migrate as migration
 from archive.cli import _payload
 from archive.store import Archive, ArchiveError
 from common import emit, now, read_json, read_jsonl
-from library.service import Library, LibraryError
+from library.base import LibraryBaseError
+from archive._source_store import _SourceStore, LibraryError
 from hostrun import layout
 from hostrun.base import HostRunError
 from knowledge import bitable
 
 
-def _decision_rows(lib: Library, path: Path) -> list[dict]:
+def _decision_rows(lib: _SourceStore, path: Path) -> list[dict]:
     rows = read_jsonl(path)
     out = []
     for index, row in enumerate(rows, start=1):
+        if not isinstance(row, dict):
+            raise ValueError(f"Decision row {index} must be an object")
         question = str(row.get("question_id") or row.get("item_id") or "")
         push_id = str(row.get("push_id") or "")
         proposal_id = str(row.get("proposal_id") or "")
@@ -178,7 +181,7 @@ def main(argv: list[str] | None = None) -> int:
                 emit(migration.migrate_v3(root, dry_run=args.dry_run))
         elif args.cmd == "decisions":
             from archive.source_cli import _offline_library
-            lib = _offline_library(root)[0] if args.offline else Library(root)
+            lib = _offline_library(root)[0] if args.offline else _SourceStore(root)
             path = Path(args.file)
             if not path.is_absolute():
                 path = root / path
@@ -190,7 +193,7 @@ def main(argv: list[str] | None = None) -> int:
             ]
             emit({"ok": True, "count": len(written), "written": written})
             return 0
-    except (bitable.BitableError, ArchiveError, LibraryError) as exc:
+    except (bitable.BitableError, ArchiveError, LibraryError, LibraryBaseError, ValueError, OSError) as exc:
         print(json.dumps({"ok": False, "error": str(exc)}, ensure_ascii=False), file=sys.stderr)
         return 1
     return 0

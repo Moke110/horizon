@@ -4,7 +4,7 @@
 
 Windows Electron and the Python bridge wrote and reopened Knowledge entries in an isolated profile, retained historical references after restart, and opened an Archive original. Embedded Pi called the dictionary and Archive source tools in one Executor conversation using a deterministic loopback provider. Both calls reached the desktop worker. The domain tests also replayed a pending approval from the prior schema after restart and rejected a decision in the wrong domain. [#468](https://github.com/Moke110/horizon/issues/468) · [#469](https://github.com/Moke110/horizon/issues/469)
 
-GitHub Pages deployed the guide. Headless Chrome verified production styling, navigation and direct anchor entry. Acceptance in the requested ChatGPT browser remains pending. [#467](https://github.com/Moke110/horizon/issues/467#issuecomment-7443761137)
+GitHub Pages deployed the guide. Headless Chrome and the ChatGPT browser verified production styling, navigation and direct anchor entry. [#467](https://github.com/Moke110/horizon/issues/467#issuecomment-7443834105)
 
 ## 2026-12-06 Spec 34 storage, recovery and skills
 

@@ -29,7 +29,7 @@
 ├── cache/                        # 资料库按需下载，可随时删（ADR 0003）
 │   └── raw/<paper_id>.pdf        # 以 Base md5 判命中；分片原文在这里拼回整份
 ├── knowledge/                    # Bitable 镜像（Phase 3a）
-│   ├── base.json                 # base_token / base_url / 知识五表 id；library.setup 追加原文/推送日志/决定/配置四表 id
+│   ├── base.json                 # base_token / base_url / 知识五表 id；archive.source_cli setup 追加原文/推送日志/决定/配置四表 id
 │   └── state.json                # 文本列基线，用于识别手工编辑
 ├── library/                      # 云盘库的本地状态（全部可删）
 │   ├── cache/config.json         # 「配置」表缓存（10 分钟）
