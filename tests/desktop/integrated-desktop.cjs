@@ -78,9 +78,59 @@ const verify = async phase => {
   await choose('term');
   (await wait(() => [...document.querySelectorAll('[data-result]')]
     .find(el => el.querySelector('.workbench-result-title')?.textContent.trim() === '甲湾标尺'))).click();
-  await wait(() => modal('编辑术语'));
-  reports.push('Term opened from persisted Pedia');
-  close(modal('编辑术语'));
+  const primaryTerm = await wait(() => modal('编辑术语')?.querySelector('textarea') && modal('编辑术语'));
+  const primaryContent = primaryTerm.querySelector('textarea');
+  if (/(版本|保存理由|历史)/.test(primaryTerm.textContent))
+    throw Error('Term editor exposed retired history controls');
+  const cardId = primaryTerm.querySelector('code').textContent;
+  const command = (payload, kind, filter = () => true) => {
+    let matches;
+    const unsubscribe = window.horizon.subscribe(event => {
+      if (event.kind === kind && filter(event.data)) matches = event.data;
+    });
+    window.horizon.send({schema_version: 1, ...payload});
+    return wait(() => matches).finally(unsubscribe);
+  };
+  const readHistory = async () => {
+    const operation_id = crypto.randomUUID();
+    const history = await command({action: 'knowledge_history', kind: 'card', id: cardId, operation_id},
+      'knowledge_history', data => data.operation_id === operation_id);
+    if (history.total !== 1 || history.entries[0].reason !== '历史术语保存理由' ||
+        history.entries[0].can_preview || history.current_version !== history.entries[0].version)
+      throw Error('Expected only read-only legacy Term history');
+  };
+  const savedTermContent = '正式桌面保存后的释义。';
+  if (phase === 'write') {
+    if (primaryContent.value !== 'Agent 审核后的释义。') throw Error('Agent-reviewed Term missing');
+    await readHistory();
+    const opened = crypto.randomUUID();
+    const base = await command({action: 'card_open', card_id: cardId, operation_id: opened},
+      'card_view', data => data.read_operation_id === opened);
+    input(primaryContent, '本地未提交草稿。');
+    const concurrent = crypto.randomUUID();
+    const currentContent = '并发修改后的释义。';
+    await command({action: 'card_update', card_id: cardId, operation_id: concurrent,
+      expected_version: base.version, content: currentContent}, 'term_confirmation',
+      data => data.operation_id === concurrent && data.status === 'pending');
+    await command({action: 'card_confirm', operation_id: concurrent, choice: 'confirm'},
+      'term_confirmation', data => data.operation_id === concurrent && data.status === 'confirmed');
+    button(primaryTerm, '保存修改').click();
+    await wait(() => button(primaryTerm, '重新载入术语'));
+    if (primaryContent.value !== '本地未提交草稿。' || !primaryTerm.textContent.includes(currentContent))
+      throw Error('Stale Term submission lost its draft or failed to show the current record');
+    button(primaryTerm, '重新载入术语').click();
+    await wait(() => primaryContent.value === currentContent);
+    input(primaryContent, savedTermContent);
+    button(primaryTerm, '保存修改').click();
+    const review = await wait(() => document.querySelector('article[aria-label="术语变更确认"]'));
+    button(review, '确认').click();
+    await wait(() => !review.isConnected && !primaryTerm.isConnected);
+  } else {
+    if (primaryContent.value !== savedTermContent) throw Error('Term write did not survive restart');
+    close(primaryTerm);
+  }
+  await readHistory();
+  reports.push('Term preserved legacy history, retired new history and saving reasons, and rejected stale edits without losing drafts');
   await choose('question');
   (await wait(() => result('甲湾读数怎样校准'))).click();
   const question = await wait(() => modal('编辑问答'));
@@ -246,7 +296,7 @@ const verify = async phase => {
     await choose('term');
     (await wait(() => [...document.querySelectorAll('.hpedia-panel [data-result]')]
       .find(el => el.querySelector('.workbench-result-title')?.textContent.trim() === '甲湾标尺'))).click();
-    close(await wait(() => modal('编辑术语')?.textContent.includes('甲湾标尺') && modal('编辑术语')));
+    close(await wait(() => modal('编辑术语')?.querySelector('input[required]')?.value === '甲湾标尺' && modal('编辑术语')));
   };
   const warning = (editor, caption) => {
     const control = button(editor, caption);
@@ -261,7 +311,7 @@ const verify = async phase => {
     const foreignTerm = await wait(() => result('外湾标尺原始释义'));
     if (!foreignTerm.textContent.includes('同义词 外湾尺')) throw Error('Term card omitted its synonym');
     foreignTerm.click();
-    const termEditor = await wait(() => modal('编辑术语')?.textContent.includes('外湾标尺原始释义') && modal('编辑术语'));
+    const termEditor = await wait(() => modal('编辑术语')?.querySelector('textarea')?.value === '外湾标尺原始释义。' && modal('编辑术语'));
     warning(termEditor, '删除术语').click();
     const termReview = await wait(() => confirmation('术语变更确认'));
     button(termReview, '取消').click();
@@ -282,7 +332,7 @@ const verify = async phase => {
 
     await choose('term');
     (await wait(() => result('外湾标尺原始释义'))).click();
-    const deleteTerm = await wait(() => modal('编辑术语')?.textContent.includes('外湾标尺原始释义') && modal('编辑术语'));
+    const deleteTerm = await wait(() => modal('编辑术语')?.querySelector('textarea')?.value === '外湾标尺原始释义。' && modal('编辑术语'));
     warning(deleteTerm, '删除术语').click();
     button(await wait(() => confirmation('术语变更确认')), '确认').click();
     await wait(() => !result('外湾标尺原始释义'));
