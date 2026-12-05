@@ -85,7 +85,7 @@ class DesktopWorker:
             delivery = StrictDelivery(self, turn) if turn.get('precision') == 'strict' else None
             if event.get('type') == 'term_review_request':
                 if delivery is None:
-                    raise ReviewRequired('仅严格档审核交付物。')
+                    raise ReviewRequired('仅严格模式审核交付物。')
                 result = delivery.review(event.get('writerChildId'))
             else:
                 from hostrun.role_communication import assignment

@@ -67,9 +67,9 @@ export function PrecisionSelect({ precision, onChange }: { precision: Precision;
   return (
     <FixedSelect className="precision-select" aria-label={english ? 'Precision' : '精准度'} value={precision}
       onChange={event => onChange(event.currentTarget.value as Precision)}>
-      <option value="casual">{english ? 'Casual' : '随意'}</option>
-      <option value="serious">{english ? 'Serious' : '认真'}</option>
-      <option value="strict">{english ? 'Strict' : '严格'}</option>
+      <option value="casual">{english ? 'Casual' : '随意模式'}</option>
+      <option value="serious">{english ? 'Serious' : '认真模式'}</option>
+      <option value="strict">{english ? 'Strict' : '严格模式'}</option>
     </FixedSelect>
   );
 }

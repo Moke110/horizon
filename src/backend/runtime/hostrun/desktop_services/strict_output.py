@@ -61,7 +61,7 @@ class StrictOutput:
 
     def review(self, kind, pieces):
         if not pieces or any(not isinstance(piece.get('text'), str) or not piece['text'].strip() for piece in pieces):
-            raise ReviewRequired('严格审核要求可阅读的实际内容。')
+            raise ReviewRequired('严格模式审核要求可阅读的实际内容。')
         delivery = StrictDelivery(self.worker, self.turn)
         library = delivery._pedia_library()
         locations = library.locations
@@ -98,20 +98,20 @@ class StrictOutput:
     @staticmethod
     def _validate_review(kind, knowledge, pieces, result):
         if not isinstance(result, dict) or not isinstance(result.get('findings'), list):
-            raise ReviewRequired('严格审核未提供可验证的决定。')
+            raise ReviewRequired('严格模式审核未提供可验证的决定。')
         ids = {item['id'] for item in knowledge}
         for finding in result['findings']:
             if not isinstance(finding, dict):
-                raise ReviewRequired('严格审核未提供可验证的冲突依据。')
+                raise ReviewRequired('严格模式审核未提供可验证的冲突依据。')
             identity, quote, reason = (finding.get(key) for key in ('item_id','quote','reason'))
             if ((identity not in ids and not (kind == 'proposal' and identity is None))
                     or not isinstance(quote, str) or not quote.strip()
                     or not any(quote in piece['text'] for piece in pieces)
                     or not isinstance(reason,str) or not reason.strip()):
-                raise ReviewRequired('严格审核未提供可验证的冲突依据。')
+                raise ReviewRequired('严格模式审核未提供可验证的冲突依据。')
             raise ReviewRequired(f'{REVIEWER} · {identity or "拟议变更"} · {quote} · {reason}')
         if result.get('approved') is not True:
-            raise ReviewRequired('严格审核未批准这版内容。')
+            raise ReviewRequired('严格模式审核未批准这版内容。')
         if kind == 'proposal':
             revision = result.get('revision')
             if not isinstance(revision, dict) or any(not isinstance(revision.get(key),str) or not revision[key].strip()
