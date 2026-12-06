@@ -128,6 +128,7 @@ let unexpectedDraftPlans = 0;
 if (process.env.HORIZON_SMOKE_COMPOSER_PANEL_ONLY) {
   libraryState.configured = true;
   libraryState.pedia_references = [...libraryState.bulletin_links].reverse().map(({kind,owner:identity,id,title})=>({kind,identity,id,title}));
+  libraryState.pedia_references.push(...Array.from({length:40},(_,i)=>({kind:'frontier',identity:'local',id:'long-'+i,title:'Long candidate '+i})));
   libraryState.chats[0].question_round = {
     id:'question-panel-smoke',index:1,collapsed:false,
     questions:[{text:'First fixture question',kind:'single',options:['First']},{text:'Second fixture question',kind:'text'}],
@@ -575,9 +576,17 @@ app.on('browser-window-created', (_, win) => win.webContents.once('did-finish-lo
         fill('@');
         const candidates=await wait(menu);
         const rows=[...candidates.querySelectorAll('button')];
-        if(rows.map(row=>row.firstElementChild.textContent).join('|')!=='Related term|Prompt marker|following')
+        if(rows.slice(0,3).map(row=>row.firstElementChild.textContent).join('|')!=='Related term|Prompt marker|following')
           throw Error('Expected only terms, questions and frontiers, in order');
         const key=(key,options={})=>editor.dispatchEvent(new KeyboardEvent('keydown',{key,bubbles:true,cancelable:true,...options}));
+        key('ArrowUp');
+        const last=rows.at(-1);
+        await wait(()=>last.getAttribute('aria-current')==='true');
+        if(last.getBoundingClientRect().bottom>candidates.getBoundingClientRect().bottom+1 || document.activeElement!==editor)
+          throw Error('Keyboard selection outside the menu viewport or composer lost focus');
+        key('ArrowDown');
+        await wait(()=>rows[0].getAttribute('aria-current')==='true');
+        if(rows[0].getBoundingClientRect().top<candidates.getBoundingClientRect().top-1)throw Error('First candidate did not scroll into view');
         key('ArrowDown');
         await wait(()=>rows[1].getAttribute('aria-current')==='true');
         key('Enter',{isComposing:true});

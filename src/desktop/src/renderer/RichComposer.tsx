@@ -53,6 +53,12 @@ function pastedLinks(text:string, start:number): Link[] {
   return links;
 }
 
+function applyDraftColor(anchor:HTMLAnchorElement,colors:DraftColors) {
+  const [,kind,id]=anchor.getAttribute('href')!.split('/');
+  const slot=colors[kind+'/'+id];
+  anchor.style.color=slot==null?'inherit':'var(--reference-'+slot+')';
+}
+
 function markup(value:string,caret:number,links:Link[],colors:DraftColors) {
   const result=document.createDocumentFragment();
   type Run={start:number;end:number;node:HTMLElement};
@@ -77,9 +83,8 @@ function markup(value:string,caret:number,links:Link[],colors:DraftColors) {
   }
   for (const match of value.matchAll(cardLinks)) {
     const node=document.createElement('a');
-    const slot=colors[match[2]+'/'+match[3]];
-    node.style.color=slot==null?'inherit':'var(--reference-'+slot+')';
     node.href=cardTarget(match[2] as BulletinLink['kind'],match[3],match[4]);
+    applyDraftColor(node,colors);
     node.dataset.cardSource=match[0];
     node.textContent=match[1].replace(/\\(.)/g,'$1');
     node.contentEditable='false';
@@ -211,9 +216,7 @@ export function RichComposer({colors,value,change,submit,message,insertCard,open
       current.current=value; redraw(value,document.activeElement===editor.current?value.length:-1);
     }
     for(const anchor of Array.from(editor.current?.querySelectorAll<HTMLAnchorElement>('a[href^="#horizon-card/"]')??[])){
-      const [,kind,id]=anchor.getAttribute('href')!.split('/');
-      const slot=colors[kind+'/'+id];
-      anchor.style.color=slot==null?'inherit':'var(--reference-'+slot+')';
+      applyDraftColor(anchor,colors);
     }
   },[value,colors]);
   useLayoutEffect(()=>{
@@ -255,8 +258,13 @@ export function RichComposer({colors,value,change,submit,message,insertCard,open
   })) : commands.map(command=>({
     key:command.name,label:'/'+command.name,detail:command.description,select:()=>confirmCommand(command.name)
   }));
+  const menu=useRef<HTMLDivElement>(null);
   const choiceKeys=JSON.stringify(choices.map(choice=>choice.key));
   useLayoutEffect(()=>setChoiceIndex(0),[trigger?.marker,trigger?.query,trigger?.start,choiceKeys]);
+  useLayoutEffect(()=>{
+    const row=menu.current?.children[choiceIndex];
+    row?.scrollIntoView({block:'nearest',inline:'nearest',container:'nearest'} as ScrollIntoViewOptions);
+  },[choiceIndex,choiceKeys]);
   const completing=showingReferences || choices.length>0;
   const dismissCompletion=()=>{
     if (!trigger) return;
@@ -272,7 +280,7 @@ export function RichComposer({colors,value,change,submit,message,insertCard,open
   }}>
     {(questionPanel || completing) && <div className="composer composer-panel">
       <div hidden={completing}>{questionPanel}</div>
-      {completing && <div className="composer-candidate" role="group" aria-label={showingReferences?'引用候选':'指令候选'}>
+      {completing && <div ref={menu} className="composer-candidate" role="group" aria-label={showingReferences?'引用候选':'指令候选'}>
         {choices.map((choice,index)=><button key={choice.key} aria-current={index===choiceIndex||undefined}
           onFocus={()=>setChoiceIndex(index)} onPointerMove={()=>setChoiceIndex(index)}
           onMouseDown={event=>event.preventDefault()} onClick={()=>{editor.current?.focus();choice.select();}}>
