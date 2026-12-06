@@ -36,7 +36,7 @@ In Options, choose your model provider, enter an API key and select a model. For
 | Step | Researcher | Software engineer |
 | --- | --- | --- |
 | 1. Create a workspace | Select your existing literature folder and choose to create a knowledge base for it. | Select your project directory and choose the same option. |
-| 2. Initialize terms | Send `/initiate-term`. Confirm the target collection and the papers to use. | Send `/initiate-term`. Confirm the collection and the code and documentation to use. |
+| 2. Initialize terms | Send `/init-term`. Confirm the target collection and the papers to use. | Send `/init-term`. Confirm the collection and the code and documentation to use. |
 | 3. Check a term | Open the knowledge base. Compare a familiar definition and its scope with the paper. | Pick a module or function and check its stated responsibility against the code. |
 | 4. Ask a grounded question | Start a new chat in this workspace in Serious or Strict mode. Reference the term with `@` and ask “Do these papers use the same definition?” | In a new Serious or Strict chat, reference a term with `@` and ask “Show me a call site that illustrates its role.” |
 | 5. Read something unfamiliar | Attach an outside paper that uses a different method with the **+** button. In Strict mode, ask Horizon to read, analyze and explain it. | Attach an unfamiliar external component design and make the same request in Strict mode. In either case, look for background research on unfamiliar terms and proposed updates to related entries. |

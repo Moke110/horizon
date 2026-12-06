@@ -9,18 +9,18 @@ from hostrun.managed_database import database_connection
 
 
 COMMAND_PATTERN = re.compile(
-    r'(?<!\S)/(update-(?:knowledge|term|qna|frontier)|initiate-(?:term|qna|frontier))(?!\S)'
+    r'(?<!\S)/(update-(?:knowledge|term|qna|frontier)|init-(?:term|qna|frontier))(?!\S)'
 )
 MAINTENANCE_KINDS = {
     'update-term': ('term',),
     'update-qna': ('qna',),
     'update-frontier': ('frontier',),
     'update-knowledge': ('term', 'qna', 'frontier'),
-    'initiate-term': ('term',),
-    'initiate-qna': ('qna',),
-    'initiate-frontier': ('frontier',),
+    'init-term': ('term',),
+    'init-qna': ('qna',),
+    'init-frontier': ('frontier',),
 }
-QUANTITY_COMMANDS = {'initiate-qna', 'initiate-frontier'}
+QUANTITY_COMMANDS = {'init-qna', 'init-frontier'}
 CREDENTIAL_DIRECTORIES = {'.aws', '.azure', '.codex', '.gnupg', '.kube', '.ssh'}
 TEXT_SUFFIXES = {'.txt', '.md', '.csv', '.json', '.yaml', '.yml', '.html', '.htm', '.rst'}
 
@@ -241,7 +241,7 @@ def maintain_knowledge(worker, event):
     _save_context(worker, {**context, 'reviewed': True, 'versions': versions, 'creation_evidence': evidence,
                            'kinds': list(kinds), 'progress_versions': progress_versions})
     found_ids = {finding['item_id'] for finding in findings}
-    if command == 'initiate-qna':
+    if command == 'init-qna':
         found_ids.update(term_id for question in questions if question['question_id'] in found_ids
                          for term_id in question.get('term_ids', []))
         passages = '\n'.join(record['text'] for record in materials).casefold()
