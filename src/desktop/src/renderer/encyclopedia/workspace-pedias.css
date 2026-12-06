@@ -19,3 +19,4 @@ body .workspace-pedias[popover] {
   gap: 20px;
   padding: .35rem;
 }
+.workspace-pedia-row input { margin: 0; }
