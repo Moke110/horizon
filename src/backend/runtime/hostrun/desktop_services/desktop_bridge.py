@@ -1121,7 +1121,7 @@ def serve(resolved):
                         elif action == 'source_register_file':
                             archive.request_document_file(cmd.get('path'), {
                                 'operation_id':cmd.get('operation_id'), 'title':cmd.get('title'),
-                                'summary':cmd.get('summary'), 'citation':cmd.get('citation'),
+                                'summary':cmd.get('summary'), 'source_address':cmd.get('source_address'),
                                 'judgment':cmd.get('judgment', 'trusted'),
                             }, token=token, origin='gui', expected_hash=cmd.get('sha256'))
                         else:

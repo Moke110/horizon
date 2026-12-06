@@ -12,18 +12,20 @@ async function exerciseLibrary(wait) {
   if (getComputedStyle(card.querySelector('.module-card-summary')).fontSize !== '14px') throw Error('Library summary typography');
   card.focus();
 
-  card.click();
   for (const close of [
     dialog => dialog.querySelector('[aria-label="关闭"]').click(),
     dialog => dialog.dispatchEvent(new KeyboardEvent('keydown', {key:'Escape', bubbles:true})),
     dialog => dialog.click(),
   ]) {
+    card.click();
     const viewer = await wait(() => document.querySelector('dialog[open]:has([aria-label="文档条目"])'));
     const bounds = viewer.getBoundingClientRect();
     if (Math.abs(bounds.width - Math.min(screen.width / 4, innerWidth * .6)) > 2 || Math.abs(bounds.left - (innerWidth - bounds.width) / 2) > 2 || bounds.height > innerHeight * .8)
       throw Error('Library detail is outside the allowed geometry');
-    [...viewer.querySelectorAll('button')].find(button => button.textContent === '编辑资料').click();
     const editor = await wait(() => document.querySelector('dialog[aria-label="编辑资料"][open]'));
+    const address = editor.querySelector('input[name="source_address"]');
+    if (!address || address.value || ![...editor.querySelectorAll('button')].find(button=>button.textContent==='打开')?.disabled)
+      throw Error('The empty source address should disable opening');
     const title = editor.querySelector('input[name="title"]');
     if (title.value !== 'Shared title') throw Error('Library editor did not reload the committed title');
     const save = editor.querySelector('button[type="submit"]');
@@ -33,7 +35,6 @@ async function exerciseLibrary(wait) {
     close(editor);
     await wait(() => !editor.isConnected);
   }
-  byName('关闭详情').click();
   await wait(() => !document.querySelector('dialog[open]'));
   await wait(() => document.activeElement === card);
   const report = await wait(() => [...document.querySelectorAll('[data-result]')]
@@ -46,7 +47,7 @@ async function exerciseLibrary(wait) {
     throw Error('Report detail lost its title, summary or unavailable original status');
   detail.querySelector('li button').click();
   const linked = await wait(() => document.querySelector('dialog[open]:has([aria-label="文档条目"])'));
-  linked.querySelector('[aria-label="关闭详情"]').click();
+  linked.querySelector('[aria-label="关闭"]').click();
   await wait(() => !document.querySelector('dialog[open]'));
   const legacy = await wait(() => [...document.querySelectorAll('[data-result]')]
     .find(row => row.textContent.includes('Legacy archive package')));
