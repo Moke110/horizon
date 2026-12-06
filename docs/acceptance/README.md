@@ -26,8 +26,6 @@ Windows Electron reopened two sample knowledge bases after their original direct
 
 The two registered test knowledge bases were copied under their stable IDs in the configured Windows knowledge-base root. Both databases matched their sources byte for byte at publication. The selected ID and private visibility were preserved. All 22 historical question-to-term references resolved across the combined catalog. The source catalog contained no workspace activations. After a normal exit and restart through Horizon.cmd, the official desktop showed both requested names and reopened an existing question with its linked term from each library. Both source copies and both application databases were retained. [#473](https://github.com/Moke110/horizon/issues/473)
 
-Workspace migration and recovery remain pending. The upgrade log reports differing application databases and a conflicting east-workspace summary. [#474](https://github.com/Moke110/horizon/issues/474)
-
 ## 2026-12-06 Spec 35 domain operations
 
 Windows Electron and the Python bridge wrote and reopened Knowledge entries in an isolated profile, retained historical references after restart, and opened an Archive original. Embedded Pi called the dictionary and Archive source tools in one Executor conversation using a deterministic loopback provider. Both calls reached the desktop worker. The domain tests also replayed a pending approval from the prior schema after restart and rejected a decision in the wrong domain. [#468](https://github.com/Moke110/horizon/issues/468) · [#469](https://github.com/Moke110/horizon/issues/469)
