@@ -560,7 +560,8 @@ return <div className={'shell'+(navCollapsed?' navigation-collapsed':'')}>
           </FixedSelect></label>
         </> : <>
           <Button type="button" onClick={()=>setEditingArchiveDocument(true)}>编辑资料</Button>
-          <ArchiveDocumentView entry={archiveDocument} send={send}/>
+          <ArchiveDocumentView key={archiveDocument.document.source_id} entry={{...archiveDocument,
+            document:state.archive_sources?.find(source=>source.source_id===archiveDocument.document.source_id)??archiveDocument.document}} send={send}/>
         </>)}
         {detail==='archive-report'&&archiveReport&&(state.archive_reports?.some(row=>row.report_id===archiveReport.report.report_id)===false
           ? <p role="status">报道已删除</p>

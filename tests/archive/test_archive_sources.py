@@ -283,3 +283,19 @@ def test_external_only_document_resumes_upgrade_after_source_returns(tmp_path):
     assert original.read_bytes() == data
     original.unlink()
     assert service.source_original("m-" + identity, token=token)[1] == data
+
+def test_web_address_edit_preserves_archived_original(tmp_path, monkeypatch):
+    token = "desktop"
+    service = DomainFixture(KnowledgeCardService(tmp_path, token=token), token=token)
+    monkeypatch.setattr("library.archive.archive_documents.fetch_original", lambda url: (b"Snapshot", "text/html"))
+    service.request_content_material(dict(operation_id="intake", title="Source", summary="Summary",
+        source_kind="web", content="https://example.org/original"), token=token)
+    record, = service.decide("intake", "confirm", token=token, origin="gui")["results"]
+    assert service.check_source_address(record["source_id"], token=token) is True
+    service.request_source("update", dict(operation_id="move", source_id=record["source_id"],
+        expected_version=1, url="https://example.org/moved"), token=token, origin="gui")
+    updated, = service.decide("move", "confirm", token=token, origin="gui")["results"]
+    assert updated["last_accessible"] is True
+    assert updated["url"] == "https://example.org/moved"
+    assert updated["content"] == "https://example.org/original"
+    assert service.source_original(record["source_id"], token=token)[1] == b"Snapshot"
