@@ -19,7 +19,7 @@ import {PanelIcon, type PanelName} from './common/PanelIcon';
 
 import {Button} from './common/elements/Button';
 import {RichComposer} from './RichComposer';
-import {cardMarkup,cardTarget} from './cardReference';
+import {cardMarkup,cardTarget,draftColors,type DraftColors} from './cardReference';
 import {MainPanelDialog,MultilineInput,TextInput} from './common/elements/FormElements';
 import {FixedSelect} from './common/elements/ChoiceElements';
 import React,{useEffect,useState,useRef} from 'react';
@@ -112,7 +112,13 @@ useEffect(()=>{
   });
   return unsubscribe;
 },[]);
-const [text,setText]=useState(''),[live,setLive]=useState<LiveActivity|null>(null),[tab,setTab]=useState('chat'),[settings,setSettings]=useState(false),[notice,setNotice]=useState('');
+const [composerDraft,setComposerDraft]=useState({text:'',colors:{} as DraftColors});
+const {text,colors}=composerDraft;
+const setText=(update:string|((value:string)=>string))=>setComposerDraft(previous=>{
+  const next=typeof update==='string'?update:update(previous.text);
+  return next===previous.text?previous:{text:next,colors:draftColors(next,previous.colors)};
+});
+const [live,setLive]=useState<LiveActivity|null>(null),[tab,setTab]=useState('chat'),[settings,setSettings]=useState(false),[notice,setNotice]=useState('');
 type OwnedPediaLink = {owner:string;id:string} & (
   {kind:'term';entry:KnowledgeCard} | {kind:'question';entry:Question;terms:CardSummary[]} |
   {kind:'frontier';entry:Frontier;progress:{progress_id:string;title?:string;content?:string;summary?:string;source_ids?:string[]}[]}
@@ -153,7 +159,13 @@ const [detail,setDetail]=useState<'material'|'report'|'archive-document'|'archiv
 const editingArchiveDocument=detail==='archive-document';
 const requestedMaterial=useRef<string|null>(null);
 const detailLauncher=useRef<HTMLElement|null>(null);
-const dismissDetail=()=>{setHomeEntry(null);closeDetail();requestAnimationFrame(()=>detailLauncher.current?.focus());};
+const restoreComposer=useRef<(()=>void)|null>(null);
+const dismissDetail=()=>{
+  const restore=restoreComposer.current;
+  restoreComposer.current=null;
+  setHomeEntry(null);closeDetail();
+  requestAnimationFrame(restore??(()=>detailLauncher.current?.focus()));
+};
 const closeDetail=()=>{
 
   const active=document.activeElement;
@@ -166,11 +178,11 @@ const [selectedVersion,setSelectedVersion]=useState<ReportVersion|null>(null);
 const [frontierView,setFrontierView]=useState<Frontier|null>(null),[frontierViewEvent,setFrontierViewEvent]=useState<FrontierViewEvent|null>(null),[frontierError,setFrontierError]=useState<FrontierCommandError|null>(null);
 const [cardView,setCardView]=useState<KnowledgeCard|null>(null),[cardViewEvent,setCardViewEvent]=useState<CardViewEvent|null>(null),[cardError,setCardError]=useState<CardCommandError|null>(null);
 const [themeView,setThemeView]=useState<Theme|null>(null),[themeViewEvent,setThemeViewEvent]=useState<ThemeViewEvent|null>(null),[themeError,setThemeError]=useState<ThemeCommandError|null>(null);
-const pending=useRef<Record<string,string>>({});
+const pending=useRef<Record<string,typeof composerDraft>>({});
 const bottom=useRef<HTMLDivElement>(null);
 const send=window.horizon.send;
 const [creatingWorkspace,setCreatingWorkspace]=useState(false);
-useEffect(()=>{const unsubscribe=window.horizon.subscribe(e=>{if(e.kind==='archive_confirmation')setArchiveConfirmation(e.data);if(e.kind==='workspace_selected')send({action:'select_workspace',path:e.data});if(e.kind==='archive_report'&&e.data.report.report_id===requestedReport.current){setArchiveReport(e.data);setDetail('archive-report');}if(e.kind==='archive_document'&&e.data.document.source_id===requestedSource.current){setArchiveDocument(e.data);setDetail('archive-document');}if(e.kind==='archive_source_url'&&e.data.source_id===requestedSource.current){setSourceUrl(e.data.url);setDetail('source-url');}if(e.kind==='material_package' && requestedMaterial.current && (!e.data || e.data.material_id===requestedMaterial.current)){setSelectedMaterial(e.data);setDetail(e.data?'material':null);}if(e.kind==='frontier_view'){setFrontierView(e.data);setFrontierViewEvent({source:'view',operation_id:e.data?.operation_id,nonce:crypto.randomUUID()});setFrontierError(null);}if(e.kind==='card_view'){setCardView(e.data);setCardViewEvent({source:'view',operation_id:e.data?.operation_id,nonce:crypto.randomUUID()});setCardError(null);}if(e.kind==='theme_view'){setThemeView(e.data);setThemeViewEvent({source:'view',operation_id:e.data?.operation_id,nonce:crypto.randomUUID()});setThemeError(null);}if(e.kind==='trace'){setState(prev=>prev.chats[prev.current]?.task_id===e.data.task_id&&!prev.trace?.some(row=>row.sequence===e.data.sequence)?{...prev,trace:[...(prev.trace||[]),e.data]}:prev);}if(e.kind==='state'){setState(e.data);if(e.data.busy)pending.current={};if(!e.data.busy)setLive(null);} if(e.kind==='agent'){if(e.data.type==='retry')setNotice(`请求暂时失败，正在重试 ${e.data.attempt}/3，等待 ${Math.ceil(e.data.delayMs/1000)} 秒`);if(e.data.turn_id && ['text','tool_call','tool_result'].includes(e.data.type))setLive(previous=>applyActivity(previous,e.data));}if(e.kind==='command_error'){setNotice(e.data.code==='unfinished_turn'?'请先继续或放弃未完成的轮次，再发送新消息。':e.data.message);setFrontierError({operation_id:e.data.operation_id,code:e.data.code,message:e.data.message});setCardError({operation_id:e.data.operation_id,code:e.data.code,message:e.data.message,details:e.data.details});setThemeError({operation_id:e.data.operation_id,code:e.data.code,message:e.data.message,details:e.data.details});const saved=pending.current[e.data.operation_id];if(saved!==undefined){setText(current=>current||saved);delete pending.current[e.data.operation_id];}}if(e.kind==='notice')setNotice(e.data);});send({action:'ready'});return unsubscribe;},[]);
+useEffect(()=>{const unsubscribe=window.horizon.subscribe(e=>{if(e.kind==='archive_confirmation')setArchiveConfirmation(e.data);if(e.kind==='workspace_selected')send({action:'select_workspace',path:e.data});if(e.kind==='archive_report'&&e.data.report.report_id===requestedReport.current){setArchiveReport(e.data);setDetail('archive-report');}if(e.kind==='archive_document'&&e.data.document.source_id===requestedSource.current){setArchiveDocument(e.data);setDetail('archive-document');}if(e.kind==='archive_source_url'&&e.data.source_id===requestedSource.current){setSourceUrl(e.data.url);setDetail('source-url');}if(e.kind==='material_package' && requestedMaterial.current && (!e.data || e.data.material_id===requestedMaterial.current)){setSelectedMaterial(e.data);setDetail(e.data?'material':null);}if(e.kind==='frontier_view'){setFrontierView(e.data);setFrontierViewEvent({source:'view',operation_id:e.data?.operation_id,nonce:crypto.randomUUID()});setFrontierError(null);}if(e.kind==='card_view'){setCardView(e.data);setCardViewEvent({source:'view',operation_id:e.data?.operation_id,nonce:crypto.randomUUID()});setCardError(null);}if(e.kind==='theme_view'){setThemeView(e.data);setThemeViewEvent({source:'view',operation_id:e.data?.operation_id,nonce:crypto.randomUUID()});setThemeError(null);}if(e.kind==='trace'){setState(prev=>prev.chats[prev.current]?.task_id===e.data.task_id&&!prev.trace?.some(row=>row.sequence===e.data.sequence)?{...prev,trace:[...(prev.trace||[]),e.data]}:prev);}if(e.kind==='state'){setState(e.data);if(e.data.busy)pending.current={};if(!e.data.busy)setLive(null);} if(e.kind==='agent'){if(e.data.type==='retry')setNotice(`请求暂时失败，正在重试 ${e.data.attempt}/3，等待 ${Math.ceil(e.data.delayMs/1000)} 秒`);if(e.data.turn_id && ['text','tool_call','tool_result'].includes(e.data.type))setLive(previous=>applyActivity(previous,e.data));}if(e.kind==='command_error'){setNotice(e.data.code==='unfinished_turn'?'请先继续或放弃未完成的轮次，再发送新消息。':e.data.message);setFrontierError({operation_id:e.data.operation_id,code:e.data.code,message:e.data.message});setCardError({operation_id:e.data.operation_id,code:e.data.code,message:e.data.message,details:e.data.details});setThemeError({operation_id:e.data.operation_id,code:e.data.code,message:e.data.message,details:e.data.details});const saved=pending.current[e.data.operation_id];if(saved!==undefined){setComposerDraft(current=>current.text?current:saved);delete pending.current[e.data.operation_id];}}if(e.kind==='notice')setNotice(e.data);});send({action:'ready'});return unsubscribe;},[]);
 useEffect(()=>{bottom.current?.scrollIntoView({behavior:'smooth'});},[live,state.chats,tab]);
 const modelOpener=useRef<HTMLElement|null>(null);
 useEffect(()=>{
@@ -247,13 +259,12 @@ const conversationOpen=['chat','todos','knowledge-history'].includes(tab);
 const [historyEntry,setHistoryEntry]=useState<string|null>(null);
 const insertCard=useRef<((target:string,markup:string)=>void)|null>(null);
 type DraftFile={id:string;name:string;preview:string|null};
-const fileRange=useRef<{value:string;start:number;end:number}|null>(null);
 const [draftFiles,setDraftFiles]=useState<DraftFile[]>([]);
 const [fileSubmission,setFileSubmission]=useState('');
 const fileRequest=useRef(new Map<string,{owner:string;files:DraftFile[]}>());
 const owner=JSON.stringify([state.workspace,chat?.task_id??null]);
 const draftOwner=useRef(owner);
-const savedDrafts=useRef(new Map<string,{text:string;files:DraftFile[]}>());
+const savedDrafts=useRef(new Map<string,{text:string;files:DraftFile[];colors:DraftColors}>());
 const filePicker=useRef('');
 const draftLoad=useRef('');
 const [loadedDraft,setLoadedDraft]=useState('');
@@ -268,11 +279,11 @@ useEffect(()=>{
 useEffect(()=>{
   if(!state.workspace || loadedDraft!==owner)return;
   const files=draftFiles.map(file=>file.id);
-  const fingerprint=JSON.stringify(files);
+  const fingerprint=JSON.stringify([files,colors]);
   if(savedDraft.current.owner===owner && savedDraft.current.text===text && savedDraft.current.files===fingerprint)return;
   savedDraft.current={owner,text,files:fingerprint};
-  send({action:'save_composer_draft',workspace:state.workspace,task_id:chat?.task_id??null,text,attachmentIds:files});
-},[owner,loadedDraft,text,draftFiles]);
+  send({action:'save_composer_draft',workspace:state.workspace,task_id:chat?.task_id??null,text,colors,attachmentIds:files});
+},[owner,loadedDraft,text,draftFiles,colors]);
 const chooseFiles=()=>{
   if(draftLoading)return;
   filePicker.current=crypto.randomUUID();
@@ -280,14 +291,14 @@ const chooseFiles=()=>{
 };
 React.useLayoutEffect(()=>{
   if(owner===draftOwner.current)return;
-  if(text || draftFiles.length)savedDrafts.current.set(draftOwner.current,{text,files:draftFiles});
+  if(text || draftFiles.length)savedDrafts.current.set(draftOwner.current,{text,files:draftFiles,colors});
   else savedDrafts.current.delete(draftOwner.current);
   draftOwner.current=owner;
   setLoadedDraft('');
   const restored=savedDrafts.current.get(owner);
   savedDrafts.current.delete(owner);
-  filePicker.current='';fileRange.current=null;pending.current={};
-  setDraftFiles(restored?.files || []);setFileSubmission('');setText(restored?.text || '');
+  filePicker.current='';pending.current={};
+  setDraftFiles(restored?.files || []);setFileSubmission('');setComposerDraft({text:restored?.text || '',colors:restored?.colors || {}});
 },[owner]);
 const fileMarkup=(file:DraftFile)=>'['+file.name.replace(/([\\\[\]])/g,'\\$1')+'](#horizon-file/'+file.id+')';
 useEffect(()=>window.horizon.subscribe(event=>{
@@ -297,8 +308,9 @@ useEffect(()=>window.horizon.subscribe(event=>{
     const key=JSON.stringify([workspace,task_id]);
     if(key!==draftOwner.current)return;
     if(!event.data.error){
-      savedDraft.current={owner:key,text,files:JSON.stringify(files.map(file=>file.id))};
-      setText(text);setDraftFiles(files);
+      const colors=draftColors(text,event.data.colors||{});
+      savedDraft.current={owner:key,text,files:JSON.stringify([files.map(file=>file.id),event.data.colors||{}])};
+      setComposerDraft({text,colors});setDraftFiles(files);
     }else{
       setNotice(event.data.error);
     }
@@ -314,11 +326,7 @@ useEffect(()=>window.horizon.subscribe(event=>{
     filePicker.current='';
     setDraftFiles(files=>[...files,...added]);
     const links=added.filter(file=>!file.preview).map(fileMarkup);
-    const range=fileRange.current;
-    fileRange.current=null;
-    if(added.length)setText(value=>range && value===range.value
-      ? value.slice(0,range.start)+added.map(fileMarkup).join(' ')+value.slice(range.end)
-      : [value,...links].filter(Boolean).join(' '));
+    if(added.length)setText(value=>[value,...links].filter(Boolean).join(' '));
   }
   const operation=event.kind==='attachments_accepted'?event.data:event.data?.operation_id;
   const request=fileRequest.current.get(operation);
@@ -358,7 +366,7 @@ const newDraft=(workspace?:string)=>{
 };
 const homeLinks=(state.bulletin_links || []).filter(card=>card.owner && state.active_pedia_ids?.includes(card.owner));
 const composerMessage=useRef<(()=>string)|null>(null);
-const submit=()=>{if((!text.trim()&&!draftFiles.length)||state.busy||state.configuring||fileSubmission||draftLoading)return;setLive(null);const operation_id=crypto.randomUUID();pending.current[operation_id]=text;if(draftFiles.length){fileRequest.current.set(operation_id,{owner,files:draftFiles});setFileSubmission(operation_id);}send({action:'send',workspace:state.workspace,task_id:chat?.task_id??null,draft:!chat,attachmentIds:draftFiles.map(file=>file.id),text:composerMessage.current?.()??text,operation_id,expected_version:state.chats[state.current]?.version||1});if(!draftFiles.length)setText('');};
+const submit=()=>{if((!text.trim()&&!draftFiles.length)||state.busy||state.configuring||fileSubmission||draftLoading)return;setLive(null);const operation_id=crypto.randomUUID();pending.current[operation_id]=composerDraft;if(draftFiles.length){fileRequest.current.set(operation_id,{owner,files:draftFiles});setFileSubmission(operation_id);}send({action:'send',workspace:state.workspace,task_id:chat?.task_id??null,draft:!chat,attachmentIds:draftFiles.map(file=>file.id),text:composerMessage.current?.()??text,operation_id,expected_version:state.chats[state.current]?.version||1});if(!draftFiles.length)setText('');};
 const navigate=(next:string)=>{setHomeEntry(null);closeDetail();setTab(next);};
 const requestOwnedEntry=(kind:string,id:string,owner:string,panel:'bulletin'|'hpedia')=>{
   if(kind==='term'||kind==='question'||kind==='frontier'){
@@ -371,11 +379,23 @@ const requestOwnedEntry=(kind:string,id:string,owner:string,panel:'bulletin'|'hp
   pendingPediaLink.current={request,panel};
   send({action:'pedia_link_open',owner,kind,id,request});
 };
-const openCard=(target:string)=>{
+const openCard=(target:string,restore?:()=>void)=>{
   const [,kind,id,owner]=target.split('/');
   const disconnected=state.unconnected_pedias?.find(pedia=>pedia.identity===owner);
   if(disconnected){
     setNotice(`知识库「${disconnected.name}」未连接。`);
+    return;
+  }
+  if(restore && (kind==='term'||kind==='question'||kind==='frontier')){
+    const identity=owner||state.pedia_identity;
+    const item=state.pedia_references?.find(row=>row.identity===identity && row.kind===kind && row.id===id)
+      ?? state.bulletin_links?.find(row=>row.owner===identity && row.kind===kind && row.id===id);
+    if(!item){setNotice('所引用的卡片已不可用。');return;}
+    closeDetail();
+    restoreComposer.current=restore;
+    setHomeEntry({kind,id,owner:identity,title:item.title,summary:'',term_ids:[]});
+    if(owner && owner!==state.pedia_identity){browsingForCreation.current=true;send({action:'pedia_browse',identity:owner});}
+    if(kind==='frontier')setDetail('frontier');
     return;
   }
   if(owner && owner!==state.pedia_identity){
@@ -428,11 +448,9 @@ const refRow=(group:string,kind:string,id:string,title:string,owner:string|undef
   const family=['term','question','frontier'].includes(kind)?'card':'library';
   return {group,id,title,target:'#horizon-'+family+'/'+kind+'/'+id+'/'+owner};
 };
-const references=[
-  ...(state.pedia_references||[]).map(c=>refRow('knowledge',c.kind,c.id,c.title,c.identity)),
-  ...(state.archive_sources||[]).map(c=>refRow('资料库','document',c.horizon_id||c.source_id,c.title,state.archive_identity)),
-  ...(state.archive_reports||[]).map(c=>refRow('资料库','report',c.horizon_id||c.report_id,c.title,state.archive_identity)),
-];
+const references=['term','question','frontier'].flatMap(kind=>
+  (state.pedia_references||[]).filter(row=>row.kind===kind)
+    .map(row=>refRow('knowledge',kind,row.id,row.title,row.identity)));
 const dialogEntry=tab==='bulletin'?boardLink:tab==='chat'&&homeEntry?.owner===state.pedia_identity?homeEntry:null;
 const suggestions:HomeSuggestion[]=[];
 for(const link of homeLinks){
@@ -534,12 +552,12 @@ return <div className={'shell'+(navCollapsed?' navigation-collapsed':'')}>
   {draftFiles.length>0&&<div className="chat-files">{draftFiles.map(file=><div key={file.id}>
   {file.preview?<img src={file.preview} alt={file.name}/>:<span>{file.name}</span>}
   <button aria-label={'移除 '+file.name} disabled={!!fileSubmission} onClick={()=>removeFile(file)}>×</button></div>)}</div>}
-  <RichComposer questionPanel={chat?.question_round && <ConversationQuestions
+  <RichComposer colors={colors} questionPanel={chat?.question_round && <ConversationQuestions
   key={chat.task_id + chat.question_round.id} round={chat.question_round} busy={state.busy}
   update={progress=>send({action:'question_draft',task_id:chat.task_id,progress})}
   submit={()=>send({action:'question_submit',task_id:chat.task_id,round_id:chat.question_round?.id,
     operation_id:crypto.randomUUID(),expected_version:chat.version})}/>}
-    chooseFile={(start,end)=>{fileRange.current={value:text,start,end};chooseFiles();}} references={references} workspace={state.workspace} skills={skillRegistry?.registered} compact={chat && !state.busy && state.configured ? ()=>send({action:'compact',task_id:chat.task_id}):undefined} pending={!!fileSubmission||draftLoading} insertCard={insertCard} openCard={openCard} message={composerMessage} value={text} change={updateComposerText} submit={submit}><div className="compose-footer"><Button aria-label="添加附件" disabled={!!fileSubmission||draftLoading} onClick={()=>{fileRange.current=null;chooseFiles();}}><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d="M12 4v16M4 12h16"/></svg></Button><WorkspacePedias key={state.workspace} workspace={state.workspace} pedias={state.pedias||[]} activeIds={state.active_pedia_ids||[]} send={send}/><PrecisionSelect precision={precision.precision} onChange={precision.choose}/>{state.configured?<FixedSelect aria-label="选择模型" value={state.model} disabled={state.busy||state.configuring} onChange={e=>send({action:'select_model',model:e.target.value})}>{Array.from(new Set([state.model,...(state.models||[])])).filter(Boolean).map(m=><option key={m} value={m}>{m}</option>)}</FixedSelect>:<Button onClick={event=>openSettings(event.currentTarget)}>配置模型 <span aria-hidden="true" className="disclosure-indicator"/></Button>}{state.busy?<Button className="send" aria-label="停止" disabled={!chat||state.busy_task_id!==chat.task_id} onClick={()=>send({action:'stop',task_id:chat?.task_id})}>■</Button>:<Button className="send" aria-label="发送" disabled={(!text.trim()&&!draftFiles.length)||state.configuring||!!fileSubmission||draftLoading} onClick={submit}><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 20V4m-7 7 7-7 7 7"/></svg></Button>}</div></RichComposer>{Boolean(state.unconnected_pedias?.length)&&<p role="status" className="hint">
+    references={references} skills={skillRegistry?.registered} compact={chat && !state.busy && state.configured ? ()=>send({action:'compact',task_id:chat.task_id}):undefined} pending={!!fileSubmission||draftLoading} insertCard={insertCard} openCard={openCard} message={composerMessage} value={text} change={updateComposerText} submit={submit}><div className="compose-footer"><Button aria-label="添加附件" disabled={!!fileSubmission||draftLoading} onClick={chooseFiles}><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d="M12 4v16M4 12h16"/></svg></Button><WorkspacePedias key={state.workspace} workspace={state.workspace} pedias={state.pedias||[]} activeIds={state.active_pedia_ids||[]} send={send}/><PrecisionSelect precision={precision.precision} onChange={precision.choose}/>{state.configured?<FixedSelect aria-label="选择模型" value={state.model} disabled={state.busy||state.configuring} onChange={e=>send({action:'select_model',model:e.target.value})}>{Array.from(new Set([state.model,...(state.models||[])])).filter(Boolean).map(m=><option key={m} value={m}>{m}</option>)}</FixedSelect>:<Button onClick={event=>openSettings(event.currentTarget)}>配置模型 <span aria-hidden="true" className="disclosure-indicator"/></Button>}{state.busy?<Button className="send" aria-label="停止" disabled={!chat||state.busy_task_id!==chat.task_id} onClick={()=>send({action:'stop',task_id:chat?.task_id})}>■</Button>:<Button className="send" aria-label="发送" disabled={(!text.trim()&&!draftFiles.length)||state.configuring||!!fileSubmission||draftLoading} onClick={submit}><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 20V4m-7 7 7-7 7 7"/></svg></Button>}</div></RichComposer>{Boolean(state.unconnected_pedias?.length)&&<p role="status" className="hint">
     未连接的知识库：{state.unconnected_pedias?.map(item=>item.name).join('、')}
   </p>}<footer>{state.busy?'智能体正在运行':'就绪'} · Enter 发送 · Shift + Enter 换行</footer></div></>}
 {tab==='materials'&&<LibraryPanel sources={state.archive_sources||[]} reports={state.archive_reports||[]}

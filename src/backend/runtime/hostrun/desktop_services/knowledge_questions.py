@@ -1,12 +1,13 @@
 """Preview and commit a conversation's Knowledge changes against stable entries."""
 from contextlib import contextmanager
 import json
+import re
 import sqlite3
 import time
 from uuid import NAMESPACE_URL, uuid5
 
 from hostrun.agent_service import CommandError
-from hostrun.conversation_questions import change_round
+from hostrun.conversation_questions import change_round, validate_answer
 from hostrun.desktop_services.knowledge_maintenance import QUANTITY_COMMANDS, maintenance_context
 from library.pedia import hpedia
 from library.pedia.database import attach_pedia, pedia_connection, pedia_execute
@@ -98,9 +99,46 @@ class KnowledgeQuestions:
     def _save(self, db, task):
         db.execute('UPDATE agent_tasks SET result=? WHERE task_id=?', (json.dumps(task), task['task_id']))
 
+    def _frontier_update_target(self, task, active):
+        messages = [message for message in task.get('messages', []) if message.get('role') == 'You']
+        if not messages:
+            return None
+        current = messages[-1]
+        text = current.get('text', '')
+        invocation = text
+        if current.get('question_round_id'):
+            history = task.get('question_round_history', [])
+            if (len(messages) < 2 or not history or history[-1]['id'] != current['question_round_id']
+                    or history[-1].get('knowledge_changes') or history[-1]['status'] != 'answered'):
+                return None
+            invocation = messages[-2].get('text', '')
+            choices = history[-1]
+            text = '\n'.join(value for question, answer in zip(choices['questions'], choices['answers'], strict=True)
+                             for value in validate_answer(question, answer, complete=True))
+        if '/get-frontier-update' not in invocation.split():
+            return None
+        links = re.findall(r'\]\(#horizon-card/frontier/([A-Za-z0-9_-]+)(?:/([A-Za-z0-9_-]+))?\)', text)
+        ids = set(re.findall(r'(?<![A-Za-z0-9_-])f-[a-zA-Z0-9_-]+', text))
+        matches = set()
+        for owner in active:
+            with self.library.locations.read_pedia(owner):
+                for row in self.library.list_frontiers(token=self.token):
+                    if row['status'] == 'deleted':
+                        continue
+                    fid = row['frontier_id']
+                    if links:
+                        matched = (fid, owner) in links or (fid, '') in links
+                    elif ids:
+                        matched = fid in ids
+                    else:
+                        matched = row['question'] in text
+                    if matched:
+                        matches.add((owner, fid))
+        return matches.pop() if len(matches) == 1 else None
+
     def start(self, task_id, round_id, changes, *, review=None, maintenance=None):
         self.library.authorize(self.token)
-        initiating = maintenance is not None and maintenance.get('command', '').startswith('initiate-')
+        initiating = maintenance is not None and maintenance.get('command', '').startswith('init-')
         quantified = initiating and maintenance['command'] in QUANTITY_COMMANDS
         if (not isinstance(changes, list) or (not changes and not quantified)
                 or any(not isinstance(item, dict) for item in changes)):
@@ -110,6 +148,7 @@ class KnowledgeQuestions:
         needs_archive = any(change.get('kind') == 'progress' for change in changes)
         with locations.guard:
             active = {item['identity']: item['name'] for item in locations.active_pedias(task.get('workspace'))}
+            target = self._frontier_update_target(task, active) if needs_archive and maintenance is None else None
             owners = [entry.get('owner') for entry in changes] or [maintenance['owner']]
             if maintenance is not None:
                 owner = maintenance.get('owner')
@@ -153,11 +192,17 @@ class KnowledgeQuestions:
                 for index, change in enumerate(changes):
                     owner, kind, action = (change.get(key) for key in ('owner', 'kind', 'action'))
                     fields = change.get('fields', {})
+                    source_update = maintenance is None and kind == 'progress' and action == 'create'
+                    if source_update and (owner, change.get('frontier_id')) != target:
+                        raise CommandError('invalid_questions', '请在当前前沿检索指令中选择唯一目标。')
+                    permitted_extra = {'test_data'} if source_update else set()
                     if (not isinstance(kind, str) or kind not in ENTRY_FIELDS or action not in ('create','update','delete')
-                            or not isinstance(fields, dict) or fields.keys() - ENTRY_FIELDS[kind][2]
+                            or not isinstance(fields, dict) or fields.keys() - ENTRY_FIELDS[kind][2] - permitted_extra
                             or (action == 'delete' and fields)):
                         raise CommandError('invalid_questions', 'Invalid Knowledge change fields')
-                    if kind == 'progress' and maintenance is None:
+                    if source_update and (not fields.get('source_ids') or type(fields.get('test_data', False)) is not bool):
+                        raise CommandError('invalid_questions', '前沿新进展需要已登记的报道来源。')
+                    if kind == 'progress' and maintenance is None and not source_update:
                         raise CommandError('invalid_questions', '前沿进展需要经过固定范围审查。')
                     if (maintenance is not None and kind == 'frontier' and action == 'update'
                             and fields.keys() & {'status', 'tracked'} and len(fields) != 1):
@@ -208,10 +253,14 @@ class KnowledgeQuestions:
                         if key not in frontier_baselines:
                             frontier_baselines[key] = self._read(db, 'frontier', frontier_id)
                         frontier = frontier_baselines[key]
-                        if (not frontier or frontier['version'] != maintenance['versions'].get(frontier_id)
-                                or (action != 'create' and (before is None or
-                                    maintenance['progress_versions'].get(identity) != [frontier_id, before['version']]))):
-                            raise CommandError('knowledge_conflict', '审核后前沿或进展已变更，请重新审核。')
+                        if not frontier:
+                            raise CommandError('knowledge_conflict', '所选前沿已不可用。')
+                        if maintenance is not None:
+                            parent_changed = frontier['version'] != maintenance['versions'].get(frontier_id)
+                            progress_changed = action != 'create' and (before is None or
+                                maintenance['progress_versions'].get(identity) != [frontier_id, before['version']])
+                            if parent_changed or progress_changed:
+                                raise CommandError('knowledge_conflict', '审核后前沿或进展已变更，请重新审核。')
                         entry.update(frontier_id=frontier_id, frontier_before=frontier)
                     after = self._apply(db, entry)
                     entry['after'] = after

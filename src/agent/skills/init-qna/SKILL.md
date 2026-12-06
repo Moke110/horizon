@@ -1,9 +1,9 @@
 ---
-name: initiate-qna
+name: init-qna
 description: 按探索者指定数量，从已确认材料初建有证据支持的新问答。
 ---
 
-# /initiate-qna
+# /init-qna
 
 按正整数目标和 write-horizon-qna 的字段规范提出新问答。每条绑定相关有效术语，使用不同的 Reviewer 证据，不以修订旧答案凑数。依赖已有条目修订的新增和相应修订一起等待审批。数量不足时等待探索者决定。
 

@@ -1,9 +1,9 @@
 ---
-name: initiate-frontier
+name: init-frontier
 description: 按探索者指定数量，从已确认材料初建有证据支持的新前沿。
 ---
 
-# /initiate-frontier
+# /init-frontier
 
 按正整数目标和 write-horizon-frontier 的字段规范提出新前沿。每条都有关注问题、摘要和独立证据。已有前沿的进展需经审批，不计入初建条目数量。依赖已有条目修订的新增和相应修订一起等待审批。数量不足时等待探索者决定。
 

@@ -1,5 +1,17 @@
 # Desktop acceptance
 
+## 2026-12-07 Spec 40 conversation references
+
+On Windows, isolated Electron sessions with one, two and three suggestions rendered three equal columns. Every add button contained an SVG plus and had the same measured width as its card, with a rounded border. Rendering seven candidates produced three suggestions. Both recommendation and completion entries inserted bold term, question and frontier links. For all six combinations, clicking opened an editor, closing restored the insertion point, typing preserved adjacent text and Backspace removed the whole link. [Cards](https://github.com/Moke110/horizon/issues/498) · [Editable references](https://github.com/Moke110/horizon/issues/500)
+
+The focused Electron run verified default selection, arrow-key navigation, scrolling across both ends of a long list with editor focus retained, Enter selection, click insertion and draft-question restoration. A bare @ listed terms, questions and frontiers in order. Synthetic composition and composing-key events preserved IME precedence. The user confirmed that selecting a candidate with a Windows Chinese input method preserved the composition in the editor. [Completion](https://github.com/Moke110/horizon/issues/499)
+
+The editor rendered 100 distinct assigned colors. Destination 101 used the draft foreground, retained it after a color was released and kept it on repeat insertion. A new destination received the released color. All 100 theme slots met the specified HSV bounds and a measured 4.5:1 minimum contrast against the input background in both themes. Switching conversations restored the saved assignment for that draft. The Python workspace-copy test verified persisted draft colors. [Draft colors](https://github.com/Moke110/horizon/issues/501)
+
+The embedded Pi exposed the renamed initialization skills in its system prompts to a loopback HTTP model. A live DeepSeek session retrieved the official Python 3.13.1 release report. The selected frontier had one progress entry before the proposal and one while approval was pending. After the user confirmed the addition, readback showed two entries. The new entry recorded the December 3, 2024 release date and linked the registered official source. A fresh DeepSeek session reviewed the same source using list, view and open operations. It reported no new progress. Readback still showed two entries and zero pending approvals. [Python 3.13.1 release](https://www.python.org/downloads/release/python-3131/) [Initialization commands](https://github.com/Moke110/horizon/issues/502) · [Frontier updates](https://github.com/Moke110/horizon/issues/503)
+
+The Windows Python suite reported 1,250 passed and five skipped. The integrated desktop TypeScript check and build passed. [Spec 40](https://github.com/Moke110/horizon/issues/497)
+
 ## 2026-12-07 Spec 39 desktop acceptance
 
 In an isolated Windows library, a material card opened its editor directly. The editor opened the current HTTP and local HTML addresses. For a missing file, the Windows file picker filled in the replacement path. Dismissing the editor retained the prior address, and saving and confirming persisted the replacement. The service tests covered migration retries and preservation of the cached original. [Material editing](https://github.com/Moke110/horizon/issues/493#issuecomment-7461547772)
