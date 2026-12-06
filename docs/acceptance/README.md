@@ -4,7 +4,7 @@
 
 Windows Electron runs with isolated data verified the [conversation knowledge menu and task list](488/), [material cards and linked documents](489/README.md), [question certainty and appearance controls](490/), and [application menu, version dialog and detached developer tools](491/README.md). Each group includes before-and-after screenshots.
 
-The full Electron smoke run passed. The separate panel-icons-only run failed its welcome-page assertion on both the baseline and the updated build. [Spec 38](https://github.com/Moke110/horizon/issues/487)
+The integrated Windows Python suite finished with 1,244 passed, five skipped and two warnings. The desktop build, TypeScript check, full Electron smoke and library smoke all passed. Two focused smoke scenarios failed on both the baseline and the integrated build. The panel-icons-only scenario failed its welcome-page assertion, and the question-only scenario could not locate its confirmation control. [Spec 38](https://github.com/Moke110/horizon/issues/487)
 
 ## 2026-12-06 Spec 37 desktop acceptance
 
