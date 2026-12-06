@@ -728,7 +728,13 @@ def serve(resolved):
                                 raise CommandError('invalid_draft', '会话草稿格式无效。')
                             if len(text) > 1_000_000 or len(files) > 32:
                                 raise CommandError('invalid_draft', '会话草稿过大。')
-                            service.draft(workspace, task_id, token=token, value={'text': text, 'files': files})
+                            colors = cmd.get('colors', {})
+                            if not isinstance(colors, dict) or any(
+                                value is not None and (type(value) is not int or not 0 <= value < 100)
+                                for value in colors.values()
+                            ):
+                                raise CommandError('invalid_draft', '会话草稿颜色无效。')
+                            service.draft(workspace, task_id, token=token, value={'text': text, 'files': files, 'colors': colors})
                         else:
                             try:
                                 draft = service.draft(workspace, task_id, token=token)

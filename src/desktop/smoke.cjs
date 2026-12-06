@@ -161,8 +161,8 @@ const server = net.createServer(socket => socket.on('data', chunk => {
   for (const line of chunk.toString().trim().split('\n')) {
     if (line.includes('"action":"send"') && JSON.parse(line).text === 'Typography smoke') typographySent = true;
     if(line.includes('"action":"save_composer_draft"')){
-      const {workspace,task_id,text,files}=JSON.parse(line);
-      composerDrafts.set(JSON.stringify([workspace,task_id]),{text,files});
+      const {workspace,task_id,text,files,colors}=JSON.parse(line);
+      composerDrafts.set(JSON.stringify([workspace,task_id]),{text,files,colors});
     }
     if(line.includes('"action":"load_composer_draft"')){
       const {workspace,task_id,id}=JSON.parse(line);
@@ -602,6 +602,7 @@ app.on('browser-window-created', (_, win) => win.webContents.once('did-finish-lo
             const close=await wait(()=>dialog.querySelector('button:is([aria-label="关闭详情"],[aria-label="关闭"])'));
             close.click();
             await wait(()=>!dialog.open && document.activeElement===editor);
+            await new Promise(resolve=>requestAnimationFrame(resolve));
             document.execCommand('insertText',false,'!');
             if(editor.textContent!=='before '+title+'!')throw Error('Caret not restored after '+title+': '+editor.textContent);
             document.execCommand('delete');
@@ -609,6 +610,43 @@ app.on('browser-window-created', (_, win) => win.webContents.once('did-finish-lo
             await wait(()=>editor.textContent==='before ' && !editor.querySelector('a'));
           }
         }
+        const ref=id=>'[Ref '+id+'](#horizon-card/term/k'+id+'/local)';
+        const ids=Array.from({length:101},(_,i)=>i);
+        const setRefs=values=>fill(values.map(ref).join(' '));
+        setRefs(ids);
+        await new Promise(resolve=>requestAnimationFrame(resolve));
+        const colors=()=>Array.from(editor.querySelectorAll('a'),a=>getComputedStyle(a).color);
+        const first=colors(),fallback=getComputedStyle(editor).color;
+        if(first.length!==101 || new Set(first.slice(0,100)).size!==100 || first[100]!==fallback)throw Error('Expected 100 assigned colors then the draft foreground: '+[first.length,new Set(first.slice(0,100)).size,first[100],fallback]);
+        const luminance=rgb=>{
+          const channels=rgb.match(/[0-9.]+/g).slice(0,3).map(value=>Number(value)/255)
+            .map(value=>value<=.04045?value/12.92:((value+.055)/1.055)**2.4);
+          return channels[0]*.2126+channels[1]*.7152+channels[2]*.0722;
+        };
+        const shell=editor.closest('.shell');
+        for(const theme of ['light','dark']){
+          document.documentElement.style.colorScheme=theme;
+          shell.style.colorScheme=theme;
+          let backdrop=editor;
+          while(getComputedStyle(backdrop).backgroundColor==='rgba(0, 0, 0, 0)' && backdrop.parentElement)
+            backdrop=backdrop.parentElement;
+          const background=luminance(getComputedStyle(backdrop).backgroundColor);
+          for(const color of colors().slice(0,100)){
+            const foreground=luminance(color);
+            if((Math.max(background,foreground)+.05)/(Math.min(background,foreground)+.05)<4.5)
+              throw Error('Low '+theme+' contrast: '+color+' on '+getComputedStyle(backdrop).backgroundColor);
+            const channels=color.match(/[0-9.]+/g).slice(0,3).map(Number);
+            const maximum=Math.max(...channels);
+            if(maximum/255<=.4 || 1-Math.min(...channels)/maximum>=.8)throw Error('Invalid HSV '+color);
+          }
+        }
+        document.documentElement.style.removeProperty('color-scheme');
+        shell.style.removeProperty('color-scheme');
+        setRefs([...ids.slice(1),100,101]);
+        await new Promise(resolve=>requestAnimationFrame(resolve));
+        const next=colors();
+        if(next[0]!==first[1] || next[99]!==fallback || next[100]!==fallback || next[101]!==first[0])
+          throw Error('Releasing a color changed an existing destination or failed to reuse the color');
         fill('zzzz-unmatched');
         if(menu())throw Error('Unmatched text opened reference completion');
         const related=()=>Array.from(menu()?.querySelectorAll('button')||[]).find(button=>button.textContent.includes('Related term'));
@@ -640,6 +678,29 @@ app.on('browser-window-created', (_, win) => win.webContents.once('did-finish-lo
         await wait(()=>visible(panel.querySelector('.conversation-questions')) &&
           panel.querySelector('textarea').value==='Persisted fixture draft');
       })()`);
+      const originalOwner=JSON.stringify([libraryState.workspace,libraryState.chats[0].task_id]);
+      const secondOwner=JSON.stringify([libraryState.workspace,'color-draft-2']);
+      const saved={text:'[Fixture](#horizon-card/term/fixture/local)',files:[],colors:{'term/fixture':42}};
+      composerDrafts.set(secondOwner,saved);
+      const original=composerDrafts.get(originalOwner);
+      win.webContents.send('event',{kind:'state',data:{...libraryState,current:1,chats:[...libraryState.chats,{task_id:'color-draft-2',title:'Second draft',messages:[]}]}});
+      await win.webContents.executeJavaScript(`(async()=>{
+        for(let i=0;i<100;i++){
+          const link=document.querySelector('.rich-composer a');
+          if(link?.textContent==='Fixture' && link.style.color==='var(--reference-42)')return;
+          await new Promise(resolve=>setTimeout(resolve,20));
+        }
+        throw Error('Saved color did not follow the conversation draft');
+      })()`);
+      win.webContents.send('event',{kind:'state',data:libraryState});
+      await win.webContents.executeJavaScript(`(async()=>{
+        for(let i=0;i<100;i++){
+          if(!document.querySelector('.rich-composer a') && document.querySelector('.conversation-questions'))return;
+          await new Promise(resolve=>setTimeout(resolve,20));
+        }
+        throw Error('Restored conversation inherited another draft color');
+      })()`);
+      if(JSON.stringify(composerDrafts.get(originalOwner))!==JSON.stringify(original))throw Error('Switching conversations overwrote the original draft');
       return finish('PASS shared composer panel, both completion menus and restored questions',0);
     }
     if(process.env.HORIZON_SMOKE_DRAFT_ONLY)return finish('PASS workspace attachment isolation',0);
