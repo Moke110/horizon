@@ -2,7 +2,7 @@
 
 ## 2026-12-06 Shared storage configuration
 
-Windows Electron reopened two sample knowledge bases after their original directories were moved aside. A separate CLI process returned the same selected database ID under the changed root. Embedded Pi loaded a registered skill from a separate custom skills root and used the selected home's loopback model configuration. The scheduled trigger wrote its dry-run request to that home. These checks used an isolated Windows profile. [#471](https://github.com/Moke110/horizon/issues/471)
+Windows Electron reopened two sample knowledge bases after their original directories were moved aside. A separate CLI process returned the same selected database ID under the changed root. Embedded Pi loaded a registered skill from a separate custom skills root and used the selected home's loopback model configuration. The scheduled trigger wrote its dry-run request to that home. Two independent CLI processes using an isolated C: profile created and reopened the same Archive database on E: with an unchanged identity. These checks used an isolated Windows profile. [#471](https://github.com/Moke110/horizon/issues/471)
 
 ## 2026-12-06 Windows development profile follow-up
 

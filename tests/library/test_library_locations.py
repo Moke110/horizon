@@ -143,3 +143,22 @@ def test_pre_split_confirmation_is_not_visible_or_actionable_in_new_library(tmp_
 def test_legacy_location_command_is_retired():
     with pytest.raises(SystemExit):
         main(["library-location", "archive"])
+
+
+def test_cross_volume_archive_creation_and_reopen(tmp_path, monkeypatch):
+    import errno
+    import os
+
+    settings = tmp_path / "profile-volume" / "app"
+    project = tmp_path / "data-volume" / "project"
+    rename = os.rename
+
+    def same_volume_rename(source, target):
+        if Path(source).is_relative_to(settings) and Path(target).is_relative_to(project):
+            raise OSError(errno.EXDEV, "cross-device rename")
+        return rename(source, target)
+
+    monkeypatch.setattr(os, "rename", same_volume_rename)
+    opened = LibraryLocations(project, settings_home=settings).current("archive")
+    assert Path(opened["path"]) == project / "horizon-library" / "archive"
+    assert LibraryLocations(project, settings_home=settings).current("archive") == opened
