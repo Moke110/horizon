@@ -260,7 +260,8 @@ def _code_dir(home: Path, resolved: dict | None) -> Path:
 def _default_archive(home: Path, resolved: dict | None) -> Path:
     if isinstance(resolved, dict) and resolved.get("archive"):
         return Path(resolved["archive"])
-    return Path(home) / layout.ARCHIVE_DIRNAME
+    # Legacy interactive initialization asks the operator to confirm this suggestion.
+    return layout.default_archive(_code_dir(home, resolved))
 
 
 # -------------------------------------------------------------- write probe
