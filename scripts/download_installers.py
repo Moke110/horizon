@@ -12,21 +12,25 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 REPO = "Moke110/horizon"
 WORKFLOW = "installers.yml"
-PACKAGES = {"windows-x64": "Horizon-windows-x64.exe"}
+PACKAGES = {
+    "windows-x64": "Horizon-windows-x64.exe",
+    "macos-arm64": "Horizon-macos-arm64.pkg",
+    "linux-amd64": "Horizon-linux-amd64.deb",
+}
 
 
 def gh(*args):
     return subprocess.check_output(["gh", *args], cwd=ROOT, text=True, encoding="utf-8").strip()
 
 
-def destination(root, timestamp, run_id):
+def destination(root, timestamp, run_id, staging):
     root.mkdir(parents=True, exist_ok=True)
     for name in (timestamp, f"{timestamp}-{run_id}"):
         directory = root / name
         directory.mkdir(exist_ok=True)
         marker = directory / ".run-id"
         # Atomically publish the complete marker even for concurrent callers.
-        with tempfile.NamedTemporaryFile(dir=root, delete=False) as stream:
+        with tempfile.NamedTemporaryFile(dir=staging, delete=False) as stream:
             staged = Path(stream.name)
             stream.write(str(run_id).encode("ascii"))
         try:
@@ -62,7 +66,9 @@ def main():
         print(f"Run {run_id}: {run['status']}", flush=True)
         time.sleep(10)
     stamp = datetime.fromisoformat(run["created_at"].replace("Z", "+00:00"))
-    folder = destination(ROOT / "artifacts", stamp.astimezone(timezone.utc).strftime("%Y%m%dT%H%M%SZ"), run_id)
+    staging = ROOT / "tmp" / "installer-downloads"
+    staging.mkdir(parents=True, exist_ok=True)
+    folder = destination(ROOT / "artifacts", stamp.astimezone(timezone.utc).strftime("%Y%m%dT%H%M%SZ"), run_id, staging)
     print(f"Run {run_id}, commit {run['head_sha']}, destination {folder}")
     failed = False
     for job in json.loads(gh("api", api + "/jobs"))["jobs"]:
@@ -73,12 +79,16 @@ def main():
         if job["conclusion"] != "success":
             failed = True
             continue
-        with tempfile.TemporaryDirectory(dir=folder) as tmp:
-            gh("run", "download", str(run_id), "--repo", REPO, "--name", platform, "--dir", tmp)
-            package = Path(tmp) / PACKAGES[platform]
-            if package.stat().st_size == 0:
-                raise SystemExit(f"Empty installer: {package.name}")
-            package.replace(folder / package.name)
+        try:
+            with tempfile.TemporaryDirectory(dir=staging) as tmp:
+                gh("run", "download", str(run_id), "--repo", REPO, "--name", platform, "--dir", tmp)
+                package = Path(tmp) / PACKAGES[platform]
+                if package.stat().st_size == 0:
+                    raise ValueError(f"Empty installer: {package.name}")
+                package.replace(folder / package.name)
+        except (subprocess.CalledProcessError, OSError, ValueError) as error:
+            print(f"{platform} download failed: {error}")
+            failed = True
     return int(failed or run["conclusion"] != "success")
 
 
