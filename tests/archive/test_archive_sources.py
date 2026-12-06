@@ -96,7 +96,7 @@ def test_library_registers_one_original_only_after_confirmation(tmp_path):
     original = b"<!doctype html><p>Original document</p>"
     path = tmp_path / "selected.html"
     path.write_bytes(original)
-    request = {"operation_id": "source-register", "title": "所选文档", "summary": "原件简介", "citation": "Author (2026)"}
+    request = {"operation_id": "source-register", "title": "所选文档", "summary": "原件简介", "source_address": "https://example.com/article"}
     review = librarian.request_document_file(path, request, token=token, origin="agent:task")
     assert review["status"] == "pending"
     assert librarian.list_sources(token=token) == []
@@ -107,9 +107,15 @@ def test_library_registers_one_original_only_after_confirmation(tmp_path):
     record = reopened.view_source(source_id, token=token)
     assert record["title"] == "所选文档"
     assert record["summary"] == "原件简介"
-    assert record["citation"] == "Author (2026)"
+    assert record["source_address"] == "https://example.com/article"
     assert record["sha256"] == "dfabed9b097986025c235f3c1b5ae23dfdf0605f15eb8751652bd69853c1a948"
     assert Path(record["file_path"]).read_bytes() == original
+    assert reopened.source_original(source_id, token=token)[1] == original
+    reopened.request_source("update", {"operation_id": "edit-address", "source_id": source_id,
+        "expected_version": record["version"], "source_address": "C:/references/new.pdf"},
+        token=token, origin="gui")
+    reopened.decide("edit-address", "confirm", token=token, origin="gui")
+    assert reopened.view_source(source_id, token=token)["source_address"] == "C:/references/new.pdf"
     assert reopened.source_original(source_id, token=token)[1] == original
     assert reopened.decide("source-register", "confirm", token=token, origin="agent:task") == receipt
 
@@ -304,6 +310,23 @@ def test_web_address_edit_preserves_archived_original(tmp_path, monkeypatch):
     assert updated["content"] == "https://example.org/original"
     assert service.source_original(record["source_id"], token=token)[1] == b"Snapshot"
 
+@pytest.mark.parametrize("legacy", ["Doe (2026)", "https://example.com/old", "C:/old.pdf"])
+def test_upgrade_clears_old_document_citation_only_once(tmp_path, legacy):
+    token = "desktop"
+    librarian = DomainFixture(KnowledgeCardService(tmp_path, token=token), token=token)
+    source_id = "d-" + "3" * 32
+    seed_offline_document(librarian, {"source_id": source_id, "sha256": "f" * 64,
+        "title": "Source", "summary": "Summary", "citation": legacy})
+    source = librarian.view_source(source_id, token=token)
+    assert "citation" not in source
+    assert source["source_address"] is None
+    librarian.request_source("update", {"source_id": source_id, "operation_id": "save-address",
+        "expected_version": source["version"], "source_address": legacy}, token=token, origin="gui")
+    librarian.decide("save-address", "confirm", token=token, origin="gui")
+    reopened = DomainFixture(KnowledgeCardService(tmp_path, token=token), token=token)
+    assert reopened.view_source(source_id, token=token)["source_address"] == legacy
+
+
 def test_delete_document_only_removes_managed_original_after_confirmation(tmp_path):
     token = "desktop"
     library = DomainFixture(KnowledgeCardService(tmp_path, token=token), token=token)
@@ -320,3 +343,4 @@ def test_delete_document_only_removes_managed_original_after_confirmation(tmp_pa
     assert library.list_sources(token=token) == []
     assert not cached.exists()
     assert selected.read_bytes() == b"<p>source</p>"
+

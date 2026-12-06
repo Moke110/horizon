@@ -130,7 +130,7 @@ class ArchiveDocuments:
         return (archive or self.home / "archive") / "originals" / kind
 
     def prepare(self, db, command, *, publish):
-        if set(command) - {"operation_id", "title", "summary", "source_files", "citation", "test_data", "judgment", "local_path", "source_kind", "content"}:
+        if set(command) - {"operation_id", "title", "summary", "source_files", "citation", "source_address", "test_data", "judgment", "local_path", "source_kind", "content"}:
             raise CommandError("invalid_document", "文档登记包含未知字段")
         files = command.get("source_files")
         if not isinstance(files, list) or len(files) != 1:
@@ -193,7 +193,7 @@ class ArchiveDocuments:
         summary = self._text(fields, "summary", 2000)
         return {
             "source_id": source_id, "horizon_id": "m-" + source_id, "version": 1, "status": "active", "title": self._text(fields, "title", 500),
-            "summary": summary, "label": summary, "citation": self._text(fields, "citation", 2000, optional=True),
+            "summary": summary, "label": summary, "source_address": self._text(fields, "source_address", 2000, optional=True),
             "media_type": media_type, "sha256": digest, "file_path": file_path, "material_id": None, "url": None,
         }
 

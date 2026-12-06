@@ -1,3 +1,4 @@
+import {SourceAddressField} from './library/SourceAddressField';
 import {ModelServices} from './settings/ModelServices';
 import {StorageUpgradeDialog} from './settings/StorageUpgradeDialog';
 import {CreateWorkspaceDialog} from './CreateWorkspaceDialog';
@@ -60,7 +61,7 @@ function TermConfirmationCard({card,decide,terms=[],sources=[]}:{card:TermConfir
   },[card.status,card.expires_at]);
   const status=elapsed&&card.status==='pending'?'expired':card.status;
   const labels:Record<string,string>={aliases:'别名',sources:'来源',relations:'关系',term_ids:'关联术语',
-    validity:'状态',tracked:'追踪中',questionable:'存疑',convergence:'收敛状态',reason:'修改理由',decision:'重评状态',basis:'依据类别',evidence:'重评证据',summary:'简介',citation:'学术引用',source_files:'缓存原件',file_id:'缓存原件',document_id:'文档 ID',report_id:'报道 ID',sha256:'SHA-256',label:'来源说明',covered_docs:'被报道文档',url:'原始链接',material_id:'原文文件',source_ids:'资料库来源',status:'关注状态',scope:'研究范围',hard_constraints:'硬约束'};
+    validity:'状态',tracked:'追踪中',questionable:'存疑',convergence:'收敛状态',reason:'修改理由',decision:'重评状态',basis:'依据类别',evidence:'重评证据',summary:'简介',source_address:'来源网页/文件地址',source_files:'缓存原件',file_id:'缓存原件',document_id:'文档 ID',report_id:'报道 ID',sha256:'SHA-256',label:'来源说明',covered_docs:'被报道文档',url:'原始链接',material_id:'原文文件',source_ids:'资料库来源',status:'关注状态',scope:'研究范围',hard_constraints:'硬约束'};
   const fieldText=(field:string,value:unknown)=>{
     if(field==='term_ids'&&Array.isArray(value))return value.map(id=>terms.find(term=>term.card_id===id)?.title??id).join('、');
     if(field==='validity') return value==='questionable'?'存疑':'有效';
@@ -144,15 +145,16 @@ const requestedSource=useRef<string|null>(null);
 const requestedReport=useRef<string|null>(null);
 const [archiveReport,setArchiveReport]=useState<ArchiveReportOriginal|null>(null);
 const [sourceUrl,setSourceUrl]=useState<string|null>(null);
-const [editingArchiveDocument,setEditingArchiveDocument]=useState(false);
+
 const [archiveDocument,setArchiveDocument]=useState<ArchiveDocument|null>(null);
 const [selectedMaterial,setSelectedMaterial]=useState<MaterialPackage|null>(null);
 const [detail,setDetail]=useState<'material'|'report'|'archive-document'|'archive-report'|'source-url'|'frontier'|'owned-pedia'|null>(null);
+const editingArchiveDocument=detail==='archive-document';
 const requestedMaterial=useRef<string|null>(null);
 const detailLauncher=useRef<HTMLElement|null>(null);
 const dismissDetail=()=>{closeDetail();requestAnimationFrame(()=>detailLauncher.current?.focus());};
 const closeDetail=()=>{
-  setEditingArchiveDocument(false);
+
   const active=document.activeElement;
   if(active instanceof HTMLElement && active.matches('button,a,[role=button]') && !active.closest('.gui-dialog-layer')){
     detailLauncher.current=active;
@@ -524,29 +526,28 @@ return <div className={'shell'+(navCollapsed?' navigation-collapsed':'')}>
         dismissDetail();
       }}>删除资料</Button>}
       closeLabel={editingArchiveDocument?'关闭':'关闭详情'}
-      onCancel={editingArchiveDocument?()=>setEditingArchiveDocument(false):dismissDetail}
+      onCancel={dismissDetail}
       onSave={editingArchiveDocument && archiveDocument ? event=>{
         const values=new FormData(event.currentTarget);
         send({action:'source_update',operation_id:crypto.randomUUID(),source_id:archiveDocument.document.source_id,
           expected_version:archiveDocument.document.version,title:values.get('title'),summary:values.get('summary'),
-          citation:values.get('citation')||null,judgment:values.get('judgment')});
+          source_address:values.get('source_address')||null,judgment:values.get('judgment')});
         dismissDetail();
       }:undefined}>
       <div aria-label="资料详情">
         {detail==='report' && selectedVersion && <EditorReportView key={selectedVersion.report_id+':'+selectedVersion.version}
           entry={selectedVersion}/>}
-        {detail==='archive-document' && archiveDocument && (editingArchiveDocument ? <>
+        {detail==='archive-document' && archiveDocument && <>
           <label>标题<TextInput name="title" defaultValue={archiveDocument.document.title} required maxLength={500}/></label>
           <label>摘要<MultilineInput name="summary" defaultValue={archiveDocument.document.summary} required maxLength={2000}/></label>
-          <label>学术引用<TextInput name="citation" defaultValue={archiveDocument.document.citation??''} maxLength={2000}/></label>
+          <SourceAddressField initial={archiveDocument.document.source_address??''}/>
           <label>状态<FixedSelect name="judgment" defaultValue={archiveDocument.document.judgment??'trusted'}>
             <option value="trusted">可信</option><option value="questionable">存疑</option><option value="retired">弃用</option>
           </FixedSelect></label>
-        </> : <>
-          <Button type="button" onClick={()=>setEditingArchiveDocument(true)}>编辑资料</Button>
+
           <ArchiveDocumentView key={archiveDocument.document.source_id} entry={{...archiveDocument,
             document:state.archive_sources?.find(source=>source.source_id===archiveDocument.document.source_id)??archiveDocument.document}} send={send}/>
-        </>)}
+        </>}
         {detail==='archive-report'&&archiveReport&&(state.archive_reports?.some(row=>row.report_id===archiveReport.report.report_id)===false
           ? <p role="status">报道已删除</p>
           : <ArchiveReportView entry={archiveReport} sources={state.archive_sources||[]} onOpenSource={openArchiveSource}

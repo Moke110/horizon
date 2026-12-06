@@ -1,8 +1,8 @@
 import {chooseChatFiles,chatFiles,discardChatFile,openDraftFile,restoreChatFiles} from "./chatFiles";
 import {loadAppearance,saveAppearance,windowColors,updateWindow,modes} from './appearance';
 import {app,BrowserWindow,dialog,ipcMain,Tray,Menu,nativeTheme,nativeImage,shell} from 'electron';
-import {join,basename,extname} from 'node:path';
-import {open,writeFile} from 'node:fs/promises';
+import {join,basename,extname,isAbsolute} from 'node:path';
+import {open,writeFile,stat} from 'node:fs/promises';
 import {createHash,randomUUID} from 'node:crypto';
 import {appOrigin,selectOriginal,serveReader} from './pdfProtocol';
 import {createInterface} from 'node:readline';
@@ -102,7 +102,7 @@ ipcMain.on('command',async(event,value)=>{
   if(!selection || selection.id!==value.selectionId){send({kind:'document_intake_error',data:'请重新选择本地原件。'});return;}
   selectedDocument=null;
   bridge.write(JSON.stringify({action:'source_register_file',operation_id:randomUUID(),
-    judgment:value.judgment,path:selection.path,sha256:selection.sha256,title:value.title,summary:value.summary,citation:value.citation})+'\n');
+    judgment:value.judgment,path:selection.path,sha256:selection.sha256,title:value.title,summary:value.summary,source_address:value.source_address})+'\n');
   return;
  }
  if(value?.action==='choose_archive_source'||value?.action==='choose_archive_restore'){
@@ -134,6 +134,32 @@ ipcMain.on('command',async(event,value)=>{
     }
    }finally{await source.close();}
   }catch{send({kind:value.action==='choose_archive_source'?'document_intake_error':'notice',data:'请选择可读取且不超过 10 MiB 的源文档。'});}
+  return;
+ }
+ if(value?.action==='choose_source_address'||value?.action==='open_source_address'){
+  const {address,field}=value;
+  if(typeof address!=='string'||typeof field!=='string')return;
+  try{
+   if(value.action==='choose_source_address'){
+    const choice=await dialog.showOpenDialog(win,{properties:['openFile']});
+    if(!choice.canceled)send({kind:'source_address_selected',data:{address,field,path:choice.filePaths[0]}});
+   }else{
+    const target=address.trim();
+    if(/^https?:\/\//i.test(target)){
+     const url=new URL(target);
+     if(url.username||url.password)throw Error('Invalid address');
+     await shell.openExternal(url.href);
+    }else{
+     if(!isAbsolute(target))throw Error('Invalid file path');
+     const info=await stat(target);
+     if(!info.isFile())throw Error('Expected a file');
+     if(await shell.openPath(target))throw Error('Open failed');
+    }
+   }
+  }catch(error){
+   if((error as NodeJS.ErrnoException).code==='ENOENT')send({kind:'source_address_missing',data:{address,field}});
+   else send({kind:'notice',data:'无法打开来源网页或文件。'});
+  }
   return;
  }
  if(value?.action==='open_source_url'){

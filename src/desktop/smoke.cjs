@@ -1073,16 +1073,14 @@ app.on('browser-window-created', (_, win) => win.webContents.once('did-finish-lo
           getComputedStyle(masthead).borderTopColor !== (darkOriginal ? 'rgb(127, 196, 212)' : 'rgb(15, 76, 92)'))
         throw Error('Original Writer colors must follow its own preferred-color-scheme rules');
       if(detail.querySelector('script'))throw Error('Stored HTML script isolation failed');
+      detail.querySelector('[aria-label="关闭"]').click();
       for (const dismiss of [
         editor => editor.querySelector('[aria-label="关闭"]').click(),
         editor => press(editor.querySelector('input'), 'Escape'),
         editor => editor.click(),
       ]) {
-        clickNamed('关闭详情');
         await wait(()=>!document.querySelector('dialog:modal'));
         material.click();
-        const viewer = await wait(() => document.querySelector('dialog[open]:has([aria-label="资料详情"])'));
-        buttonByText(viewer, '编辑资料').click();
         const editor = await wait(() => document.querySelector('dialog[aria-label="编辑资料"][open]'));
         const title = editor.querySelector('input[name="title"]');
         if (title.value !== 'Shared title') throw Error('Library editor did not load the saved title');
@@ -1093,7 +1091,6 @@ app.on('browser-window-created', (_, win) => win.webContents.once('did-finish-lo
         dismiss(editor);
         await wait(() => !editor.isConnected);
       }
-      clickNamed('关闭详情');
       await wait(() => main.getBoundingClientRect().width === full);
 
       setField(libraryQuery,'Test PDF');
