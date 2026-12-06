@@ -104,3 +104,13 @@ def test_skill_root_is_persisted_at_first_open(tmp_path, monkeypatch):
     SkillRegistry(home, code)
     monkeypatch.setattr("pathlib.Path.home", lambda: tmp_path / "other-user")
     assert SkillRegistry(home, code).snapshot()["root"] == str(user / ".agents")
+
+def test_frontier_update_is_discovered_and_invoked_from_chat(tmp_path):
+    from common import checkout_root
+
+    registry = SkillRegistry(tmp_path, checkout_root())
+    command = "get-frontier-update"
+    assert command in {row["name"] for row in registry.snapshot()["registered"]}
+    assert registry.invocations("/get-frontier-update Target") == [
+        checkout_root() / "src" / "agent" / "skills" / command / "SKILL.md"
+    ]
