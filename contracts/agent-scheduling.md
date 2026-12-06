@@ -11,9 +11,9 @@ Each enabled schedule is eligible when due, including while foreground work is r
 
 ## Main-agent timers
 
-The desktop form accepts the task text, first local execution time and repeat interval. Agent tools use integer UTC epoch seconds. All roles can list schedules. The owner accepts maintenance calls only from the main session and validates the schedule version on edits, pause and resume. Resuming a paused timer skips elapsed occurrences from the pause.
+The desktop form accepts the task text, precision, first local execution time and repeat interval. Agent tools use integer UTC epoch seconds. All roles can list schedules. The owner accepts maintenance calls only from the main session and validates the schedule version on edits, pause and resume. Resuming a paused timer skips elapsed occurrences from the pause.
 
-Each admitted occurrence snapshots its prompt and opens its own main-agent task, turn and Pi session. The task and turn carry the schedule ID and trigger time. Simultaneous occurrences run independently. A later occurrence can start while its predecessor is running. A scheduled task can complete with ordinary main-agent output. Only the main agent can issue a child assignment.
+Each admitted occurrence snapshots its prompt and precision (casual, serious or strict, defaulting to serious for existing schedules) and opens its own main-agent task, turn and Pi session. The task and turn carry the schedule ID and trigger time. Simultaneous occurrences run independently. A later occurrence can start while its predecessor is running. A scheduled task can complete with ordinary main-agent output. Only the main agent can issue a child assignment.
 
 ## Development execution coverage
 

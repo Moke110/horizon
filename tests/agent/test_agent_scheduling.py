@@ -209,7 +209,7 @@ def test_each_timer_occurrence_runs_the_requested_prompt_in_a_new_main_session(t
     from automation.schedule_runtime import ScheduleRuntime
     service = AgentService(tmp_path, token='s')
     plan = command(service, {'schema_version':1,'operation_id':'timer','scope_kind':'main_task',
-                   'title':'Updates','scope':'Summarize new reports','interval_seconds':60,
+                   'title':'Updates','scope':'Summarize new reports','interval_seconds':60,'precision':'strict',
                    'start_at':100,'next_at':160}, token='s')
     runtime = ScheduleRuntime(service, 's', {}, lambda:{})
     runtime.stopped = True
@@ -218,6 +218,7 @@ def test_each_timer_occurrence_runs_the_requested_prompt_in_a_new_main_session(t
         run, = tick(service, now=220, token='s')
         assert run['until_at'] == expected
         turn = bind_run(service, run, token='s')
+        assert turn['precision'] == 'strict'
         assert turn['text'] == 'Summarize new reports'
         assert turn['trigger'] == {'kind':'schedule','schedule_id':plan['schedule_id'],'at':expected}
         sessions.append(turn['session_id'])

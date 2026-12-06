@@ -591,6 +591,7 @@ Ask Executor to prepare task artifacts and inspect the resulting evidence. Do no
     parameters: Type.Object({
       action: Type.Union([Type.Literal("create"), Type.Literal("edit"), Type.Literal("pause"), Type.Literal("resume")]),
       fields: Type.Object({title:Type.Optional(Type.String()), scope:Type.Optional(Type.String()),
+        precision:Type.Optional(Type.Union([Type.Literal("casual"), Type.Literal("serious"), Type.Literal("strict")])),
         interval_seconds:Type.Optional(Type.Integer({minimum:1})), next_at:Type.Optional(Type.Integer({minimum:0})),
         schedule_id:Type.Optional(Type.String()), expected_version:Type.Optional(Type.Integer({minimum:1}))}, {additionalProperties:false}),
     }),

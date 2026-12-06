@@ -1,3 +1,4 @@
+import {PrecisionSelect, type Precision} from '../SeriousMode';
 import {FixedSelect} from '../common/elements/ChoiceElements';
 import {Button} from '../common/elements/Button';
 import {ModuleHeading} from '../common/ModuleHeading';
@@ -6,7 +7,7 @@ import {MainPanelDialog, MultilineInput, TextInput} from '../common/elements/For
 import React, {useEffect,useRef,useState} from 'react';
 
 export type Schedule = {
-  workspace?: string; schedule_id: string; version: number; title: string; scope: string; scope_kind?: string;
+  precision?: Precision; workspace?: string; schedule_id: string; version: number; title: string; scope: string; scope_kind?: string;
   interval_seconds: number; next_at: number; covered_until: number; last_trigger_at?: number;
   status: string; active_run?: {status: string} | null;
 };
@@ -24,6 +25,7 @@ export function SchedulePanel({schedules, workspace, workspaces, onCommand}: {
   const [title, setTitle] = useState('');
   const [runWorkspace,setRunWorkspace]=useState('');
   const [scope, setScope] = useState('');
+  const [precision,setPrecision] = useState<Precision>('serious');
   const [minutes, setMinutes] = useState(60);
   const [nextAt, setNextAt] = useState(() => localDateTime(Math.floor(Date.now()/1000) + 3600));
   const availableWorkspaces = [...new Set([...(workspaces||[]), ...(editing?.workspace?[editing.workspace]:[])])];
@@ -54,6 +56,7 @@ export function SchedulePanel({schedules, workspace, workspaces, onCommand}: {
     setTitle(schedule?.title ?? '');
     setScope(schedule?.scope ?? '');
     setRunWorkspace(schedule?.workspace || workspace || '');
+    setPrecision(schedule?.precision ?? 'serious');
     setMinutes((schedule?.interval_seconds ?? 3600) / 60);
     setNextAt(localDateTime(schedule?.next_at ?? Math.floor(Date.now()/1000) + 3600));
   }
@@ -69,6 +72,7 @@ export function SchedulePanel({schedules, workspace, workspaces, onCommand}: {
         onToggle={()=>command({schedule_id:schedule.schedule_id,expected_version:schedule.version,action:enabled?'pause':'resume'})}>
         <p>{schedule.scope}</p>
         {schedule.workspace && <p>运行工作区 · {schedule.workspace}</p>}
+        <p>精准度 · {{casual:'随意模式',serious:'认真模式',strict:'严格模式'}[schedule.precision ?? 'serious']}</p>
         <p>间隔 {schedule.interval_seconds/60} 分钟</p>
         <Button type="button" onClick={()=>edit(schedule)}>修改</Button>
       </ConfigurationCard>;
@@ -81,7 +85,7 @@ export function SchedulePanel({schedules, workspace, workspaces, onCommand}: {
         setSaveError('');
         setSaving(true);
         command({...editing ? {schedule_id:editing.schedule_id, expected_version:editing.version} : {scope_kind:'main_task'},
-          title, scope, workspace:runWorkspace, interval_seconds:Math.round(minutes * 60), next_at:Math.floor(new Date(nextAt).getTime()/1000)},operationId);
+          title, scope, precision, workspace:runWorkspace, interval_seconds:Math.round(minutes * 60), next_at:Math.floor(new Date(nextAt).getTime()/1000)},operationId);
       }}>
       {saveError && <p role="alert">{saveError}</p>}
       <fieldset className="schedule-fields" disabled={saving}>
@@ -91,6 +95,7 @@ export function SchedulePanel({schedules, workspace, workspaces, onCommand}: {
           {availableWorkspaces.map(path=><option key={path} value={path}>{path}</option>)}
         </FixedSelect></label>
         <label>主智能体任务<MultilineInput required maxLength={16000} value={scope} onChange={e=>setScope(e.target.value)}/></label>
+        <label>精准度<PrecisionSelect precision={precision} onChange={setPrecision}/></label>
         <label>下次执行（本地时间）<TextInput type="datetime-local" required step={1} value={nextAt} onChange={e=>setNextAt(e.target.value)}/></label>
         <label>执行间隔（分钟）<TextInput type="number" required min={1/60} step="any" value={minutes} onChange={e=>setMinutes(Number(e.target.value))}/></label>
       </fieldset>

@@ -3,7 +3,7 @@ import json
 import time
 import uuid
 from pathlib import Path
-from hostrun.agent_service import CommandError, workspace_fields, prepare_session_cache
+from hostrun.agent_service import CommandError, workspace_fields, prepare_session_cache, validate_precision
 
 
 def initialize(db):
@@ -43,6 +43,7 @@ def command(service, value, *, token):
             result={'schema_version':1,'schedule_id':str(uuid.uuid4()),'version':0,'status':'active','scope_kind':kind,'covered_until':value.get('start_at',value.get('next_at')),'active_run':None}
         for field in ('title','scope','interval_seconds','next_at'):
             if field in value: result[field]=value[field]
+        result['precision'] = validate_precision(value.get('precision', result.get('precision', 'serious')))
         if 'workspace' in value:
             directory = value['workspace']
             if not isinstance(directory, str) or not Path(directory).is_absolute() or not Path(directory).is_dir():
@@ -85,6 +86,7 @@ def tick(service, *, now, token):
             plan['next_at']=until+plan['interval_seconds']
             if plan['active_run'] is None and (timer or plan['pending_until']>plan['covered_until']):
                 run={'run_id':str(uuid.uuid4()),'schedule_id':identity,'from_at':min(plan['covered_until'], until) if timer else plan['covered_until'],'until_at':plan['pending_until'],'scope':plan['scope'],'status':'claimed'}
+                run['precision'] = plan.get('precision', 'serious')
                 if plan.get('workspace'): run['workspace'] = plan['workspace']
                 plan['active_run']=run;claimed.append(run)
             plan['version']+=1
@@ -157,7 +159,7 @@ def bind_run(service, run, *, token, conversations=None):
             text = run['scope']
         task={'schema_version':1,'operation_id':task_id,'task_id':task_id,'entity_id':task_id,'session_id':session_id,'version':2,'title':f"{plan['title']} · UTC {run['from_at']}–{run['until_at']}",'messages':[{'role':'You','text':text}]}
         turn={'schema_version':1,'turn_id':turn_id,'operation_id':turn_id,'entity_id':turn_id,'task_id':task_id,'session_id':session_id,'input_version':2,'version':1,'status':'running','text':text,'result':'','error':'','attempts':[]}
-        task['precision'] = turn['precision'] = 'serious'
+        task['precision'] = turn['precision'] = run.get('precision', 'serious')
         if run.get('workspace'):
             fields = workspace_fields(run['workspace'], text, session_id)
             task.update(fields, last_activity=int(time.time() * 1000))
