@@ -30,7 +30,8 @@ const verify = async phase => {
   (await wait(() => result('海岬站现场札记'))).click();
   const material = await wait(() => document.querySelector('dialog[open]:has([aria-label="文档条目"])'));
   if (!material.textContent.includes('海岬站现场札记')) throw Error('Wrong persisted Library material');
-  reports.push('Library persisted original opened');
+  await wait(() => material.querySelector('[aria-label="文档原文"]')?.textContent.includes('甲湾潮位观测'));
+  reports.push('Library managed HTML original and preview opened');
   material.querySelector('[aria-label="关闭详情"]').click();
   await go('知识库');
   const scope = await wait(() => document.querySelector('.pedia-scope-trigger'));

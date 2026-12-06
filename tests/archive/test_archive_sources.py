@@ -233,7 +233,10 @@ def test_selected_local_material_keeps_its_path_and_judgment_on_reconnect(tmp_pa
     record, = service.decide("register", "confirm", token=token, origin="gui")["results"]
     assert record["local_path"] == str(original)
     new_path = original.rename(tmp_path / "renamed.html")
-    assert not service.open_source(record["source_id"], token=token)["available"]
+    service = DomainFixture(KnowledgeCardService(tmp_path / "home", token=token), token=token)
+    assert service.open_source(record["source_id"], token=token)["available"]
+    assert service.source_original(record["horizon_id"], token=token)[1] == b"Original"
+    assert not service.list_sources(token=token)[0]["file_missing"]
     cached = service.cache_source(new_path.read_bytes(), "text/html", token=token)
     service.request_source("restore", dict(operation_id="restore", source_id=record["source_id"],
         expected_version=1, file_id=cached["file_id"], local_path=str(new_path)), token=token, origin="gui")
@@ -258,3 +261,25 @@ def test_material_content_remains_readable_offline(tmp_path, monkeypatch, kind):
     reopened = DomainFixture(KnowledgeCardService(tmp_path, token=token), token=token)
     _, original = reopened.source_original(record["horizon_id"], token=token)
     assert original == (b"<p>Snapshot</p>" if kind == "web" else body.encode())
+
+def test_external_only_document_resumes_upgrade_after_source_returns(tmp_path):
+    import json
+    token = "desktop"
+    service = DomainFixture(KnowledgeCardService(tmp_path / "home", token=token), token=token)
+    original = tmp_path / "external.html"
+    data = b"<p>Historical source</p>"
+    identity = "d-" + "a" * 32
+    record = seed_offline_document(service, dict(source_id=identity, sha256=hashlib.sha256(data).hexdigest(),
+        title="Legacy", summary="Evidence", media_type="text/html"))
+    record.update(local_path=str(original), file_path=str(original))
+    with service.library.connect() as db:
+        db.execute("UPDATE library_archive_sources SET record=? WHERE source_id=?", (json.dumps(record), identity))
+    assert service.list_sources(token=token)[0]["storage_status"] == "pending"
+    original.write_bytes(data)
+    assert service.source_original("m-" + identity, token=token)[1] == data
+    upgraded = service.list_sources(token=token)[0]
+    assert upgraded["storage_status"] == "managed"
+    assert Path(upgraded["file_path"]) != original
+    assert original.read_bytes() == data
+    original.unlink()
+    assert service.source_original("m-" + identity, token=token)[1] == data
