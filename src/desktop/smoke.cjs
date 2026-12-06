@@ -883,7 +883,7 @@ app.on('browser-window-created', (_, win) => win.webContents.once('did-finish-lo
       if (navigation.querySelector('button[aria-label="词典"]')) throw Error('Dictionary still has separate navigation');
       navigation.querySelector('button:is([aria-label="知识库"],[aria-label="Knowledge"])').click();
       const entryType = await wait(() => document.querySelector('[role=radiogroup][aria-label="类型"]'));
-      
+
       if (entryType.querySelector(':checked').value !== 'question') throw Error('Expected questions on entry');
       const switchType = type => {
         entryType.querySelector('input[value='+type+']').click();
