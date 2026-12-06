@@ -121,9 +121,10 @@ class LibraryLocations:
                         raise ValueError("linked original directory")
                 return self._read_identity(path, kind, full=True)
 
-            # Stage under the locked settings directory, so an interruption
+            # Stage beside the library, on its volume, so an interruption
             # never leaves initialization files in the selected directory.
-            handle, temporary = tempfile.mkstemp(prefix=".library-", dir=self.settings.parent)
+            path.parent.mkdir(parents=True, exist_ok=True)
+            handle, temporary = tempfile.mkstemp(prefix=".library-", dir=path.parent)
             os.close(handle)
             try:
                 with closing(sqlite3.connect(temporary)) as db, db:
