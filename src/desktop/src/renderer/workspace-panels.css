@@ -45,6 +45,14 @@
   display:grid!important;
   place-items:stretch;
 }
+.segmented-field-full .segmented-options {
+  display:grid;
+  grid-auto-flow:column;
+  grid-auto-columns:minmax(0,1fr);
+  align-items:stretch;
+  padding-block:0;
+}
+.segmented-field-full .segmented-options label { margin:0; }
 .segmented-options label+label {
   border-left:1px solid var(--border-visible);
 }
