@@ -42,7 +42,7 @@ function ServiceCard({services,providers,busy,close}:{services:Service[];provide
     }}/></label>
     <datalist id={list}>{Array.from(catalog.values()).map(item=><option key={item.id} value={item.id}>{item.label}</option>)}</datalist>
     <label>API地址<TextInput type="url" value={url} onChange={event=>{update();setUrl(event.target.value);}}/></label>
-    <label>API KEY<TextInput type="password" autoComplete="off" value={key} placeholder={saved?'已保存':''}
+    <label>API KEY<TextInput type="password" autoComplete="off" value={key} placeholder={saved&&saved.url.replace(/\/$/,'')!==url.trim().replace(/\/$/,'')?'更换 API 地址需重新输入密钥':saved?'已保存':''}
       onChange={event=>{update();setKey(event.target.value);}}/></label>
     <div className="model-service-actions"><Button disabled={busy||!canSubmit} onClick={()=>submit('test_model_service')}>测试连接</Button>
       <span role="status">{status}</span></div>

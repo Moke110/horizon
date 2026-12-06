@@ -718,6 +718,9 @@ def serve(resolved):
                         action = 'send'
                         cmd = dict(cmd, action=action, draft=True, task_id=None, expected_version=1,
                                    text=f"请为知识库 {owner} 的前沿 {fid}（{frontier['question']}）查证资料并添加有来源的进展，按正常审批流程提交。")
+                    if action in ('configure', 'test_model_service') and cmd.get('request') and (app.busy or configuring.is_set()):
+                        emit('model_service_result', {'request': cmd['request'], 'status': '请等待当前任务结束'})
+                        continue
                     if configuring.is_set() and action in ('configure', 'refresh_models', 'select_model', 'select_service', 'send'):
                         raise CommandError('configuration_busy', '正在查询模型，请稍后重试')
                     if action in ('save_composer_draft', 'load_composer_draft'):
