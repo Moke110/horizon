@@ -1,5 +1,9 @@
 # Desktop acceptance
 
+## 2026-12-07 Spec 43 desktop options
+
+Electron checks at 1280px and 720px verified dialog geometry, provider editing and connection feedback. An isolated Windows run exercised Electron, the production Python bridge and a loopback model endpoint. After saving two providers and rotating a key, restarting both processes restored the active provider and reused the rotated credential. [Desktop options](https://github.com/Moke110/horizon/issues/512)
+
 ## 2026-12-07 Spec 40 conversation references
 
 On Windows, isolated Electron sessions with one, two and three suggestions rendered three equal columns. Every add button contained an SVG plus and had the same measured width as its card, with a rounded border. Rendering seven candidates produced three suggestions. Both recommendation and completion entries inserted bold term, question and frontier links. For all six combinations, clicking opened an editor, closing restored the insertion point, typing preserved adjacent text and Backspace removed the whole link. [Cards](https://github.com/Moke110/horizon/issues/498) · [Editable references](https://github.com/Moke110/horizon/issues/500)
