@@ -1252,3 +1252,11 @@ The Pi build, desktop type check and desktop build passed. Both Node recovery te
 ## Spec 41 installer downloads
 
 [Windows Actions run 47695634597](https://github.com/Moke110/horizon/actions/runs/47695634597) produced a 320,633,641-byte installer downloaded to `artifacts/20261206T200726Z/Horizon-windows-x64.exe`.
+
+The local command built commit `35a72e85eef82853bf7b02e8e6e30a22f6c47b3d` on three hosted runners and exited successfully after downloading all three installers to `artifacts/20261206T203544Z/`. The directory's run marker matched `47698611376`. [Three-platform Actions run](https://github.com/Moke110/horizon/actions/runs/47698611376)
+
+| Installer | Downloaded bytes |
+| --- | ---: |
+| Horizon-windows-x64.exe | 320,632,947 |
+| Horizon-macos-arm64.pkg | 340,913,079 |
+| Horizon-linux-amd64.deb | 355,151,162 |
