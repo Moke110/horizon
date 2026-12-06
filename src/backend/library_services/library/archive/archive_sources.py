@@ -84,18 +84,12 @@ class ArchiveSources:
             return self.read_in_transaction(db, source_id, upgrade=self._upgrade)
 
     def check_address(self, source_id):
-        from library.archive.archive_documents import fetch_original
+        from library.archive.archive_documents import address_accessible
 
         source = self.view(source_id)
         if not source.get("url"):
             raise CommandError("invalid_document", "资料缺少网页地址")
-        try:
-            fetch_original(source["url"])
-            accessible = True
-        except CommandError as error:
-            if error.code != "source_unavailable":
-                raise
-            accessible = False
+        accessible = address_accessible(source["url"])
         with self._connect() as db:
             db.execute("BEGIN IMMEDIATE")
             current = self.read_in_transaction(db, source_id)

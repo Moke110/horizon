@@ -291,6 +291,10 @@ def test_web_address_edit_preserves_archived_original(tmp_path, monkeypatch):
     service.request_content_material(dict(operation_id="intake", title="Source", summary="Summary",
         source_kind="web", content="https://example.org/original"), token=token)
     record, = service.decide("intake", "confirm", token=token, origin="gui")["results"]
+    def probe(url, headers, *, headers_only, timeout):
+        assert headers_only
+        return 200, {"Content-Type": "application/octet-stream"}, b""
+    monkeypatch.setattr("library.archive.archive_documents.fetch_public", probe)
     assert service.check_source_address(record["source_id"], token=token) is True
     service.request_source("update", dict(operation_id="move", source_id=record["source_id"],
         expected_version=1, url="https://example.org/moved"), token=token, origin="gui")
