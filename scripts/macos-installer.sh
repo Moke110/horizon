@@ -9,9 +9,10 @@ cp -R src contracts "$resources/"
 cp "$(command -v node)" "$resources/runtime/bin/node"
 export UV_PYTHON_INSTALL_DIR="$package/python"
 uv python install 3.13
-python_home="$(dirname "$(dirname "$(uv python find --managed-python 3.13)")")"
+interpreter=$(uv python find --managed-python 3.13)
+python_home=$("$interpreter" -c 'import pathlib,sys; print(pathlib.Path(sys.executable).resolve().parents[1])')
 cp -R "$python_home" "$resources/runtime/python"
-uv pip install --python "$resources/runtime/python/bin/python3" -r requirements.txt
+uv pip install --python "$resources/runtime/python/bin/python3" --break-system-packages -r requirements.txt
 
 cat > "$app/MacOS/Horizon" <<'LAUNCH'
 #!/bin/bash
