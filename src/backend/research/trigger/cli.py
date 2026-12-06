@@ -26,7 +26,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="trigger", description=__doc__)
     parser.add_argument("--repo", default=str(checkout_root()))
     parser.add_argument("--code", help="code directory (default: this checkout)")
-    parser.add_argument("--archive", help="archive directory (default: <code>/../horizon-archive)")
+    parser.add_argument("--archive", help="archive directory (default: registered archive or <HORIZON-HOME>/horizon-archive)")
     parser.add_argument("--owner", help="owner open_id (default: $HORIZON_OWNER_ID)")
     parser.add_argument("--timeout", type=int, default=1800, help="agent timeout seconds")
     parser.add_argument("--dry-run", action="store_true", help="ack locally, do not call Lark/agent")

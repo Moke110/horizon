@@ -17,7 +17,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from archive.store import Archive
-from common import append_jsonl, file_lock, now, read_json, read_jsonl, temp_dir, today
+from common import append_jsonl, file_lock, now, read_json, read_jsonl, runtime_root, temp_dir, today
 from hostrun import layout
 from publisher import feishu
 from trigger.push_requests import LEASE_MINUTES, PushRequests
@@ -61,7 +61,7 @@ class Config:
 
 
 def _env_file_owner(home: Path) -> str:
-    path = Path.home() / ".config" / "horizon" / "env"
+    path = home / "env"
     if not path.exists():
         return ""
     for line in path.read_text(encoding="utf-8").splitlines():
@@ -71,7 +71,7 @@ def _env_file_owner(home: Path) -> str:
 
 
 def load_owner(explicit: str | None = None) -> str:
-    return explicit or os.environ.get("HORIZON_OWNER_ID") or _env_file_owner(Path.home())
+    return explicit or os.environ.get("HORIZON_OWNER_ID") or _env_file_owner(runtime_root())
 
 
 @contextmanager

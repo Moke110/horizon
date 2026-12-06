@@ -365,6 +365,12 @@ class PediaLocations(LibraryLocations):
         root = read_json(self.pedia_settings, {}).get("root")
         return Path(root) if root else self.home / "horizon-knowledge-bases"
 
+    def initialize_root(self):
+        with self.guard, file_lock(self.pedia_lock):
+            catalog = self._catalog(writing=True)
+            if not catalog.get("root"):
+                write_json(self.pedia_settings, {**catalog, "root": str(self.pedia_root)})
+
     def migrate_pedia_root(self, directory):
         from library.pedia_roots import migrate
 

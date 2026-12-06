@@ -503,6 +503,8 @@ def test_desktop_turn_exposes_retriever_catalog_without_configuration(tmp_path, 
 
     monkeypatch.setattr(module.subprocess, "Popen", launch)
     app.run_agent("Search graph theory")
+    assert environments[0]["HORIZON_HOME"] == str(app.home)
+    assert environments[0]["HORIZON_RUNTIME"] == str(app.home)
     received_source_key = "BRAVE_API_KEY" in environments[0]
     assert not received_source_key
     raw = environments[0]["HORIZON_RETRIEVER_SOURCES"]

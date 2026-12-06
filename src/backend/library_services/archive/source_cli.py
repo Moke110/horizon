@@ -136,7 +136,7 @@ def _backfill(lib: _SourceStore, manifest: Path, *, limit: int | None, dry_run: 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="archive.source_cli", description=__doc__)
     parser.add_argument("--code", help="code directory (default: this checkout)")
-    parser.add_argument("--archive", help="archive directory (default: <code>/../horizon-archive)")
+    parser.add_argument("--archive", help="archive directory (default: registered archive or <HORIZON-HOME>/horizon-archive)")
     parser.add_argument(
         "--offline", action="store_true",
         help="use the persisted JSON Drive/Base fixture (no lark-cli calls)",
