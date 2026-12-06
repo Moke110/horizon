@@ -55,6 +55,19 @@ function questionAnswer(text:string){
   return {body:text.slice(0,sourceSection.index).trimEnd(),sources:text.slice(sourceSection.index)};
 }
 
+type EntryResultProps = Pick<React.ComponentProps<typeof ResultCard>,'status'|'selected'|'onOpen'|'action'>;
+
+export function TermResult({term,...props}:{term:CardSummary}&EntryResultProps){
+  return <ResultCard {...props} entry={filterState(term)} title={term.title}
+    summary={[term.aliases?.length?'同义词 '+term.aliases.join('、'):'',term.content].filter(Boolean).join('\n')}/>;
+}
+
+export function QuestionResult({row,terms,deleted,...props}:{row:Question;terms:CardSummary[];deleted?:Record<string,string>}&EntryResultProps){
+  return <ResultCard {...props} entry={filterState(row)}
+    title={<>{termLinkLabels(row.prompt,terms,deleted)} <TestTag tags={row.tags}/></>}
+    summary={termLinkLabels(questionAnswer(row.answer).body,terms,deleted)}/>;
+}
+
 function QuestionSources({sources}:{sources:string}){
   return sources?<section className="hpedia-text" aria-label="资料来源">{sources}</section>:null;
 }
@@ -401,21 +414,14 @@ export function HpediaPanel({questions,terms,deleted={},dismissBoard,closeDetail
             ownerName={scope?undefined:pedia.name} selected={false}
             onOpen={()=>openOwnedEntry?.('frontier',row.frontier_id,pedia.identity)}/>);
       })}
-    </ResultCards>:entryType==='term'?<ResultCards label={knowledgeText('知识库术语结果','Knowledge term results')}>{showLocal&&visibleTerms.map(term=><ResultCard key={term.card_id} status={localOwner}
-      entry={filterState(term)} title={term.title} summary={[term.aliases?.length?'同义词 '+term.aliases.join('、'):'',term.content].filter(Boolean).join('\n')} selected={termRequest?.kind==='open' && termRequest.id===term.card_id}
+    </ResultCards>:entryType==='term'?<ResultCards label={knowledgeText('知识库术语结果','Knowledge term results')}>{showLocal&&visibleTerms.map(term=><TermResult key={term.card_id} term={term} status={localOwner} selected={termRequest?.kind==='open' && termRequest.id===term.card_id}
       onOpen={()=>editTerm(term)}/>)}{otherPedias.flatMap(pedia=>otherPediaEntries[pedia.identity].terms
         .filter(matchesTerm)
-        .map(term=><ResultCard key={pedia.identity+term.card_id} status={scope?undefined:pedia.name}
-          entry={filterState(term)} title={term.title} summary={[term.aliases?.length?'同义词 '+term.aliases.join('、'):'',term.content].filter(Boolean).join('\n')}
-          selected={false} onOpen={()=>openOwnedEntry?.('term',term.card_id,pedia.identity)}/>))}</ResultCards>:<ResultCards wide label={knowledgeText('知识库问题结果','Knowledge question results')}>{showLocal&&visibleQuestions.map(row=><ResultCard key={row.question_id} status={localOwner}
-      entry={filterState(row)} title={<>{termLinkLabels(row.prompt,terms,deleted)} <TestTag tags={row.tags}/></>}
-      summary={termLinkLabels(questionAnswer(row.answer).body,terms,deleted)} selected={editing && row.question_id===question?.question_id}
+        .map(term=><TermResult key={pedia.identity+term.card_id} term={term} status={scope?undefined:pedia.name} selected={false} onOpen={()=>openOwnedEntry?.('term',term.card_id,pedia.identity)}/>))}</ResultCards>:<ResultCards wide label={knowledgeText('知识库问题结果','Knowledge question results')}>{showLocal&&visibleQuestions.map(row=><QuestionResult key={row.question_id} row={row} terms={terms} deleted={deleted} status={localOwner} selected={editing && row.question_id===question?.question_id}
       onOpen={()=>start(row)}/>)}{otherPedias.flatMap(pedia=>{
       const {terms,questions}=otherPediaEntries[pedia.identity];
       return questions.filter(row=>matchesQuestion(row,terms))
-        .map(row=><ResultCard key={pedia.identity+row.question_id} status={scope?undefined:pedia.name}
-          entry={filterState(row)} title={<>{termLinkLabels(row.prompt,terms)} <TestTag tags={row.tags}/></>}
-          summary={termLinkLabels(questionAnswer(row.answer).body,terms)} selected={false}
+        .map(row=><QuestionResult key={pedia.identity+row.question_id} row={row} terms={terms} status={scope?undefined:pedia.name} selected={false}
           onOpen={()=>openOwnedEntry?.('question',row.question_id,pedia.identity)}/>);
     })}</ResultCards>}
   </section>

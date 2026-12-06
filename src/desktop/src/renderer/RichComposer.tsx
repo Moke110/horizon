@@ -1,5 +1,5 @@
 import {knowledgeLabel} from './encyclopedia/knowledgeLabel';
-import {cardLinks,cardMarkup,cardTarget} from './cardReference';
+import {cardLinks,cardTarget} from './cardReference';
 import type {BulletinLink} from './encyclopedia/BulletinBoard';
 import {useEffect, useLayoutEffect, useRef, useState, type ReactNode} from 'react';
 import temml from 'temml';
@@ -8,7 +8,7 @@ import {composerTrigger, matchesQuery} from './composerTrigger';
 
 type Link = {start:number; end:number; url:string};
 export type ComposerReference={group:string;title:string;id:string;target:string};
-type Props = {questionPanel?:ReactNode;children:ReactNode;chooseFile:(start:number,end:number)=>void;references:ComposerReference[];workspace?:string;skills?:{name:string;description:string}[];compact?:()=>void;pending:boolean;insertCard:React.RefObject<((card:BulletinLink)=>void)|null>;openCard:(target:string)=>void;value:string; change:(value:string)=>void; submit:()=>void; message:React.RefObject<(()=>string)|null>};
+type Props = {questionPanel?:ReactNode;children:ReactNode;chooseFile:(start:number,end:number)=>void;references:ComposerReference[];workspace?:string;skills?:{name:string;description:string}[];compact?:()=>void;pending:boolean;insertCard:React.RefObject<((target:string,markup:string)=>void)|null>;openCard:(target:string)=>void;value:string; change:(value:string)=>void; submit:()=>void; message:React.RefObject<(()=>string)|null>};
 
 function source(node: Node): string {
   if (node.nodeType === Node.TEXT_NODE) return node.textContent || '';
@@ -168,19 +168,18 @@ export function RichComposer({value,change,submit,message,insertCard,openCard,pe
     current.current=next; redraw(next,start+insert.length); change(next);
   };
   useLayoutEffect(()=>{
-    insertCard.current=card=>{
+    insertCard.current=(target,markup)=>{
       const root=editor.current!;
       const saved=document.activeElement===root?selection():lastSelection.current;
       root.focus();
-      const target=cardTarget(card.kind,card.id,card.owner);
-      const existing=Array.from(root.querySelectorAll('a')).find(link=>link.getAttribute('href')===target);
+      const existing=Array.from(root.querySelectorAll<HTMLElement>('[data-card-source]')).find(link=>link.getAttribute('href')===target||link.dataset.cardSource===markup);
       if(existing){
         const range=document.createRange(); range.selectNode(existing);
         const cursor=window.getSelection();cursor?.removeAllRanges();cursor?.addRange(range);
         return;
       }
       const limit=current.current.length;
-      replace(Math.min(limit,...saved),Math.min(limit,Math.max(...saved)),cardMarkup(card));
+      replace(Math.min(limit,...saved),Math.min(limit,Math.max(...saved)),markup);
     };
     return ()=>{insertCard.current=null;};
   });
