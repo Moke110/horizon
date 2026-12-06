@@ -6,6 +6,12 @@
 
 *From the knowledge base, back to the knowledge base.* Build a structured vocabulary from the work already on your desk. Refer to it when asking questions, then use what you learn to refine it. A saved definition gives you and the agent a common reference. You decide how well you understand it.
 
+## Features
+
+- Build a vocabulary from project documents or papers and review each term’s definition and scope.
+- Reference entries with `@` in a conversation to ask the agent how a concept applies to your sources.
+- Schedule follow-up research or code reviews in the workspace that holds the relevant material.
+
 ## Install and launch
 
 On Windows 10 or 11 (x64), install Git, uv, Node.js 22.19 or later and npm. Run in PowerShell:
@@ -41,6 +47,18 @@ In Options, choose your model provider, enter an API key and select a model. For
 - Horizon does not replace conventional knowledge bases or retrieval-augmented generation (RAG) systems, or build such systems for massive enterprise collections of source material.
 - Horizon does not target general office or creative tasks that have few requirements for consistent terminology or adherence to rules, such as making slide decks, designing graphics or drawing illustrations.
 
-## Project
+## Documentation
 
-[Product guide (Chinese)](https://moke110.github.io/horizon/) · [Report an issue](https://github.com/Moke110/horizon/issues) · [MIT license](https://github.com/Moke110/horizon/blob/main/LICENSE)
+See the [product guide (Chinese)](https://moke110.github.io/horizon/) for workspace setup, knowledge base management and everyday workflows.
+
+## Feedback and contributing
+
+Search [GitHub Issues](https://github.com/Moke110/horizon/issues) for an existing discussion or suggest an improvement. For bug reports, include your Windows version, steps to reproduce, expected behavior and actual result. For development contributions, start with the [repository guidelines](AGENTS.md).
+
+## Author
+
+Chang Wang
+
+## License
+
+Horizon is distributed under the [MIT license](LICENSE).
