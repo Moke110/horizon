@@ -1,8 +1,5 @@
 import type {ArchiveSource} from './ArchiveSourcesPanel';
-import {Collapsible} from '../common/elements/Collapsible';
 import {Button} from '../common/elements/Button';
-import React from 'react';
-import {renderLocalHtml} from './LocalHtml';
 
 export const assessmentDecisions: Record<string, string> = {
   completed: '已完成', questionable: '存疑', invalid: '失效',
@@ -27,33 +24,18 @@ export type ArchiveReport = {
 
 export type ArchiveReportOriginal = {report: ArchiveReport; html: string | null};
 
-export function ArchiveReportView({entry, assessment, onCorrect, sources, onOpenSource}: {
-  sources: ArchiveSource[]; onOpenSource: (source: ArchiveSource) => void;
-  entry: ArchiveReportOriginal; assessment?: ArchiveReport['assessment']; onCorrect?: () => void;
+export function ArchiveReportView({entry, sources, onOpenSource}: {
+  sources: ArchiveSource[];
+  onOpenSource: (source: ArchiveSource) => void;
+  entry: ArchiveReportOriginal;
 }) {
-  const {report, html} = entry;
+  const {report} = entry;
   return <section aria-label="报道条目">
-    <h3>{report.title}</h3>
     <p>{report.summary}</p>
-    {onCorrect && <Button type="button" onClick={onCorrect}>另起任务更正</Button>}
-    <Collapsible title="条目信息"><dl style={{overflowWrap: 'anywhere'}}>
-      <dt>Horizon ID</dt><dd>{report.horizon_id??report.report_id}</dd>
-      {report.replaces_report_id && <><dt>取代的报道 ID</dt><dd>{report.replaces_report_id}</dd></>}
-      <dt>类型</dt><dd>本地文件</dd>
-      <dt>状态</dt><dd>{html===null?"文件丢失":reportJudgments[assessment?.decision??report.status]}</dd>
-      {assessment && <>
-        <dt>依据类别</dt><dd>{assessmentBases[assessment.basis]}</dd>
-        <dt>重评理由</dt><dd>{assessment.reason}</dd>
-        <dt>重评证据</dt><dd>{assessment.evidence}</dd>
-      </>}
-      <dt>SHA-256</dt><dd>{report.sha256}</dd>
-      <dt>文件地址</dt><dd>{html===null?"NA":report.file_path}</dd>
-    </dl></Collapsible>
+    <p>原文件：{report.file_path ?? '原文不可用'}</p>
     <h4>被报道文档</h4><ol>{report.covered_docs.map((identity, index) => {
       const source = sources.find(row => row.source_id === identity);
       return <li key={index}>{source ? <Button onClick={() => onOpenSource(source)}>{source.title}</Button> : identity}</li>;
     })}</ol>
-    {html === null ? <p role="status">原文不可用</p>
-      : <article aria-label="报道原文" className="local-html">{renderLocalHtml(html)}</article>}
   </section>;
 }

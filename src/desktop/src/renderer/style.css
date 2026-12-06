@@ -389,9 +389,9 @@ label.gui-checkbox {
 .gui-variable-list li:focus-within .gui-variable-actions { opacity: 1; }
 dialog.gui-dialog-layer {
   position: fixed;
-  inset: 0 0 0 min(var(--gui-dialog-left, 0px), calc(100vw - var(--floating-width)));
+  inset: 0;
   margin: auto;
-  width: var(--floating-width);
+  width: min(var(--display-quarter), 60vw);
   max-height: 80vh;
   max-width: none;
   padding: 0;
@@ -410,6 +410,9 @@ dialog.gui-dialog-layer::backdrop { background: var(--border-none); }
 .shell .gui-dialog-heading button.gui-button { border: 0; background: var(--border-none); }
 .gui-dialog-content { min-height: 0; overflow: auto; }
 .gui-dialog label { display: grid; gap: 5px; margin: 10px 0; }
+.gui-dialog label:has(> select:only-child) { display: flex; justify-content: space-between; align-items: center; }
+.gui-dialog .gui-select { width: auto; max-width: 100%; }
+.gui-dialog label.gui-checkbox { display: inline-flex; align-items: center; margin: 3px; }
 .gui-dialog-actions { padding-top: 12px; }
 .gui-dialog-actions .gui-button { width: 100%; border: 1px solid var(--border-visible); }
 .gui-collapsible > summary{

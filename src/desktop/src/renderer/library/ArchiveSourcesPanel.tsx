@@ -1,4 +1,3 @@
-import {Collapsible} from '../common/elements/Collapsible';
 import {Button} from '../common/elements/Button';
 import React from 'react';
 import {renderLocalHtml} from './LocalHtml';
@@ -41,16 +40,12 @@ export const ArchiveDocumentView=React.memo(function ArchiveDocumentView({entry,
     preview=mediaType==="text/plain"?<pre>{decoded}</pre>:renderLocalHtml(decoded);
   }
   return <section aria-label="文档条目">
-    <h3>{document.title}</h3>
     <p>{document.summary}</p>
-    <Collapsible title="条目信息"><dl style={{overflowWrap:'anywhere'}}>
-      <dt>Horizon ID</dt><dd>{document.horizon_id??document.source_id}</dd>
-      <dt>类型</dt><dd>{document.source_kind==='web'?'网页':document.source_kind==='text'?'纯文本':'本地文件'}</dd>
-      <dt>状态</dt><dd>{available?({trusted:'可信',questionable:'存疑',retired:'弃用'}[document.judgment??'trusted']):'文件丢失'}</dd>
-      <dt>SHA-256</dt><dd>{document.sha256}</dd>
-      <dt>{document.source_kind==='text'?'纯文本内容':'地址'}</dt><dd>{document.content??(available?document.file_path:'NA')}</dd>
-      {document.citation&&<><dt>学术引用</dt><dd>{document.citation}</dd></>}
-    </dl></Collapsible>
+    {document.url && <a href={document.url} onClick={event => {
+      event.preventDefault();
+      send({action:'open_source_url',url:document.url});
+    }}>{document.url}</a>}
+    {document.local_path && <p>原文件：{document.local_path}</p>}
     {available?<article className="local-html" aria-label="文档原文">{preview}</article>:<>
       <p role="status">文件丢失 · NA</p>
       <Button type="button" onClick={()=>send({action:'choose_archive_restore',source_id:document.source_id,

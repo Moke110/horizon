@@ -565,12 +565,7 @@ return <div className={'shell'+(navCollapsed?' navigation-collapsed':'')}>
         {detail==='archive-report'&&archiveReport&&(state.archive_reports?.some(row=>row.report_id===archiveReport.report.report_id)===false
           ? <p role="status">报道已删除</p>
           : <ArchiveReportView entry={archiveReport} sources={state.archive_sources||[]} onOpenSource={openArchiveSource}
-            assessment={state.archive_reports?.find(report=>report.report_id===archiveReport.report.report_id)?.assessment
-              ?? archiveReport.report.assessment}
-            onCorrect={state.busy||fileSubmission?undefined:()=>{
-              newDraft();
-              setText(`请更正报道 ${archiveReport.report.report_id}。更正理由：`);
-            }}/>)}
+/>)}
         {detail==='source-url'&&sourceUrl&&<section aria-label="原始来源链接">
           <p>{sourceUrl}</p>
           <Button type="button" onClick={()=>send({action:'open_source_url',url:sourceUrl})}>在浏览器打开原文</Button>

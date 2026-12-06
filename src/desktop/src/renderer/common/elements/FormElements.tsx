@@ -77,13 +77,9 @@ export function MainPanelDialog({title, onCancel, onSave, saveDisabled, saveLabe
   useLayoutEffect(() => {
     const node = dialog.current;
     const opener = document.activeElement;
-    const alignToPanel = () => node?.style.setProperty('--gui-dialog-left', (host?.getBoundingClientRect().left ?? 0) + 'px');
-    const observer = new ResizeObserver(alignToPanel);
-    if (host) observer.observe(host);
-    alignToPanel();
     node?.showModal();
     return () => {
-      observer.disconnect();
+
       node?.close();
       if (opener instanceof HTMLElement && opener.isConnected) opener.focus();
     };

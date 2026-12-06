@@ -1,3 +1,4 @@
+import {Checkbox, PillSwitch} from './common/elements/ChoiceElements';
 import {useEffect, useRef, useState} from 'react';
 import {Button} from './common/elements/Button';
 import {MainPanelDialog, TextInput} from './common/elements/FormElements';
@@ -55,16 +56,13 @@ export function CreateWorkspaceDialog({pedias, send, onCancel, onCreated}: {
     {directory && <p>{directory}</p>}
     {pedias.length > 0 && <fieldset disabled={saving}>
       <legend>激活知识库</legend>
-      {pedias.map(pedia => <label key={pedia.identity}>
-        <span><input type="checkbox" checked={activeIds.includes(pedia.identity)}
-          onChange={event => {
-            const {checked} = event.target;
-            setActiveIds(ids => checked ? [...ids, pedia.identity] : ids.filter(id => id !== pedia.identity));
-          }}/>{' '}{pedia.name}</span>
-      </label>)}
+      {pedias.map(pedia => <Checkbox key={pedia.identity} checked={activeIds.includes(pedia.identity)}
+        onChange={event => {
+          const {checked} = event.target;
+          setActiveIds(ids => checked ? [...ids, pedia.identity] : ids.filter(id => id !== pedia.identity));
+        }}>{pedia.name}</Checkbox>)}
     </fieldset>}
-    <label><span><input type="checkbox" checked={createPedia} disabled={saving}
-      onChange={event => setCreatePedia(event.target.checked)}/>{' '}新建同名知识库</span></label>
+    <PillSwitch aria-checked={createPedia} disabled={saving} onClick={() => setCreatePedia(!createPedia)}>新建同名知识库</PillSwitch>
     {error && <p role="alert">{error}</p>}
   </MainPanelDialog>;
 }

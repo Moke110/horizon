@@ -1092,12 +1092,9 @@ app.on('browser-window-created', (_, win) => win.webContents.once('did-finish-lo
       setField(libraryQuery,'Review');
       await wait(()=>libraryCards().length===1);
       libraryCards()[0].click();
-      await wait(()=>document.querySelector('[aria-label="报道原文"] h1')?.textContent==='Published report original');
-      const [generated, original] = [...document.querySelectorAll('[aria-label="报道原文"] main p span')].map(item => getComputedStyle(item));
-      if (generated.color !== 'rgb(154, 63, 8)' || generated.backgroundColor !== 'rgb(253, 236, 225)' ||
-          original.color !== 'rgb(15, 76, 92)' || original.backgroundColor !== 'rgb(232, 241, 242)')
-        throw Error('Archived report lost its writer stylesheet colors');
-
+      const reportDetail = await wait(() => document.querySelector('[aria-label="报道条目"]'));
+      if (!reportDetail.textContent.includes('原文件') || reportDetail.querySelector('article,details'))
+        throw Error('Report detail must show the file without embedding the report or metadata');
       document.querySelector('[aria-label="关闭详情"]').click();
       setField(libraryQuery,'unmatched');
       await wait(()=>library.querySelector('[role="status"]')?.textContent.includes('没有匹配'));
@@ -1112,7 +1109,7 @@ app.on('browser-window-created', (_, win) => win.webContents.once('did-finish-lo
       if (main.getBoundingClientRect().width !== full || !main.contains(material)) throw Error('Library detail changed the content panel width');
       const bounds = detail.getBoundingClientRect();
       const panel = main.getBoundingClientRect();
-      if (Math.abs(bounds.left - Math.min(innerWidth - bounds.width, panel.left + (panel.width - bounds.width) / 2)) > 2 || bounds.height > innerHeight * .8) throw Error('Library detail must be centered and fit within 80% of the viewport');
+      if (Math.abs(bounds.left - (innerWidth - bounds.width) / 2) > 2 || bounds.height > innerHeight * .8) throw Error('Library detail must be centered and fit within 80% of the viewport');
       const originalHeading = [...detail.querySelectorAll('h1')].find(item => item.textContent === 'Original HTML snapshot');
       if (getComputedStyle(originalHeading).color !== 'rgb(114, 74, 179)' ||
           getComputedStyle(originalHeading).backgroundColor !== 'rgb(245, 235, 255)')
