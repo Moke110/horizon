@@ -506,7 +506,7 @@ return <div className={'shell'+(navCollapsed?' navigation-collapsed':'')}>
   openDocument={openArchiveSource} openReport={openArchiveReport}/>}
 <MaterialsPanel selectedPackage={detail==='material'?selectedMaterial:null} onDismiss={dismissDetail} onCommand={send}/></main>
   {detail && ['report','archive-document','archive-report','source-url'].includes(detail) &&
-    <MainPanelDialog key={editingArchiveDocument?'edit':'view'} title={editingArchiveDocument?'编辑资料':archiveDocument?.document.title ?? archiveReport?.report.title ?? selectedVersion?.title ?? '原始来源链接'}
+    <MainPanelDialog key={editingArchiveDocument?'edit':'view'} title={editingArchiveDocument?'编辑资料':archiveDocument?.document.title ?? (detail==='archive-report' ? '资料详情' : undefined) ?? selectedVersion?.title ?? '原始来源链接'}
       closeLabel={editingArchiveDocument?'关闭':'关闭详情'}
       onCancel={editingArchiveDocument?()=>setEditingArchiveDocument(false):dismissDetail}
       onSave={editingArchiveDocument && archiveDocument ? event=>{

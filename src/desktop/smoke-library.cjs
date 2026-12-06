@@ -36,6 +36,18 @@ async function exerciseLibrary(wait) {
   byName('关闭详情').click();
   await wait(() => !document.querySelector('dialog[open]'));
   await wait(() => document.activeElement === card);
+  const report = await wait(() => [...document.querySelectorAll('[data-result]')]
+    .find(row => row.textContent.includes('Review')));
+  report.click();
+  const detail = await wait(() => document.querySelector('dialog[open]:has([aria-label="报道条目"])'));
+  if (detail.querySelector('h2').textContent !== '资料详情' ||
+      !detail.querySelector('h3')?.textContent.includes('Shared title') ||
+      !detail.textContent.includes('Review') || !detail.textContent.includes('原文不可用'))
+    throw Error('Report detail lost its title, summary or unavailable original status');
+  detail.querySelector('li button').click();
+  const linked = await wait(() => document.querySelector('dialog[open]:has([aria-label="文档条目"])'));
+  linked.querySelector('[aria-label="关闭详情"]').click();
+  await wait(() => !document.querySelector('dialog[open]'));
   const legacy = await wait(() => [...document.querySelectorAll('[data-result]')]
     .find(row => row.textContent.includes('Legacy archive package')));
   legacy.focus();
