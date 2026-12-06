@@ -74,6 +74,8 @@ class ArchiveSources:
                 if not updated.rowcount:
                     return self.read_in_transaction(db, record["source_id"])
             return upgraded
+        if record.get("file_path") and DOCUMENT_ID.fullmatch(record["source_id"]):
+            record["file_path"] = str(self.documents.managed_path(record["source_id"], record["media_type"]))
         return record
 
     def view(self, source_id):
