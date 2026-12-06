@@ -626,12 +626,14 @@ app.on('browser-window-created', (_, win) => win.webContents.once('did-finish-lo
     })()`);
     setSessions([]);
     await checkMode('serious', '', 'mark-active');
+    if (await render("document.querySelector('.welcome .session-mark')?.getBoundingClientRect().width") !== 160)
+      throw Error('Welcome Logo must be 160px wide');
     await selectMode('strict');
     for (let i=0; i<50 && !modeRequest; i++) await tick();
     if (modeRequest?.precision !== 'strict' || modeRequest.task_id !== null) throw Error('Missing draft precision operation');
     const created = {...libraryState.chats[0],task_id:'created',operation_id:modeRequest.operation_id,precision:'strict'};
     setSessions([created]);
-    await checkMode('strict', 'enable');
+    await checkMode('strict', '', 'mark-active');
     setSessions([{...created,task_id:'other',operation_id:'different',precision:'casual'}]);
     await checkMode('casual', '', 'mark-outline');
     modeRequest = null;
