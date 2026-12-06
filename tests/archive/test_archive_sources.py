@@ -343,4 +343,3 @@ def test_delete_document_only_removes_managed_original_after_confirmation(tmp_pa
     assert library.list_sources(token=token) == []
     assert not cached.exists()
     assert selected.read_bytes() == b"<p>source</p>"
-
