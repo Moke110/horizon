@@ -7,7 +7,8 @@ from pathlib import Path
 import pytest
 
 
-def test_linux_package_downloads_after_windows_build_failure(tmp_path, monkeypatch):
+@pytest.mark.parametrize("windows_result", ["failure", "success"])
+def test_linux_package_downloads_after_windows_failure(tmp_path, monkeypatch, windows_result):
     source = Path(__file__).resolve().parents[2] / "scripts" / "download_installers.py"
     script = tmp_path / "scripts" / source.name
     script.parent.mkdir()
@@ -16,12 +17,13 @@ def test_linux_package_downloads_after_windows_build_failure(tmp_path, monkeypat
     def github(command, **kwargs):
         if command[1:3] == ["run", "download"]:
             assert command[3] == "42"
-            assert command[command.index("--name") + 1] == "linux-amd64"
+            if command[command.index("--name") + 1] == "windows-x64":
+                raise subprocess.CalledProcessError(1, command)
             (Path(command[-1]) / "Horizon-linux-amd64.deb").write_bytes(b"DEB")
             return ""
         if command[-1].endswith("/jobs"):
             return json.dumps({"jobs": [
-                {"name": "windows-x64", "conclusion": "failure"},
+                {"name": "windows-x64", "conclusion": windows_result},
                 {"name": "linux-amd64", "conclusion": "success"},
             ]})
         return json.dumps({"path": ".github/workflows/installers.yml", "head_branch": "main",

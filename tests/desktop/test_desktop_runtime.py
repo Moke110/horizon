@@ -59,3 +59,14 @@ def test_installed_runtime_is_reused_when_install_lock_is_not_writable(tmp_path,
     assert installed.read_bytes() == b'runtime'
 
 _ELECTRON = 'src/desktop/node_modules/electron/dist'
+
+@pytest.mark.parametrize(("platform", "relative"), [
+    ("linux", "electron"), ("darwin", "Electron.app/Contents/MacOS/Electron")
+])
+def test_packaged_unix_runtime(tmp_path, monkeypatch, platform, relative):
+    import sys
+    target = tmp_path / _ELECTRON / relative
+    target.parent.mkdir(parents=True)
+    target.touch()
+    monkeypatch.setattr(sys, "platform", platform)
+    assert executable(tmp_path) == target

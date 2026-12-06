@@ -31,6 +31,8 @@ npm --prefix src/desktop run build
 
 打开「选项」，选择模型提供商，输入 API 密钥并选定模型。使用自定义 OpenAI 兼容服务时，还需填写 API 地址。
 
+登录 GitHub CLI 后，运行 `python scripts/download_installers.py` 将从 main 构建安装包，并把成功生成的包下载到 `artifacts/`。追加 `--run-id ID` 可重新下载指定运行的安装包。
+
 ## 把 Horizon 接入已有工作
 
 | 操作 | 研究人员 | 软件工程师 |
@@ -62,5 +64,3 @@ Chang Wang
 ## 许可证
 
 Horizon 采用 [MIT 许可证](LICENSE)。
-
-登录 GitHub CLI 后，运行 `python scripts/download_installers.py` 将从 main 构建安装包，并把成功生成的包下载到 `artifacts/`。追加 `--run-id ID` 可重新下载指定运行的安装包。
