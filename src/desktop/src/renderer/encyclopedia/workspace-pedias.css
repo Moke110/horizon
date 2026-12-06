@@ -1,4 +1,6 @@
-.workspace-pedias {
+body .workspace-pedias[popover] {
+  width: max-content;
+  max-width: calc(100vw - var(--trigger-left, 0px));
   inset: auto;
   margin: 0;
   padding: .5rem;
@@ -14,6 +16,6 @@
   display: flex;
   justify-content: space-between;
   align-items: center;
-  gap: 1rem;
+  gap: 20px;
   padding: .35rem;
 }
