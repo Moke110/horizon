@@ -125,8 +125,10 @@ def fetch_europepmc(query: dict, limit: int, timeout: int = 30) -> list[dict]:
     return out
 
 
-def fetch(query: dict, mode: str, fixtures: Path) -> list[dict]:
+def fetch(query: dict, mode: str, fixtures: Path | None) -> list[dict]:
     if mode == "fixture":
+        if fixtures is None:
+            raise RetrieverError("offline retrieval requires a fixture directory")
         return fetch_fixture(query, fixtures)
     if query["source"] == "arxiv":
         return fetch_arxiv(query, int(query.get("limit", 20)))
