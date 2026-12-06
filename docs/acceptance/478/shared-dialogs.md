@@ -8,5 +8,13 @@ Replayed the official Windows desktop sample launcher in isolated code and data 
 | Automatic tasks → New | [Before](before-schedule-create.png) | [After](after-schedule-create.png) |
 | Automatic tasks → Edit first task | [Before](before-schedule-edit.png) | [After](after-schedule-edit.png) |
 | Knowledge → New collection | [Before](before-create-pedia.png) | [After](after-create-pedia.png) |
+| skills | [Before](before-skills.png) | [After](after-skills.png) |
+| pedia-store | [Before](before-pedia-store.png) | [After](after-pedia-store.png) |
+| term | [Before](before-term.png) | [After](after-term.png) |
+| question | [Before](before-question.png) | [After](after-question.png) |
+| frontier | [Before](before-frontier.png) | [After](after-frontier.png) |
+| frontier-edit | [Before](before-frontier-edit.png) | [After](after-frontier-edit.png) |
+| import | [Before](before-import.png) | [After](after-import.png) |
+| rename | [Before](before-rename.png) | [After](after-rename.png) |
 
-The replay opened each dialog and closed it using the header control. Geometry changes include the approved width and centering. The sample's collection selector had no registered collections, so the knowledge item editors, rename, and collection transfer require a populated catalog. The remaining shared entry points still need paired evidence.
+The second capture pass created a private collection, tracked term, linked question, and active frontier in each isolated sample using the desktop catalog and domain operations. Open and close were replayed for each reachable entry. The archive directory dialog has no opening action at this revision. Workspace copy detection, historical material packages and the upgrade prompt require special fixtures.
