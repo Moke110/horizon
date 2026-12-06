@@ -6,7 +6,7 @@ Windows desktop evidence covers [shared dialogs](478/shared-dialogs.md), [mode L
 
 The frontier workspace chooser opened a real session. On the authorized retry, the agent submitted a progress proposal with the registered source. After approval, reopening the frontier showed the saved progress and its source link opened the matching archive record. [Frontier execution record](481/README.md)
 
-The full Electron smoke test passed twice after the review fixes and fixture updates at `a780818`. [Spec 37](https://github.com/Moke110/horizon/issues/477)
+The complete Windows Python suite passed at `b4fb09e` with 1,244 passed and five skipped. An earlier run encountered a transient Windows read-sharing error in the parallel prompt staging test. The final run used a fresh test directory. The full Electron smoke test passed twice after the review fixes and fixture updates at `a780818`. [Spec 37](https://github.com/Moke110/horizon/issues/477)
 
 ## 2026-12-06 Windows test workspace recovery
 
