@@ -762,9 +762,10 @@ dialog.modal {position:fixed;inset:0;margin:auto;color:var(--text-1)}
 
 .composer { position: relative; }
 .composer-panel { margin-bottom: 8px; }
-.reference-choices { max-height: 18rem; overflow: auto; max-width: 100%; padding: .45rem; }
-.reference-choices section, .reference-choices button { display: block; }
-.reference-choices button { text-align: left; overflow-wrap: anywhere; }
+.composer-candidate {display:grid;max-height:18rem;overflow:auto;padding:.45rem}
+.composer-candidate button {display:flex;align-items:center;gap:.65rem;min-width:0;border:0;background:var(--border-none);text-align:left;white-space:nowrap}
+.composer-candidate button span {overflow:hidden;text-overflow:ellipsis}
+.composer-candidate button:is([aria-current=true],:focus-visible,:active) {background:var(--action-active)}
 
 .brand { align-items: center; gap: 3px; }
 .brand > .nav-label { font-style: italic; line-height: 1; }
