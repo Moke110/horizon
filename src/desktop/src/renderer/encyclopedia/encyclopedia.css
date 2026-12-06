@@ -103,9 +103,6 @@
 
 .knowledge-workbench .term-editor-fields,
 fieldset.term-editor-fields { border: 0; padding: 0; margin: 0; min-width: 0; }
-.term-editor-fields .segmented-options { align-items: stretch; padding-block: 0; }
-.term-editor-fields .segmented-options label { margin: 0; }
-.term-editor-fields .segmented-options span { align-content: center; }
 .term-aliases { display: grid; gap: 4px; margin-block: 8px; }
 .term-alias-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 4px; }
 .term-alias-row > button:first-child,
