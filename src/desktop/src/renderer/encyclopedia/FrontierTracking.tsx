@@ -198,7 +198,7 @@ export function FrontierTracking({frontiers,terms,deleted={},matches,createReque
         {message&&<p role="alert">{message}</p>}
         {mode==='view' && (view?<section aria-label="前沿详情">
           <h3>{termLinkLabels(view.question,terms,deleted)} <TestTag tags={view.tags}/></h3>
-          <label>描述<MultilineInput key={view.frontier_id+view.version} name="description" required
+          <label>描述<MultilineInput key={view.frontier_id} name="description" required
             defaultValue={view.description} disabled={!!reviewId}/></label>
           <PillSwitch type="button" aria-checked={view.tracked??view.status==='following'} disabled={!!reviewId} onClick={()=>
             submit('frontier_update',{frontier_id:view.frontier_id,expected_version:view.version,tracked:!(view.tracked??view.status==='following')})}>追踪中</PillSwitch>

@@ -345,6 +345,13 @@ const verify = async phase => {
     const foreignFrontier = await wait(() => modal('前沿详情')?.textContent.includes('外湾风浪会改变读数') && modal('前沿详情'));
     const description=foreignFrontier.querySelector('textarea');
     input(description,'已复核的外湾描述。');
+    const tracking = foreignFrontier.querySelector('[role=switch]');
+    const prior = tracking.getAttribute('aria-checked');
+    tracking.click();
+    button(await wait(() => confirmation('前沿变更确认')), '确认').click();
+    await wait(() => tracking.getAttribute('aria-checked') !== prior);
+    if (foreignFrontier.querySelector('textarea').value !== '已复核的外湾描述。')
+      throw Error('Tracking toggle discarded the unsaved frontier description');
     button(foreignFrontier, '保存修改').click();
     button(await wait(() => confirmation('前沿变更确认')), '确认').click();
     await wait(() => modal('前沿详情')?.querySelector('textarea')?.value==='已复核的外湾描述。');
