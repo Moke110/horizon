@@ -332,6 +332,9 @@ def test_frontier_update_previews_and_applies_only_to_active_owner(tmp_path):
                              description="Track release dates."), **gui)
     frontier = library.decide("target", "confirm", **gui)["results"][0]["frontier_id"]
     source = seed_source(library, title="Release", label="Fixture", url="https://example.org/release")
+    library.request_frontier("create", dict(operation_id="other", question="Unrelated?",
+                             description="Track another topic."), **gui)
+    unrelated = library.decide("other", "confirm", **gui)["results"][0]["frontier_id"]
     other = locations.create_pedia("Browsed collection")["identity"]
     service = AgentService(workspace / ".horizon", token="fixture")
     turn = service.begin_turn(dict(schema_version=1, operation_id="turn", text="/get-frontier-update Release status?",
@@ -340,6 +343,8 @@ def test_frontier_update_previews_and_applies_only_to_active_owner(tmp_path):
     change = dict(owner=owner, kind="progress", action="create", frontier_id=frontier,
                   fields=dict(content="Released today.", source_ids=[source["source_id"]], test_data=True))
     from hostrun.agent_service import CommandError
+    with pytest.raises(CommandError, match="目标"):
+        questions.start(turn["task_id"], "wrong-frontier", [{**change, "frontier_id": unrelated}])
     with pytest.raises(CommandError, match="已登记"):
         questions.start(turn["task_id"], "missing-source", [
             {**change, "fields": {**change["fields"], "source_ids": []}}
@@ -359,3 +364,10 @@ def test_frontier_update_previews_and_applies_only_to_active_owner(tmp_path):
     with locations.read_pedia(owner):
         stored, = library.list_progress(frontier, token="fixture")
         assert stored["source_ids"] == [source["source_id"]]
+
+    service.append_message(dict(schema_version=1, operation_id="different", task_id=turn["task_id"],
+                           role="You", text="Please summarize my notes.",
+                           expected_version=service.read_task(turn["task_id"], token="fixture")["version"]),
+                           token="fixture")
+    with pytest.raises(CommandError):
+        questions.start(turn["task_id"], "stale-command", [change])
