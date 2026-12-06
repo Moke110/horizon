@@ -193,7 +193,7 @@ class WorkspaceAgentService:
                 text = text.replace(f"#horizon-local/{identity}/", f"#horizon-local/{state['id']}/")
             files = [{**file, "path": relocate_path(file.get("path"), state.get("origins", []), workspace)}
                      for file in draft["files"]]
-            return {"text": text, "files": files}
+            return {**draft, "text": text, "files": files}
         if value["text"] or value["files"]:
             write_json(path, value)
         else:

@@ -611,7 +611,7 @@ def test_workspace_copy_preserves_independent_strict_drafts_and_portable_file_li
     document = original / "notes.txt"
     document.write_text("reference content", encoding="utf-8")
     [reference] = list(file_candidates(str(original), "notes"))
-    message = f"[notes]({reference['target']})"
+    message = f"[notes]({reference['target']}) [Term](#horizon-card/term/example)"
     turn = conversations.begin_turn({"schema_version": 1, "operation_id": "first", "draft": True,
                                      "precision": "strict", "workspace": str(original), "expected_version": 1,
                                      "text": message + f" Deliver to {original / 'formal.txt'}."}, token="launch")
@@ -629,7 +629,7 @@ def test_workspace_copy_preserves_independent_strict_drafts_and_portable_file_li
                                     library_locations=None)
     StrictDelivery(source_worker, turn).stage(candidate)
     source_pending = StrictOutput(None, turn).stage(b"awaiting review")
-    conversations.draft(str(original), turn["task_id"], token="launch", value={"text": message, "files": []})
+    conversations.draft(str(original), turn["task_id"], token="launch", value={"text": message, "files": [], "colors": {"term/example": 17}})
     assert not (original / "formal.txt").exists()
 
     fork = tmp_path / "Fork"
@@ -652,6 +652,7 @@ def test_workspace_copy_preserves_independent_strict_drafts_and_portable_file_li
     assert restored_target == str(fork / "formal.txt")
 
     draft = conversations.draft(str(fork), copy_turn["task_id"], token="launch")
+    assert draft["colors"] == {"term/example": 17}
     assert draft["text"] != message
     [file] = referenced_files(str(fork), draft["text"])
     assert file["path"] == str(fork / "notes.txt")
