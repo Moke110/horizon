@@ -246,7 +246,7 @@ const workspaceName=state.workspace_names?.[state.workspace ?? ''] ||
   state.workspace?.split(/[\\/]/).filter(Boolean).at(-1) || '工作区';
 const precision=usePrecision(chat,appearance,send,state.draft_precision);
 const currentActivity=React.useMemo(()=>restoreActivity(state.turns?.find(turn=>turn.status==='running'),state.trace||[],live),[state.turns,state.trace,live]);
-const [todoExpanded,setTodoExpanded] = useState<Record<string,boolean>>({});
+
 const todos = chat?.todos || [];
 const currentTodo = todos.find(item=>!item.goal && (item.status==='active' || item.status==='in-progress')) || todos.find(item=>!item.goal && item.status==='pending');
 const conversationOpen=['chat','todos','knowledge-history'].includes(tab);
@@ -504,8 +504,7 @@ return <div className={'shell'+(navCollapsed?' navigation-collapsed':'')}>
 </FixedSelect></label></div></aside><div className="workzone" data-workspace={tab}><main>{conversationOpen && <><ModuleHeading icon="chat" title={chat?.title||'新会话'}/><div className="tabs"><Button className={tab==='chat'?'active':''} onClick={()=>navigate('chat')}><span>对话</span></Button><Button className={tab==='todos'?'active':''} onClick={()=>navigate('todos')}><span>{todoLabel()}</span></Button><Button className={tab==='knowledge-history'?'active':''} onClick={()=>{setHistoryEntry(null);navigate('knowledge-history');}}><span>知识库变更</span></Button></div></>}{notice&&<div className="notice" role="alert">{notice}<Button onClick={()=>setNotice('')}>×</Button></div>}
 {state.migration_reviews?.map(review=><MigrationReviewCard key={review.id} review={review} decide={target=>send({action:'hpedia_migration_decide',review_id:review.id,target})}/>)}
 {state.gui_term_confirmations?.filter(card=>detail!=='frontier'||!['frontier','progress'].includes(card.entity??'')).map(renderGuiConfirmation)}
-{tab==='todos'?<ConversationTodos items={todos} session={chat?.task_id ?? ''} expanded={todoExpanded}
-  setExpanded={(key,value)=>setTodoExpanded(previous=>({...previous,[key]:value}))}/>:tab==='test-cleanup'?<TestCleanupPanel send={send} pending={Boolean(state.gui_term_confirmations?.some(card=>card.entity==='test_cleanup'))}/>:tab==='bulletin'?<><BulletinBoard deleted={state.hpedia_deleted} links={state.bulletin_links||[]} terms={state.cards||[]}
+{tab==='todos'?<ConversationTodos items={todos} key={chat?.task_id ?? ''}/>:tab==='test-cleanup'?<TestCleanupPanel send={send} pending={Boolean(state.gui_term_confirmations?.some(card=>card.entity==='test_cleanup'))}/>:tab==='bulletin'?<><BulletinBoard deleted={state.hpedia_deleted} links={state.bulletin_links||[]} terms={state.cards||[]}
   selected={boardLink} onOpen={link=>openCard(cardTarget(link.kind,link.id,link.owner))}/>
   {boardLink?.kind==='frontier'?<div key={boardLink.id}>{renderFrontiers(()=>false,0,undefined,true,undefined,state.frontiers?.find(item=>item.frontier_id===boardLink.id))}</div>:null}
   {boardLink&&boardLink.kind!=='frontier'?<HpediaPanel deleted={state.hpedia_deleted} key={boardLink.kind+boardLink.id} boardLink={boardLink} renderFrontiers={renderFrontiers} frontierRows={state.frontiers} questions={state.questions||[]} terms={state.cards||[]} send={send} closeDetail={closeDetail} cardEditor={{selected:cardView,viewEvent:cardViewEvent,commandError:cardError}}
