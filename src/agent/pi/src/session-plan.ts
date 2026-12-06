@@ -244,7 +244,18 @@ export function sessionPlan(directory:string, sessionId:string, role:string) {
           case "clear":
             const legacy = list.filter(item => !item.goal && !item.taskId);
             if (legacy.some(item => !["done","failed"].includes(item.status))) throw Error("Finish outstanding legacy items before clearing");
-            if (legacy.length) db.prepare("INSERT INTO summary VALUES (?,?)").run(sessionId,JSON.stringify(legacy));
+            if (legacy.length) {
+              // Older workspace upgrades made session unique. Repair inside the clear transaction.
+              if (db.prepare("SELECT 1 FROM pragma_table_info('summary') WHERE name='session' AND pk=1").get()) {
+                db.exec(`
+                  ALTER TABLE summary RENAME TO summary_before_upgrade;
+                  CREATE TABLE summary (session TEXT, items TEXT NOT NULL);
+                  INSERT INTO summary SELECT session,items FROM summary_before_upgrade ORDER BY rowid;
+                  DROP TABLE summary_before_upgrade;
+                `);
+              }
+              db.prepare("INSERT INTO summary VALUES (?,?)").run(sessionId,JSON.stringify(legacy));
+            }
             list = list.filter(item => item.goal || item.taskId);
             break;
           default: throw Error("Unknown plan action");

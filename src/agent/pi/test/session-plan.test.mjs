@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
 import { join } from "node:path";
 import test from "node:test";
+import { DatabaseSync } from "node:sqlite";
 import { sessionPlan } from "../src/session-plan.ts";
 
 test("only the owning main agent can edit a plan that survives reopening", async () => {
@@ -54,4 +55,27 @@ test("four unsuccessful attempts retain feedback and archive terminal results be
     assert.deepEqual(plan.read(),[]);
     assert.equal(sessionPlan(directory,"session","char-main").summaries()[0][0].evidence,"proof missing: source absent");
   } finally { await rm(directory,{recursive:true,force:true}); }
+});
+
+test("a completed workspace upgrade can archive successive plans without losing older summaries", async () => {
+  const root = await mkdtemp(join(process.env.TEMP, "migrated-plan-"));
+  try {
+    const marker = new DatabaseSync(join(root, "horizon.sqlite3"));
+    marker.exec("CREATE TABLE storage_upgrade_workspace(source TEXT PRIMARY KEY); INSERT INTO storage_upgrade_workspace VALUES ('legacy')");
+    marker.close();
+    const database = new DatabaseSync(join(root, "todos.sqlite"));
+    database.exec("CREATE TABLE summary(session TEXT PRIMARY KEY, items TEXT NOT NULL)");
+    database.prepare("INSERT INTO summary VALUES (?,?)").run("session", JSON.stringify([{id:"previous"}]));
+    database.close();
+    for (const id of ["first", "second"]) {
+      const plan = sessionPlan(root, "session", "char-main");
+      await plan.apply(id,{action:"create",id,text:id,acceptance:"checked"});
+      await plan.apply(id+"-dispatch",{action:"dispatch",id,executor:"reviewer"});
+      await plan.apply(id+"-report",{action:"report",id,dispatchId:id+"-dispatch",report:"checked"});
+      await plan.apply(id+"-done",{action:"update",id,status:"done",evidence:"checked"});
+      await plan.apply(id+"-clear",{action:"clear"});
+    }
+    assert.deepEqual(sessionPlan(root,"session","char-main").summaries().map(items => items[0].id),
+      ["previous", "first", "second"]);
+  } finally { await rm(root,{recursive:true,force:true}); }
 });
