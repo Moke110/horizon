@@ -1,5 +1,9 @@
 .hpedia-panel { scrollbar-gutter: stable; }
-:is(.hpedia-panel,.bulletin-panel) .workbench-result-title {
+.module-card-list .workbench-result-title,
+.library-panel .workbench-result-title,
+.configuration-details > h3,
+.tracked-section > h2 {
+  font-weight:700;
   font-size:18px;
   line-height:1.35;
 }
@@ -17,7 +21,7 @@
 }
 .dictionary-query-row .query-field label,.segmented-label {
   display:block;
-  font-size:12px;
+  font-size:14px;
   color:var(--text-1);
   font-weight:normal;
 }
@@ -94,7 +98,7 @@
 }
 :is(.hpedia-panel,.bulletin-panel) .module-card-list :is(.module-card-summary,.entry-states,.workbench-result-meta) {
   font-family:inherit;
-  font-size:12px;
+  font-size:14px;
   line-height:1.5;
   font-weight:400;
   color:var(--text-1);
@@ -234,4 +238,15 @@
 .tracking-field input[role=switch] { order: 1; margin: 0; }
 .shell .term-editor fieldset>button[type=submit]+button {
   margin-inline-start:8px!important;
+}
+
+
+.shell :is(.gui-text,.gui-select,.gui-checkbox,.gui-variable-toggle,summary),
+.shell :is(form,fieldset,.gui-dialog,.modal) label,
+.dictionary-query-row .query-field label,.segmented-label,
+.configuration-control,.source-row {
+  font-size:var(--button-font);
+}
+.shell :is(.module-card-summary,.workbench-result-summary,.workbench-result-meta,.hint,.workbench-count,.dictionary-card-alias,.library-test-tag) {
+  font-size:14px;
 }
