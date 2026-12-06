@@ -246,7 +246,7 @@ const workspaceName=state.workspace_names?.[state.workspace ?? ''] ||
   state.workspace?.split(/[\\/]/).filter(Boolean).at(-1) || '工作区';
 const precision=usePrecision(chat,appearance,send,state.draft_precision);
 const currentActivity=React.useMemo(()=>restoreActivity(state.turns?.find(turn=>turn.status==='running'),state.trace||[],live),[state.turns,state.trace,live]);
-const [todoExpanded,setTodoExpanded] = useState<Record<string,boolean>>({});
+
 const todos = chat?.todos || [];
 const currentTodo = todos.find(item=>!item.goal && (item.status==='active' || item.status==='in-progress')) || todos.find(item=>!item.goal && item.status==='pending');
 const conversationOpen=['chat','todos','knowledge-history'].includes(tab);
@@ -504,8 +504,7 @@ return <div className={'shell'+(navCollapsed?' navigation-collapsed':'')}>
 </FixedSelect></label></div></aside><div className="workzone" data-workspace={tab}><main>{conversationOpen && <><ModuleHeading icon="chat" title={chat?.title||'新会话'}/><div className="tabs"><Button className={tab==='chat'?'active':''} onClick={()=>navigate('chat')}><span>对话</span></Button><Button className={tab==='todos'?'active':''} onClick={()=>navigate('todos')}><span>{todoLabel()}</span></Button><Button className={tab==='knowledge-history'?'active':''} onClick={()=>{setHistoryEntry(null);navigate('knowledge-history');}}><span>知识库变更</span></Button></div></>}{notice&&<div className="notice" role="alert">{notice}<Button onClick={()=>setNotice('')}>×</Button></div>}
 {state.migration_reviews?.map(review=><MigrationReviewCard key={review.id} review={review} decide={target=>send({action:'hpedia_migration_decide',review_id:review.id,target})}/>)}
 {state.gui_term_confirmations?.filter(card=>detail!=='frontier'||!['frontier','progress'].includes(card.entity??'')).map(renderGuiConfirmation)}
-{tab==='todos'?<ConversationTodos items={todos} session={chat?.task_id ?? ''} expanded={todoExpanded}
-  setExpanded={(key,value)=>setTodoExpanded(previous=>({...previous,[key]:value}))}/>:tab==='test-cleanup'?<TestCleanupPanel send={send} pending={Boolean(state.gui_term_confirmations?.some(card=>card.entity==='test_cleanup'))}/>:tab==='bulletin'?<><BulletinBoard deleted={state.hpedia_deleted} links={state.bulletin_links||[]} terms={state.cards||[]}
+{tab==='todos'?<ConversationTodos items={todos} key={chat?.task_id ?? ''}/>:tab==='test-cleanup'?<TestCleanupPanel send={send} pending={Boolean(state.gui_term_confirmations?.some(card=>card.entity==='test_cleanup'))}/>:tab==='bulletin'?<><BulletinBoard deleted={state.hpedia_deleted} links={state.bulletin_links||[]} terms={state.cards||[]}
   selected={boardLink} onOpen={link=>openCard(cardTarget(link.kind,link.id,link.owner))}/>
   {boardLink?.kind==='frontier'?<div key={boardLink.id}>{renderFrontiers(()=>false,0,undefined,true,undefined,state.frontiers?.find(item=>item.frontier_id===boardLink.id))}</div>:null}
   {boardLink&&boardLink.kind!=='frontier'?<HpediaPanel deleted={state.hpedia_deleted} key={boardLink.kind+boardLink.id} boardLink={boardLink} renderFrontiers={renderFrontiers} frontierRows={state.frontiers} questions={state.questions||[]} terms={state.cards||[]} send={send} closeDetail={closeDetail} cardEditor={{selected:cardView,viewEvent:cardViewEvent,commandError:cardError}}
@@ -560,17 +559,13 @@ return <div className={'shell'+(navCollapsed?' navigation-collapsed':'')}>
           </FixedSelect></label>
         </> : <>
           <Button type="button" onClick={()=>setEditingArchiveDocument(true)}>编辑资料</Button>
-          <ArchiveDocumentView entry={archiveDocument} send={send}/>
+          <ArchiveDocumentView key={archiveDocument.document.source_id} entry={{...archiveDocument,
+            document:state.archive_sources?.find(source=>source.source_id===archiveDocument.document.source_id)??archiveDocument.document}} send={send}/>
         </>)}
         {detail==='archive-report'&&archiveReport&&(state.archive_reports?.some(row=>row.report_id===archiveReport.report.report_id)===false
           ? <p role="status">报道已删除</p>
           : <ArchiveReportView entry={archiveReport} sources={state.archive_sources||[]} onOpenSource={openArchiveSource}
-            assessment={state.archive_reports?.find(report=>report.report_id===archiveReport.report.report_id)?.assessment
-              ?? archiveReport.report.assessment}
-            onCorrect={state.busy||fileSubmission?undefined:()=>{
-              newDraft();
-              setText(`请更正报道 ${archiveReport.report.report_id}。更正理由：`);
-            }}/>)}
+/>)}
         {detail==='source-url'&&sourceUrl&&<section aria-label="原始来源链接">
           <p>{sourceUrl}</p>
           <Button type="button" onClick={()=>send({action:'open_source_url',url:sourceUrl})}>在浏览器打开原文</Button>

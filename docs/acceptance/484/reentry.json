@@ -1,0 +1,58 @@
+{
+  "viewport": [
+    1442,
+    942,
+    1.25
+  ],
+  "rows": [
+    {
+      "open": "true",
+      "text": "任务 · 整理海岬站资料并比较观测目标\n进行中",
+      "status": "in-progress",
+      "color": "rgb(40, 152, 91)",
+      "animation": "todo-pulse"
+    },
+    {
+      "open": "false",
+      "text": "检查对应资料并记录来源0\n待执行",
+      "status": "pending",
+      "color": "rgb(255, 255, 255)",
+      "animation": "none"
+    },
+    {
+      "open": "false",
+      "text": "检查对应资料并记录来源1\n暂停",
+      "status": "paused",
+      "color": "rgb(119, 119, 119)",
+      "animation": "todo-pulse"
+    },
+    {
+      "open": "true",
+      "text": "检查对应资料并记录来源2\n进行中",
+      "status": "active",
+      "color": "rgb(40, 152, 91)",
+      "animation": "todo-pulse"
+    },
+    {
+      "open": "false",
+      "text": "检查对应资料并记录来源3\n已完成",
+      "status": "done",
+      "color": "rgb(40, 152, 91)",
+      "animation": "none"
+    },
+    {
+      "open": "false",
+      "text": "检查对应资料并记录来源4\n已中止",
+      "status": "removed",
+      "color": "rgb(119, 119, 119)",
+      "animation": "none"
+    },
+    {
+      "open": "false",
+      "text": "检查对应资料并记录来源5\n已失败",
+      "status": "failed",
+      "color": "rgb(223, 80, 92)",
+      "animation": "none"
+    }
+  ]
+}

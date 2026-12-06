@@ -221,7 +221,7 @@ class DesktopWorker:
             fields = event.get("fields")
             if not isinstance(fields, dict) or action not in ("create", "edit", "pause", "resume"):
                 raise CommandError("invalid_command", "需要有效的定时任务操作")
-            shared = {"title", "scope", "interval_seconds", "next_at"}
+            shared = {"title", "scope", "interval_seconds", "next_at", "precision"}
             allowed = shared if action == "create" else {"schedule_id", "expected_version"}
             if action == "edit":
                 allowed = allowed | shared

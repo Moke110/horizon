@@ -4,7 +4,7 @@ import { FixedSelect } from './common/elements/ChoiceElements';
 export type Precision = 'casual' | 'serious' | 'strict';
 
 type Session = { task_id: string; operation_id?: string; precision?: Precision };
-type ManualChange = { operation: string; id: string | null; precision: Precision; theme: string; dark: boolean };
+type ManualChange = { operation: string; id: string | null; crossesMode: boolean; precision: Precision; theme: string; dark: boolean };
 
 export function usePrecision(
   chat: Session | undefined,
@@ -36,15 +36,15 @@ export function usePrecision(
   const active = precision !== "casual";
   const choose = (target: Precision) => {
     const operation=crypto.randomUUID();
-    setChange({operation,id,precision:target,theme,dark});
+    setChange({operation,id,crossesMode:active !== (target !== 'casual'),precision:target,theme,dark});
     send({action:'set_precision',operation_id:operation,task_id:id,precision:target});
   };
   useEffect(() => {
     if (!manual || change.precision !== precision) return;
-    const timer = setTimeout(() => setChange(null), 230);
+    const timer = setTimeout(() => setChange(null), 510);
     return () => clearTimeout(timer);
   }, [change, precision, manual]);
-  return { active, choose, precision, transition: manual && change.precision===precision ? (active ? 'enable' : 'disable') : undefined };
+  return { active, choose, precision, transition: manual && change.crossesMode ? (active ? 'enable' : 'disable') : undefined };
 }
 
 export function BrandMark({ active, transition }: { active: boolean; transition?: string }) {

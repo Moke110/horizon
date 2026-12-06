@@ -83,6 +83,26 @@ class ArchiveSources:
             self._ensure_initialized(db)
             return self.read_in_transaction(db, source_id, upgrade=self._upgrade)
 
+    def check_address(self, source_id):
+        from library.archive.archive_documents import fetch_original
+
+        source = self.view(source_id)
+        if not source.get("url"):
+            raise CommandError("invalid_document", "资料缺少网页地址")
+        try:
+            fetch_original(source["url"])
+            accessible = True
+        except CommandError as error:
+            if error.code != "source_unavailable":
+                raise
+            accessible = False
+        with self._connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            current = self.read_in_transaction(db, source_id)
+            if current.get("url") == source["url"]:
+                self._save(db, {**current, "last_accessible": accessible})
+        return accessible
+
     def _original(self, source_id, *, token, task_id, include_pdf):
         reference = self.view(source_id)
         if DOCUMENT_ID.fullmatch(reference["source_id"]):
@@ -171,7 +191,9 @@ class ArchiveSources:
         ):
             raise CommandError("invalid_command", "不支持的资料库来源版本")
         record = self.read_in_transaction(db, command.get("source_id"))
-        if action == "update" and (DOCUMENT_ID.fullmatch(record["source_id"]) or any(
+        web_address_edit = (record.get("source_kind") == "web" and isinstance(command.get("url"), str)
+                            and command.keys() & _FIELDS == {"url"})
+        if action == "update" and not web_address_edit and (DOCUMENT_ID.fullmatch(record["source_id"]) or any(
             field in command and command[field] != record.get(field) for field in ("material_id", "url")
         )):
             raise CommandError("immutable_document", "已登记的文档不能更换原文")

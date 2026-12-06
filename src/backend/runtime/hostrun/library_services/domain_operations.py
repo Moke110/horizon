@@ -487,6 +487,10 @@ class ArchiveOperations(_Confirmations):
         self.library.authorize(token)
         return self.library.archive.open(source_id, token=token, task_id=task_id)
 
+    def check_source_address(self, source_id, *, token):
+        self.library.authorize(token)
+        return self.library.archive.check_address(source_id)
+
     def source_original(self, source_id, *, token, task_id=None):
         self.library.authorize(token)
         return self.library.archive.original(source_id, token=token, task_id=task_id)

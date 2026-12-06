@@ -1096,6 +1096,9 @@ def serve(resolved):
                         state()
                     elif action == 'archive_report_open':
                         emit('archive_report', archive.open_report(cmd.get('report_id'), token=token))
+                    elif action == 'source_check_address':
+                        archive.check_source_address(cmd.get('source_id'), token=token)
+                        state()
                     elif action == 'source_open':
                         source_id = cmd.get('source_id')
                         try:
