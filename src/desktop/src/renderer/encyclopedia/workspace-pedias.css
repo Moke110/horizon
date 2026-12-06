@@ -1,7 +1,7 @@
 body .workspace-pedias[popover] {
   width: max-content;
   max-width: calc(100vw - var(--trigger-left, 0px));
-  inset: auto;
+  inset: auto auto auto var(--trigger-left, 0px);
   margin: 0;
   padding: .5rem;
   min-width: 0;
