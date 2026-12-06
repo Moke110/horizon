@@ -716,17 +716,25 @@ app.on('browser-window-created', (_, win) => win.webContents.once('did-finish-lo
         if (actual !== expectedHeading) throw Error(workspace+' heading '+actual+' differs from 百科 '+expectedHeading);
       }
       const homeCards = await wait(() => {
-        const buttons = Array.from(document.querySelectorAll('.home-board-grid .home-card'));
+        const buttons = Array.from(document.querySelectorAll('.home-board-grid [data-result]'));
         return buttons.length === 3 && buttons;
       });
+      const height=homeCards[0].getBoundingClientRect().height;
+      for(const card of homeCards){
+        const bounds=card.getBoundingClientRect();
+        const plus=card.parentElement.querySelector('.home-card-add').getBoundingClientRect();
+        if(Math.abs(bounds.height-height)>1 || plus.top<bounds.bottom-1 ||
+           Math.abs(plus.left+plus.width/2-bounds.left-bounds.width/2)>1)
+          throw Error('Home suggestions must be equal height with a centered add button underneath');
+      }
       const homeTitles = homeCards.map(card => card.textContent);
       if (new Set(homeTitles).size !== 3) throw Error('Duplicate board preview');
-      homeCards.find(card => card.textContent === 'Related term').click();
-      const preview = await wait(() => document.querySelector('.home-preview[open]'));
-      if (!preview.textContent.includes('Definition only')) throw Error('Missing card content');
-      preview.querySelector('button').click();
+      homeCards.find(card => card.querySelector('.workbench-result-title')?.textContent === 'Related term').click();
+      const preview = await wait(() => document.querySelector('dialog[open]:has([name="content"]),dialog[open]:has(textarea)'));
+      await wait(()=>[...preview.querySelectorAll('textarea')].some(input=>input.value.includes('Definition only')));
+      preview.querySelector('button[aria-label="关闭"]').click();
       await wait(() => !preview.open);
-      if (Array.from(document.querySelectorAll('.home-board-grid .home-card'), b => b.textContent).join() !== homeTitles.join())
+      if (Array.from(document.querySelectorAll('.home-board-grid [data-result]'), b => b.textContent).join() !== homeTitles.join())
         throw Error('Closing preview resampled this home');
       const composer = document.querySelector('.composer');
       const message = composer.querySelector('[role=textbox]');

@@ -18,11 +18,12 @@ type Tracking={frontier_id:string;progress:Progress[]};
 
 const statusText:Record<string,string>={following:'关注中',paused:'已暂停',resolved:'已解决',deleted:'已删除'};
 
-export function FrontierResult({item,terms,deleted,ownerName,selected,onOpen}:{
+export function FrontierResult({item,terms,deleted,ownerName,selected,onOpen,action}:{
   item:FrontierSummary;
   terms:CardSummary[];
   deleted?:Record<string,string>;
   ownerName?:string;
+  action?:React.ReactNode;
   selected:boolean;
   onOpen:()=>void;
 }){
@@ -31,7 +32,7 @@ export function FrontierResult({item,terms,deleted,ownerName,selected,onOpen}:{
     summary={termLinkLabels(item.description||'',terms,deleted)}
     entry={{tracked:item.tracked??(item.status==='following'),status:statusText[item.status]}}
     status={ownerName}
-    selected={selected} onOpen={onOpen}/>;
+    selected={selected} onOpen={onOpen} action={action}/>;
 }
 
 const frontierOptions = [['following','关注中'],['paused','已暂停'],['resolved','已解决']] as const;

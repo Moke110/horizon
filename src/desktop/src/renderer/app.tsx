@@ -10,7 +10,7 @@ import type {PediaRecord} from "./encyclopedia/PediaCatalog";
 import {BrandMark,PrecisionSelect,usePrecision,type Precision} from './SeriousMode';
 import type {TraceEvent} from './TurnActivity';
 import {answerRows,applyActivity,restoreActivity,AppliedPediaUpdates,TurnActivity,type ChatMessage,type LiveActivity} from './TurnActivity';
-import {ConversationHome} from './ConversationHome';
+import {ConversationHome,type HomeSuggestion} from './ConversationHome';
 import {RetrieverPanel} from './settings/RetrieverPanel';
 import {MigrationReviewCard,type MigrationReview} from './common/MigrationReviewCard';
 import {knowledgeLabel,knowledgeText} from './encyclopedia/knowledgeLabel';
@@ -19,7 +19,7 @@ import {PanelIcon, type PanelName} from './common/PanelIcon';
 
 import {Button} from './common/elements/Button';
 import {RichComposer} from './RichComposer';
-import {cardTarget} from './cardReference';
+import {cardMarkup,cardTarget} from './cardReference';
 import {MainPanelDialog,MultilineInput,TextInput} from './common/elements/FormElements';
 import {FixedSelect} from './common/elements/ChoiceElements';
 import React,{useEffect,useState,useRef} from 'react';
@@ -30,18 +30,18 @@ import './serious-mode.css';
 import './window-caption.css';
 import './workspace-panels.css';
 import {SchedulePanel,type Schedule} from './settings/SchedulePanel';
-import {LibraryPanel} from './library/LibraryPanel';
+import {LibraryPanel,MaterialResult} from './library/LibraryPanel';
 import {ArchiveDocumentView,type ArchiveDocument,type ArchiveSource} from './library/ArchiveSourcesPanel';
 import {ArchiveReportView,assessmentBases,assessmentDecisions,type ArchiveReport,type ArchiveReportOriginal} from './library/ArchiveReportsPanel';
 import {MaterialsPanel,type MaterialSummary,type MaterialPackage} from './library/MaterialsPanel';
 import {KnowledgePanel,type FrontierSummary,type Frontier,type FrontierViewEvent,type FrontierCommandError} from './encyclopedia/KnowledgePanel';
 import {KnowledgeCardPanel,type CardSummary,type KnowledgeCard,type CardViewEvent,type CardCommandError} from './encyclopedia/KnowledgeCardPanel';
 import {ThemePanel,type ThemeSummary,type Theme,type ThemeViewEvent,type ThemeCommandError} from './encyclopedia/ThemePanel';
-import {FrontierTracking} from './encyclopedia/FrontierTracking';
+import {FrontierTracking,FrontierResult} from './encyclopedia/FrontierTracking';
 import {BulletinBoard,type BulletinLink} from './encyclopedia/BulletinBoard';
 import {convergenceLabel,type Convergence} from './encyclopedia/ConvergenceSelect';
 import type {PediaEntries} from './encyclopedia/HpediaPanel';
-import {type PediaEditorRequest,HpediaPanel,QuestionContents,TermContents,type Question} from './encyclopedia/HpediaPanel';
+import {type PediaEditorRequest,HpediaPanel,TermResult,QuestionResult,QuestionContents,TermContents,type Question} from './encyclopedia/HpediaPanel';
 import {KnowledgeWorkbench} from './encyclopedia/KnowledgeWorkbench';
 import {EditorReportView,type ReportVersion} from './library/EditorReports';
 import {CleanupEntries,TestCleanupPanel,TestTag,type CleanupPlan} from './library/TestCleanupPanel';
@@ -119,6 +119,7 @@ type OwnedPediaLink = {owner:string;id:string} & (
 );
 const [ownedPediaLink,setOwnedPediaLink]=useState<OwnedPediaLink|null>(null);
 const pendingPediaLink=useRef<{request:string;panel:'bulletin'|'hpedia'}|null>(null);
+const [homeEntry,setHomeEntry]=useState<BulletinLink|null>(null);
 const [boardLink,setBoardLink]=useState<BulletinLink|null>(null);
 const [navCollapsed,setNavCollapsed]=useState(false);
 const [aboutOpen,setAboutOpen]=useState(false);
@@ -152,7 +153,7 @@ const [detail,setDetail]=useState<'material'|'report'|'archive-document'|'archiv
 const editingArchiveDocument=detail==='archive-document';
 const requestedMaterial=useRef<string|null>(null);
 const detailLauncher=useRef<HTMLElement|null>(null);
-const dismissDetail=()=>{closeDetail();requestAnimationFrame(()=>detailLauncher.current?.focus());};
+const dismissDetail=()=>{setHomeEntry(null);closeDetail();requestAnimationFrame(()=>detailLauncher.current?.focus());};
 const closeDetail=()=>{
 
   const active=document.activeElement;
@@ -207,6 +208,7 @@ useEffect(()=>window.horizon.subscribe(event=>{
   if(event.kind==='pedia_catalog_error'&&browsingForCreation.current){
     browsingForCreation.current=false;
     setPediaCreation(null);
+    setHomeEntry(null);
   }
   if(event.kind==='storage_locations'){
     setLibraryDirectories(Object.fromEntries(libraryRows.filter(([kind])=>event.data[kind]).map(([kind])=>[kind,event.data[kind].path])));
@@ -243,7 +245,7 @@ const currentActivity=React.useMemo(()=>restoreActivity(state.turns?.find(turn=>
 const todos = chat?.todos || [];
 const conversationOpen=['chat','todos','knowledge-history'].includes(tab);
 const [historyEntry,setHistoryEntry]=useState<string|null>(null);
-const insertCard=useRef<((card:BulletinLink)=>void)|null>(null);
+const insertCard=useRef<((target:string,markup:string)=>void)|null>(null);
 type DraftFile={id:string;name:string;preview:string|null};
 const fileRange=useRef<{value:string;start:number;end:number}|null>(null);
 const [draftFiles,setDraftFiles]=useState<DraftFile[]>([]);
@@ -357,7 +359,7 @@ const newDraft=(workspace?:string)=>{
 const homeLinks=(state.bulletin_links || []).filter(card=>card.owner && state.active_pedia_ids?.includes(card.owner));
 const composerMessage=useRef<(()=>string)|null>(null);
 const submit=()=>{if((!text.trim()&&!draftFiles.length)||state.busy||state.configuring||fileSubmission||draftLoading)return;setLive(null);const operation_id=crypto.randomUUID();pending.current[operation_id]=text;if(draftFiles.length){fileRequest.current.set(operation_id,{owner,files:draftFiles});setFileSubmission(operation_id);}send({action:'send',workspace:state.workspace,task_id:chat?.task_id??null,draft:!chat,attachmentIds:draftFiles.map(file=>file.id),text:composerMessage.current?.()??text,operation_id,expected_version:state.chats[state.current]?.version||1});if(!draftFiles.length)setText('');};
-const navigate=(next:string)=>{closeDetail();setTab(next);};
+const navigate=(next:string)=>{setHomeEntry(null);closeDetail();setTab(next);};
 const requestOwnedEntry=(kind:string,id:string,owner:string,panel:'bulletin'|'hpedia')=>{
   if(kind==='term'||kind==='question'||kind==='frontier'){
     if(panel==='bulletin')setTab('hpedia');
@@ -414,7 +416,7 @@ const openArchiveReport=(id:string)=>{closeDetail();requestedReport.current=id;s
 const renderGuiConfirmation=(card:TermConfirmation)=><TermConfirmationCard key={card.operation_id} card={card} terms={state.cards||[]} sources={state.archive_sources||[]}
   decide={choice=>send({action:card.entity==='question'?'question_confirm':card.entity==='source'?'source_confirm':card.entity==='frontier'?'frontier_confirm':card.entity==='progress'?'progress_confirm':card.entity==='test_cleanup'?'test_cleanup_confirm':'card_confirm',operation_id:card.operation_id,choice})}/>;
 const renderFrontiers=(matches:React.ComponentProps<typeof FrontierTracking>['matches'],createRequest:number,lookup?:React.ComponentProps<typeof FrontierTracking>['lookup'],showLocal=true,ownerName?:string,boardFrontier?:FrontierSummary)=><FrontierTracking workspaces={(state.workspaces||[]).filter(path=>state.workspace_pedias?.[path]?.includes(state.pedia_identity||'')).map(path=>({path,name:state.workspace_names?.[path]||path.split(/[\\/]/).pop()||path}))}
-    onAddProgress={(workspace,id)=>{send({action:'frontier_agent_progress',workspace,pedia:state.pedia_identity,frontier_id:id,operation_id:crypto.randomUUID()});navigate('chat');}} ownerName={ownerName} detailOwner={state.pedias?.find(pedia=>pedia.identity===state.pedia_identity)?.name} deleted={state.hpedia_deleted} lookup={lookup} boardFrontier={boardFrontier} terms={state.cards||[]} matches={matches} createRequest={createRequest} frontiers={showLocal?state.frontiers||[]:[]} sources={state.archive_sources||[]} reports={state.archive_reports||[]} opened={detail==='frontier'} closeDetail={dismissDetail}
+    onAddProgress={(workspace,id)=>{send({action:'frontier_agent_progress',workspace,pedia:state.pedia_identity,frontier_id:id,operation_id:crypto.randomUUID()});navigate('chat');}} ownerName={ownerName} detailOwner={state.pedias?.find(pedia=>pedia.identity===state.pedia_identity)?.name} deleted={state.hpedia_deleted} lookup={lookup} boardFrontier={boardFrontier} terms={state.cards||[]} matches={matches} createRequest={createRequest} frontiers={showLocal?state.frontiers||[]:[]} sources={state.archive_sources||[]} reports={state.archive_reports||[]} opened={detail==='frontier'||(tab==='chat'&&homeEntry?.kind==='frontier'&&homeEntry.owner===state.pedia_identity)} closeDetail={dismissDetail}
     renderReview={id=>{const card=state.gui_term_confirmations?.find(item=>item.operation_id===id);return card?renderGuiConfirmation(card):null;}}
     openDetail={()=>{closeDetail();setDetail('frontier');}} send={send} openSource={openArchiveSource} openReport={openArchiveReport}
     />;
@@ -431,6 +433,36 @@ const references=[
   ...(state.archive_sources||[]).map(c=>refRow('资料库','document',c.horizon_id||c.source_id,c.title,state.archive_identity)),
   ...(state.archive_reports||[]).map(c=>refRow('资料库','report',c.horizon_id||c.report_id,c.title,state.archive_identity)),
 ];
+const dialogEntry=tab==='bulletin'?boardLink:tab==='chat'&&homeEntry?.owner===state.pedia_identity?homeEntry:null;
+const suggestions:HomeSuggestion[]=[];
+for(const link of homeLinks){
+  const local=link.owner===state.pedia_identity;
+  const entries=local?{terms:state.cards??[],questions:state.questions??[],frontiers:state.frontiers??[]}:state.other_pedia_entries?.[link.owner!];
+  if(!entries)continue;
+  const ownerName=state.pedias?.find(p=>p.identity===link.owner)?.name;
+  const term=link.kind==='term'&&entries.terms.find(row=>row.card_id===link.id);
+  const question=link.kind==='question'&&entries.questions.find(row=>row.question_id===link.id);
+  const frontier=link.kind==='frontier'?entries.frontiers.find(row=>row.frontier_id===link.id):undefined;
+  if(!term&&!question&&!frontier)continue;
+  const target=cardTarget(link.kind,link.id,link.owner);
+  const onOpen=()=>{
+    closeDetail();
+    setHomeEntry(link);
+    if(!local){browsingForCreation.current=true;send({action:'pedia_browse',identity:link.owner});}
+    if(frontier)setDetail('frontier');
+  };
+  suggestions.push({key:target,title:link.title,add:()=>insertCard.current?.(target,cardMarkup(link)),
+    render:action=>term?<TermResult term={term} selected={false} onOpen={onOpen} action={action} status={ownerName}/>:
+      question?<QuestionResult row={question} terms={entries.terms} deleted={local?state.hpedia_deleted:undefined} selected={false} onOpen={onOpen} action={action} status={ownerName}/>:
+      <FrontierResult item={frontier!} terms={entries.terms} deleted={local?state.hpedia_deleted:undefined} selected={false} onOpen={onOpen} action={action} ownerName={ownerName}/>});
+}
+for(const source of state.archive_sources??[]){
+  if(!state.archive_identity||!source.sha256)continue;
+  const target=refRow('资料库','document',source.horizon_id||source.source_id,source.title,state.archive_identity).target;
+  const markup='['+source.title.replace(/[\\\\\\[\\]]/g,'\\\\$&')+']('+target+')';
+  suggestions.push({key:target,title:source.title,add:()=>insertCard.current?.(target,markup),
+    render:action=><MaterialResult source={source} selected={false} onOpen={()=>openArchiveSource(source)} action={action}/>});
+}
 return <div className={'shell'+(navCollapsed?' navigation-collapsed':'')}>
   <div className="window-bar">
     <Button className="navigation-toggle" aria-controls="workspace-navigation" aria-expanded={!navCollapsed}
@@ -488,12 +520,10 @@ return <div className={'shell'+(navCollapsed?' navigation-collapsed':'')}>
 {state.gui_term_confirmations?.filter(card=>detail!=='frontier'||!['frontier','progress'].includes(card.entity??'')).map(renderGuiConfirmation)}
 {tab==='todos'?<ConversationTodos items={todos} key={chat?.task_id ?? ''}/>:tab==='test-cleanup'?<TestCleanupPanel send={send} pending={Boolean(state.gui_term_confirmations?.some(card=>card.entity==='test_cleanup'))}/>:tab==='bulletin'?<><BulletinBoard deleted={state.hpedia_deleted} links={state.bulletin_links||[]} terms={state.cards||[]}
   selected={boardLink} onOpen={link=>openCard(cardTarget(link.kind,link.id,link.owner))}/>
-  {boardLink?.kind==='frontier'?<div key={boardLink.id}>{renderFrontiers(()=>false,0,undefined,true,undefined,state.frontiers?.find(item=>item.frontier_id===boardLink.id))}</div>:null}
-  {boardLink&&boardLink.kind!=='frontier'?<HpediaPanel deleted={state.hpedia_deleted} key={boardLink.kind+boardLink.id} boardLink={boardLink} renderFrontiers={renderFrontiers} frontierRows={state.frontiers} questions={state.questions||[]} terms={state.cards||[]} send={send} closeDetail={closeDetail} cardEditor={{selected:cardView,viewEvent:cardViewEvent,commandError:cardError}}
-  dismissBoard={dismissDetail}/>:null}</>:tab==='knowledge-history'?<ConversationKnowledgeHistory entries={state.conversation_knowledge_history??[]}
+</>:tab==='knowledge-history'?<ConversationKnowledgeHistory entries={state.conversation_knowledge_history??[]}
   collections={state.pedias??[]} highlightedEntry={historyEntry}/>:tab==='hpedia'?<HpediaPanel key={pediaViewKey} pedias={state.pedias} pediaIdentity={state.pedia_identity} otherPediaEntries={state.other_pedia_entries} openOwnedEntry={(kind,id,owner)=>requestOwnedEntry(kind,id,owner,'hpedia')} scope={pediaScope} setScope={setPediaScope} requestCreation={requestPediaCreation} creation={pediaCreation} consumeCreation={()=>setPediaCreation(null)} deleted={state.hpedia_deleted} renderFrontiers={renderFrontiers} frontierRows={state.frontiers} questions={state.questions||[]} terms={state.cards||[]} send={send} closeDetail={closeDetail} cardEditor={{selected:cardView,viewEvent:cardViewEvent,commandError:cardError}}
   />:tab==='feishu'?<FeishuSetup send={send} close={()=>setTab('chat')}/>:tab==='retriever'?<RetrieverPanel send={send}/>:['knowledge','themes'].includes(tab)?<KnowledgeWorkbench key="knowledge" initialType={tab==='themes'?'theme':'all'} frontiers={state.frontiers||[]} cards={state.cards||[]} themes={state.themes||[]} materials={state.materials||[]} cardSelected={cardView} cardViewEvent={cardViewEvent} cardError={cardError} frontierSelected={frontierView} frontierViewEvent={frontierViewEvent} frontierError={frontierError} themeSelected={themeView} themeViewEvent={themeViewEvent} themeError={themeError}  onCommand={send}/>:tab==='materials'?null:tab==='schedules'?<SchedulePanel workspace={state.workspace} workspaces={state.workspaces} schedules={state.schedules||[]} onCommand={send}/>:<><div className="messages">
-{!chat?.messages.length&&!state.busy?<ConversationHome key={JSON.stringify([state.workspace,chat?.task_id,homeLinks.map(card=>JSON.stringify([card.owner,card.kind,card.id])).sort()])} workspaceName={workspaceName} active={precision.active} transition={precision.transition} links={homeLinks} add={card=>insertCard.current?.(card)}/>:answerRows(chat?.messages || [],state.turns || []).map(({message:m,turn},i)=>{
+{!chat?.messages.length&&!state.busy?<ConversationHome key={JSON.stringify([state.workspace,chat?.task_id,suggestions.map(card=>card.key).sort()])} workspaceName={workspaceName} active={precision.active} transition={precision.transition} links={suggestions}/>:answerRows(chat?.messages || [],state.turns || []).map(({message:m,turn},i)=>{
   const linkedEntries = m.question_round_id ? (state.conversation_knowledge_history ?? []).filter(entry=>entry.round_ids.includes(m.question_round_id!)) : [];
   return <article key={i} className={m.role==='You'?'user':'assistant'}>{turn&&<TurnActivity key={turn.turn_id} events={state.trace||[]} turn={turn} retry={!state.busy && turn.turn_id===state.turns.at(-1)?.turn_id && ['failed','recovery_required'].includes(turn.status)?()=>send({action:'resume_turn',turn_id:turn.turn_id,operation_id:crypto.randomUUID()}):undefined} live={currentActivity?.turnId===turn.turn_id?currentActivity:null}/>}
   {m.question_round_id ? <div className="question-answer-message">{m.text}</div> : <Markdown components={{a:({href,children})=><a href={href} title={href} onClick={event=>{event.preventDefault();if(href?.startsWith('#horizon-file/'))send({action:'open_chat_file',id:href.slice(14)});else if(href?.startsWith('#horizon-card/'))openCard(href);else if(href)send({action:'open_source_url',url:href});}}>{children}</a>}}>{m.text || (turn?.status==='running' && live?.turnId===turn.turn_id ? live.text : '')}</Markdown>}
@@ -518,6 +548,9 @@ return <div className={'shell'+(navCollapsed?' navigation-collapsed':'')}>
   selectedReport={detail==='archive-report'?archiveReport?.report.report_id:undefined}
   openDocument={openArchiveSource} openReport={openArchiveReport}/>}
 <MaterialsPanel selectedPackage={detail==='material'?selectedMaterial:null} onDismiss={dismissDetail} onCommand={send}/></main>
+  {dialogEntry?.kind==='frontier'?<div key={dialogEntry.id}>{renderFrontiers(()=>false,0,undefined,true,undefined,state.frontiers?.find(item=>item.frontier_id===dialogEntry.id))}</div>:null}
+  {dialogEntry&&dialogEntry.kind!=='frontier'?<HpediaPanel deleted={state.hpedia_deleted} key={dialogEntry.kind+dialogEntry.id} boardLink={dialogEntry} renderFrontiers={renderFrontiers} frontierRows={state.frontiers} questions={state.questions||[]} terms={state.cards||[]} send={send} closeDetail={closeDetail} cardEditor={{selected:cardView,viewEvent:cardViewEvent,commandError:cardError}}
+  dismissBoard={dismissDetail}/>:null}
   {detail && ['report','archive-document','archive-report','source-url'].includes(detail) &&
     <MainPanelDialog key={editingArchiveDocument?'edit':'view'} title={editingArchiveDocument?'编辑资料':archiveDocument?.document.title ?? (detail==='archive-report' ? '资料详情' : undefined) ?? selectedVersion?.title ?? '原始来源链接'}
       beforeSave={editingArchiveDocument && archiveDocument && <Button type="button" variant="warning" onClick={()=>{

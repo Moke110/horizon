@@ -10,6 +10,12 @@ import {TestTag} from './TestCleanupPanel';
 import {Button} from '../common/elements/Button';
 import {MultilineInput,TextInput} from '../common/elements/FormElements';
 
+export function MaterialResult({source,...props}:{source:ArchiveSource}&Pick<React.ComponentProps<typeof ResultCard>,'selected'|'onOpen'|'action'>){
+  return <ResultCard {...props}
+          title={<>{source.title} <TestTag tags={source.tags}/></>} summary={source.summary??''}
+          status={source.file_missing?"文件丢失 · NA":({trusted:"可信",questionable:"存疑",retired:"弃用"}[source.judgment??"trusted"])}/>;
+}
+
 export function LibraryPanel({sources,reports,openDocument,openReport,openVersion,selectedVersion,selectedDocument,selectedReport}:{
   sources:ArchiveSource[]; reports:ArchiveReport[];
   openDocument:(source:ArchiveSource)=>void; openReport:(id:string)=>void;
@@ -95,9 +101,7 @@ export function LibraryPanel({sources,reports,openDocument,openReport,openVersio
     </div>
     {documents.length+articles.length+historical.length===0?<p className="library-empty" role="status">没有匹配的资料。</p>:
       <ResultCards label="资料库结果">
-        {documents.map(source=><ResultCard key={'document:'+source.source_id}
-          title={<>{source.title} <TestTag tags={source.tags}/></>} summary={source.summary??''}
-          status={source.file_missing?"文件丢失 · NA":({trusted:"可信",questionable:"存疑",retired:"弃用"}[source.judgment??"trusted"])} selected={selectedDocument===source.source_id} onOpen={()=>openDocument(source)}/>)}
+        {documents.map(source=><MaterialResult key={'document:'+source.source_id} source={source} selected={selectedDocument===source.source_id} onOpen={()=>openDocument(source)}/>)}
         {articles.map(report=><ResultCard key={'report:'+report.report_id}
           title={report.title} summary={report.summary} status={report.file_path===null?"文件丢失 · NA":reportJudgments[report.assessment?.decision??report.status]}
           selected={selectedReport===report.report_id} onOpen={()=>openReport(report.report_id)}/>)}
