@@ -1,4 +1,4 @@
-import {cardLinks,cardTarget} from './cardReference';
+import {cardLinks,cardTarget,type DraftColors} from './cardReference';
 import type {BulletinLink} from './encyclopedia/BulletinBoard';
 import {useLayoutEffect, useRef, useState, type ReactNode} from 'react';
 import temml from 'temml';
@@ -7,7 +7,7 @@ import {composerTrigger, matchesQuery} from './composerTrigger';
 
 type Link = {start:number; end:number; url:string};
 export type ComposerReference={title:string;id:string;target:string};
-type Props = {questionPanel?:ReactNode;children:ReactNode;references:ComposerReference[];skills?:{name:string;description:string}[];compact?:()=>void;pending:boolean;insertCard:React.RefObject<((target:string,markup:string)=>void)|null>;openCard:(target:string,restore:()=>void)=>void;value:string; change:(value:string)=>void; submit:()=>void; message:React.RefObject<(()=>string)|null>};
+type Props = {colors:DraftColors;questionPanel?:ReactNode;children:ReactNode;references:ComposerReference[];skills?:{name:string;description:string}[];compact?:()=>void;pending:boolean;insertCard:React.RefObject<((target:string,markup:string)=>void)|null>;openCard:(target:string,restore:()=>void)=>void;value:string; change:(value:string)=>void; submit:()=>void; message:React.RefObject<(()=>string)|null>};
 
 function source(node: Node): string {
   if (node.nodeType === Node.TEXT_NODE) return node.textContent || '';
@@ -53,7 +53,7 @@ function pastedLinks(text:string, start:number): Link[] {
   return links;
 }
 
-function markup(value:string,caret:number,links:Link[]) {
+function markup(value:string,caret:number,links:Link[],colors:DraftColors) {
   const result=document.createDocumentFragment();
   type Run={start:number;end:number;node:HTMLElement};
   const runs:Run[]=[];
@@ -77,6 +77,8 @@ function markup(value:string,caret:number,links:Link[]) {
   }
   for (const match of value.matchAll(cardLinks)) {
     const node=document.createElement('a');
+    const slot=colors[match[2]+'/'+match[3]];
+    node.style.color=slot==null?'inherit':'var(--reference-'+slot+')';
     node.href=cardTarget(match[2] as BulletinLink['kind'],match[3],match[4]);
     node.dataset.cardSource=match[0];
     node.textContent=match[1].replace(/\\(.)/g,'$1');
@@ -121,10 +123,12 @@ function markup(value:string,caret:number,links:Link[]) {
   return result;
 }
 
-export function RichComposer({value,change,submit,message,insertCard,openCard,pending,compact,skills=[],references,questionPanel,children}:Props) {
+export function RichComposer({colors,value,change,submit,message,insertCard,openCard,pending,compact,skills=[],references,questionPanel,children}:Props) {
   const [trigger,setTrigger]=useState<ReturnType<typeof composerTrigger>>(null);
   const editor=useRef<HTMLDivElement>(null);
   const links=useRef<Link[]>([]);
+  const colorRef=useRef(colors);
+  colorRef.current=colors;
   const current=useRef('');
   const caret=useRef(-1);
   const dismissed=useRef<{value:string;caret:number}|null>(null);
@@ -142,7 +146,7 @@ export function RichComposer({value,change,submit,message,insertCard,openCard,pe
   },[message]);
   const redraw=(text:string,anchor:number,focus=anchor)=>{
     const root=editor.current!;
-    root.replaceChildren(markup(text,focus,links.current));
+    root.replaceChildren(markup(text,focus,links.current,colorRef.current));
     const suppress=dismissed.current?.value===text && dismissed.current.caret===focus;
     if (focus>=0 && !suppress) dismissed.current=null;
     setTrigger(anchor===focus && !suppress ? composerTrigger(text,focus) : null);
@@ -206,7 +210,12 @@ export function RichComposer({value,change,submit,message,insertCard,openCard,pe
         [{...link,start:link.start+delta,end:link.end+delta}]:[]);
       current.current=value; redraw(value,document.activeElement===editor.current?value.length:-1);
     }
-  },[value]);
+    for(const anchor of Array.from(editor.current?.querySelectorAll<HTMLAnchorElement>('a[href^="#horizon-card/"]')??[])){
+      const [,kind,id]=anchor.getAttribute('href')!.split('/');
+      const slot=colors[kind+'/'+id];
+      anchor.style.color=slot==null?'inherit':'var(--reference-'+slot+')';
+    }
+  },[value,colors]);
   useLayoutEffect(()=>{
     const update=()=>{
       if (composing.current || document.activeElement!==editor.current) return;
