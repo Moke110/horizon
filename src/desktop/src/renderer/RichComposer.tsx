@@ -8,7 +8,7 @@ import {composerTrigger, matchesQuery} from './composerTrigger';
 
 type Link = {start:number; end:number; url:string};
 export type ComposerReference={group:string;title:string;id:string;target:string};
-type Props = {questionPanel?:ReactNode;children:ReactNode;chooseFile:(start:number,end:number)=>void;references:ComposerReference[];workspace?:string;skills?:{name:string;description:string}[];compact?:()=>void;pending:boolean;insertCard:React.RefObject<((target:string,markup:string)=>void)|null>;openCard:(target:string)=>void;value:string; change:(value:string)=>void; submit:()=>void; message:React.RefObject<(()=>string)|null>};
+type Props = {questionPanel?:ReactNode;children:ReactNode;chooseFile:(start:number,end:number)=>void;references:ComposerReference[];workspace?:string;skills?:{name:string;description:string}[];compact?:()=>void;pending:boolean;insertCard:React.RefObject<((target:string,markup:string)=>void)|null>;openCard:(target:string,restore:()=>void)=>void;value:string; change:(value:string)=>void; submit:()=>void; message:React.RefObject<(()=>string)|null>};
 
 function source(node: Node): string {
   if (node.nodeType === Node.TEXT_NODE) return node.textContent || '';
@@ -294,12 +294,20 @@ export function RichComposer({value,change,submit,message,insertCard,openCard,pe
     data-placeholder="发送消息，开始你的研究…" className="rich-composer" contentEditable={!pending} suppressContentEditableWarning
     onInput={input} onCompositionStart={()=>{composing.current=true;setTrigger(null);}} onCompositionEnd={()=>{composing.current=false;input();}}
     onBlur={event=>{if(!(event.relatedTarget instanceof Element && event.relatedTarget.closest('.composer-candidate')))redraw(current.current,-1);}}
+    onMouseDown={event=>{if((event.target as HTMLElement).closest('a[data-card-source]'))event.preventDefault();}}
     onClick={event=>{
       const anchor=(event.target as HTMLElement).closest('a');
       if(anchor){
         event.preventDefault();
         if(anchor.dataset.fileId) window.horizon.send({action:'open_draft_file',id:anchor.dataset.fileId});
-        else if(anchor.dataset.cardSource) openCard(anchor.getAttribute('href')!);
+        else if(anchor.dataset.cardSource) {
+          const saved=[...lastSelection.current];
+          openCard(anchor.getAttribute('href')!,()=>{
+            if(!editor.current)return;
+            editor.current.focus();
+            redraw(current.current,saved[0],saved[1]);
+          });
+        }
         else window.horizon.send({action:'open_source_url',url:anchor.href});
       }
     }}
@@ -311,6 +319,10 @@ export function RichComposer({value,change,submit,message,insertCard,openCard,pe
     onKeyDown={event=>{
       if (event.nativeEvent.isComposing) return;
       const [a,b]=selection(),start=Math.min(a,b),end=Math.max(a,b);
+      if(event.key==='Backspace' && start===end) {
+        const link=Array.from(current.current.matchAll(cardLinks)).find(match=>match.index!+match[0].length===start);
+        if(link){event.preventDefault();replace(link.index!,start,'');return;}
+      }
       const lineStart=current.current.lastIndexOf('\n',start-1)+1;
       const before=current.current.slice(lineStart,start);
       const list=/^( *)(\d+\.|-) (.*)$/.exec(before);

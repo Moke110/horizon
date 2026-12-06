@@ -726,7 +726,7 @@ dialog.modal {position:fixed;inset:0;margin:auto;color:var(--text-1)}
 
 .home-board {margin-top:2.5rem}
 .home-board h2 {font-size:1rem}
-.module-card-container .home-board-grid {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,14rem),1fr));grid-auto-rows:1fr;gap:.6rem}
+.module-card-container .home-board-grid {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));grid-auto-rows:1fr;gap:.6rem}
 .module-card-container .home-board-grid > li {position:static;display:grid;grid-template-rows:1fr auto;gap:4px}
 .home-board-grid button[data-result] {height:100%;white-space:normal;text-align:left;overflow-wrap:anywhere}
 .rich-composer {width:100%;min-height:3.5rem;max-height:28vh;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;color:var(--text-2);padding:8px;outline:none}
@@ -734,7 +734,7 @@ dialog.modal {position:fixed;inset:0;margin:auto;color:var(--text-1)}
 .rich-composer a {font-weight:bold;color:var(--theme);text-decoration:none;cursor:pointer}
 .rich-composer a:hover {text-decoration:underline}
 .rich-composer::before {color:var(--text-1)} .composer-bullet {font-size:0} .composer-bullet::before {content:"•";font-size:14px}
-.home-board-grid .home-card-add {display:block;height:2rem;min-width:2rem;margin:0 auto;border:none;background:var(--border-none);padding:0;color:inherit;font-size:1.25rem}
+.home-board-grid .home-card-add {display:grid;place-items:center;width:100%;height:2rem;border:1px solid var(--border-visible);border-radius:6px;background:var(--action-rest);padding:0;color:inherit}
 
 .chat-files{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:6px}
 .chat-files>div{position:relative;display:flex;align-items:center;gap:4px}

@@ -23,7 +23,7 @@ def test_workspace_scan_reads_nested_material_and_excludes_private_directories(t
     assert omitted == ['incoming/broken.txt']
 
 
-@pytest.mark.parametrize("command", ["update-term", "initiate-term"])
+@pytest.mark.parametrize("command", ["update-term", "init-term"])
 @pytest.mark.parametrize("workspace_store", [False, True])
 def test_maintenance_reviews_bound_collection_after_activation_changes(tmp_path, monkeypatch, command, workspace_store):
     from queue import Queue
@@ -67,7 +67,7 @@ def test_maintenance_reviews_bound_collection_after_activation_changes(tmp_path,
         return {'findings': [{'item_id': entries['Alpha']['card_id'], 'quote': 'revised definition',
                               'reason': 'Source differs from the committed term.'}] + (
             [{'item_id': None, 'quote': title, 'term': title, 'reason': 'New sourced term'}
-             for title in ('Independent', 'Dependent')] if command == 'initiate-term' else [])}
+             for title in ('Independent', 'Dependent')] if command == 'init-term' else [])}
 
     monkeypatch.setattr('hostrun.desktop_services.term_review._check', review)
     result = maintain_knowledge(worker, {'action': 'review', 'owner': owners['Alpha'], 'directory': 'input', 'requestId': 'materials'})
@@ -88,7 +88,7 @@ def test_maintenance_reviews_bound_collection_after_activation_changes(tmp_path,
     proposal = dict(owner=owners['Alpha'], kind='term', action='update',
                     id=entries['Alpha']['card_id'], fields={'content': 'Revised'})
     changes = [proposal]
-    if command == 'initiate-term':
+    if command == 'init-term':
         changes += [
             dict(owner=owners['Alpha'], kind='term', action='create', evidence_id=1,
                  fields={'title': 'Independent', 'content': 'Stands alone'}),
@@ -96,7 +96,7 @@ def test_maintenance_reviews_bound_collection_after_activation_changes(tmp_path,
                  fields={'title': 'Dependent', 'content': 'Requires the new Alpha definition'}),
         ]
     preview = questions.start(worker.task_id, 'review', changes, maintenance=maintenance_context(task))
-    if command == 'initiate-term':
+    if command == 'init-term':
         assert len(preview['questions']) == 1
         with locations.read_pedia(owners['Alpha']):
             assert {card['title'] for card in cards.query(token='test')} == {'Alpha', 'Independent'}
@@ -105,7 +105,7 @@ def test_maintenance_reviews_bound_collection_after_activation_changes(tmp_path,
                              'collapsed': False, 'answers': [{'selected': [0]}]}, token='test')
     applied = questions.submit(dict(schema_version=1, operation_id='apply', task_id=worker.task_id,
                                     expected_version=task['version'], question_round_id='review'))
-    assert applied['knowledge_resolution']['applied'] == (2 if command == 'initiate-term' else 1)
+    assert applied['knowledge_resolution']['applied'] == (2 if command == 'init-term' else 1)
     with locations.read_pedia(owners['Alpha']):
         assert cards.view(entries['Alpha']['card_id'], token='test')['content'] == 'Revised'
 
@@ -118,8 +118,8 @@ def test_update_commands_open_the_scoped_review_workflow(tmp_path):
         ("update-qna", ["qna"]),
         ("update-frontier", ["frontier"]),
         ("update-knowledge", ["term", "qna", "frontier"]),
-        ("initiate-qna", ["qna"]),
-        ("initiate-frontier", ["frontier"]),
+        ("init-qna", ["qna"]),
+        ("init-frontier", ["frontier"]),
     ):
         task = {"workspace": str(tmp_path), "messages": [
             {"role": "You", "text": f"/{command} Alpha input", "turn_id": "turn"},
@@ -156,7 +156,7 @@ def test_shortage_approval_precedes_initialization(tmp_path, monkeypatch):
         term = cards.create(dict(schema_version=1, operation_id='gamma', title='Gamma',
                                  content='Stands alone'), token='test')
     service = AgentService(home, token='test')
-    turn = service.begin_turn(dict(schema_version=1, operation_id='start', text='/initiate-qna Alpha . 2',
+    turn = service.begin_turn(dict(schema_version=1, operation_id='start', text='/init-qna Alpha . 2',
                                   workspace=str(workspace), draft=True, expected_version=1), token='test')
     task_id = turn['task_id']
     worker = SimpleNamespace(home=home, service=service, service_token='test',
@@ -274,7 +274,7 @@ def test_initial_frontier_quantity_excludes_progress_on_existing_frontier(tmp_pa
     frontier, = librarian.decide("existing", "confirm", **gui)["results"]
     source = seed_source(librarian, title="Evidence", label="Fixture", url="https://example.com/sample")
     service = AgentService(workspace / ".horizon", token="fixture")
-    turn = service.begin_turn(dict(schema_version=1, operation_id="start", text="/initiate-frontier",
+    turn = service.begin_turn(dict(schema_version=1, operation_id="start", text="/init-frontier",
                                   workspace=str(workspace), draft=True, expected_version=1), token="fixture")
     worker = SimpleNamespace(home=home, service=service, service_token="fixture",
         task_id=turn["task_id"], library_locations=locations, events=Queue())

@@ -153,7 +153,13 @@ const [detail,setDetail]=useState<'material'|'report'|'archive-document'|'archiv
 const editingArchiveDocument=detail==='archive-document';
 const requestedMaterial=useRef<string|null>(null);
 const detailLauncher=useRef<HTMLElement|null>(null);
-const dismissDetail=()=>{setHomeEntry(null);closeDetail();requestAnimationFrame(()=>detailLauncher.current?.focus());};
+const restoreComposer=useRef<(()=>void)|null>(null);
+const dismissDetail=()=>{
+  const restore=restoreComposer.current;
+  restoreComposer.current=null;
+  setHomeEntry(null);closeDetail();
+  requestAnimationFrame(restore??(()=>detailLauncher.current?.focus()));
+};
 const closeDetail=()=>{
 
   const active=document.activeElement;
@@ -371,11 +377,23 @@ const requestOwnedEntry=(kind:string,id:string,owner:string,panel:'bulletin'|'hp
   pendingPediaLink.current={request,panel};
   send({action:'pedia_link_open',owner,kind,id,request});
 };
-const openCard=(target:string)=>{
+const openCard=(target:string,restore?:()=>void)=>{
   const [,kind,id,owner]=target.split('/');
   const disconnected=state.unconnected_pedias?.find(pedia=>pedia.identity===owner);
   if(disconnected){
     setNotice(`知识库「${disconnected.name}」未连接。`);
+    return;
+  }
+  if(restore && (kind==='term'||kind==='question'||kind==='frontier')){
+    const identity=owner||state.pedia_identity;
+    const item=state.pedia_references?.find(row=>row.identity===identity && row.kind===kind && row.id===id)
+      ?? state.bulletin_links?.find(row=>row.owner===identity && row.kind===kind && row.id===id);
+    if(!item){setNotice('所引用的卡片已不可用。');return;}
+    closeDetail();
+    restoreComposer.current=restore;
+    setHomeEntry({kind,id,owner:identity,title:item.title,summary:'',term_ids:[]});
+    if(owner && owner!==state.pedia_identity){browsingForCreation.current=true;send({action:'pedia_browse',identity:owner});}
+    if(kind==='frontier')setDetail('frontier');
     return;
   }
   if(owner && owner!==state.pedia_identity){
