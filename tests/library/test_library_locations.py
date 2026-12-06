@@ -143,3 +143,45 @@ def test_pre_split_confirmation_is_not_visible_or_actionable_in_new_library(tmp_
 def test_legacy_location_command_is_retired():
     with pytest.raises(SystemExit):
         main(["library-location", "archive"])
+
+
+def test_cross_volume_archive_creation_and_reopen(tmp_path, monkeypatch):
+    import errno
+    import os
+
+    settings = tmp_path / "profile-volume" / "app"
+    project = tmp_path / "data-volume" / "project"
+    rename = os.rename
+
+    def same_volume_rename(source, target):
+        if Path(source).is_relative_to(settings) and Path(target).is_relative_to(project):
+            raise OSError(errno.EXDEV, "cross-device rename")
+        return rename(source, target)
+
+    monkeypatch.setattr(os, "rename", same_volume_rename)
+    opened = LibraryLocations(project, settings_home=settings).current("archive")
+    assert Path(opened["path"]) == project / "horizon-library" / "archive"
+    assert LibraryLocations(project, settings_home=settings).current("archive") == opened
+
+def test_moving_archive_preserves_managed_document_path_and_preview(tmp_path):
+    project = tmp_path / "project"
+    locations = LibraryLocations(project)
+    initial = Path(locations.current("archive")["path"])
+    token = "desktop"
+    library = DomainFixture(KnowledgeCardService(tmp_path / "home", token=token), token=token, locations=locations)
+    original = tmp_path / "selected.html"
+    original.write_bytes(b"<p>Selected</p>")
+    library.request_document_file(original, dict(operation_id="register", title="Selected", summary="Archive", judgment="trusted"),
+                                  token=token, origin="gui")
+    document, = library.decide("register", "confirm", token=token, origin="gui")["results"]
+    reference = document["horizon_id"]
+    moved = initial.rename(project / "relocated")
+    original.unlink()
+    locations.select("archive", str(moved), occupied=lambda: False)
+    entry, = library.list_sources(token=token)
+    assert not entry["file_missing"]
+    expected_path = moved / Path(document["file_path"]).relative_to(initial)
+    assert Path(entry["file_path"]) == expected_path
+    package, content = library.source_original(reference, token=token)
+    assert Path(package["document"]["file_path"]) == expected_path
+    assert content == b"<p>Selected</p>"

@@ -8,10 +8,10 @@
 > editor / writer 的 agent 任务包（`editor-task.json`、`writer-task.json`）与校验规则见 [`agent-tasks.md`](agent-tasks.md)。
 
 
-两个顶层位置由统一解析（`hostrun.layout`）决定：**代码目录** `--code`（默认仓库根，运行时区为 `<code>/.horizon/`）与**资料目录** `--archive`（默认 `<code>/../horizon-archive`）。资料目录只放 `originals/`（原文）与 `pushes/`（推送件）；运行状态一律在运行时区。子进程通过 `HORIZON_CODE` / `HORIZON_ARCHIVE` / `HORIZON_RUNTIME` 继承同一次解析；旧 `--home` 已退役，传入即报错并提示 `install migrate`：
+两个顶层位置由统一解析（`hostrun.layout`）决定：**代码目录** `--code`（默认仓库根，应用运行时区为 `HORIZON_HOME` 或 `~/.horizon/`）与**资料目录** `--archive`（默认使用已登记目录，新配置使用 `<HORIZON-HOME>/horizon-archive`）。资料目录只放 `originals/`（原文）与 `pushes/`（推送件）；运行状态一律在运行时区。子进程通过 `HORIZON_CODE` / `HORIZON_ARCHIVE` / `HORIZON_RUNTIME` 继承同一次解析；旧 `--home` 已退役，传入即报错并提示 `install migrate`：
 
 ```
-<code>/.horizon/                 # 运行时区（不放进资料目录）
+<HORIZON-HOME>/                  # 运行时区（不放进资料目录）
 ├── state/
 │   └── checkpoints.yaml          # 机器写：按知识卡片 id 存权重 / 命中率 / 最后检索
 ├── archive/                      # 只有 archive 模块写
@@ -452,7 +452,7 @@ python -m knowledge.cli decisions sync           # 提议级决定写入「决�
 
 ## 12. Horizon 运行（hostrun）
 
-Horizon 管理安装、单执行端租约、有界运行与前台控制台。**不写持久环境变量、不创建服务或系统定时任务**；唯一允许的常驻组件是探索者手动启停的前台控制台，它承担每日推送调度、飞书事件与 Agent 运行。关闭窗口即停止服务；它不是 Windows 服务、不登录自启、不替代执行端租约。位置只由统一解析给出：`--code`（默认仓库根）+ `--archive`（默认 `<code>/../horizon-archive`），运行时区固定为 `<code>/.horizon/`。工作区默认含 `horizon/`（代码目录）与 `horizon-archive/`（资料目录）。uv 管理的私有环境与解释器记录在安装记录里（迁移后在 `<code>/.horizon/.venv`）；代码目录只保留代码，uv 优先从工作区外解析。
+Horizon 管理安装、单执行端租约、有界运行与前台控制台。**不写持久环境变量、不创建服务或系统定时任务**；唯一允许的常驻组件是探索者手动启停的前台控制台，它承担每日推送调度、飞书事件与 Agent 运行。关闭窗口即停止服务；它不是 Windows 服务、不登录自启、不替代执行端租约。位置只由统一解析给出：`--code`（默认仓库根）+ `--archive`（默认使用已登记目录，新配置使用 `<HORIZON-HOME>/horizon-archive`），运行时区由 `HORIZON_HOME` 或当前用户的 `~/.horizon/` 决定。工作区默认含 `horizon/`（代码目录）与 `horizon-archive/`（资料目录）。uv 管理的私有环境与解释器记录在安装记录里（迁移后在 `<code>/.horizon/.venv`）；代码目录只保留代码，uv 优先从工作区外解析。
 
 ```bash
 # 工作区与私有 uv/解释器

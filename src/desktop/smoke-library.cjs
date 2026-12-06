@@ -7,6 +7,9 @@ async function exerciseLibrary(wait) {
   (await wait(() => byName('资料库'))).click();
   const card = await wait(() => [...document.querySelectorAll('[data-result]')]
     .find(row => row.textContent.includes('HTML document')));
+  const heading = getComputedStyle(card.querySelector('.workbench-result-title'));
+  if (heading.fontSize !== '18px' || heading.fontWeight !== '700') throw Error('Library heading typography');
+  if (getComputedStyle(card.querySelector('.module-card-summary')).fontSize !== '14px') throw Error('Library summary typography');
   card.focus();
   const panel = document.querySelector('main').getBoundingClientRect();
   card.click();
@@ -17,7 +20,7 @@ async function exerciseLibrary(wait) {
   ]) {
     const viewer = await wait(() => document.querySelector('dialog[open]:has([aria-label="文档条目"])'));
     const bounds = viewer.getBoundingClientRect();
-    if (Math.abs(bounds.left + bounds.width / 2 - panel.left - panel.width / 2) > 2 || bounds.height > innerHeight * .8)
+    if (Math.abs(bounds.left - Math.min(innerWidth - bounds.width, panel.left + (panel.width - bounds.width) / 2)) > 2 || bounds.height > innerHeight * .8)
       throw Error('Library detail is outside the allowed geometry');
     [...viewer.querySelectorAll('button')].find(button => button.textContent === '编辑资料').click();
     const editor = await wait(() => document.querySelector('dialog[aria-label="编辑资料"][open]'));

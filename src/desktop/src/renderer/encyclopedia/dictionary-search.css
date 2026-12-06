@@ -5,11 +5,11 @@
 .dictionary-search select.dictionary-scope { display: flex; align-items: center; justify-content: space-between; }
 .term-picker { position: relative; min-width: 0; }
 .term-field { display: flex; flex-wrap: wrap; align-items: center; gap: var(--button-gap); margin-top: 6px; min-height: var(--button-height); padding: 0 8px; background: var(--field-rest); border: 1px solid var(--border-visible); border-radius: 7px; cursor: text; }
-.term-picker .term-field input.gui-text { width: 5em; min-width: 5em; flex: 1; padding: 3px; margin: 0; background: var(--border-none); border: none; outline: 0; font-size: 12px; }
+.term-picker .term-field input.gui-text { width: 5em; min-width: 5em; flex: 1; padding: 3px; margin: 0; background: var(--border-none); border: none; outline: 0; font-size: var(--button-font); }
 .term-options { position: absolute; top: calc(100% + 5px); left: 0; right: 0; z-index: 5; display: flex; flex-wrap: wrap; gap: 7px; align-content: flex-start; max-height: 108px; overflow-y: auto; overscroll-behavior: contain; padding: 10px; border: 1px solid var(--border-visible); border-radius: 8px; background: var(--action-rest);  }
 .term-options[hidden] { display: none; }
-.term-options span { color: var(--text-1); font-size: 12px; }
-.term-chip { max-width: 100%; overflow-wrap: anywhere; font-size: 12px; padding: 4px 10px; line-height: 18px; border: 1px solid var(--border-visible); border-radius: 99px; background: var(--action-rest); }
+.term-options span { color: var(--text-1); font-size: var(--button-font); }
+.term-chip { max-width: 100%; overflow-wrap: anywhere; font-size: var(--button-font); padding: 4px 10px; line-height: 18px; border: 1px solid var(--border-visible); border-radius: 99px; background: var(--action-rest); }
 .term-chip[aria-selected="true"] { outline: 2px solid var(--theme); outline-offset: -2px; }
 .term-chip.chosen { padding-block: 2px; }
 .term-chip.chosen span { margin-left: 6px; }

@@ -19,9 +19,14 @@ class SkillRegistry:
         self.lock = self.record.with_suffix(".lock")
         self.bundled = Path(code) / "src" / "agent" / "skills"
 
+        with file_lock(self.lock):
+            record = read_json(self.record, {})
+            if not record.get("root"):
+                write_json(self.record, {**record, "root": str((Path.home() / ".agents").resolve())})
+
     def _configuration(self):
         record = read_json(self.record, {})
-        return Path(record.get("root") or Path.home() / ".agents").resolve(), record.get("registered", [])
+        return Path(record["root"]).resolve(), record.get("registered", [])
 
     def _load(self, folder):
         name = folder.name

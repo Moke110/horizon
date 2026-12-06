@@ -8,6 +8,8 @@ async function exerciseSchedules(wait) {
   await go('信息源');
   const source = await wait(() => [...document.querySelectorAll('main article')].find(card => card.textContent.includes('Public source')));
   const snapshot = card => {
+    const heading = getComputedStyle(card.querySelector('h3'));
+    if (heading.fontSize !== '18px' || heading.fontWeight !== '700') throw Error('Configuration heading typography');
     const style = getComputedStyle(card);
     const control = card.querySelector('[role="switch"]').parentElement;
     return [card.getBoundingClientRect().width, style.paddingInlineStart, style.fontSize, style.backgroundColor,

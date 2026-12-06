@@ -503,6 +503,8 @@ def test_desktop_turn_exposes_retriever_catalog_without_configuration(tmp_path, 
 
     monkeypatch.setattr(module.subprocess, "Popen", launch)
     app.run_agent("Search graph theory")
+    assert environments[0]["HORIZON_HOME"] == str(app.home)
+    assert environments[0]["HORIZON_RUNTIME"] == str(app.home)
     received_source_key = "BRAVE_API_KEY" in environments[0]
     assert not received_source_key
     raw = environments[0]["HORIZON_RETRIEVER_SOURCES"]
@@ -840,6 +842,15 @@ def test_legacy_profile_preview_is_read_only_and_confirmed_offline_workspace_ret
                               "text": "History", "workspace": str(workspace), "expected_version": 1}, token="test")
     write_json(source / "workspaces.json", {"active": str(workspace), "views": {str(workspace): turn["task_id"]}})
     write_json(source / "agent/model.json", {"provider":"test","model":"kept"})
+    import json
+    import sqlite3
+    with legacy._connect() as db:
+        session = json.loads(db.execute("SELECT result FROM agent_tasks").fetchone()[0])["session_id"]
+    plan_path = source / "agent/pi/todos.sqlite"
+    plan_path.parent.mkdir(parents=True, exist_ok=True)
+    with sqlite3.connect(plan_path) as db:
+        db.execute("CREATE TABLE summary(session TEXT, items TEXT NOT NULL)")
+        db.executemany("INSERT INTO summary VALUES (?,?)", [(session, '["first"]'), (session, '["second"]')])
     parked = tmp_path / "Unplugged"
     workspace.rename(parked)
     before = (source / "horizon.sqlite3").read_bytes()
@@ -859,6 +870,8 @@ def test_legacy_profile_preview_is_read_only_and_confirmed_offline_workspace_ret
     parked.rename(workspace)
     final = migration.apply(migration.preview()["revision"])
     assert final["complete"]
+    with sqlite3.connect(workspace / ".horizon/agent/pi/todos.sqlite") as db:
+        assert db.execute("SELECT items FROM summary ORDER BY rowid").fetchall() == [('["first"]',), ('["second"]',)]
     local = AgentService(workspace / ".horizon", token="test")
     assert local.read_turn(turn["turn_id"], token="test")["status"] == "recovery_required"
     assert local.read_task(turn["task_id"], token="test")["messages"][0]["text"] == "History"

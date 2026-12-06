@@ -1,10 +1,13 @@
 """Fictional, repeatable material and conversation examples for the development desktop."""
+import hashlib
+import json
+import uuid
 from pathlib import Path
 
 from automation import agent_scheduling
 from hostrun.agent_service import AgentService
 from hostrun.domain_operations import ArchiveOperations, KnowledgeOperations
-from library.locations import LibraryLocations
+from library.locations import LibraryLocations, archive_execute
 from library.pedia.knowledge_cards import KnowledgeCardService
 
 
@@ -39,14 +42,25 @@ def prepare_sample(project: Path):
             raise ValueError(receipt.get("error") or receipt["status"])
         return receipt["results"][0]
 
-    materials = []
-    for name, title, judgment in [("log", "海岬站现场札记", "trusted"),
-                                 ("chart", "甲湾旧航图", "questionable")]:
-        path = originals / (name + ".html")
-        path.write_text(f"<h1>{title}</h1><p>虚构样例：甲湾潮位观测。</p>", encoding="utf-8")
-        archive.request_document_file(str(path), {"operation_id": name, "title": title,
-                                    "summary": "记录海岬站观测条件", "judgment": judgment}, **gui)
-        materials.append(confirm(archive, name))
+    title = "海岬站现场札记"
+    path = originals / "log.html"
+    path.write_text(f"<h1>{title}</h1><p>虚构样例：甲湾潮位观测。</p>", encoding="utf-8")
+    archive.request_document_file(str(path), {"operation_id": "log", "title": title,
+                                "summary": "记录海岬站观测条件", "judgment": "trusted"}, **gui)
+    materials = [confirm(archive, "log")]
+    # Model a historical external-only chart whose original can be reselected.
+    chart = "<h1>甲湾旧航图</h1><p>虚构样例：甲湾潮位观测。</p>".encode("utf-8")
+    (originals / "recovered-chart.html").write_bytes(chart)
+    digest = hashlib.sha256(chart).hexdigest()
+    source_id = "d-" + uuid.uuid5(uuid.NAMESPACE_URL, f"horizon:archive-document:{digest}:chart").hex
+    old_path = str(originals / "chart.html")
+    record = dict(source_id=source_id, version=1, status="active", title="甲湾旧航图",
+                  summary="记录海岬站观测条件", label="记录海岬站观测条件", judgment="questionable",
+                  sha256=digest, local_path=old_path, file_path=old_path, media_type="text/html",
+                  citation=None, material_id=None, url=None)
+    with archive.library.connect() as db:
+        archive_execute(db, "INSERT OR IGNORE INTO {archive}.library_archive_sources VALUES(?,?)",
+                        (source_id, json.dumps(record, ensure_ascii=False)))
     for kind, title, content, judgment in [
         ("web", "海岬站潮位表", "https://station.example.invalid/tide", "questionable"),
         ("text", "旧校准说明", "甲湾曾使用旧标尺。\n此说明已弃用。", "retired"),
@@ -85,6 +99,5 @@ def prepare_sample(project: Path):
                            "expected_version": message["version"], "role": "Horizon",
                            "text": f"现场札记 {materials[0]['horizon_id']} 与潮位表记录了甲湾条件。"}, token=token)
     service.create_task({"schema_version": 1, "operation_id": "empty", "title": "新会话"}, token=token)
-    # Leave a matching original available for the manual reconnect exercise.
-    (originals / "chart.html").replace(originals / "recovered-chart.html")
+
     marker.touch()

@@ -52,10 +52,10 @@ class ArchiveSources:
             self._ensure_initialized(db)
             rows = archive_execute(db, """SELECT record FROM {archive}.library_archive_sources
                 WHERE json_extract(record, '$.status')='active' ORDER BY rowid DESC""").fetchall()
-        records = [self.with_identity(json.loads(row[0])) for row in rows]
+            records = [self.with_identity(self._upgrade(db, row[0])) for row in rows]
         for record in records:
             if record.get("local_path"):
-                record["file_missing"] = not Path(record["local_path"]).is_file()
+                record["file_missing"] = record.get("storage_status") == "pending" or not Path(record["file_path"]).is_file()
         return records
 
     @staticmethod
@@ -64,10 +64,24 @@ class ArchiveSources:
             record["horizon_id"] = "m-" + record["source_id"]
         return record
 
+    def _upgrade(self, db, payload):
+        record = json.loads(payload)
+        if record.get("local_path") and record.get("storage_status") != "managed":
+            upgraded = self.documents.upgrade_local(db, record)
+            if upgraded != record:
+                updated = archive_execute(db, """UPDATE {archive}.library_archive_sources SET record=?
+                    WHERE source_id=? AND record=?""", (json.dumps(upgraded, ensure_ascii=False), record["source_id"], payload))
+                if not updated.rowcount:
+                    return self.read_in_transaction(db, record["source_id"])
+            return upgraded
+        if record.get("file_path") and DOCUMENT_ID.fullmatch(record["source_id"]):
+            record["file_path"] = str(self.documents.managed_path(record["source_id"], record["media_type"]))
+        return record
+
     def view(self, source_id):
         with self._connect() as db:
             self._ensure_initialized(db)
-            return self.read_in_transaction(db, source_id)
+            return self.read_in_transaction(db, source_id, upgrade=self._upgrade)
 
     def _original(self, source_id, *, token, task_id, include_pdf):
         reference = self.view(source_id)
@@ -107,7 +121,7 @@ class ArchiveSources:
         return self._materials.pdf_original(reference["material_id"], token=token)
 
     @staticmethod
-    def read_in_transaction(db, source_id):
+    def read_in_transaction(db, source_id, *, upgrade=None):
         if not isinstance(source_id, str):
             raise CommandError("invalid_command", "需要资料库来源标识")
         if source_id.startswith("m-d-"):
@@ -117,7 +131,7 @@ class ArchiveSources:
         if row:
             record = json.loads(row[0])
             if record["status"] == "active":
-                return ArchiveSources.with_identity(record)
+                return ArchiveSources.with_identity(upgrade(db, row[0]) if upgrade else record)
         raise CommandError("not_found", "未找到资料库来源")
 
     @staticmethod

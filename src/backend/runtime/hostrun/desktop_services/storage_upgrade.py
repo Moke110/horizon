@@ -268,10 +268,26 @@ def _copy_plan(source, state, session_ids):
     dest.parent.mkdir(parents=True, exist_ok=True)
     with _snapshot(path) as old, closing(sqlite3.connect(dest)) as new, new:
         new.execute("""CREATE TABLE IF NOT EXISTS plan (session TEXT PRIMARY KEY, items TEXT NOT NULL)""")
-        new.execute("""CREATE TABLE IF NOT EXISTS summary (session TEXT PRIMARY KEY, items TEXT NOT NULL)""")
+        new.execute("BEGIN IMMEDIATE")
+        new.execute("CREATE TABLE IF NOT EXISTS summary (session TEXT, items TEXT NOT NULL)")
+        if any(row[5] for row in new.execute("PRAGMA table_info(summary)")):
+            new.execute("ALTER TABLE summary RENAME TO summary_before_upgrade")
+            new.execute("CREATE TABLE summary (session TEXT, items TEXT NOT NULL)")
+            new.execute("INSERT INTO summary SELECT session,items FROM summary_before_upgrade ORDER BY rowid")
+            new.execute("DROP TABLE summary_before_upgrade")
+        if "summary" in _tables(old):
+            for session in session_ids:
+                query = "SELECT items FROM summary WHERE session=? ORDER BY rowid"
+                history = old.execute(query, (session,)).fetchall()
+                existing = new.execute(query, (session,)).fetchall()
+                common = min(len(history), len(existing))
+                if history[:common] != existing[:common]:
+                    raise ValueError("summary 历史顺序不一致，已保留两侧记录")
+                new.executemany("INSERT INTO summary(session,items) VALUES (?,?)",
+                                [(session, items) for items, in history[len(existing):]])
         new.execute("""CREATE TABLE IF NOT EXISTS receipt (session TEXT NOT NULL, call TEXT NOT NULL,
                         result TEXT NOT NULL, PRIMARY KEY(session,call))""")
-        for table in ("plan", "summary", "receipt"):
+        for table in ("plan", "receipt"):
             _write_rows(new, old, table, _legacy_rows(old, table, "session", session_ids))
 
 

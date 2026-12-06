@@ -1,8 +1,30 @@
 # Desktop acceptance
 
+## 2026-12-06 Windows test workspace recovery
+
+The production workspace registry and historical task records identified two workspaces. Both were copied to the desktop test workspace root, with original directories retained. Two knowledge-base directories and a source-document collection were excluded. After restarting through Horizon.cmd, all 13 historical sessions opened with their original IDs, including one archived session whose archived flag was restored after inspection. The original active workspace and both remembered session selections were restored. Both workspaces also reopened while their original paths were temporarily unavailable.
+
+The two conflicting records were distinct archived task lists for the same session. Their items, order and multiplicity were preserved, along with plans and command receipts. The eight draft-version links and ten writing versions matched the source. There were no pending strict-delivery candidates or workspace-specific knowledge-base activations in the original data. Both application database versions were retained and a repeat migration verified the same task and session identities. [#474](https://github.com/Moke110/horizon/issues/474)
+
+## 2026-12-06 Windows desktop controls and restart
+
+The integrated desktop started through `Horizon.cmd` with the existing Windows user profile and loaded the workspace after the C: to E: Archive initialization fix. Exiting through Options released all six observed owner and descendant processes. A second launch reopened the workspace with a new Electron process and no new desktop error. [#471](https://github.com/Moke110/horizon/issues/471)
+
+The official window exposed a 37 × 37 physical-pixel Send button. An isolated Electron click delivered the entered text to its test bridge with a measured 28.8 × 28.8 CSS-pixel border box and 50% radius. Computed styles verified 18px bold card and board headings, 16px controls, 14px summaries and the existing brand and panel heading sizes. [#475](https://github.com/Moke110/horizon/issues/475)
+
+Windows accessibility measured the Options menu at 1443 physical pixels in a 1802-pixel viewport, with all five actions reachable. Electron display emulation exercised the viewport, display and narrow-window branches at 800, 900 and 700 CSS pixels. Library dialogs retained Escape, backdrop and Close handling and restored focus. [#476](https://github.com/Moke110/horizon/issues/476)
+
+## 2026-12-06 Managed archive originals
+
+An isolated Windows Electron profile opened the selected HTML original and rendered its saved body. After the original directory was moved aside, the restarted desktop rendered the same body and reopened a historical Library reference. The archive tests also verified that an offline external-only record retains its identity and resumes migration when the original returns. [#472](https://github.com/Moke110/horizon/issues/472)
+
+## 2026-12-06 Shared storage configuration
+
+Windows Electron reopened two sample knowledge bases after their original directories were moved aside. A separate CLI process returned the same selected database ID under the changed root. Embedded Pi loaded a registered skill from a separate custom skills root and used the selected home's loopback model configuration. The scheduled trigger wrote its dry-run request to that home. Two independent CLI processes using an isolated C: profile created and reopened the same Archive database on E: with an unchanged identity. These checks used an isolated Windows profile. [#471](https://github.com/Moke110/horizon/issues/471)
+
 ## 2026-12-06 Windows development profile follow-up
 
-Local migration remains pending. The user profile exists and its workspace registry still points into the checkout. The knowledge-base root has yet to be created. Verify that the existing 生物信息学与人工智能 and Horizon开发 libraries reopen as 生物信息学与机器学习 and Horizon开发 under stable ID directories in the configured root, with their settings, entries and references intact. Move the development test workspaces under Desktop/horizon-test-workspace and verify the active workspace, conversations, tasks and pending reviews after restart. The upgrade log reports conflicting application databases and a conflicting summary for 甲湾东岸. Preserve both versions during reconciliation.
+The two registered test knowledge bases were copied under their stable IDs in the configured Windows knowledge-base root. Both databases matched their sources byte for byte at publication. The selected ID and private visibility were preserved. All 22 historical question-to-term references resolved across the combined catalog. The source catalog contained no workspace activations. After a normal exit and restart through Horizon.cmd, the official desktop showed both requested names and reopened an existing question with its linked term from each library. Both source copies and both application databases were retained. [#473](https://github.com/Moke110/horizon/issues/473)
 
 ## 2026-12-06 Spec 35 domain operations
 

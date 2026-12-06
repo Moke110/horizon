@@ -102,6 +102,8 @@ def main():
                  "name": "隔离验收知识库", "visibility": "private"}
         write_json(home / "pedia-catalog.json", {"entries": [pedia], "selected": pedia["identity"]})
         add_foreign_entries(run, home, pedia["identity"])
+    if args.phase == "read" and (run / "originals").exists():
+        (run / "originals").rename(run / "originals-offline")
     launch = desktop_processes.GuiProcess
 
     def launch_with_checks(argv, **kwargs):

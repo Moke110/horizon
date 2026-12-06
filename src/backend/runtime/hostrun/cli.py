@@ -58,7 +58,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument(
         "--archive",
-        help="archive directory for originals/ and pushes/ (default: <code>/../horizon-archive)",
+        help="archive directory for originals/ and pushes/ (default: registered archive or <HORIZON-HOME>/horizon-archive)",
     )
     parser.add_argument("--offline", action="store_true", help="use JSON Base/Drive fixtures")
     sub = parser.add_subparsers(dest="cmd", required=True)

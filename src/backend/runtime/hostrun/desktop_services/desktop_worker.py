@@ -62,14 +62,14 @@ def _observed_pedia_read(event, reply):
             and not reply.get("error_code") and bool(reply.get("card_id") or reply.get("question_id")))
 
 
-def _agent_environment():
+def _agent_environment(home):
     # Adapters execute in this owner. Pi and its descendants only need the configured model.
     source_credentials = {
         "BRAVE_API_KEY", "EXA_API_KEY", "NCBI_API_KEY", "OPENALEX_API_KEY",
         "SEMANTIC_SCHOLAR_API_KEY", "SERPAPI_API_KEY", "TAVILY_API_KEY",
     }
     return {**{key: value for key, value in os.environ.items() if key not in source_credentials},
-            "HORIZON_PYTHON": sys.executable}
+            "HORIZON_HOME": str(home), "HORIZON_RUNTIME": str(home), "HORIZON_PYTHON": sys.executable}
 
 
 class DesktopWorker:
@@ -610,7 +610,7 @@ class DesktopWorker:
                 self._attempt(turn)
             if session_id is not None and history:
                 argv.append('--history-stdin')
-            env = _agent_environment()
+            env = _agent_environment(self.home)
             env['HORIZON_SESSION_HOME'] = str(state_home)
             if turn:
                 env['HORIZON_TASK_PRECISION'] = turn.get('precision', 'serious')
@@ -868,7 +868,7 @@ class DesktopWorker:
             if prompt_file:
                 argv.extend(['--prompt-file', str(prompt_file)])
             argv.extend(['--child-role', child['role']])
-            env = _agent_environment()
+            env = _agent_environment(self.home)
             if precision:
                 env['HORIZON_TASK_PRECISION'] = precision
                 scope = self.pedia_status(self.active_pedias())

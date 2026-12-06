@@ -1,3 +1,4 @@
+import {PillSwitch} from '../common/elements/ChoiceElements';
 import type {ReactNode} from 'react';
 import './configuration-panels.css';
 
@@ -15,11 +16,10 @@ export function ConfigurationCard({title, enabled, disabled, offLabel, onToggle,
       {children}
     </div>
     <div className="configuration-control">
-      <button type="button" className="serious-switch" role="switch" aria-checked={enabled}
+      <PillSwitch aria-checked={enabled}
         aria-label={title+' 启用'} disabled={disabled} onClick={onToggle}>
-        <span aria-hidden="true" className="serious-pill"><span/></span>
-        <span>{enabled?'已启用':offLabel}</span>
-      </button>
+        {enabled?'已启用':offLabel}
+      </PillSwitch>
     </div>
   </article>;
 }

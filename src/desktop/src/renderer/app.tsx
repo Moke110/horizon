@@ -634,4 +634,17 @@ return <div className={'shell'+(navCollapsed?' navigation-collapsed':'')}>
     send({action:'configure',provider,url:values.get('url')||'',key:values.get('key')});
   }}><p>选择提供商并输入 API Key，查询该凭据可见的模型。</p><label>模型提供商<FixedSelect name="provider" value={provider} disabled={configuring} onChange={e=>setProvider(e.target.value)}>{state.providers.map(p=><option key={p.id} value={p.id}>{p.label}</option>)}</FixedSelect></label>{provider==='custom'&&<label>API 地址<TextInput name="url" required type="url" placeholder="https://example.com/v1" disabled={configuring}/></label>}<label>API Key<TextInput name="key" type="password" required autoComplete="off" disabled={configuring}/></label><p className="hint">查询成功后，在对话框右下角选择模型。模型是否可调用还取决于账户权限与额度。</p>{configError&&<p role="alert">{configError}</p>}</MainPanelDialog>}<StorageUpgradeDialog send={send}/></div>;
 }
+// A display move can change screen.width without resizing the content viewport.
+let displayWidth = 0;
+function updateFloatingWidth() {
+  if (displayWidth !== window.screen.width) {
+    displayWidth = window.screen.width;
+    document.documentElement.style.setProperty('--display-quarter', displayWidth / 4 + 'px');
+  }
+}
+updateFloatingWidth();
+window.addEventListener('resize', updateFloatingWidth);
+document.addEventListener('beforetoggle', updateFloatingWidth, true);
+window.setInterval(updateFloatingWidth, 250);
+
 createRoot(document.getElementById('root')!).render(<App/>);
