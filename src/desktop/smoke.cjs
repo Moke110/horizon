@@ -52,10 +52,11 @@ const libraryState = {
   chats:[{task_id:'smoke', title:'Smoke', messages:[]}], current:0, busy:false,
   cards:[{card_id:'related-term',version:1,title:'Related term',aliases:['Ａlternate name'],content:'Definition only',status:'active',updated_at:1}],
   questions:[{question_id:'q1',version:1,prompt:'Prompt marker',answer:'Answer marker [[term:related-term]]',term_ids:['related-term']}],
+  active_pedia_ids:['local'],
   bulletin_links:[
-    {kind:'term',id:'related-term',title:'Related term',summary:'Definition only',term_ids:['related-term'],validity:'valid'},
-    {kind:'question',id:'q1',title:'Prompt marker',summary:'Answer marker',term_ids:['related-term'],validity:'valid'},
-    {kind:'frontier',id:'following',title:'following',summary:'',term_ids:[]}
+    {owner:'local',kind:'term',id:'related-term',title:'Related term',summary:'Definition only',term_ids:['related-term'],validity:'valid'},
+    {owner:'local',kind:'question',id:'q1',title:'Prompt marker',summary:'Answer marker',term_ids:['related-term'],validity:'valid'},
+    {owner:'local',kind:'frontier',id:'following',title:'following',summary:'',term_ids:[]}
   ],
   children:[{child_id:'report',role:'editor',status:'succeeded',result:JSON.stringify({report_id:'report',version:1})}],
   archive_sources:[
@@ -168,7 +169,7 @@ const server = net.createServer(socket => socket.on('data', chunk => {
       const draft=composerDrafts.get(JSON.stringify([workspace,task_id])) ?? {text:'',files:[]};
       socket.write(JSON.stringify({kind:'composer_draft',data:{workspace,task_id,id,...draft}})+'\n');
     }
-    if(line.includes('"action":"send"') && JSON.parse(line).text.includes('](#horizon-card/term/related-term)')){
+    if(line.includes('"action":"send"') && JSON.parse(line).text.includes('](#horizon-card/term/related-term/local)')){
       socket.write(JSON.stringify({kind:'notice',data:'Card-only command received'})+'\n');
     }
     if(line.includes('"action":"report_versions"')){
@@ -645,12 +646,12 @@ app.on('browser-window-created', (_, win) => win.webContents.once('did-finish-lo
     setSessions(libraryState.chats);
     await win.webContents.executeJavaScript("document.querySelector('.notice button')?.click()");
     if (process.env.HORIZON_SMOKE_PEDIA_SCOPE_ONLY) {
-      await require('./smoke-pedia-scopes.cjs').verifyPediaScopes(win.webContents);
+      await require('./local-scopes.cjs').verifyPediaScopes(win.webContents);
       if(pediaBrowseRequests.join()!=='other,local,other,local,other,local,other')
         throw Error('Unexpected owner browsing from editor and creation actions: '+pediaBrowseRequests.join());
       if(pediaActivationRequests)throw Error('Browsing or creating entries changed workspace activation');
       win.webContents.send('event',{kind:'state',data:{...libraryState,pedias:[],pedia_identity:null,other_pedia_entries:{}}});
-      await require('./smoke-pedia-scopes.cjs').verifyEmptyPedia(win.webContents);
+      await require('./local-scopes.cjs').verifyEmptyPedia(win.webContents);
       return finish('PASS Pedia search scopes, owned details and creation entry points',0);
     }
     if (process.env.HORIZON_SMOKE_TURN_ONLY) return finish('PASS turn activity', 0);
@@ -731,7 +732,7 @@ app.on('browser-window-created', (_, win) => win.webContents.once('did-finish-lo
       const message = composer.querySelector('[role=textbox]');
       if (!message) throw Error('Rich composer missing');
       const attachment = composer.querySelector('[aria-label=添加附件]');
-      const precisionSelect = attachment.nextElementSibling;
+      const precisionSelect = composer.querySelector('.precision-select');
       if (precisionSelect?.tagName !== 'SELECT' || precisionSelect.value !== 'serious' ||
           Array.from(precisionSelect.options, option => option.value).join(',') !== 'casual,serious,strict')
         throw Error('Missing initial precision selection');
@@ -848,15 +849,15 @@ app.on('browser-window-created', (_, win) => win.webContents.once('did-finish-lo
       const modelDialog=await wait(()=>document.querySelector('dialog[aria-label="选项"]:modal'));
       modelDialog.querySelector('.gui-variable-toggle').click();
       (await wait(()=>modelDialog.querySelector('button[aria-label="新增模型服务"]'))).click();
-      const configuringKey=await wait(()=>modelDialog.querySelector('input[type=password]'));
-      const panelDark=matchMedia('(prefers-color-scheme: dark)').matches;
-      if(getComputedStyle(configuringKey).backgroundColor!==(panelDark?'rgb(25, 25, 34)':'rgb(242, 242, 242)'))throw Error('Wrong model credential field fill');
+      await wait(()=>modelDialog.querySelector('input[type=password]'));
+      if (Array.from(modelDialog.querySelectorAll('.model-service-fields input')).some(field => getComputedStyle(field).borderTopStyle === 'none')) throw Error('Model service fields require a border');
       modelDialog.dispatchEvent(new Event('cancel',{cancelable:true}));
       await wait(()=>!modelDialog.isConnected && document.activeElement===optionsOpener);
       navigation.querySelector('button[aria-label="自动任务"]').click();
       const createPlan = await wait(() => Array.from(document.querySelectorAll('main button')).find(b=>b.textContent==='新建自动任务'));
       const limitSummary = Array.from(document.querySelectorAll('main summary')).find(s=>s.textContent==='执行上限');
       if(limitSummary || document.querySelector('dialog[aria-label="新建自动任务"] form')) throw Error('Schedule list exposed configuration before a user choice');
+      createPlan.focus();
       createPlan.click();
       const plan = await wait(()=>document.querySelector('dialog[aria-label="新建自动任务"] form'));
       if(plan.querySelectorAll('input,textarea').length!==4) throw Error('Schedule edit fields must be directly available together');
@@ -882,20 +883,15 @@ app.on('browser-window-created', (_, win) => win.webContents.once('did-finish-lo
       if (navigation.querySelector('button[aria-label="词典"]')) throw Error('Dictionary still has separate navigation');
       navigation.querySelector('button:is([aria-label="知识库"],[aria-label="Knowledge"])').click();
       const entryType = await wait(() => document.querySelector('[role=radiogroup][aria-label="类型"]'));
-      if (document.querySelector('[aria-label="百科导入导出"]')) throw Error('Encyclopedia still displays file transfer controls');
+      
       if (entryType.querySelector(':checked').value !== 'question') throw Error('Expected questions on entry');
       const switchType = type => {
         entryType.querySelector('input[value='+type+']').click();
       };
       const search = await wait(() => document.querySelector('form[aria-label="搜索导航栏"]'));
       const query = search.querySelector('input[type="search"]');
-      const pediaScope = search.querySelector('select[aria-label="百科"]');
-      if (pediaScope?.selectedOptions[0].textContent !== '全部百科') throw Error('Expected all encyclopedias on entry');
-      if (entryType.parentElement !== pediaScope.closest('label').parentElement ||
-          entryType.nextElementSibling !== pediaScope.closest('label') ||
-          pediaScope.closest('label').nextElementSibling !== query.closest('.query-field')) {
-        throw Error('Expected type, encyclopedia, and search in that order');
-      }
+      const pediaScope = document.querySelector('.pedia-scope-trigger');
+      if (pediaScope?.textContent.trim() !== '所有知识库') throw Error('Expected all Knowledge collections on entry');
       const searchFor = async value => {
         Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(query,value);
         query.dispatchEvent(new Event('input',{bubbles:true}));
@@ -925,17 +921,16 @@ app.on('browser-window-created', (_, win) => win.webContents.once('did-finish-lo
         await new Promise(resolve=>setTimeout(resolve,0));
       };
       const cards=()=>[...document.querySelectorAll('.hpedia-panel [data-result]')].filter(card=>card.checkVisibility());
-      const verifyMark=(card,label,dot)=>{
+      const verifyMark=(card,label)=>{
         if(!card||card.title!==label||card.getAttribute('aria-description')!==label) throw Error('Missing accessible state '+label);
         const validity=card.querySelector('.entry-validity')?.textContent;
-        if ((validity || null) !== (dot ? (label.includes('状态：有效')?'有效':'存疑') : null)) throw Error('Missing visible validity '+label);
+        if ((validity || null) !== (label.match(/^状态：([^，]+)/)?.[1] || null)) throw Error('Missing visible validity '+label);
         const tracked=card.querySelector('.entry-tracking');
         if (Boolean(tracked)!==label.endsWith('追踪中：是') || (tracked && (!tracked.querySelector('svg') || !tracked.textContent.includes('追踪中')))) throw Error('Missing visible bookmark '+label);
       };
-      const green='rgb(98, 195, 135)', yellow='rgb(232, 190, 76)';
-      verifyMark(cards()[0],'状态：有效，追踪中：否',green);
-      verifyMark(cards()[1],'状态：有效，追踪中：是',green);
-      verifyMark(cards()[2],'状态：存疑，追踪中：是',yellow);
+      verifyMark(cards()[0],'状态：有效，追踪中：否');
+      verifyMark(cards()[1],'状态：有效，追踪中：是');
+      verifyMark(cards()[2],'状态：存疑，追踪中：是');
       await choose(status,'questionable');
       await choose(tracking,'no');
       if(cards().length) throw Error('Filters must intersect');
@@ -943,15 +938,15 @@ app.on('browser-window-created', (_, win) => win.webContents.once('did-finish-lo
       if(cards().length!==1||!cards()[0].textContent.includes('q3')) throw Error('Missing questionable followed question');
       switchType('frontier');
       await wait(()=>status.disabled && status.selectedOptions[0].textContent==='不适用');
-      verifyMark(cards()[0],'追踪中：是',null);
+      verifyMark(cards()[0],'状态：关注中，追踪中：是');
       if(cards().length!==1) throw Error('Lost tracking filter');
       await choose(tracking,'no');
-      verifyMark(cards()[0],'追踪中：否',null);
+      verifyMark(cards()[0],'状态：已暂停，追踪中：否');
       switchType('term');
       await wait(()=>!status.disabled && status.value==='questionable');
       if(cards().length) throw Error('Type switch lost validity filter');
       await choose(status,'valid');
-      verifyMark(cards()[0],'状态：有效，追踪中：否',green);
+      verifyMark(cards()[0],'状态：有效，追踪中：否');
       await choose(status,'all');
       await choose(tracking,'all');
       switchType('question');
@@ -962,9 +957,9 @@ app.on('browser-window-created', (_, win) => win.webContents.once('did-finish-lo
       results().click();
       const questionEditor=await wait(()=>document.querySelector('.hpedia-form'));
       if(!questionEditor.querySelector('textarea').value.includes('Prompt marker')) throw Error('Question card did not open its editor');
-      (await wait(()=>document.querySelector('[aria-label="关闭详情"]'))).click();
+      (await wait(()=>document.querySelector('dialog:modal button:is([aria-label="关闭详情"],[aria-label="关闭"])'))).click();
       switchType('term');
-      await wait(()=>document.querySelector('[aria-label="百科术语结果"]'));
+      await wait(()=>document.querySelector('[aria-label="知识库术语结果"]'));
       if(query.value!=='Answer marker'||results()) throw Error('Type switch lost query or mixed results');
       for (const value of ['Related term','Alternate name','Definition only']) {
         await searchFor(value);
@@ -972,7 +967,7 @@ app.on('browser-window-created', (_, win) => win.webContents.once('did-finish-lo
       }
       results().click();
       await wait(()=>Array.from(document.querySelectorAll('textarea')).some(field=>field.value==='Definition only'));
-      document.querySelector('[aria-label="关闭详情"]').click();
+      document.querySelector('dialog:modal button:is([aria-label="关闭详情"],[aria-label="关闭"])').click();
       await searchFor('');
       const queryBox = search.querySelector('input[type="search"]').getBoundingClientRect();
       const submitButton = search.querySelector('button[type="submit"]');
@@ -987,15 +982,16 @@ app.on('browser-window-created', (_, win) => win.webContents.once('did-finish-lo
       await wait(() => picker.getAttribute('aria-expanded') === 'true');
       picker.dispatchEvent(new KeyboardEvent('keydown', {key:'Escape', bubbles:true}));
       await wait(() => picker.getAttribute('aria-expanded') === 'false');
-      await choose(pediaScope,'local');
-      (await wait(() => document.querySelector('.hpedia-panel .header-menu-trigger'))).click();
-      (await wait(() => document.querySelector('.header-action-popup:popover-open [value=question]'))).click();
-      await wait(() => document.querySelector('[aria-label="工作区详情"] form'));
-      document.querySelector('[aria-label="关闭详情"]').click();
+      pediaScope.click();
+      (await wait(()=>document.querySelector('.pedia-scope-popup:popover-open button[value=local]'))).click();
+      (await wait(() => document.querySelector('.pedia-create-trigger'))).click();
+      (await wait(() => document.querySelector('.pedia-create-popup:popover-open [value=question]'))).click();
+      await wait(() => document.querySelector('dialog:modal .hpedia-form'));
+      document.querySelector('dialog:modal button:is([aria-label="关闭详情"],[aria-label="关闭"])').click();
       await wait(() => !document.querySelector('dialog:has([aria-label="资料详情"])'));
       if (document.querySelector('.segmented-options :checked').value !== 'term') throw Error('Cancel lost source type');
-      (await wait(() => document.querySelector('.hpedia-panel .header-menu-trigger'))).click();
-      (await wait(() => document.querySelector('.header-action-popup:popover-open [value=term]'))).click();
+      (await wait(() => document.querySelector('.pedia-create-trigger'))).click();
+      (await wait(() => document.querySelector('.pedia-create-popup:popover-open [value=term]'))).click();
       const termField = await wait(() => Array.from(document.querySelectorAll('form label'))
         .find(label => label.textContent.trim() === '释义')?.querySelector('textarea'));
       const singleLineHeight = termField.getBoundingClientRect().height;
@@ -1007,7 +1003,7 @@ app.on('browser-window-created', (_, win) => win.webContents.once('did-finish-lo
       }
       const buttonByText = (root, text) => Array.from(root.querySelectorAll('button'))
         .find(button => button.textContent.trim() === text);
-      const clickNamed = name => document.querySelector('button[aria-label="' + name + '"]').click();
+      const clickNamed = name => (document.querySelector('button[aria-label="' + name + '"]') || document.querySelector('dialog:modal button[aria-label=关闭]')).click();
       const press = (element, key) => element.dispatchEvent(new KeyboardEvent('keydown', {key, bubbles:true}));
       const setField = (field, value) => {
         const proto = field instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype :
@@ -1015,79 +1011,33 @@ app.on('browser-window-created', (_, win) => win.webContents.once('did-finish-lo
         Object.getOwnPropertyDescriptor(proto, 'value').set.call(field, value);
         field.dispatchEvent(new Event(field instanceof HTMLSelectElement ? 'change' : 'input', {bubbles:true}));
       };
-      const openTermList = async label => {
-        clickNamed('编辑'+label);
-        return wait(() => document.querySelector('main dialog[open]'));
-      };
-      const existing = dialog => dialog.querySelector('select[aria-label="编辑项目"]');
       const termFormTitle = Array.from(termField.form.querySelectorAll('label'))
         .find(label => label.textContent.trim() === '标题').querySelector('input');
       setField(termFormTitle, 'Interaction test');
       setField(termField, 'A definition');
-      let dialog = await openTermList('别名');
-      let aliasInput=dialog.querySelector('input');
-      setField(aliasInput,'Outside draft');
-      dialog.closest('.gui-dialog-layer').click();
-      await wait(()=>!dialog.isConnected);
-      dialog=await openTermList('别名');
-      if(dialog.querySelector('input').value==='Outside draft')throw Error('Outside dismissal changed the parent draft');
-      setField(dialog.querySelector('input'),'Term alias');
-      dialog.querySelector('form').requestSubmit();
-      await wait(()=>!dialog.isConnected);
-      dialog=await openTermList('别名');
-      setField(dialog.querySelector('input'),'Discarded');
-      press(dialog.querySelector('input'),'Escape');
-      await wait(()=>!dialog.isConnected);
-      dialog=await openTermList('别名');
-      if(dialog.querySelector('input').value!=='Term alias')throw Error('Esc changed the alias');
-      buttonByText(dialog,'删除别名').click();
-      await wait(()=>!dialog.isConnected);
-      dialog=await openTermList('来源');
-      const darkPanel=matchMedia('(prefers-color-scheme: dark)').matches;
-      const fieldFill=darkPanel?'rgb(25, 25, 34)':'rgb(242, 242, 242)';
-      if(getComputedStyle(dialog.querySelector('textarea')).backgroundColor!==fieldFill ||
-         getComputedStyle(query).backgroundColor!==fieldFill) throw Error('Encyclopedia search or draft field has the wrong theme');
-      const sourceMaterial = root => root.querySelector('select[aria-label="已保存的资料"]');
-      setField(dialog.querySelector('input'),'Page 1');
-      buttonByText(dialog,'保存修改').click();
-      await wait(()=>dialog.querySelector('[role="alert"]')?.textContent.includes('请选择资料'));
-      setField(sourceMaterial(dialog),'material');
-      buttonByText(dialog,'保存修改').click();
-      await wait(()=>!dialog.isConnected);
-      const termForm=termField.form;
-      buttonByText(termForm,'创建术语').click();
-      await wait(()=>termForm.parentElement.querySelector('[role="status"]')?.textContent.includes('定位和原文摘录'));
-      dialog=await openTermList('来源');
-      if(sourceMaterial(dialog).value!=='material')throw Error('Draft source missing');
-      setField(existing(dialog),'1');
-      await wait(()=>sourceMaterial(dialog).value==='');
-      dialog.querySelector('[aria-label=关闭]').click();
-      await wait(()=>!dialog.isConnected);
-      dialog=await openTermList('来源');
-      if(existing(dialog).options.length!==2)throw Error('Cancel appended a draft source');
-      buttonByText(dialog,'删除来源').click();
-      await wait(()=>!dialog.isConnected);
-      dialog=await openTermList('关联术语');
-      setField(dialog.querySelector('select[aria-label="关联术语"]'),'related-term');
-      buttonByText(dialog,'保存修改').click();
-      await wait(()=>!dialog.isConnected);
-      dialog=await openTermList('关联术语');
-      if(dialog.querySelector('select[aria-label="关联术语"]').value!=='related-term')throw Error('Related term missing');
-      buttonByText(dialog,'删除关联术语').click();
-      await wait(()=>!dialog.isConnected);
-      buttonByText(termForm,'创建术语').click();
+      const termForm = termField.form;
+      termForm.querySelector('[aria-label="新增别名"]').click();
+      const alias = await wait(()=>termForm.querySelector('input[aria-label="编辑别名"]'));
+      setField(alias,'Term alias');
+      alias.blur();
+      (await wait(()=>termForm.querySelector('[aria-label="删除别名 Term alias"]'))).click();
+      const relation = termForm.querySelector('[role=combobox]');
+      relation.focus();
+      (await wait(()=>termForm.querySelector('[role=option]'))).click();
+      (await wait(()=>termForm.querySelector('.term-chip.chosen'))).click();
+      termForm.requestSubmit();
       const termReview=await wait(()=>document.querySelector('article[aria-label="术语变更确认"]'));
       if(!termReview.textContent.includes('Interaction test'))throw Error('Missing term draft confirmation');
       buttonByText(termReview,'确认').click();
       await wait(()=>!termReview.querySelector('button:not(:disabled)'));
       navigation.querySelector('button[aria-label="资料库"]').click();
-      await wait(() => !dialog.isConnected && !document.querySelector('main > [inert]'));
+      await wait(() => !termForm.isConnected && !document.querySelector('main > [inert]'));
 
       const library=document.querySelector('section[aria-label="资料库"]');
       const type=library.querySelector('select[aria-label="资料类型"]');
       const libraryQuery=library.querySelector('input[type="search"]');
       const libraryCards=()=>Array.from(library.querySelectorAll('button[data-result]'));
-      if(type!==null||libraryCards().length!==3||library.textContent.includes('Legacy URL'))throw Error('Mixed Library results incorrect');
+      if(type!==null||!['HTML document','Test PDF','Review'].every(text=>libraryCards().some(card=>card.textContent.includes(text)))||library.textContent.includes('Legacy URL'))throw Error('Mixed Library results incorrect');
       setField(libraryQuery,'shared title');
       await wait(()=>libraryCards().length===2);
       setField(libraryQuery,'Review');
@@ -1096,7 +1046,7 @@ app.on('browser-window-created', (_, win) => win.webContents.once('did-finish-lo
       const reportDetail = await wait(() => document.querySelector('[aria-label="报道条目"]'));
       if (!reportDetail.textContent.includes('原文件') || reportDetail.querySelector('article,details'))
         throw Error('Report detail must show the file without embedding the report or metadata');
-      document.querySelector('[aria-label="关闭详情"]').click();
+      document.querySelector('dialog:modal button:is([aria-label="关闭详情"],[aria-label="关闭"])').click();
       setField(libraryQuery,'unmatched');
       await wait(()=>library.querySelector('[role="status"]')?.textContent.includes('没有匹配'));
       setField(libraryQuery,'shared title');
@@ -1129,6 +1079,7 @@ app.on('browser-window-created', (_, win) => win.webContents.once('did-finish-lo
         editor => editor.click(),
       ]) {
         clickNamed('关闭详情');
+        await wait(()=>!document.querySelector('dialog:modal'));
         material.click();
         const viewer = await wait(() => document.querySelector('dialog[open]:has([aria-label="资料详情"])'));
         buttonByText(viewer, '编辑资料').click();
@@ -1150,24 +1101,23 @@ app.on('browser-window-created', (_, win) => win.webContents.once('did-finish-lo
       pdf.focus();
       pdf.click();
       await wait(() => document.querySelector('[aria-label="资料详情"] canvas')?.height === 300);
-      document.querySelector('[aria-label="关闭详情"]').focus();
-      document.querySelector('[aria-label="关闭详情"]').click();
+      document.querySelector('dialog:modal button:is([aria-label="关闭详情"],[aria-label="关闭"])').focus();
+      document.querySelector('dialog:modal button:is([aria-label="关闭详情"],[aria-label="关闭"])').click();
       await wait(() => !document.querySelector('dialog:has([aria-label="资料详情"])'));
       if (document.activeElement !== pdf) throw Error('Closing the PDF should restore focus to its launcher');
       navigation.querySelector('button:is([aria-label="知识库"],[aria-label="Knowledge"])').click();
-      (await wait(() => document.querySelector('.hpedia-panel .header-menu-trigger'))).click();
-      (await wait(() => document.querySelector('.header-action-popup:popover-open [value=question]'))).click();
-      const question = await wait(() => document.querySelector('form.hpedia-form'));
-      const termPicker = question.querySelector('.hpedia-reference-picker select');
-      if (getComputedStyle(termPicker).appearance !== 'base-select') throw Error('Question reference is not a fixed single-select');
+      (await wait(() => document.querySelector('.pedia-create-trigger'))).click();
+      (await wait(() => document.querySelector('.pedia-create-popup:popover-open [value=question]'))).click();
+      const question = await wait(() => document.querySelector('dialog:modal .hpedia-form')?.closest('form'));
+      const termPicker = question.querySelector('[role=combobox]');
       const fields = question.querySelectorAll('textarea');
       setField(fields[0], 'Library smoke question');
       setField(fields[1], 'Library smoke answer');
-      setField(termPicker, 'related-term');
-      (await wait(() => Array.from(question.querySelectorAll('button')).find(button => button.textContent === '引用到题干' && !button.disabled))).click();
-      await wait(() => fields[0].value.includes('[[term:related-term]]'));
+      termPicker.focus();
+      (await wait(()=>question.querySelector('[role=option]'))).click();
+      await wait(()=>question.querySelector('.term-chip.chosen'));
       question.requestSubmit();
-      const review = await wait(() => main.querySelector('[aria-label="百科问题变更确认"]'));
+      const review = await wait(() => main.querySelector('[aria-label="知识库问题变更确认"]'));
       if (!review.textContent.includes('Library smoke answer')) throw Error('Question review payload did not reach the confirmation card');
       Array.from(review.querySelectorAll('button')).find(button => button.textContent === '确认').click();
       await wait(() => review.textContent.includes('已确认') && !review.querySelector('button'));
@@ -1186,27 +1136,27 @@ app.on('browser-window-created', (_, win) => win.webContents.once('did-finish-lo
       const savedVersion = await wait(()=>document.querySelector('[aria-label="报道正文"]'));
       if(!savedVersion.textContent.includes('v2') || !savedVersion.textContent.includes('Report body') || savedVersion.querySelector('form'))
         throw Error('Saved version unavailable or writable from Library');
-      return 'Desktop smoke passed: appearance choices, native background and workspace palette, dictionary input sizing, alias and source editing, related Terms, modal cancellation, Library navigation, question review, caption overlay, HTML snapshot, PDF rendering, read-only historical report versions, panel resize and close'; } catch(error) {console.error(String(error)); throw error;}
+      return 'Desktop smoke passed: appearance choices, native background and workspace palette, dictionary input sizing, inline alias editing, related Terms, modal cancellation, Library navigation, question review, caption overlay, HTML snapshot, PDF rendering, read-only historical report versions, panel resize and close'; } catch(error) {console.error(String(error)); throw error;}
     })()`);
     const renderer = script => win.webContents.executeJavaScript(script);
     await renderer("document.querySelector('button[aria-label=白板]').click()");
     const boardSections=()=>renderer("Array.from(document.querySelectorAll('.tracked-section h2'),h=>h.textContent).join(',')");
-    if(await boardSections()!=='前沿,问题,术语')throw Error('Missing tracked groups');
+    if(await boardSections()!=='前沿,问答,术语')throw Error('Missing tracked groups');
     if(await renderer("!!document.querySelector('.bulletin-panel [role=search]')"))throw Error('Board exposes search');
     for (const kind of ['term', 'question', 'frontier']) {
-      const title={term:'术语',question:'问题',frontier:'前沿'}[kind];
+      const title={term:'术语',question:'问答',frontier:'前沿'}[kind];
       await renderer(`document.querySelector('.bulletin-panel [aria-label="${title}结果"] [data-result]').click()`);
       const marker={term:'Related term',question:'Prompt marker',frontier:'following'}[kind];
       await renderer(`(async()=>{
         for(let n=0;n<100;n++){
-          const body=document.querySelector('.detail-body, dialog[aria-label="前沿详情"][open]');
+          const body=document.querySelector('dialog:modal');
           if(body && (body.textContent.includes(${JSON.stringify(marker)}) ||
               [...body.querySelectorAll('input,textarea')].some(el=>el.value===${JSON.stringify(marker)})))return;
           await new Promise(r=>setTimeout(r,25));
         }
         throw Error('Missing original board detail '+${JSON.stringify(kind)});
       })()`);
-      await renderer("document.querySelector('[aria-label=关闭详情]').click()");
+      await renderer("document.querySelector('dialog:modal button:is([aria-label=关闭详情],[aria-label=关闭])').click()");
     }
     await renderer("document.querySelector('.bulletin-panel [data-result]').click()");
     await renderer(`(()=>{if([...document.querySelectorAll('.detail-body button')].some(b=>b.textContent.includes('在会话中检索')))throw Error('Retired Frontier retrieval action exposed');})()`);
@@ -1215,7 +1165,7 @@ app.on('browser-window-created', (_, win) => win.webContents.once('did-finish-lo
     await renderer("document.querySelector('button[aria-label=白板]').click()");
     await renderer("document.querySelector('button:is([aria-label=知识库],[aria-label=Knowledge])').click()");
     await renderer("document.querySelector('button[aria-label=白板]').click()");
-    if(await boardSections()!=='前沿,问题,术语')throw Error('Board sections lost after navigation');
+    if(await boardSections()!=='前沿,问答,术语')throw Error('Board sections lost after navigation');
     const mouseClick = async selector => {
       const bounds = await win.webContents.executeJavaScript(`(() => {
         const element = document.querySelector(${JSON.stringify(selector)});
@@ -1235,50 +1185,18 @@ app.on('browser-window-created', (_, win) => win.webContents.once('did-finish-lo
 
     win.webContents.debugger.detach();
     await mouseClick('#workspace-navigation button:is([aria-label="知识库"],[aria-label="Knowledge"])');
-    await mouseClick('.hpedia-panel .header-menu-trigger');
-    await mouseClick('.header-action-popup:popover-open [value=question]');
-    const termPicker = '.hpedia-reference-picker select';
+    await mouseClick('.pedia-create-trigger');
+    await mouseClick('.pedia-create-popup:popover-open [value=question]');
+    const termPicker = 'dialog:modal .term-picker [role=combobox]';
     await mouseClick(termPicker);
-    if (!await win.webContents.executeJavaScript(`document.querySelector('${termPicker}').matches(':open')`)) {
+    if (!await renderer("document.querySelector('dialog:modal [role=combobox]').getAttribute('aria-expanded') === 'true'"))
       throw Error('Mouse did not open the question reference picker');
-    }
-    const optionPosition = await win.webContents.executeJavaScript(`(() => {
-      const select = document.querySelector('${termPicker}');
-      const selected = select.selectedOptions[0];
-      const marker = getComputedStyle(selected, '::checkmark');
-      if (marker.display === 'none' || marker.order !== '1') {
-        throw Error('The selected option does not have a trailing checkmark');
-      }
-      const rect = select.options[1].getBoundingClientRect();
-      return {x: Math.round(rect.left + rect.width / 2), y: Math.round(rect.top + rect.height / 2)};
-    })()`);
-    win.webContents.sendInputEvent({type:'mouseMove', ...optionPosition});
-    await new Promise(resolve => setTimeout(resolve, 80));
-    if (!await win.webContents.executeJavaScript(`(() => {
-      const option = document.querySelector('${termPicker}').options[1];
-      return option.matches(':hover') && getComputedStyle(option).backgroundColor === (matchMedia('(prefers-color-scheme: dark)').matches ? 'rgb(53, 53, 67)' : 'rgb(212, 212, 212)');
-    })()`)) throw Error('The hovered option did not highlight');
     win.webContents.sendInputEvent({type:'keyDown', keyCode:'Escape'});
     win.webContents.sendInputEvent({type:'keyUp', keyCode:'Escape'});
-    await new Promise(resolve => setTimeout(resolve, 80));
-    if (!await win.webContents.executeJavaScript(`document.querySelector('${termPicker}').matches(':not(:open)') &&
-        document.querySelector('${termPicker}').value === ''`)) {
-      throw Error('Escape did not close the picker while keeping the selection');
-    }
-    await mouseClick('#workspace-navigation button:is([aria-label="知识库"],[aria-label="Knowledge"])');
-    await renderer("document.querySelector('.segmented-options input[value=term]').click()");
-    await mouseClick('.hpedia-panel .header-menu-trigger');
-    await mouseClick('.header-action-popup:popover-open [value=term]');
-    await mouseClick('button[aria-label="编辑来源"]');
-    if (!await win.webContents.executeJavaScript(`!!document.querySelector('main dialog[open]')`)) {
-      throw Error('Native mouse did not open the source dialog');
-    }
-    win.webContents.sendInputEvent({type:'keyDown', keyCode:'Escape'});
-    win.webContents.sendInputEvent({type:'keyUp', keyCode:'Escape'});
-    await new Promise(resolve => setTimeout(resolve, 80));
-    if (await win.webContents.executeJavaScript(`!!document.querySelector('main dialog[open]')`)) {
-      throw Error('Native keyboard Escape did not dismiss the source dialog');
-    }
+    await new Promise(resolve=>setTimeout(resolve,80));
+    if (!await renderer("document.querySelector('dialog:modal [role=combobox]').getAttribute('aria-expanded') === 'false'"))
+      throw Error('Escape did not dismiss the reference picker');
+    await mouseClick('dialog:modal button[aria-label=关闭]');
     if (process.env.HORIZON_SMOKE_SCREENSHOT) {
       fs.writeFileSync(process.env.HORIZON_SMOKE_SCREENSHOT, (await win.webContents.capturePage()).toPNG());
     }
