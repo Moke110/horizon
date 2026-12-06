@@ -12,7 +12,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 REPO = "Moke110/horizon"
 WORKFLOW = "installers.yml"
-PACKAGES = {"windows-x64": "Horizon-windows-x64.exe"}
+PACKAGES = {"windows-x64": "Horizon-windows-x64.exe", "linux-amd64": "Horizon-linux-amd64.deb"}
 
 
 def gh(*args):

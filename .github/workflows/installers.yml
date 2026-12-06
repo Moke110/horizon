@@ -41,3 +41,24 @@ jobs:
           name: windows-x64
           path: tmp/package/Horizon-windows-x64.exe
           if-no-files-found: error
+  linux-amd64:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - uses: astral-sh/setup-uv@v6
+      - run: npm ci --prefix src/agent/pi
+      - run: npm run build --prefix src/agent/pi
+      - run: npm ci --prefix src/desktop
+      - run: npm run build --prefix src/desktop
+      - run: bash scripts/build-deb.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-amd64
+          path: tmp/package/Horizon-linux-amd64.deb
+          if-no-files-found: error
