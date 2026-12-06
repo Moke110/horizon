@@ -72,7 +72,7 @@
   inset:auto;
   margin:0;
   padding:4px;
-  max-width:calc(100vw - 16px);
+  max-width:100vw;
   max-height:50vh;
   overflow:auto;
   border:1px solid var(--border-visible);
@@ -84,12 +84,12 @@
 .pedia-scope-popup {
   position-anchor:--pedia-scope-trigger;
   top:calc(anchor(bottom) + 4px);
-  left:anchor(left);
+  left:min(anchor(left), calc(100vw - var(--floating-width)));
 }
 .pedia-create-popup {
   position-anchor:--pedia-create-trigger;
   bottom:calc(anchor(top) + 8px);
-  left:anchor(center);
+  left:clamp(calc(var(--floating-width) / 2), anchor(center), calc(100vw - var(--floating-width) / 2));
   translate:-50%;
 }
 .shell .workzone[data-workspace="hpedia"] :is(.pedia-scope-popup,.pedia-create-popup) button {

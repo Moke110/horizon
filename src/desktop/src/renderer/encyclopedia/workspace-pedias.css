@@ -2,7 +2,7 @@
   inset: auto;
   margin: 0;
   padding: .5rem;
-  min-width: 12rem;
+  min-width: 0;
   max-height: min(18rem, 50vh);
   overflow: auto;
   border: 1px solid var(--border-visible);
