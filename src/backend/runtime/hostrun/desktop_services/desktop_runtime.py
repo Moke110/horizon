@@ -2,6 +2,7 @@
 import hashlib
 import os
 from pathlib import Path
+import sys
 import shutil
 import tempfile
 
@@ -10,6 +11,11 @@ from common import file_lock
 
 def executable(code, *, local_app_data=None):
     source = Path(code) / 'src/desktop/node_modules/electron/dist'
+    if sys.platform != 'win32' and local_app_data is None:
+        name = 'Electron.app/Contents/MacOS/Electron' if sys.platform == 'darwin' else 'electron'
+        if (source / name).is_file():
+            return source / name
+        raise RuntimeError(f'Desktop runtime missing: {source / name}; run npm ci in src/desktop/')
     if not (source / 'electron.exe').is_file():
         raise RuntimeError('Desktop runtime missing: run npm ci and npm run build in src/desktop/')
     # Chromium initializes its Windows sandbox before application JS executes.

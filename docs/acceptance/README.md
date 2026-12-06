@@ -1248,3 +1248,7 @@ Two earlier isolated Windows startups at `d703ba2` each removed the eight retire
 After the previous desktop exited gracefully, `Horizon.cmd` opened the rebuilt Horizon window at 01:54 on December 5, 2026. The normal launcher used the integrated source, the existing `%LOCALAPPDATA%/Horizon/data` profile and the selected `test-workspace/甲湾东岸` workspace. The reopened Electron window and the startup log confirmed the launch. The workflow exercises above used disposable data and the loopback model. No new prompt was sent from the existing profile.
 
 The Pi build, desktop type check and desktop build passed. Both Node recovery tests passed. Full Python verification reported 1,170 passed and five skipped, with one failure in `test_identical_parallel_large_prompts_publish_one_complete_file`. The same Windows prompt-staging race was reproduced on the baseline. [Integration acceptance](https://github.com/Moke110/horizon/issues/428)
+
+## Spec 41 installer downloads
+
+[Windows Actions run 47695634597](https://github.com/Moke110/horizon/actions/runs/47695634597) produced a 320,633,641-byte installer downloaded to `artifacts/20261206T200726Z/Horizon-windows-x64.exe`.
