@@ -874,3 +874,9 @@ body dialog, body [popover] { width: var(--floating-width); max-width: 100vw; }
 .todo-state i[data-status=failed] { background:var(--warning); }
 .todo-state i:is([data-status=active],[data-status=in-progress],[data-status=paused]) { animation:todo-pulse 1.5s ease-in-out infinite alternate; }
 @keyframes todo-pulse { to { opacity:.35; } }
+
+.model-service-fields {display:grid;gap:8px;margin-block:8px}
+.model-service-fields label {display:grid;gap:4px}
+.model-service-fields input,.model-service-actions button {border:1px solid currentColor}
+.model-service-actions {display:flex;align-items:center;gap:8px}
+.model-service-actions button:last-child {margin-left:auto}

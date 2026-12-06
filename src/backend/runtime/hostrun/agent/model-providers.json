@@ -1,0 +1,1416 @@
+{
+  "providers": [
+    {
+      "label": "302.AI",
+      "id": "302ai",
+      "url": "https://api.302.ai/v1"
+    },
+    {
+      "label": "Abacus",
+      "id": "abacus",
+      "url": "https://routellm.abacus.ai/v1"
+    },
+    {
+      "label": "AbliteratedLLM",
+      "id": "abliteratedllm",
+      "url": "https://api.abliteratedllm.dev/v1"
+    },
+    {
+      "label": "abliteration.ai",
+      "id": "abliteration-ai",
+      "url": "https://api.abliteration.ai/v1"
+    },
+    {
+      "label": "above.dev",
+      "id": "above",
+      "url": "https://api.above.dev/v1"
+    },
+    {
+      "label": "Adaption",
+      "id": "adaption",
+      "url": "https://api.prod.adaptionlabs.ai/api/v1"
+    },
+    {
+      "label": "Adzuki AI",
+      "id": "adzuki",
+      "url": "https://adzukiai.com/v1"
+    },
+    {
+      "label": "AgentRouter",
+      "id": "agentrouter",
+      "url": "https://agentrouter.org/v1"
+    },
+    {
+      "label": "Agnes AI",
+      "id": "agnes",
+      "url": "https://apihub.agnes-ai.com/v1"
+    },
+    {
+      "label": "AI-ROUTER",
+      "id": "ai-router",
+      "url": "https://api.ai-router.dev/v1"
+    },
+    {
+      "label": "ai&",
+      "id": "aiand",
+      "url": "https://api.aiand.com/v1"
+    },
+    {
+      "label": "AIGROW",
+      "id": "aigrow",
+      "url": "https://aigrow.gg/v1"
+    },
+    {
+      "label": "AI/ML API",
+      "id": "aimlapi",
+      "url": "https://api.aimlapi.com/v1"
+    },
+    {
+      "label": "ainetcafe",
+      "id": "ainetcafe",
+      "url": "https://microquickjs.com/v1"
+    },
+    {
+      "label": "AI Power Grid",
+      "id": "aipg",
+      "url": "https://api.aipowergrid.io/v1"
+    },
+    {
+      "label": "AI Stupid Level",
+      "id": "aistupidlevel",
+      "url": "https://aistupidlevel.info/v1"
+    },
+    {
+      "label": "Aixy",
+      "id": "aixy",
+      "url": "https://api.aixy-gateway.com/v1"
+    },
+    {
+      "label": "AKI.IO",
+      "id": "aki-io",
+      "url": "https://aki.io/openai/v1"
+    },
+    {
+      "label": "Alibaba",
+      "id": "alibaba",
+      "url": "https://dashscope-intl.aliyuncs.com/compatible-mode/v1"
+    },
+    {
+      "label": "Alibaba (China)",
+      "id": "alibaba-cn",
+      "url": "https://dashscope.aliyuncs.com/compatible-mode/v1"
+    },
+    {
+      "label": "Alibaba Coding Plan",
+      "id": "alibaba-coding-plan",
+      "url": "https://coding-intl.dashscope.aliyuncs.com/v1"
+    },
+    {
+      "label": "Alibaba Coding Plan (China)",
+      "id": "alibaba-coding-plan-cn",
+      "url": "https://coding.dashscope.aliyuncs.com/v1"
+    },
+    {
+      "label": "Alibaba Token Plan",
+      "id": "alibaba-token-plan",
+      "url": "https://token-plan.maas.qwencloudapi.com/compatible-mode/v1"
+    },
+    {
+      "label": "Alibaba Token Plan (China)",
+      "id": "alibaba-token-plan-cn",
+      "url": "https://token-plan.maas.qianwenaiapi.com/compatible-mode/v1"
+    },
+    {
+      "label": "Ambient",
+      "id": "ambient",
+      "url": "https://api.ambient.xyz/v1"
+    },
+    {
+      "label": "AMD Token Factory (China)",
+      "id": "amd",
+      "url": "https://developer.amd.com.cn/radeon/api/v1"
+    },
+    {
+      "label": "AMD Token Lab (Global)",
+      "id": "amd-tokenlab",
+      "url": "https://api.tokenlab.amd.com/v1"
+    },
+    {
+      "label": "AnonRouter",
+      "id": "anonrouter",
+      "url": "https://api.anonrouter.ai/v1"
+    },
+    {
+      "label": "AnyAPI",
+      "id": "anyapi",
+      "url": "https://api.anyapi.ai/v1"
+    },
+    {
+      "label": "APIKO",
+      "id": "apiko",
+      "url": "https://api.apiko.app/v1"
+    },
+    {
+      "label": "Arcee",
+      "id": "arcee",
+      "url": "https://api.arcee.ai/api/v1"
+    },
+    {
+      "label": "Augure",
+      "id": "augure",
+      "url": "https://api.augureai.ca/v1"
+    },
+    {
+      "label": "Auriko",
+      "id": "auriko",
+      "url": "https://api.auriko.ai/v1"
+    },
+    {
+      "label": "Autarcho",
+      "id": "autarcho",
+      "url": "https://api.autarcho.com/v1"
+    },
+    {
+      "label": "Bailing",
+      "id": "bailing",
+      "url": "https://api.ant-ling.com/v1"
+    },
+    {
+      "label": "Baseten",
+      "id": "baseten",
+      "url": "https://inference.baseten.co/v1"
+    },
+    {
+      "label": "Bee by HEOSSI",
+      "id": "bee",
+      "url": "https://api.bee.heossi.com/bee"
+    },
+    {
+      "label": "Berget.AI",
+      "id": "berget",
+      "url": "https://api.berget.ai/v1"
+    },
+    {
+      "label": "Blue Claw",
+      "id": "blueclaw",
+      "url": "https://openai.blueclaw.network/v1"
+    },
+    {
+      "label": "Bothub",
+      "id": "bothub",
+      "url": "https://openai.bothub.ru/v1"
+    },
+    {
+      "label": "Boundless",
+      "id": "boundless",
+      "url": "https://api.inference.boundless.network/v1"
+    },
+    {
+      "label": "Bumo Router",
+      "id": "bumo",
+      "url": "https://router.bumo.ai/v1"
+    },
+    {
+      "label": "BytePlus ModelArk",
+      "id": "byteplus",
+      "url": "https://ark.ap-southeast.bytepluses.com/api/v3"
+    },
+    {
+      "label": "CedarLLM",
+      "id": "cedarllm",
+      "url": "https://api.cedarllm.com/v1"
+    },
+    {
+      "label": "cheapaimodel",
+      "id": "cheapaimodel",
+      "url": "https://api.cheapaimodel.ai/v1"
+    },
+    {
+      "label": "CheapestToken",
+      "id": "cheapest-token",
+      "url": "https://api.cheapest-token.com/v1"
+    },
+    {
+      "label": "cheapllm.shop",
+      "id": "cheapllm",
+      "url": "https://cheapllm.shop/v1"
+    },
+    {
+      "label": "Chutes",
+      "id": "chutes",
+      "url": "https://llm.chutes.ai/v1"
+    },
+    {
+      "label": "Claudinio",
+      "id": "claudinio",
+      "url": "https://api.claudin.io/v1"
+    },
+    {
+      "label": "ClinePass",
+      "id": "cline-pass",
+      "url": "https://api.cline.bot/api/v1"
+    },
+    {
+      "label": "CloudCode.ONE",
+      "id": "cloudcode",
+      "url": "https://api.cloudcode.one/v1"
+    },
+    {
+      "label": "CloudFerro Sherlock",
+      "id": "cloudferro-sherlock",
+      "url": "https://api-sherlock.cloudferro.com/openai/v1/"
+    },
+    {
+      "label": "Cloudflare Workers AI",
+      "id": "cloudflare-workers-ai",
+      "url": "https://api.cloudflare.com/client/v4/accounts/${CLOUDFLARE_ACCOUNT_ID}/ai/v1"
+    },
+    {
+      "label": "CommandCode",
+      "id": "commandcode",
+      "url": "https://api.commandcode.ai/provider/v1"
+    },
+    {
+      "label": "Confidential AI",
+      "id": "confidential-ai",
+      "url": "https://api.confidential.ai/v1"
+    },
+    {
+      "label": "CoralBricks",
+      "id": "coralbricks",
+      "url": "https://inference.coralbricks.ai/v1"
+    },
+    {
+      "label": "Cortecs",
+      "id": "cortecs",
+      "url": "https://api.cortecs.ai/v1"
+    },
+    {
+      "label": "CrossModel",
+      "id": "crossmodel",
+      "url": "https://api.crossmodel.ai/v1"
+    },
+    {
+      "label": "Crusoe",
+      "id": "crusoe",
+      "url": "https://api.inference.crusoecloud.com/v1"
+    },
+    {
+      "label": "DaoXE",
+      "id": "daoxe",
+      "url": "https://daoxe.com/v1"
+    },
+    {
+      "label": "Databricks",
+      "id": "databricks",
+      "url": "https://${DATABRICKS_HOST}/ai-gateway/mlflow/v1"
+    },
+    {
+      "label": "DeepSeek",
+      "id": "deepseek",
+      "url": "https://api.deepseek.com"
+    },
+    {
+      "label": "DigitalOcean",
+      "id": "digitalocean",
+      "url": "https://inference.do-ai.run/v1"
+    },
+    {
+      "label": "DInference",
+      "id": "dinference",
+      "url": "https://api.dinference.com/v1"
+    },
+    {
+      "label": "DotHoosh",
+      "id": "dothoosh",
+      "url": "https://gateway.dothoosh.com/v1"
+    },
+    {
+      "label": "Doubleword",
+      "id": "doubleword",
+      "url": "https://api.doubleword.ai/v1"
+    },
+    {
+      "label": "D.Run (China)",
+      "id": "drun",
+      "url": "https://chat.d.run/v1"
+    },
+    {
+      "label": "EBCloud",
+      "id": "ebcloud",
+      "url": "https://maas-api.ebcloud.com/v1"
+    },
+    {
+      "label": "Echo",
+      "id": "echo",
+      "url": "https://echo.tracerml.ai/v1"
+    },
+    {
+      "label": "Eden AI",
+      "id": "edenai",
+      "url": "https://api.edenai.run/v3"
+    },
+    {
+      "label": "EmpirioLabs AI",
+      "id": "empiriolabs",
+      "url": "https://api.empiriolabs.ai/v1"
+    },
+    {
+      "label": "engy",
+      "id": "engy",
+      "url": "https://api.engy.ai/v1"
+    },
+    {
+      "label": "Entrim",
+      "id": "entrim",
+      "url": "https://api.entrim.ai/v1"
+    },
+    {
+      "label": "evroc",
+      "id": "evroc",
+      "url": "https://models.think.evroc.com/v1"
+    },
+    {
+      "label": "Ezkielyna",
+      "id": "ezkielyna",
+      "url": "https://api.ezkielyna.store/v1"
+    },
+    {
+      "label": "FastRouter",
+      "id": "fastrouter",
+      "url": "https://go.fastrouter.ai/api/v1"
+    },
+    {
+      "label": "50X",
+      "id": "fiftyx",
+      "url": "https://api.ai.50x.energy/v1"
+    },
+    {
+      "label": "Fireworks AI",
+      "id": "fireworks-ai",
+      "url": "https://api.fireworks.ai/inference/v1/"
+    },
+    {
+      "label": "Fortytwo",
+      "id": "fortytwo",
+      "url": "https://api.fortytwo.network/v1"
+    },
+    {
+      "label": "Frequency",
+      "id": "frequency",
+      "url": "https://llm.scalefrequency.com/v2"
+    },
+    {
+      "label": "Friendli",
+      "id": "friendli",
+      "url": "https://api.friendli.ai/serverless/v1"
+    },
+    {
+      "label": "FrogBot",
+      "id": "frogbot",
+      "url": "https://app.frogbot.ai/api/v1"
+    },
+    {
+      "label": "Gisoo",
+      "id": "gisoo",
+      "url": "https://gisoo.pro/api/v1"
+    },
+    {
+      "label": "GitHub Copilot",
+      "id": "github-copilot",
+      "url": "https://api.githubcopilot.com"
+    },
+    {
+      "label": "GMI Cloud",
+      "id": "gmicloud",
+      "url": "https://api.gmi-serving.com/v1"
+    },
+    {
+      "label": "GraphN",
+      "id": "graphn",
+      "url": "https://model.graphn.ai/v1"
+    },
+    {
+      "label": "GreenPT",
+      "id": "greenpt",
+      "url": "https://api.greenpt.ai/v1"
+    },
+    {
+      "label": "Helicone",
+      "id": "helicone",
+      "url": "https://ai-gateway.helicone.ai/v1"
+    },
+    {
+      "label": "Hetzner",
+      "id": "hetzner",
+      "url": "https://inference.hetzner.com/v1"
+    },
+    {
+      "label": "Hopper",
+      "id": "hopper",
+      "url": "https://api.withhopper.com/v1"
+    },
+    {
+      "label": "Hostinger Router",
+      "id": "hostinger-router",
+      "url": "https://router.hostinger.com/v1"
+    },
+    {
+      "label": "HPC-AI",
+      "id": "hpc-ai",
+      "url": "https://api.hpc-ai.com/inference/v1"
+    },
+    {
+      "label": "Huawei Cloud MAAS",
+      "id": "huawei-maas",
+      "url": "https://api.modelarts-maas.com/openai/v1"
+    },
+    {
+      "label": "Hubris",
+      "id": "hubris",
+      "url": "https://api.hubris.pw/v1"
+    },
+    {
+      "label": "Hugging Face",
+      "id": "huggingface",
+      "url": "https://router.huggingface.co/v1"
+    },
+    {
+      "label": "HUMAIN",
+      "id": "humain",
+      "url": "https://api.node.humainaic.com/v1"
+    },
+    {
+      "label": "Charm Hyper",
+      "id": "hyper",
+      "url": "https://hyper.charm.land/v1"
+    },
+    {
+      "label": "Impossibl",
+      "id": "impossibl",
+      "url": "https://api.impossibl.com/v1"
+    },
+    {
+      "label": "Inception",
+      "id": "inception",
+      "url": "https://api.inceptionlabs.ai/v1/"
+    },
+    {
+      "label": "Inceptron",
+      "id": "inceptron",
+      "url": "https://api.inceptron.io/v1"
+    },
+    {
+      "label": "Inco",
+      "id": "inco",
+      "url": "https://api.inco.ai/v1"
+    },
+    {
+      "label": "InferAll",
+      "id": "inferall",
+      "url": "https://api.inferall.ai/v1"
+    },
+    {
+      "label": "Inference",
+      "id": "inference",
+      "url": "https://api.inference.net/v1"
+    },
+    {
+      "label": "Inference Cooperative",
+      "id": "inference-coop",
+      "url": "https://gateway.inference.coop/v1"
+    },
+    {
+      "label": "Inference APIs",
+      "id": "inferenceapis",
+      "url": "https://api.inferenceapis.com/v1"
+    },
+    {
+      "label": "Inferris",
+      "id": "inferris",
+      "url": "https://api.inferris.ai/v1"
+    },
+    {
+      "label": "Infersia",
+      "id": "infersia",
+      "url": "https://api.infersia.com/v1"
+    },
+    {
+      "label": "InferX",
+      "id": "inferx",
+      "url": "https://model.inferx.net/endpoints/v1"
+    },
+    {
+      "label": "Infomaniak",
+      "id": "infomaniak",
+      "url": "https://api.infomaniak.com/2/ai/${INFOMANIAK_PRODUCT_ID}/openai/v1"
+    },
+    {
+      "label": "IO.NET",
+      "id": "io-net",
+      "url": "https://api.intelligence.io.solutions/api/v1"
+    },
+    {
+      "label": "Isoquant",
+      "id": "isoquant",
+      "url": "https://api.isoquant.ai/v1"
+    },
+    {
+      "label": "IteraCompute",
+      "id": "iteracompute",
+      "url": "https://api.iteracompute.com/v1"
+    },
+    {
+      "label": "Jalapeno Cloud",
+      "id": "jalapeno",
+      "url": "https://api.jalapeno-cloud.ai/v1"
+    },
+    {
+      "label": "Jiekou.AI",
+      "id": "jiekou",
+      "url": "https://api.jiekou.ai/openai"
+    },
+    {
+      "label": "JoinGonka",
+      "id": "joingonka",
+      "url": "https://gate.joingonka.ai/v1"
+    },
+    {
+      "label": "JZSTOKEN",
+      "id": "jzstoken",
+      "url": "https://jzstoken.com/api/v1"
+    },
+    {
+      "label": "Keln",
+      "id": "keln",
+      "url": "https://api.keln.ai/v1"
+    },
+    {
+      "label": "Kenari",
+      "id": "kenari",
+      "url": "https://kenari.id/v1"
+    },
+    {
+      "label": "Kilo Gateway",
+      "id": "kilo",
+      "url": "https://api.kilo.ai/api/gateway"
+    },
+    {
+      "label": "Kimchi Inference",
+      "id": "kimchi",
+      "url": "https://llm.kimchi.dev/openai/v1"
+    },
+    {
+      "label": "Kimi For Coding (kimi.com)",
+      "id": "kimi-code-plan-cn",
+      "url": "https://api.kimi.com/coding/v1"
+    },
+    {
+      "label": "Kimi For Coding (kimi.ai)",
+      "id": "kimi-code-plan-global",
+      "url": "https://api.kimi.ai/coding/v1"
+    },
+    {
+      "label": "Kitani",
+      "id": "kitani",
+      "url": "https://api.kitani.ai/v1"
+    },
+    {
+      "label": "Klavo AI",
+      "id": "klavo",
+      "url": "https://api.klavo.ru/v1"
+    },
+    {
+      "label": "klokintegration.se",
+      "id": "klokintegration",
+      "url": "https://api-gw.klok.ipaas.se/proxy/kloker-key/v1"
+    },
+    {
+      "label": "KoRouter",
+      "id": "korouter",
+      "url": "https://korouter.ai/v1"
+    },
+    {
+      "label": "Kosmik Compute",
+      "id": "kosmik",
+      "url": "https://api.koscompute.com/v1"
+    },
+    {
+      "label": "KUAE Cloud Coding Plan",
+      "id": "kuae-cloud-coding-plan",
+      "url": "https://coding-plan-endpoint.kuaecloud.net/v1"
+    },
+    {
+      "label": "Kunavo",
+      "id": "kunavo",
+      "url": "https://api.kunavo.com/v1"
+    },
+    {
+      "label": "Liquid Inference",
+      "id": "liquid",
+      "url": "https://router.inference.ai.exchange/v1"
+    },
+    {
+      "label": "LithosAI",
+      "id": "lithosai",
+      "url": "https://api.lithosai.cloud/v1"
+    },
+    {
+      "label": "DevPass (LLM Gateway)",
+      "id": "llmgateway",
+      "url": "https://api.llmgateway.io/v1"
+    },
+    {
+      "label": "LLM Gateway",
+      "id": "llmgateway-providers",
+      "url": "https://api.llmgateway.io/v1"
+    },
+    {
+      "label": "LLMTR",
+      "id": "llmtr",
+      "url": "https://llmtr.com/v1"
+    },
+    {
+      "label": "Logits",
+      "id": "logits",
+      "url": "https://api.logits.com/v1"
+    },
+    {
+      "label": "LongCat",
+      "id": "longcat",
+      "url": "https://api.longcat.chat/openai"
+    },
+    {
+      "label": "LowRouter",
+      "id": "lowrouter",
+      "url": "https://api.lowrouter.ai/v1"
+    },
+    {
+      "label": "LucidQuery",
+      "id": "lucidquery",
+      "url": "https://api.lucidquery.com/v1"
+    },
+    {
+      "label": "Lyceum",
+      "id": "lyceum",
+      "url": "https://api.lyceum.technology/openai/v1"
+    },
+    {
+      "label": "Mallard AI",
+      "id": "mallard",
+      "url": "https://api.mallardai.co.uk/v1"
+    },
+    {
+      "label": "Meganova",
+      "id": "meganova",
+      "url": "https://api.meganova.ai/v1"
+    },
+    {
+      "label": "Melious",
+      "id": "melious",
+      "url": "https://api.melious.ai/v1"
+    },
+    {
+      "label": "meraGPT",
+      "id": "meragpt",
+      "url": "https://meragpt.com/v1"
+    },
+    {
+      "label": "Mixlayer",
+      "id": "mixlayer",
+      "url": "https://models.mixlayer.ai/v1"
+    },
+    {
+      "label": "Moark",
+      "id": "moark",
+      "url": "https://moark.com/v1"
+    },
+    {
+      "label": "Modal",
+      "id": "modal",
+      "url": "https://inference.us-west.modal.direct/v1"
+    },
+    {
+      "label": "Model Oracle AI",
+      "id": "model-oracle-ai",
+      "url": "https://api.modeloracle.com/api/v1"
+    },
+    {
+      "label": "Modelis",
+      "id": "modelis",
+      "url": "https://modelishub.com/v1"
+    },
+    {
+      "label": "ModelScope",
+      "id": "modelscope",
+      "url": "https://api-inference.modelscope.cn/v1"
+    },
+    {
+      "label": "Modular",
+      "id": "modular",
+      "url": "https://api.modular.com/v1"
+    },
+    {
+      "label": "Moneo",
+      "id": "moneo",
+      "url": "https://api.moneo.one/v1"
+    },
+    {
+      "label": "Moonshot AI",
+      "id": "moonshotai",
+      "url": "https://api.moonshot.ai/v1"
+    },
+    {
+      "label": "Moonshot AI (China)",
+      "id": "moonshotai-cn",
+      "url": "https://api.moonshot.cn/v1"
+    },
+    {
+      "label": "Morph",
+      "id": "morph",
+      "url": "https://api.morphllm.com/v1"
+    },
+    {
+      "label": "Munito AI",
+      "id": "munito",
+      "url": "https://api.munito.ai/inference/v1"
+    },
+    {
+      "label": "Munito AI (EU)",
+      "id": "munito-eu",
+      "url": "https://api.eu.munito.ai/inference/v1"
+    },
+    {
+      "label": "NaN",
+      "id": "nan",
+      "url": "https://api.nan.builders/v1"
+    },
+    {
+      "label": "NanoGPT",
+      "id": "nano-gpt",
+      "url": "https://nano-gpt.com/api/v1"
+    },
+    {
+      "label": "NEAR AI Cloud",
+      "id": "nearai",
+      "url": "https://cloud-api.near.ai/v1"
+    },
+    {
+      "label": "Nebius Token Factory",
+      "id": "nebius",
+      "url": "https://api.tokenfactory.nebius.com/v1"
+    },
+    {
+      "label": "Neuralwatt",
+      "id": "neuralwatt",
+      "url": "https://api.neuralwatt.com/v1"
+    },
+    {
+      "label": "Nodecode",
+      "id": "nodecode",
+      "url": "https://api.nodecode.ai/v1"
+    },
+    {
+      "label": "nokeep",
+      "id": "nokeep",
+      "url": "https://nokeep.ai/v1"
+    },
+    {
+      "label": "Nova",
+      "id": "nova",
+      "url": "https://api.nova.amazon.com/v1"
+    },
+    {
+      "label": "Novita AI",
+      "id": "novita-ai",
+      "url": "https://api.novita.ai/openai"
+    },
+    {
+      "label": "Nvidia",
+      "id": "nvidia",
+      "url": "https://integrate.api.nvidia.com/v1"
+    },
+    {
+      "label": "Oathbreaker AI",
+      "id": "oathbreaker",
+      "url": "https://oathbreaker.ai/v1"
+    },
+    {
+      "label": "Obscurify.ai",
+      "id": "obscurify",
+      "url": "https://obscurify.ai/v1"
+    },
+    {
+      "label": "OCI Generative AI",
+      "id": "oci",
+      "url": "https://inference.generativeai.us-chicago-1.oci.oraclecloud.com/openai/v1"
+    },
+    {
+      "label": "Ofox",
+      "id": "ofox",
+      "url": "https://api.ofox.ai/v1"
+    },
+    {
+      "label": "Ollama Cloud",
+      "id": "ollama-cloud",
+      "url": "https://ollama.com/v1"
+    },
+    {
+      "label": "OpenCode",
+      "id": "opencode",
+      "url": "https://opencode.ai/inference/openai/v1"
+    },
+    {
+      "label": "OpenCode Go",
+      "id": "opencode-go",
+      "url": "https://opencode.ai/inference/go/openai/v1"
+    },
+    {
+      "label": "OpenReason",
+      "id": "openreason",
+      "url": "https://api.openreason.app/v1"
+    },
+    {
+      "label": "OpenRouter",
+      "id": "openrouter",
+      "url": "https://openrouter.ai/api/v1"
+    },
+    {
+      "label": "Opper",
+      "id": "opper",
+      "url": "https://api.opper.ai/v3/compat"
+    },
+    {
+      "label": "OrcaRouter",
+      "id": "orcarouter",
+      "url": "https://api.orcarouter.ai/v1"
+    },
+    {
+      "label": "Outer Labs",
+      "id": "outerlabs",
+      "url": "https://api.outerlabs.ai/v1"
+    },
+    {
+      "label": "OVHcloud AI Endpoints",
+      "id": "ovhcloud",
+      "url": "https://oai.endpoints.kepler.ai.cloud.ovh.net/v1"
+    },
+    {
+      "label": "ParalonCloud",
+      "id": "paraloncloud",
+      "url": "https://paraloncloud.com/v1"
+    },
+    {
+      "label": "Pareto Inference",
+      "id": "pareto",
+      "url": "https://api.paretoinference.com/v1"
+    },
+    {
+      "label": "Pendra",
+      "id": "pendra",
+      "url": "https://api.pendra.ai/api/v1"
+    },
+    {
+      "label": "Phala",
+      "id": "phala",
+      "url": "https://inference.phala.com/v1"
+    },
+    {
+      "label": "Phase Router",
+      "id": "phase",
+      "url": "https://router.phase.xyz/v1"
+    },
+    {
+      "label": "Pioneer",
+      "id": "pioneer",
+      "url": "https://api.fastino.ai/v1"
+    },
+    {
+      "label": "Poe",
+      "id": "poe",
+      "url": "https://api.poe.com/v1"
+    },
+    {
+      "label": "Poolside",
+      "id": "poolside",
+      "url": "https://inference.poolside.ai/v1"
+    },
+    {
+      "label": "Powerspring",
+      "id": "powerspring",
+      "url": "https://api.powerspring.eu/v1"
+    },
+    {
+      "label": "PrimaLabs",
+      "id": "primalabs",
+      "url": "https://api.primalabs.ai/v1"
+    },
+    {
+      "label": "Prime Inference",
+      "id": "prime",
+      "url": "https://api.pinference.ai/api/v1"
+    },
+    {
+      "label": "ProxyStacks Relay",
+      "id": "proxystacks",
+      "url": "https://proxystacks.com/v1"
+    },
+    {
+      "label": "QiHang",
+      "id": "qihang-ai",
+      "url": "https://api.qhaigc.net/v1"
+    },
+    {
+      "label": "Qiniu",
+      "id": "qiniu-ai",
+      "url": "https://api.qnaigc.com/v1"
+    },
+    {
+      "label": "Reflection",
+      "id": "reflection",
+      "url": "https://api.reflection.ai/openai/v1"
+    },
+    {
+      "label": "Refuseless",
+      "id": "refuseless",
+      "url": "https://api.refuseless.com/v1"
+    },
+    {
+      "label": "Regolo AI",
+      "id": "regolo-ai",
+      "url": "https://api.regolo.ai/v1"
+    },
+    {
+      "label": "Requesty",
+      "id": "requesty",
+      "url": "https://router.requesty.ai/v1"
+    },
+    {
+      "label": "routing.run",
+      "id": "routing-run",
+      "url": "https://api.routing.run/v1"
+    },
+    {
+      "label": "RuAPI",
+      "id": "ruapi",
+      "url": "https://www.ruapi.ai/v1"
+    },
+    {
+      "label": "Runcrate",
+      "id": "runcrate",
+      "url": "https://api.runcrate.ai/v1"
+    },
+    {
+      "label": "RunInfra",
+      "id": "runinfra",
+      "url": "https://api.runinfra.ai/v1"
+    },
+    {
+      "label": "SAGG",
+      "id": "sagg",
+      "url": "https://api.privatedeskai.com/v1"
+    },
+    {
+      "label": "Sakana AI",
+      "id": "sakana",
+      "url": "https://api.sakana.ai/v1"
+    },
+    {
+      "label": "SambaNova",
+      "id": "sambanova",
+      "url": "https://api.sambanova.ai/v1"
+    },
+    {
+      "label": "SandBase",
+      "id": "sandbase",
+      "url": "https://api.sandbase.ai/v1"
+    },
+    {
+      "label": "Sarvam AI",
+      "id": "sarvam",
+      "url": "https://api.sarvam.ai/v2"
+    },
+    {
+      "label": "Scaleway",
+      "id": "scaleway",
+      "url": "https://api.scaleway.ai/v1"
+    },
+    {
+      "label": "SCNet Token Plan",
+      "id": "scnet-token-plan",
+      "url": "https://api.scnet.cn/api/llm/v1"
+    },
+    {
+      "label": "SCX.ai",
+      "id": "scx-ai",
+      "url": "https://api.scx.ai/v1"
+    },
+    {
+      "label": "SenseNova (China)",
+      "id": "sensenova",
+      "url": "https://token.sensenova.cn/v1"
+    },
+    {
+      "label": "SiliconFlow",
+      "id": "siliconflow",
+      "url": "https://api.siliconflow.com/v1"
+    },
+    {
+      "label": "SiliconFlow (China)",
+      "id": "siliconflow-cn",
+      "url": "https://api.siliconflow.cn/v1"
+    },
+    {
+      "label": "Snowflake Cortex",
+      "id": "snowflake-cortex",
+      "url": "https://${SNOWFLAKE_ACCOUNT}.snowflakecomputing.com/api/v2/cortex/v1"
+    },
+    {
+      "label": "SOKKAN Router",
+      "id": "sokkan",
+      "url": "https://router.sokkan.ch/v1"
+    },
+    {
+      "label": "SparrowCodes",
+      "id": "sparrowcodes",
+      "url": "https://api.sparrowcodes.com/v1"
+    },
+    {
+      "label": "STACKIT",
+      "id": "stackit",
+      "url": "https://api.openai-compat.model-serving.eu01.onstackit.cloud/v1"
+    },
+    {
+      "label": "Standard Compute",
+      "id": "standardcompute",
+      "url": "https://api.stdcmpt.com/v1"
+    },
+    {
+      "label": "SteadyRouter",
+      "id": "steadyrouter",
+      "url": "https://api.steadyrouter.com/v1"
+    },
+    {
+      "label": "StepFun (China)",
+      "id": "stepfun",
+      "url": "https://api.stepfun.com/v1"
+    },
+    {
+      "label": "StepFun (Global)",
+      "id": "stepfun-ai",
+      "url": "https://api.stepfun.ai/v1"
+    },
+    {
+      "label": "StepFun Step Plan (Global)",
+      "id": "stepfun-ai-step-plan",
+      "url": "https://api.stepfun.ai/step_plan/v1"
+    },
+    {
+      "label": "StepFun Step Plan (China)",
+      "id": "stepfun-step-plan",
+      "url": "https://api.stepfun.com/step_plan/v1"
+    },
+    {
+      "label": "stepping stone AG",
+      "id": "stepping-stone",
+      "url": "https://llm.stoney-cloud.com/v1"
+    },
+    {
+      "label": "submodel",
+      "id": "submodel",
+      "url": "https://llm.submodel.ai/v1"
+    },
+    {
+      "label": "SubQ",
+      "id": "subq",
+      "url": "https://api.subq.ai/v1"
+    },
+    {
+      "label": "superbot",
+      "id": "superbot-gg",
+      "url": "https://api.superbot.gg/v1"
+    },
+    {
+      "label": "Synthetic",
+      "id": "synthetic",
+      "url": "https://api.synthetic.new/openai/v1"
+    },
+    {
+      "label": "Synthorai",
+      "id": "synthorai",
+      "url": "https://synthorai.io/v1"
+    },
+    {
+      "label": "TeamoRouter",
+      "id": "teamorouter",
+      "url": "https://api.teamorouter.com/v1"
+    },
+    {
+      "label": "Teapot Router",
+      "id": "teapot-router",
+      "url": "https://api.teapotrouter.com/v1"
+    },
+    {
+      "label": "Tencent Coding Plan (China)",
+      "id": "tencent-coding-plan",
+      "url": "https://api.lkeap.cloud.tencent.com/coding/v3"
+    },
+    {
+      "label": "Tencent Token Plan",
+      "id": "tencent-token-plan",
+      "url": "https://tokenhub.tencentmaas.com/plan/v3"
+    },
+    {
+      "label": "Tencent Token Plan (International)",
+      "id": "tencent-token-plan-intl",
+      "url": "https://tokenhub-intl.tencentcloudmaas.com/plan/v3"
+    },
+    {
+      "label": "Tencent TokenHub",
+      "id": "tencent-tokenhub",
+      "url": "https://tokenhub.tencentmaas.com/v1"
+    },
+    {
+      "label": "TensorX",
+      "id": "tensorx",
+      "url": "https://api.tensorx.ai/v1"
+    },
+    {
+      "label": "Tenstorrent",
+      "id": "tenstorrent",
+      "url": "https://console.tenstorrent.com/v1"
+    },
+    {
+      "label": "The Grid AI",
+      "id": "the-grid-ai",
+      "url": "https://api.thegrid.ai/v1"
+    },
+    {
+      "label": "TheRouter",
+      "id": "therouter",
+      "url": "https://api.therouter.ai/v1"
+    },
+    {
+      "label": "Tinfoil",
+      "id": "tinfoil",
+      "url": "https://inference.tinfoil.sh/v1"
+    },
+    {
+      "label": "ToAPIs",
+      "id": "toapis",
+      "url": "https://toapis.com/v1"
+    },
+    {
+      "label": "TokenGo",
+      "id": "tokengo",
+      "url": "https://api.tokengo.com/v1"
+    },
+    {
+      "label": "Token Harbor",
+      "id": "tokenharbor",
+      "url": "https://tokenharbor.ai/v1"
+    },
+    {
+      "label": "Tokenify",
+      "id": "tokenify",
+      "url": "https://api.tokenify.dev/v1"
+    },
+    {
+      "label": "TokenLab",
+      "id": "tokenlab",
+      "url": "https://api.tokenlab.sh/v1"
+    },
+    {
+      "label": "TokenRouter",
+      "id": "tokenrouter",
+      "url": "https://api.tokenrouter.com/v1"
+    },
+    {
+      "label": "TokenWatt",
+      "id": "tokenwatt",
+      "url": "https://api.tokenwatt.io/v1"
+    },
+    {
+      "label": "TrustedRouter",
+      "id": "trustedrouter",
+      "url": "https://api.trustedrouter.com/v1"
+    },
+    {
+      "label": "TrustedTokens",
+      "id": "trustedtokens",
+      "url": "https://api.trustedtokens.eu/v1"
+    },
+    {
+      "label": "Umans AI",
+      "id": "umans-ai",
+      "url": "https://api.code.umans.ai/v1"
+    },
+    {
+      "label": "Umans AI Coding Plan",
+      "id": "umans-ai-coding-plan",
+      "url": "https://api.code.umans.ai/v1"
+    },
+    {
+      "label": "Pareto by Unbiased",
+      "id": "unbiased",
+      "url": "https://api.unbiased.ai/v1"
+    },
+    {
+      "label": "UncensuredAI",
+      "id": "uncensuredai",
+      "url": "https://uncensuredai.com/v1"
+    },
+    {
+      "label": "UnoRouter",
+      "id": "unorouter",
+      "url": "https://api.unorouter.com/v1"
+    },
+    {
+      "label": "Unrestricted",
+      "id": "unrestricted",
+      "url": "https://api.unrestricted.sh/v1"
+    },
+    {
+      "label": "UplinkSwitch",
+      "id": "uplinkswitch",
+      "url": "https://api.uplinkswitch.com/v1"
+    },
+    {
+      "label": "Upstage",
+      "id": "upstage",
+      "url": "https://api.upstage.ai/v1/solar"
+    },
+    {
+      "label": "Vancine",
+      "id": "vancine",
+      "url": "https://vancine.com/v1"
+    },
+    {
+      "label": "Verda",
+      "id": "verda",
+      "url": "https://inference.verda.com/v1"
+    },
+    {
+      "label": "Vispark",
+      "id": "vispark",
+      "url": "https://api.lab.vispark.in/v1"
+    },
+    {
+      "label": "Volcengine Ark",
+      "id": "volcengine",
+      "url": "https://ark.cn-beijing.volces.com/api/v3"
+    },
+    {
+      "label": "Volcengine Ark Coding Plan",
+      "id": "volcengine-coding-plan",
+      "url": "https://ark.cn-beijing.volces.com/api/coding/v3"
+    },
+    {
+      "label": "Vultr",
+      "id": "vultr",
+      "url": "https://api.vultrinference.com/v1"
+    },
+    {
+      "label": "Wafer",
+      "id": "wafer.ai",
+      "url": "https://pass.wafer.ai/v1"
+    },
+    {
+      "label": "Wallaby",
+      "id": "wallaby",
+      "url": "https://api.wallabytoken.com/v1"
+    },
+    {
+      "label": "Wally",
+      "id": "wally",
+      "url": "https://inference.runanywhere.ai/v1"
+    },
+    {
+      "label": "CoreWeave",
+      "id": "wandb",
+      "url": "https://api.inference.wandb.ai/v1"
+    },
+    {
+      "label": "Watt Cloud",
+      "id": "watt",
+      "url": "https://api.watt-cloud.com/v1"
+    },
+    {
+      "label": "Xiaomi",
+      "id": "xiaomi",
+      "url": "https://api.xiaomimimo.com/v1"
+    },
+    {
+      "label": "Xiaomi Token Plan (Europe)",
+      "id": "xiaomi-token-plan-ams",
+      "url": "https://token-plan-ams.xiaomimimo.com/v1"
+    },
+    {
+      "label": "Xiaomi Token Plan (China)",
+      "id": "xiaomi-token-plan-cn",
+      "url": "https://token-plan-cn.xiaomimimo.com/v1"
+    },
+    {
+      "label": "Xiaomi Token Plan (Singapore)",
+      "id": "xiaomi-token-plan-sgp",
+      "url": "https://token-plan-sgp.xiaomimimo.com/v1"
+    },
+    {
+      "label": "Xpersona",
+      "id": "xpersona",
+      "url": "https://www.xpersona.co/v1"
+    },
+    {
+      "label": "xxapi",
+      "id": "xxapi",
+      "url": "https://xxapi.ai/v1"
+    },
+    {
+      "label": "Z.AI",
+      "id": "zai",
+      "url": "https://api.z.ai/api/paas/v4"
+    },
+    {
+      "label": "Z.AI Coding Plan",
+      "id": "zai-coding-plan",
+      "url": "https://api.z.ai/api/coding/paas/v4"
+    },
+    {
+      "label": "Zeldoc",
+      "id": "zeldoc",
+      "url": "https://api.zeldoc.ai/v1"
+    },
+    {
+      "label": "Zenifra",
+      "id": "zenifra",
+      "url": "https://ai.zenifra.com/v1"
+    },
+    {
+      "label": "ZenMux",
+      "id": "zenmux",
+      "url": "https://zenmux.ai/api/v1"
+    },
+    {
+      "label": "ZeroGPU",
+      "id": "zerogpu",
+      "url": "https://api.zerogpu.ai/v1"
+    },
+    {
+      "label": "Zhipu AI",
+      "id": "zhipuai",
+      "url": "https://open.bigmodel.cn/api/paas/v4"
+    },
+    {
+      "label": "Zhipu AI Coding Plan",
+      "id": "zhipuai-coding-plan",
+      "url": "https://open.bigmodel.cn/api/coding/paas/v4"
+    },
+    {
+      "label": "Zro",
+      "id": "zro",
+      "url": "https://zro.moonmath.ai/v1"
+    }
+  ],
+  "source": "https://models.dev/api.json",
+  "retrieved": "2026-12-06"
+}
