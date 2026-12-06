@@ -1,5 +1,8 @@
 {
   "light": {
+    "options-ink": "#000000",
+    "options-surface": "#FFFFFF",
+    "options-control": "#F3F3F3",
     "surface-0": "#FFFFFF",
     "surface-1": "#EAEAEA",
     "text-1": "#545454",
@@ -118,6 +121,9 @@
     "reference-99": "#9F575C"
   },
   "dark": {
+    "options-ink": "#000000",
+    "options-surface": "#FFFFFF",
+    "options-control": "#F3F3F3",
     "surface-0": "#0A0A12",
     "surface-1": "#14141D",
     "text-1": "#C6C5CE",

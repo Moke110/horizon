@@ -271,20 +271,20 @@ dialog.gui-dialog-layer[aria-label="选项"] {
   box-sizing:border-box;
   inset:0;
   margin:auto;
-  background:#fff;
+  background:var(--options-surface);
   color-scheme:light;
-  --surface-1:#fff;
-  --action-rest:#f3f3f3;
-  --text-1:#000;
-  --on-theme:#000;
+  --surface-1:var(--options-surface);
+  --action-rest:var(--options-control);
+  --text-1:var(--options-ink);
+  --on-theme:var(--options-ink);
 }
-dialog.gui-dialog-layer[aria-label="选项"] * {color:#000}
-dialog.gui-dialog-layer[aria-label="选项"] input::placeholder {color:#000;opacity:1}
+dialog.gui-dialog-layer[aria-label="选项"] * {color:var(--options-ink)}
+dialog.gui-dialog-layer[aria-label="选项"] input::placeholder {color:var(--options-ink);opacity:1}
 dialog[aria-label="选项"] :is(.segmented-field,.model-config) {padding-block:14px}
 dialog[aria-label="选项"] .segmented-field,
 dialog[aria-label="选项"] .model-config > label {display:flex;align-items:center;justify-content:space-between;gap:8px;margin:0}
 dialog[aria-label="选项"] .segmented-options {margin:0}
 dialog[aria-label="选项"] .model-service-fields {min-width:0;border:0;padding:0;margin:12px 0 0}
 dialog[aria-label="选项"] .model-service-fields label {display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;margin:0;gap:10px}
-dialog[aria-label="选项"] :is(input.gui-text,select.gui-select) {background:#fff;min-width:0}
+dialog[aria-label="选项"] :is(input.gui-text,select.gui-select) {background:var(--options-surface);min-width:0}
 dialog[aria-label="选项"] .model-service-fields > button {width:100%}
