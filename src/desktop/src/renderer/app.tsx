@@ -41,7 +41,6 @@ import {BulletinBoard,type BulletinLink} from './encyclopedia/BulletinBoard';
 import {convergenceLabel,type Convergence} from './encyclopedia/ConvergenceSelect';
 import type {PediaEntries} from './encyclopedia/HpediaPanel';
 import {type PediaEditorRequest,HpediaPanel,QuestionContents,TermContents,type Question} from './encyclopedia/HpediaPanel';
-import {KnowledgeHistoryPanel} from './encyclopedia/KnowledgeHistoryPanel';
 import {KnowledgeWorkbench} from './encyclopedia/KnowledgeWorkbench';
 import {EditorReportView,type ReportVersion} from './library/EditorReports';
 import {CleanupEntries,TestCleanupPanel,TestTag,type CleanupPlan} from './library/TestCleanupPanel';
@@ -103,7 +102,7 @@ type Chat={question_round?:QuestionRound;todos?:Todo[];task_id:string;precision?
 declare global {interface Window {horizon:{send:(c:unknown)=>void;subscribe:(f:(e:any)=>void)=>()=>void}}}
 const childRoleLabel=(role:string)=>role;
 function App(){
-const [state,setState]=useState<{conversation_knowledge_history?:ConversationKnowledgeEntry[];busy_task_id?:string;archive_identity?:string;archived_chats?:Pick<Chat,"task_id"|"title">[];workspace?:string;workspace_names?:Record<string,string>;unconnected_pedias?:{identity:string;name:string}[];workspaces?:string[];workspace_sessions?:Record<string,{task_id:string;title:string;archived:boolean}[]>;pedia_identity?:string;pedias?:PediaRecord[];other_pedia_entries?:Record<string,PediaEntries>;active_pedia_ids?:string[];pedia_references?:{kind:string;identity:string;id:string;title:string}[];hpedia_deleted?:Record<string,string>;migration_reviews?:MigrationReview[];archive_sources?:ArchiveSource[];archive_reports?:ArchiveReport[];materials?:(MaterialSummary&{version?:number})[];frontiers?:FrontierSummary[];cards?:CardSummary[];questions?:Question[];bulletin_links?:BulletinLink[];term_confirmations?:TermConfirmation[];gui_term_confirmations?:TermConfirmation[];themes?:ThemeSummary[];deliveries?:{delivery_id:string;version:number;status:string;attempts:unknown[];receipts:unknown[];checked?:boolean}[];delivery_enabled?:boolean;schedules?:Schedule[];trace?:TraceEvent[];draft_precision?:Precision;chats:Chat[];current:number;busy:boolean;model:string;provider:string;turns:{turn_id:string;status:string;version:number;error?:string;failure?:{category:string;retryable:boolean;attempts:number;message:string}}[];children:Child[];configured:boolean;configuring:boolean;providers:{id:string;label:string}[];models:string[]}>({chats:[],current:0,busy:false,model:'',provider:'',turns:[],children:[],configured:false,configuring:false,providers:[],models:[]});
+const [state,setState]=useState<{conversation_knowledge_history?:ConversationKnowledgeEntry[];busy_task_id?:string;archive_identity?:string;archived_chats?:Pick<Chat,"task_id"|"title">[];workspace?:string;workspace_pedias?:Record<string,string[]>;workspace_names?:Record<string,string>;unconnected_pedias?:{identity:string;name:string}[];workspaces?:string[];workspace_sessions?:Record<string,{task_id:string;title:string;archived:boolean}[]>;pedia_identity?:string;pedias?:PediaRecord[];other_pedia_entries?:Record<string,PediaEntries>;active_pedia_ids?:string[];pedia_references?:{kind:string;identity:string;id:string;title:string}[];hpedia_deleted?:Record<string,string>;migration_reviews?:MigrationReview[];archive_sources?:ArchiveSource[];archive_reports?:ArchiveReport[];materials?:(MaterialSummary&{version?:number})[];frontiers?:FrontierSummary[];cards?:CardSummary[];questions?:Question[];bulletin_links?:BulletinLink[];term_confirmations?:TermConfirmation[];gui_term_confirmations?:TermConfirmation[];themes?:ThemeSummary[];deliveries?:{delivery_id:string;version:number;status:string;attempts:unknown[];receipts:unknown[];checked?:boolean}[];delivery_enabled?:boolean;schedules?:Schedule[];trace?:TraceEvent[];draft_precision?:Precision;chats:Chat[];current:number;busy:boolean;model:string;provider:string;turns:{turn_id:string;status:string;version:number;error?:string;failure?:{category:string;retryable:boolean;attempts:number;message:string}}[];children:Child[];configured:boolean;configuring:boolean;providers:{id:string;label:string}[];models:string[]}>({chats:[],current:0,busy:false,model:'',provider:'',turns:[],children:[],configured:false,configuring:false,providers:[],models:[]});
 const [skillSettings,setSkillSettings]=useState(false);
 const [skillRegistry,setSkillRegistry]=useState<SkillRegistryState>();
 useEffect(()=>{
@@ -148,13 +147,11 @@ const [editingArchiveDocument,setEditingArchiveDocument]=useState(false);
 const [archiveDocument,setArchiveDocument]=useState<ArchiveDocument|null>(null);
 const [selectedMaterial,setSelectedMaterial]=useState<MaterialPackage|null>(null);
 const [detail,setDetail]=useState<'material'|'report'|'archive-document'|'archive-report'|'source-url'|'frontier'|'owned-pedia'|null>(null);
-const [ownedHistoryOpen,setOwnedHistoryOpen]=useState(false);
 const requestedMaterial=useRef<string|null>(null);
 const detailLauncher=useRef<HTMLElement|null>(null);
 const dismissDetail=()=>{closeDetail();requestAnimationFrame(()=>detailLauncher.current?.focus());};
 const closeDetail=()=>{
   setEditingArchiveDocument(false);
-  setOwnedHistoryOpen(false);
   const active=document.activeElement;
   if(active instanceof HTMLElement && active.matches('button,a,[role=button]') && !active.closest('.gui-dialog-layer')){
     detailLauncher.current=active;
@@ -367,8 +364,8 @@ const composerMessage=useRef<(()=>string)|null>(null);
 const submit=()=>{if((!text.trim()&&!draftFiles.length)||state.busy||state.configuring||fileSubmission||draftLoading)return;setLive(null);const operation_id=crypto.randomUUID();pending.current[operation_id]=text;if(draftFiles.length){fileRequest.current.set(operation_id,{owner,files:draftFiles});setFileSubmission(operation_id);}send({action:'send',workspace:state.workspace,task_id:chat?.task_id??null,draft:!chat,attachmentIds:draftFiles.map(file=>file.id),text:composerMessage.current?.()??text,operation_id,expected_version:state.chats[state.current]?.version||1});if(!draftFiles.length)setText('');};
 const navigate=(next:string)=>{closeDetail();setTab(next);};
 const requestOwnedEntry=(kind:string,id:string,owner:string,panel:'bulletin'|'hpedia')=>{
-  if(panel==='hpedia'&&(kind==='term'||kind==='question')){
-    requestPediaCreation({kind,id,owner});
+  if(kind==='frontier'||panel==='hpedia'&&(kind==='term'||kind==='question')){
+    setTab('hpedia');requestPediaCreation({kind,id,owner});
     return;
   }
   closeDetail();
@@ -420,7 +417,8 @@ const openArchiveSource=(source:ArchiveSource)=>{
 const openArchiveReport=(id:string)=>{closeDetail();requestedReport.current=id;send({action:'archive_report_open',report_id:id});};
 const renderGuiConfirmation=(card:TermConfirmation)=><TermConfirmationCard key={card.operation_id} card={card} terms={state.cards||[]} sources={state.archive_sources||[]}
   decide={choice=>send({action:card.entity==='question'?'question_confirm':card.entity==='source'?'source_confirm':card.entity==='frontier'?'frontier_confirm':card.entity==='progress'?'progress_confirm':card.entity==='test_cleanup'?'test_cleanup_confirm':'card_confirm',operation_id:card.operation_id,choice})}/>;
-const renderFrontiers=(matches:React.ComponentProps<typeof FrontierTracking>['matches'],createRequest:number,lookup?:React.ComponentProps<typeof FrontierTracking>['lookup'],showLocal=true,ownerName?:string,boardFrontier?:FrontierSummary)=><FrontierTracking ownerName={ownerName} detailOwner={state.pedias?.find(pedia=>pedia.identity===state.pedia_identity)?.name} deleted={state.hpedia_deleted} lookup={lookup} boardFrontier={boardFrontier} terms={state.cards||[]} matches={matches} createRequest={createRequest} frontiers={showLocal?state.frontiers||[]:[]} sources={state.archive_sources||[]} reports={state.archive_reports||[]} opened={detail==='frontier'} closeDetail={dismissDetail}
+const renderFrontiers=(matches:React.ComponentProps<typeof FrontierTracking>['matches'],createRequest:number,lookup?:React.ComponentProps<typeof FrontierTracking>['lookup'],showLocal=true,ownerName?:string,boardFrontier?:FrontierSummary)=><FrontierTracking workspaces={(state.workspaces||[]).filter(path=>state.workspace_pedias?.[path]?.includes(state.pedia_identity||'')).map(path=>({path,name:state.workspace_names?.[path]||path.split(/[\\/]/).pop()||path}))}
+    onAddProgress={(workspace,id)=>{send({action:'frontier_agent_progress',workspace,pedia:state.pedia_identity,frontier_id:id,operation_id:crypto.randomUUID()});navigate('chat');}} ownerName={ownerName} detailOwner={state.pedias?.find(pedia=>pedia.identity===state.pedia_identity)?.name} deleted={state.hpedia_deleted} lookup={lookup} boardFrontier={boardFrontier} terms={state.cards||[]} matches={matches} createRequest={createRequest} frontiers={showLocal?state.frontiers||[]:[]} sources={state.archive_sources||[]} reports={state.archive_reports||[]} opened={detail==='frontier'} closeDetail={dismissDetail}
     renderReview={id=>{const card=state.gui_term_confirmations?.find(item=>item.operation_id===id);return card?renderGuiConfirmation(card):null;}}
     openDetail={()=>{closeDetail();setDetail('frontier');}} send={send} openSource={openArchiveSource} openReport={openArchiveReport}
     />;
@@ -571,26 +569,6 @@ return <div className={'shell'+(navCollapsed?' navigation-collapsed':'')}>
           <Button type="button" onClick={()=>send({action:'open_source_url',url:sourceUrl})}>在浏览器打开原文</Button>
         </section>}
       </div>
-    </MainPanelDialog>}
-  {detail==='owned-pedia' && ownedPediaLink?.kind==='frontier' &&
-    <MainPanelDialog title="前沿详情" closeLabel="关闭详情" onCancel={dismissDetail}>
-      <section aria-label="前沿详情" className="frontier-detail">
-        <h3>{ownedPediaLink.entry.question}</h3>
-        <p>{state.pedias?.find(pedia=>pedia.identity===ownedPediaLink.owner)?.name} · 版本 {ownedPediaLink.entry.version}</p>
-        <p className="frontier-description">{ownedPediaLink.entry.description}</p>
-        {tab==='hpedia'&&<Button type="button" onClick={()=>requestPediaCreation({
-          kind:'frontier',id:ownedPediaLink.id,owner:ownedPediaLink.owner,
-        })}>编辑前沿</Button>}
-        <Button type="button" aria-expanded={ownedHistoryOpen} aria-controls="knowledge-history"
-          onClick={()=>setOwnedHistoryOpen(open=>!open)}>{ownedHistoryOpen?'收起版本历史':'版本历史'}</Button>
-        {ownedHistoryOpen&&<KnowledgeHistoryPanel kind="frontier" id={ownedPediaLink.id} owner={ownedPediaLink.owner}
-          currentVersion={ownedPediaLink.entry.version} onCommand={send} onClose={()=>setOwnedHistoryOpen(false)}
-          onUndoApplied={()=>requestOwnedEntry('frontier',ownedPediaLink.id,ownedPediaLink.owner,tab==='hpedia'?'hpedia':'bulletin')}/>}
-        {ownedPediaLink.progress.map(update=><article key={update.progress_id}>
-          <p>{update.title} {update.content || update.summary}</p>
-          {Boolean(update.source_ids?.length)&&<ul aria-label="进展来源">{update.source_ids?.map(id=><li key={id}>{id}</li>)}</ul>}
-        </article>)}
-      </section>
     </MainPanelDialog>}
   {detail==='owned-pedia' && ownedPediaLink && ownedPediaLink.kind!=='frontier' &&
     <MainPanelDialog title={ownedPediaLink.kind==='term'?'术语详情':'问答详情'} closeLabel="关闭详情" onCancel={dismissDetail}>

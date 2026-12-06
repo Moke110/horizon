@@ -425,7 +425,7 @@ app.on('browser-window-created', (_, win) => win.webContents.once('did-finish-lo
     }
     if (frontierPanelOnly) {
       await require('./smoke-frontier.cjs').verifyFrontier(win.webContents);
-      return finish('PASS Frontier details, status switch, progress draft dismissal, error, create, edit and source readback', 0);
+      return finish('PASS Frontier description, source readback and workspace eligibility', 0);
     }
     if(process.env.HORIZON_SMOKE_TERM_ONLY){
       await require('./smoke-term.cjs').verifyTermEditor(win.webContents);
