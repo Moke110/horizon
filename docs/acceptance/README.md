@@ -1260,3 +1260,9 @@ The local command built commit `35a72e85eef82853bf7b02e8e6e30a22f6c47b3d` on thr
 | Horizon-windows-x64.exe | 320,632,947 |
 | Horizon-macos-arm64.pkg | 340,913,079 |
 | Horizon-linux-amd64.deb | 355,151,162 |
+
+## Spec 42 Windows installer and application identity
+
+The combined Windows x64 installer was 348,722,606 bytes (SHA-256 `7c97ed8c0dcf652219b3bf2aa632facb8ec89b3e5db2385b47a59b9fa163a669`). Windows Explorer displayed the Horizon logo on the installer. All nine embedded icon images matched the canonical ICO in both the installer and the staged application executable. [Installer icon acceptance](https://github.com/Moke110/horizon/issues/509)
+
+Eight Windows integration checks passed, including the compiled GUI host PID, worker interpreter selection and descendant cleanup on normal and forced exit. The real installer extracted its payload to an isolated directory, then rolled back when Windows denied writing the Start menu shortcut and the per-user uninstall registry key. The staged host and a control using the original pythonw entry both reported Electron exit 0x80000003 before displaying the window in this session. On December 7, 2026, the user confirmed that installation acceptance passed in their Windows session. [Desktop entry acceptance](https://github.com/Moke110/horizon/issues/510)
