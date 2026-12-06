@@ -597,7 +597,7 @@ def serve(resolved):
                            'gui_term_confirmations':[card for origin in ('gui', 'gui:hpedia')
                                 for card in confirmations[origin]
                                 if card['status']=='pending'],
-                           'deliveries':task_deliveries(task_id).list(task_id,token=token) if task_id else [], 'delivery_enabled':deliveries.channel is not None, 'schedules':service.list_schedules(token=token), 'configuring': configuring.is_set(), 'model': facts['model'], 'provider': facts['provider'], 'configured': facts['configured'], 'models': facts.get('models', []), 'providers': providers(), 'trace': trace, 'turns': turns, 'children': children})
+                           'deliveries':task_deliveries(task_id).list(task_id,token=token) if task_id else [], 'delivery_enabled':deliveries.channel is not None, 'schedules':service.list_schedules(token=token), 'configuring': configuring.is_set(), 'model': facts['model'], 'provider': facts['provider'], 'configured': facts['configured'], 'models': facts.get('models', []), 'providers': providers(), 'model_services': embedded_agent.model_services(app.home) if facts['configured'] else [], 'trace': trace, 'turns': turns, 'children': children})
     def start_turn(turn):
         nonlocal current, response
         refresh_chats()
@@ -625,15 +625,31 @@ def serve(resolved):
         history = [{'role': item['role'], 'text': item['text']} for item in chat['messages'][:-1]]
         threading.Thread(target=app.run_agent, args=(prompt,turn['session_id'],history),daemon=True).start()
 
+    def test_model_service(command):
+        from hostrun.model_catalog import discover
+        status = '连接成功'
+        try:
+            provider, url = command['provider'], command['url']
+            key = embedded_agent.service_key(app.home, provider, url, command.get('key'))
+            discover(provider, key, url)
+        except Exception as exc:
+            status = str(exc)
+        emit('model_service_result', {'request': command.get('request'), 'status': status})
+
     def discover_models(command):
         try:
             if command['action'] == 'configure':
-                embedded_agent.discover_and_configure(app.home, provider=command['provider'], api_key=command['key'], base_url=command.get('url', ''))
-                emit('configuration_saved')
+                provider, url = command['provider'], command.get('url', '')
+                key = embedded_agent.service_key(app.home, provider, url, command.get('key'))
+                embedded_agent.discover_and_configure(app.home, provider=provider, api_key=key, base_url=url)
+                emit('configuration_saved', {'request': command.get('request')})
             else:
                 embedded_agent.refresh_models(app.home)
         except Exception as exc:
-            emit('configuration_error' if command['action'] == 'configure' else 'notice', str(exc))
+            if command.get('request'):
+                emit('model_service_result', {'request': command['request'], 'status': str(exc)})
+            else:
+                emit('configuration_error' if command['action'] == 'configure' else 'notice', str(exc))
         finally:
             configuring.clear()
             state()
@@ -1305,6 +1321,8 @@ def serve(resolved):
                             if not 0 <= index < len(chats): raise ValueError('Invalid session')
                             current = index
                             remember_view()
+                        elif action == 'test_model_service':
+                            threading.Thread(target=test_model_service, args=(dict(cmd),), daemon=True).start()
                         elif action in ('configure', 'refresh_models'):
                             configuring.set()
                             threading.Thread(target=discover_models, args=(dict(cmd),), daemon=True).start()

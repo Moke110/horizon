@@ -815,14 +815,12 @@ app.on('browser-window-created', (_, win) => win.webContents.once('did-finish-lo
       Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(sessionSearch,'Smoke');
       sessionSearch.dispatchEvent(new Event('input',{bubbles:true}));
       navigation.querySelector('button[aria-label="选项"]').click();
-      const appearance = await wait(() => [...document.querySelectorAll('[role="menuitem"]')].find(item => item.textContent === '外观'));
-      appearance.click();
-      const appearancePicker = await wait(() => document.querySelector('select[aria-label="外观模式"]'));
-      await wait(() => appearancePicker.value === ${JSON.stringify(expectedAppearance)});
+      const optionsDialog = await wait(() => document.querySelector('dialog[aria-label="选项"]:modal'));
+      const appearancePicker = await wait(() => optionsDialog.querySelector('[role="radiogroup"][aria-label="外观"]'));
+      await wait(() => appearancePicker.querySelector('input:checked')?.value === ${JSON.stringify(expectedAppearance)});
       const finalMode = ${JSON.stringify(process.env.HORIZON_SMOKE_FINAL_APPEARANCE || 'system')};
       for (const mode of ['light', 'dark', 'system', finalMode]) {
-        appearancePicker.value = mode;
-        appearancePicker.dispatchEvent(new Event('change', {bubbles:true}));
+        appearancePicker.querySelector('input[value="'+mode+'"]').click();
         if (mode !== 'system') {
           await wait(() => matchMedia('(prefers-color-scheme: '+mode+')').matches);
           const expected = mode === 'dark' ? 'rgb(10, 10, 18)' : 'rgb(255, 255, 255)';
@@ -839,7 +837,7 @@ app.on('browser-window-created', (_, win) => win.webContents.once('did-finish-lo
           if (getComputedStyle(document.body).backgroundColor !== expected) throw Error('Window and workspace appearance disagree');
         }
       }
-      document.querySelector('#appearance-options').hidePopover();
+      optionsDialog.querySelector('button[aria-label="关闭"]').click();
       await wait(() => document.activeElement === navigation.querySelector('button[aria-label="选项"]'));
       if (sessionSearch.value !== 'Smoke' || !sessionSearch.isConnected) throw Error('Appearance change lost the current search');
       sessionSearch.focus();
@@ -847,9 +845,10 @@ app.on('browser-window-created', (_, win) => win.webContents.once('did-finish-lo
       await wait(() => document.activeElement === sessionSearchButton && !sessionSearch.isConnected);
       const optionsOpener=navigation.querySelector('button[aria-label="选项"]');
       optionsOpener.click();
-      (await wait(()=>[...document.querySelectorAll('[role="menuitem"]')].find(item=>item.textContent==='模型设置'))).click();
-      const modelDialog=await wait(()=>document.querySelector('dialog[aria-label="模型设置"]:modal'));
-      const configuringKey=modelDialog.querySelector('input[type=password]');
+      const modelDialog=await wait(()=>document.querySelector('dialog[aria-label="选项"]:modal'));
+      modelDialog.querySelector('.gui-variable-toggle').click();
+      (await wait(()=>modelDialog.querySelector('button[aria-label="新增模型服务"]'))).click();
+      const configuringKey=await wait(()=>modelDialog.querySelector('input[type=password]'));
       const panelDark=matchMedia('(prefers-color-scheme: dark)').matches;
       if(getComputedStyle(configuringKey).backgroundColor!==(panelDark?'rgb(25, 25, 34)':'rgb(242, 242, 242)'))throw Error('Wrong model credential field fill');
       modelDialog.dispatchEvent(new Event('cancel',{cancelable:true}));

@@ -1,5 +1,6 @@
 """Authenticated provider model discovery; credentials never leave backend state."""
 import json
+from pathlib import Path
 from urllib.request import Request, build_opener, HTTPRedirectHandler
 from urllib.parse import urlsplit
 from hostrun.base import HostRunError
@@ -13,18 +14,22 @@ CATALOG = {
     'custom': ('OpenAI 兼容服务', ''),
 }
 
+_snapshot = json.loads(Path(__file__).with_name('model-providers.json').read_text(encoding='utf8'))
+for _provider in _snapshot['providers']:
+    CATALOG.setdefault(_provider['id'], (_provider['label'], _provider['url']))
+
 def providers():
-    return [{'id': key, 'label': value[0]} for key, value in CATALOG.items()]
+    return [{'id': key, 'label': value[0], 'url': value[1]} for key, value in CATALOG.items()]
 
 class NoRedirect(HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, newurl):
         return None
 
 def discover(provider, api_key, base_url=''):
-    if provider not in CATALOG or not isinstance(api_key, str) or not api_key.strip():
+    if not isinstance(provider, str) or not provider.strip() or not isinstance(api_key, str) or not api_key.strip():
         raise HostRunError('请选择提供商并输入 API Key')
     api_key = api_key.strip()
-    base = (base_url.strip() if provider == 'custom' else CATALOG[provider][1]).rstrip('/')
+    base = (base_url.strip() or CATALOG.get(provider, ('', ''))[1]).rstrip('/')
     parsed = urlsplit(base)
     if (parsed.scheme != 'https' and not (parsed.scheme == 'http' and parsed.hostname in ('localhost', '127.0.0.1', '::1'))) or not parsed.hostname or parsed.username or parsed.password or parsed.query or parsed.fragment:
         raise HostRunError('服务地址需为 HTTPS；本机服务可使用 HTTP，地址不得包含凭据或查询参数')

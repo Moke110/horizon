@@ -15,7 +15,7 @@ export function VariableList({label, items, onAdd, onEdit, onDelete, adding, edi
   items: string[];
   onAdd: () => void;
   onEdit: (index: number) => void;
-  onDelete: (index: number) => void;
+  onDelete?: (index: number) => void;
   addDisabled?: boolean;
   adding?: boolean;
   editing?: number;
@@ -52,7 +52,7 @@ export function VariableList({label, items, onAdd, onEdit, onDelete, adding, edi
           <span>{item}</span>
           <div className="gui-variable-actions">
             <Button type="button" aria-label={`编辑${label} ${item}`} disabled={editingInline} onClick={() => onEdit(index)}>编辑</Button>
-            <Button type="button" aria-label={`删除${label} ${item}`} disabled={editingInline} onClick={() => onDelete(index)}>删除</Button>
+            {onDelete&&<Button type="button" aria-label={`删除${label} ${item}`} disabled={editingInline} onClick={() => onDelete(index)}>删除</Button>}
           </div>
         </>}
       </li>)}
