@@ -1,5 +1,13 @@
 # Desktop acceptance
 
+## 2026-12-06 Windows desktop controls and restart
+
+The integrated desktop started through `Horizon.cmd` with the existing Windows user profile and loaded the workspace after the C: to E: Archive initialization fix. Exiting through Options released all six observed owner and descendant processes. A second launch reopened the workspace with a new Electron process and no new desktop error. [#471](https://github.com/Moke110/horizon/issues/471)
+
+The official window exposed a 37 × 37 physical-pixel Send button. An isolated Electron click delivered the entered text to its test bridge with a measured 28.8 × 28.8 CSS-pixel border box and 50% radius. Computed styles verified 18px bold card and board headings, 16px controls, 14px summaries and the existing brand and panel heading sizes. [#475](https://github.com/Moke110/horizon/issues/475)
+
+Windows accessibility measured the Options menu at 1443 physical pixels in a 1802-pixel viewport, with all five actions reachable. Electron display emulation exercised the viewport, display and narrow-window branches at 800, 900 and 700 CSS pixels. Library dialogs retained Escape, backdrop and Close handling and restored focus. [#476](https://github.com/Moke110/horizon/issues/476)
+
 ## 2026-12-06 Managed archive originals
 
 An isolated Windows Electron profile opened the selected HTML original and rendered its saved body. After the original directory was moved aside, the restarted desktop rendered the same body and reopened a historical Library reference. The archive tests also verified that an offline external-only record retains its identity and resumes migration when the original returns. [#472](https://github.com/Moke110/horizon/issues/472)
