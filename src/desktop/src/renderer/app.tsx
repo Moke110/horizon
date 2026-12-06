@@ -637,7 +637,7 @@ return <div className={'shell'+(navCollapsed?' navigation-collapsed':'')}>
   {libraryLocationError&&<p role="alert">{libraryLocationError}</p>}
 </MainPanelDialog>}
 {creatingWorkspace&&<CreateWorkspaceDialog pedias={state.pedias??[]} send={send}
-  onCancel={()=>setCreatingWorkspace(false)} onCreated={()=>{setCreatingWorkspace(false);navigate('chat');}}/>}{settings&&<ModelServices appearance={appearance} providers={state.providers} services={state.model_services||[]}
+  onCancel={()=>setCreatingWorkspace(false)} onCreated={()=>{setCreatingWorkspace(false);navigate('chat');}}/>}{settings&&<ModelServices active={state.provider} appearance={appearance} providers={state.providers} services={state.model_services||[]}
     busy={state.busy||state.configuring} close={()=>setSettings(false)}/>}<StorageUpgradeDialog send={send}/></div>;
 }
 // A display move can change screen.width without resizing the content viewport.

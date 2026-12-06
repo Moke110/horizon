@@ -223,6 +223,19 @@ def refresh_models(home):
     data = snapshot[0]
     return discover_and_configure(home, provider=data.get('provider', ''), api_key=data.get('apiKey', ''), base_url=data.get('baseUrl', ''), expected=snapshot)
 
+def select_service(home, provider):
+    snapshot = _model_snapshot(home)
+    data = dict(snapshot[0])
+    services = _services(data)
+    if provider not in services:
+        raise HostRunError('请选择已配置的服务商')
+    entry = services.pop(provider)
+    for field in ('models', 'imageInputs', 'baseUrl'):
+        data.pop(field, None)
+    data.update(entry, services=services)
+    _save_model_config(home, data, expected=snapshot)
+
+
 def select_model(home, model):
     snapshot = _model_snapshot(home)
     data = dict(snapshot[0])

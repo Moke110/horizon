@@ -396,6 +396,31 @@ app.on('browser-window-created', (_, win) => win.webContents.once('did-finish-lo
     win.webContents.focus();
     win.webContents.debugger.attach();
     await win.webContents.debugger.sendCommand('Emulation.setFocusEmulationEnabled',{enabled:true});
+    if (process.env.HORIZON_SMOKE_OPTIONS_ONLY) {
+      const {runScenario}=require('./smoke-dom.cjs');
+      for (const width of [1280,720]) {
+        await win.webContents.debugger.sendCommand('Emulation.setDeviceMetricsOverride',{width,height:800,deviceScaleFactor:1,mobile:false});
+        await runScenario(win.webContents, async wait=>{
+          const opener=await wait(()=>document.querySelector('button[aria-label="选项"]'));
+          opener.click();
+          const dialog=await wait(()=>document.querySelector('dialog[aria-label="选项"]:modal'));
+          const rect=dialog.getBoundingClientRect();
+          if(Math.abs(rect.width-Math.min(600,innerWidth*.7))>1 || Math.abs(rect.left+rect.width/2-innerWidth/2)>1 || Math.abs(rect.top+rect.height/2-innerHeight/2)>2)
+            throw Error('Options geometry '+JSON.stringify(rect)+' at '+innerWidth+' x '+innerHeight);
+          const picker=dialog.querySelector('select');
+          if(dialog.querySelector('input[type=password]') || picker.options[picker.options.length-1].textContent!=='配置新服务商')throw Error('Unexpected initial provider controls');
+          picker.value=picker.options[picker.options.length-1].value;
+          picker.dispatchEvent(new Event('change',{bubbles:true}));
+          const field=await wait(()=>dialog.querySelector('input[type=password]'));
+          if(getComputedStyle(field).color!=='rgb(0, 0, 0)')throw Error('Expected black field text');
+          Array.from(dialog.querySelectorAll('button')).find(b=>b.textContent==='取消编辑').click();
+          await wait(()=>!field.isConnected);
+          dialog.querySelector('button[aria-label="关闭"]').click();
+          await wait(()=>!dialog.isConnected);
+        });
+      }
+      return finish('PASS options geometry at 1280 and 720, add and cancel',0);
+    }
     if (process.env.HORIZON_SMOKE_FLOATING_ONLY) {
       const contents = win.webContents;
       const widths = [];
@@ -966,10 +991,17 @@ app.on('browser-window-created', (_, win) => win.webContents.once('did-finish-lo
       const optionsOpener=navigation.querySelector('button[aria-label="选项"]');
       optionsOpener.click();
       const modelDialog=await wait(()=>document.querySelector('dialog[aria-label="选项"]:modal'));
-      modelDialog.querySelector('.gui-variable-toggle').click();
-      (await wait(()=>modelDialog.querySelector('button[aria-label="新增模型服务"]'))).click();
+      if (modelDialog.querySelector('input[type=password]')) throw Error('Provider editor opened before selection');
+      const picker = await wait(()=>modelDialog.querySelector('select'));
+      const add = Array.from(picker.options).at(-1);
+      if (add.textContent.trim() !== '配置新服务商') throw Error('Missing final configure-provider option');
+      picker.value = add.value;
+      picker.dispatchEvent(new Event('change',{bubbles:true}));
       await wait(()=>modelDialog.querySelector('input[type=password]'));
-      if (Array.from(modelDialog.querySelectorAll('.model-service-fields input')).some(field => getComputedStyle(field).borderTopStyle === 'none')) throw Error('Model service fields require a border');
+      const byText = text => Array.from(modelDialog.querySelectorAll('button')).find(button=>button.textContent.trim()===text);
+      if (!byText('测试连接') || !byText('保存配置') || !modelDialog.textContent.includes('未测试')) throw Error('Incomplete provider form');
+      byText('取消编辑').click();
+      await wait(()=>!modelDialog.querySelector('input[type=password]'));
       modelDialog.dispatchEvent(new Event('cancel',{cancelable:true}));
       await wait(()=>!modelDialog.isConnected && document.activeElement===optionsOpener);
       navigation.querySelector('button[aria-label="自动任务"]').click();

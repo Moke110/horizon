@@ -35,3 +35,12 @@ def test_discovery_and_selection_round_trip(tmp_path):
         assert embedded_agent.runtime(tmp_path)['model'] == 'chat-b'
     finally:
         server.shutdown(); server.server_close(); thread.join()
+
+
+def test_switch_saved_service_restores_its_model(tmp_path):
+    embedded_agent.configure(tmp_path, provider='one', model='first', api_key='first-key')
+    embedded_agent.configure(tmp_path, provider='two', model='second', api_key='second-key')
+    embedded_agent.select_service(tmp_path, 'one')
+    assert embedded_agent.runtime(tmp_path)['model'] == 'first'
+    embedded_agent.select_service(tmp_path, 'two')
+    assert embedded_agent.runtime(tmp_path)['model'] == 'second'
