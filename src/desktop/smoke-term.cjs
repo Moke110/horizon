@@ -23,7 +23,7 @@ async function exerciseTermEditor(wait) {
   let editor=await edit();
   if(editor.textContent.includes('First Pedia')||editor.textContent.includes('Retired source fixture')||optionButton(editor,'编辑来源'))
     throw Error('Term editor exposed its collection or a retired citation');
-  if(!editor.querySelector('[role="radiogroup"][aria-label="确定性"] input:checked')||!editor.querySelector('input[role="switch"]'))
+  if(!editor.querySelector('[role="radiogroup"][aria-label="确定性"] input:checked')||!editor.querySelector('button[role="switch"]'))
     throw Error('Term editor did not expose certainty and tracking controls');
   const addAlias=async value=>{
     optionButton(editor,'新增别名').click();

@@ -79,7 +79,7 @@ export function QuestionContents({question,terms,openTerm,deleted}:{deleted:Reco
 export function TermContents({term}:{term:KnowledgeCard}) {
   return <>
     <h2>{term.title} <TestTag tags={term.tags}/></h2>
-    <CopyEntryId id={term.card_id}/>
+
     <p className="hpedia-text">{term.content}</p>
     <p>{entryStateLabel(entryState(term))}</p>
     {!!term.aliases.length&&<p>别名 {term.aliases.join('、')}</p>}
@@ -149,9 +149,7 @@ export function HpediaPanel({questions,terms,deleted={},dismissBoard,closeDetail
         setEditing(false);
         return;
       }
-      setQuestion(value);
-      setEditing(false);
-      setSelectedTerm(null);
+      start(value);
     }
     if(event.kind==='card_view'&&event.data?.card_id===termToRead.current){
       termToRead.current='';
@@ -161,6 +159,7 @@ export function HpediaPanel({questions,terms,deleted={},dismissBoard,closeDetail
       window.clearTimeout(expiryTimer.current);
       if(event.data.status==='pending'){
         setEditing(false);
+        if(boardLink)dismissBoard?.();
         expiryTimer.current=window.setTimeout(()=>{
           operation.current='';
           setWaiting(false);
@@ -306,7 +305,7 @@ export function HpediaPanel({questions,terms,deleted={},dismissBoard,closeDetail
     embedded showList={false} termMode openRequest={termRequest} onDismiss={boardLink?dismissBoard:()=>setTermRequest(null)}
     onCommitted={(id,version)=>setTermRequest({kind:'open',id,version,nonce:crypto.randomUUID()})}/>;
   const questionEditor=editing&&<MainPanelDialog title={question?'编辑问答':'新建问答'}
-    onCancel={()=>{setEditing(false);setError('');}}
+    onCancel={()=>{if(boardLink)dismissBoard?.();setEditing(false);setError('');}}
     onSave={()=>sendChange(question?'question_update':'question_create')}
     saveDisabled={waiting||questionTerms.length===0||answerOverLimit}>
     <div className="hpedia-form">
