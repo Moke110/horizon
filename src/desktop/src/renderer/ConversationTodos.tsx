@@ -1,7 +1,8 @@
+import {useState} from 'react';
 import {knowledgeLabel} from './encyclopedia/knowledgeLabel';
 
 export type Todo = {
-  id?:string; text:string; status:'pending'|'active'|'done'|'in-progress'|'completed'|'failed'|'removed';
+  id?:string; text:string; status:'pending'|'active'|'done'|'in-progress'|'completed'|'failed'|'removed'|'paused'|'aborted';
   review_id?:string; acceptance?:string; executor?:string; dependencies?:string[]; evidence?:string;
   acceptanceCheck?:{executor:string; childId?:string; error?:string};
   attempts?:number; goal?:true; taskId?:string; changes?:string[];
@@ -9,27 +10,24 @@ export type Todo = {
 
 export const todoLabel = () => knowledgeLabel() === 'Knowledge' ? 'To-do List' : '待办清单';
 const statusLabels = {
-  en: {pending:'Pending',active:'In progress',done:'Completed','in-progress':'In progress',completed:'Completed',failed:'Failed',removed:'Removed'},
-  zh: {pending:'待处理',active:'进行中',done:'已完成','in-progress':'进行中',completed:'已完成',failed:'失败',removed:'已弃用'},
+  en: {pending:'Pending',active:'In progress',done:'Completed','in-progress':'In progress',completed:'Completed',failed:'Failed',removed:'Aborted',paused:'Paused',aborted:'Aborted'},
+  zh: {pending:'待执行',active:'进行中',done:'已完成','in-progress':'进行中',completed:'已完成',failed:'已失败',removed:'已中止',paused:'暂停',aborted:'已中止'},
 };
 
-export function ConversationTodos({items, session, expanded, setExpanded}: {
-  items: Todo[]; session: string; expanded: Record<string, boolean>;
-  setExpanded: (key: string, value: boolean) => void;
-}) {
+export function ConversationTodos({items}: {items: Todo[]}) {
+  const [expanded,setExpanded] = useState<Record<string,boolean>>({});
   const en = todoLabel() === 'To-do List';
   const labels = statusLabels[en ? 'en' : 'zh'];
 
   const renderItem = (item: Todo, index: number, children: Todo[] = []) => {
-    const key = JSON.stringify([session, item.id ?? item.review_id ?? index]);
-    const open = expanded[key] ?? ['pending','active','in-progress'].includes(item.status);
+    const key = item.id ?? item.review_id ?? String(index);
+    const open = expanded[key] ?? ['active','in-progress'].includes(item.status);
     return <li key={key}>
-      <details open={open}>
-        <summary onClick={event => { event.preventDefault(); setExpanded(key, !open); }}>
-          {item.goal && (en ? 'Goal · ' : '目标 · ')}
-          {item.taskId && (en ? 'Sub-task · ' : '子任务 · ')}
-          {labels[item.status]} · {item.text}
-        </summary>
+      <button className="todo-row" aria-expanded={open} onClick={()=>setExpanded(previous=>({...previous,[key]:!open}))}>
+        <span>{!item.taskId && <strong>{en ? 'Task · ' : '任务 · '}</strong>}{item.text}</span>
+        <span className="todo-state"><i data-status={item.status}/>{labels[item.status]}</span>
+      </button>
+      {open && <div className="todo-body">
         {item.executor && <div>{en ? 'Executor' : '执行者'} · {item.executor}</div>}
         {item.acceptance && <div>{en ? 'Acceptance criteria' : '验收条件'} · {item.acceptance}</div>}
         {item.dependencies?.map(id => {
@@ -42,12 +40,12 @@ export function ConversationTodos({items, session, expanded, setExpanded}: {
         {item.acceptanceCheck?.error && <div>{item.acceptanceCheck.error}</div>}
         {item.evidence && <div>{en ? 'Acceptance evidence' : '验收记录'} · {item.evidence}</div>}
         {children.length > 0 && <ol>{children.map((child, i) => renderItem(child, i))}</ol>}
-      </details>
+      </div>}
     </li>;
   };
 
-  return <section className={items.length ? undefined : "conversation-empty"} aria-label={todoLabel()}>{items.length
-    ? <ol>{items.filter(item => !item.taskId).map((item, i) => renderItem(item, i,
-      item.goal ? items.filter(other => other.taskId === item.id) : []))}</ol>
+  return <section className={items.length ? "conversation-todos" : "conversation-empty"} aria-label={todoLabel()}>{items.length
+    ? <ol>{items.filter(item => !item.taskId || !items.some(parent => parent.id === item.taskId)).map((item, i) => renderItem(item, i,
+      item.id ? items.filter(other => other.taskId === item.id) : []))}</ol>
     : <p>{en ? 'No to-do items' : '暂无待办事项'}</p>}</section>;
 }
