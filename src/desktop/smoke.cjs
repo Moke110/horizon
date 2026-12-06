@@ -127,7 +127,7 @@ let unexpectedDraftPlans = 0;
 
 if (process.env.HORIZON_SMOKE_COMPOSER_PANEL_ONLY) {
   libraryState.configured = true;
-  libraryState.pedia_references = [{kind:'term',identity:'first',id:'related-term',title:'Related term'}];
+  libraryState.pedia_references = [...libraryState.bulletin_links].reverse().map(({kind,owner:identity,id,title})=>({kind,identity,id,title}));
   libraryState.chats[0].question_round = {
     id:'question-panel-smoke',index:1,collapsed:false,
     questions:[{text:'First fixture question',kind:'single',options:['First']},{text:'Second fixture question',kind:'text'}],
@@ -537,7 +537,7 @@ app.on('browser-window-created', (_, win) => win.webContents.once('did-finish-lo
           question.textContent.includes('2 / 2') &&
           question.querySelector('textarea').value==='Persisted fixture draft';
         const menu=()=>panel.querySelector('[aria-label="引用候选"]');
-        const command=()=>Array.from(panel.querySelectorAll('button')).find(button=>button.textContent==='/compact');
+        const command=()=>Array.from(panel.querySelectorAll('button')).find(button=>button.textContent.startsWith('/compact'));
         const fill=text=>{
           editor.focus();
           const range=document.createRange();
@@ -558,7 +558,8 @@ app.on('browser-window-created', (_, win) => win.webContents.once('did-finish-lo
         await wait(questionIsRestored);
         checkStyle();
         fill('/cpt');
-        await wait(command);
+        const firstCommand=await wait(command);
+        if(firstCommand.getAttribute('aria-current')!=='true' || !firstCommand.textContent.includes('压缩会话')) throw Error('Missing default command selection or description');
         if(visible(question))throw Error('Question remained visible during slash completion');
         checkStyle();
         escape();
@@ -567,10 +568,47 @@ app.on('browser-window-created', (_, win) => win.webContents.once('did-finish-lo
         (await wait(command)).click();
         await wait(questionIsRestored);
         fill('Audit Library /upt');
-        const updateTerm=await wait(()=>Array.from(panel.querySelectorAll('button')).find(button=>button.textContent==='/update-term'));
+        const updateTerm=await wait(()=>Array.from(panel.querySelectorAll('button')).find(button=>button.textContent.startsWith('/update-term')));
         updateTerm.click();
         await wait(questionIsRestored);
         if(editor.textContent!=='Audit Library /update-term ') throw Error('Selecting a maintenance command should only fill it');
+        fill('@');
+        const candidates=await wait(menu);
+        const rows=[...candidates.querySelectorAll('button')];
+        if(rows.map(row=>row.firstElementChild.textContent).join('|')!=='Related term|Prompt marker|following')
+          throw Error('Expected only terms, questions and frontiers, in order');
+        const key=(key,options={})=>editor.dispatchEvent(new KeyboardEvent('keydown',{key,bubbles:true,cancelable:true,...options}));
+        key('ArrowDown');
+        await wait(()=>rows[1].getAttribute('aria-current')==='true');
+        key('Enter',{isComposing:true});
+        if(editor.textContent!=='@')throw Error('IME selection inserted a reference prematurely');
+        key('Enter');
+        await wait(()=>editor.querySelector('a')?.textContent==='Prompt marker');
+        if(document.activeElement!==editor)throw Error('Keyboard completion lost editor focus');
+        for (const title of ['Related term','Prompt marker','following']) {
+          for(const fromHome of [false,true]){
+            fill(fromHome?'before ':'before @');
+            if(fromHome){
+              const add=document.querySelector('[aria-label="加入会话：'+title+'"]');
+              if(!add)throw Error('Missing home suggestion '+title);
+              add.click();
+            } else {
+              (await wait(()=>[...(menu()?.querySelectorAll('button')||[])].find(b=>b.firstElementChild.textContent===title))).click();
+            }
+            const link=await wait(()=>editor.querySelector('a'));
+            if(link.textContent!==title || Number(getComputedStyle(link).fontWeight)<600)throw Error('Incorrect link '+title);
+            link.click();
+            const dialog=await wait(()=>document.querySelector('dialog:modal'));
+            const close=await wait(()=>dialog.querySelector('button:is([aria-label="关闭详情"],[aria-label="关闭"])'));
+            close.click();
+            await wait(()=>!dialog.open && document.activeElement===editor);
+            document.execCommand('insertText',false,'!');
+            if(editor.textContent!=='before '+title+'!')throw Error('Caret not restored after '+title+': '+editor.textContent);
+            document.execCommand('delete');
+            key('Backspace');
+            await wait(()=>editor.textContent==='before ' && !editor.querySelector('a'));
+          }
+        }
         fill('zzzz-unmatched');
         if(menu())throw Error('Unmatched text opened reference completion');
         const related=()=>Array.from(menu()?.querySelectorAll('button')||[]).find(button=>button.textContent.includes('Related term'));

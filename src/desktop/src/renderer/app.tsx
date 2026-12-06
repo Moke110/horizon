@@ -253,7 +253,6 @@ const conversationOpen=['chat','todos','knowledge-history'].includes(tab);
 const [historyEntry,setHistoryEntry]=useState<string|null>(null);
 const insertCard=useRef<((target:string,markup:string)=>void)|null>(null);
 type DraftFile={id:string;name:string;preview:string|null};
-const fileRange=useRef<{value:string;start:number;end:number}|null>(null);
 const [draftFiles,setDraftFiles]=useState<DraftFile[]>([]);
 const [fileSubmission,setFileSubmission]=useState('');
 const fileRequest=useRef(new Map<string,{owner:string;files:DraftFile[]}>());
@@ -292,7 +291,7 @@ React.useLayoutEffect(()=>{
   setLoadedDraft('');
   const restored=savedDrafts.current.get(owner);
   savedDrafts.current.delete(owner);
-  filePicker.current='';fileRange.current=null;pending.current={};
+  filePicker.current='';pending.current={};
   setDraftFiles(restored?.files || []);setFileSubmission('');setText(restored?.text || '');
 },[owner]);
 const fileMarkup=(file:DraftFile)=>'['+file.name.replace(/([\\\[\]])/g,'\\$1')+'](#horizon-file/'+file.id+')';
@@ -320,11 +319,7 @@ useEffect(()=>window.horizon.subscribe(event=>{
     filePicker.current='';
     setDraftFiles(files=>[...files,...added]);
     const links=added.filter(file=>!file.preview).map(fileMarkup);
-    const range=fileRange.current;
-    fileRange.current=null;
-    if(added.length)setText(value=>range && value===range.value
-      ? value.slice(0,range.start)+added.map(fileMarkup).join(' ')+value.slice(range.end)
-      : [value,...links].filter(Boolean).join(' '));
+    if(added.length)setText(value=>[value,...links].filter(Boolean).join(' '));
   }
   const operation=event.kind==='attachments_accepted'?event.data:event.data?.operation_id;
   const request=fileRequest.current.get(operation);
@@ -446,11 +441,9 @@ const refRow=(group:string,kind:string,id:string,title:string,owner:string|undef
   const family=['term','question','frontier'].includes(kind)?'card':'library';
   return {group,id,title,target:'#horizon-'+family+'/'+kind+'/'+id+'/'+owner};
 };
-const references=[
-  ...(state.pedia_references||[]).map(c=>refRow('knowledge',c.kind,c.id,c.title,c.identity)),
-  ...(state.archive_sources||[]).map(c=>refRow('资料库','document',c.horizon_id||c.source_id,c.title,state.archive_identity)),
-  ...(state.archive_reports||[]).map(c=>refRow('资料库','report',c.horizon_id||c.report_id,c.title,state.archive_identity)),
-];
+const references=['term','question','frontier'].flatMap(kind=>
+  (state.pedia_references||[]).filter(row=>row.kind===kind)
+    .map(row=>refRow('knowledge',kind,row.id,row.title,row.identity)));
 const dialogEntry=tab==='bulletin'?boardLink:tab==='chat'&&homeEntry?.owner===state.pedia_identity?homeEntry:null;
 const suggestions:HomeSuggestion[]=[];
 for(const link of homeLinks){
@@ -557,7 +550,7 @@ return <div className={'shell'+(navCollapsed?' navigation-collapsed':'')}>
   update={progress=>send({action:'question_draft',task_id:chat.task_id,progress})}
   submit={()=>send({action:'question_submit',task_id:chat.task_id,round_id:chat.question_round?.id,
     operation_id:crypto.randomUUID(),expected_version:chat.version})}/>}
-    chooseFile={(start,end)=>{fileRange.current={value:text,start,end};chooseFiles();}} references={references} workspace={state.workspace} skills={skillRegistry?.registered} compact={chat && !state.busy && state.configured ? ()=>send({action:'compact',task_id:chat.task_id}):undefined} pending={!!fileSubmission||draftLoading} insertCard={insertCard} openCard={openCard} message={composerMessage} value={text} change={updateComposerText} submit={submit}><div className="compose-footer"><Button aria-label="添加附件" disabled={!!fileSubmission||draftLoading} onClick={()=>{fileRange.current=null;chooseFiles();}}><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d="M12 4v16M4 12h16"/></svg></Button><WorkspacePedias key={state.workspace} workspace={state.workspace} pedias={state.pedias||[]} activeIds={state.active_pedia_ids||[]} send={send}/><PrecisionSelect precision={precision.precision} onChange={precision.choose}/>{state.configured?<FixedSelect aria-label="选择模型" value={state.model} disabled={state.busy||state.configuring} onChange={e=>send({action:'select_model',model:e.target.value})}>{Array.from(new Set([state.model,...(state.models||[])])).filter(Boolean).map(m=><option key={m} value={m}>{m}</option>)}</FixedSelect>:<Button onClick={event=>openSettings(event.currentTarget)}>配置模型 <span aria-hidden="true" className="disclosure-indicator"/></Button>}{state.busy?<Button className="send" aria-label="停止" disabled={!chat||state.busy_task_id!==chat.task_id} onClick={()=>send({action:'stop',task_id:chat?.task_id})}>■</Button>:<Button className="send" aria-label="发送" disabled={(!text.trim()&&!draftFiles.length)||state.configuring||!!fileSubmission||draftLoading} onClick={submit}><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 20V4m-7 7 7-7 7 7"/></svg></Button>}</div></RichComposer>{Boolean(state.unconnected_pedias?.length)&&<p role="status" className="hint">
+    references={references} skills={skillRegistry?.registered} compact={chat && !state.busy && state.configured ? ()=>send({action:'compact',task_id:chat.task_id}):undefined} pending={!!fileSubmission||draftLoading} insertCard={insertCard} openCard={openCard} message={composerMessage} value={text} change={updateComposerText} submit={submit}><div className="compose-footer"><Button aria-label="添加附件" disabled={!!fileSubmission||draftLoading} onClick={chooseFiles}><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d="M12 4v16M4 12h16"/></svg></Button><WorkspacePedias key={state.workspace} workspace={state.workspace} pedias={state.pedias||[]} activeIds={state.active_pedia_ids||[]} send={send}/><PrecisionSelect precision={precision.precision} onChange={precision.choose}/>{state.configured?<FixedSelect aria-label="选择模型" value={state.model} disabled={state.busy||state.configuring} onChange={e=>send({action:'select_model',model:e.target.value})}>{Array.from(new Set([state.model,...(state.models||[])])).filter(Boolean).map(m=><option key={m} value={m}>{m}</option>)}</FixedSelect>:<Button onClick={event=>openSettings(event.currentTarget)}>配置模型 <span aria-hidden="true" className="disclosure-indicator"/></Button>}{state.busy?<Button className="send" aria-label="停止" disabled={!chat||state.busy_task_id!==chat.task_id} onClick={()=>send({action:'stop',task_id:chat?.task_id})}>■</Button>:<Button className="send" aria-label="发送" disabled={(!text.trim()&&!draftFiles.length)||state.configuring||!!fileSubmission||draftLoading} onClick={submit}><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 20V4m-7 7 7-7 7 7"/></svg></Button>}</div></RichComposer>{Boolean(state.unconnected_pedias?.length)&&<p role="status" className="hint">
     未连接的知识库：{state.unconnected_pedias?.map(item=>item.name).join('、')}
   </p>}<footer>{state.busy?'智能体正在运行':'就绪'} · Enter 发送 · Shift + Enter 换行</footer></div></>}
 {tab==='materials'&&<LibraryPanel sources={state.archive_sources||[]} reports={state.archive_reports||[]}
