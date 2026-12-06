@@ -392,6 +392,31 @@ app.on('browser-window-created', (_, win) => win.webContents.once('did-finish-lo
     win.webContents.focus();
     win.webContents.debugger.attach();
     await win.webContents.debugger.sendCommand('Emulation.setFocusEmulationEnabled',{enabled:true});
+    if (process.env.HORIZON_SMOKE_FLOATING_ONLY) {
+      const contents = win.webContents;
+      const widths = [];
+      for (const [screenWidth, width, expected] of [[1600,1000,800], [3600,1000,900], [3600,700,700]]) {
+        await contents.debugger.sendCommand('Emulation.setDeviceMetricsOverride', {
+          width, height: 760, screenWidth, screenHeight: 1080, deviceScaleFactor: 1, mobile: false,
+        });
+        widths.push(await require('./smoke-dom.cjs').runScenario(contents, async (wait, expected) => {
+          const menu = await wait(() => document.querySelector('#horizon-options'));
+          if (!menu.matches(':popover-open')) document.querySelector('button[popoverTarget="horizon-options"]').click();
+          await wait(() => Math.abs(menu.getBoundingClientRect().width - expected) <= 1);
+          const {width,left,right} = menu.getBoundingClientRect();
+          if (Math.abs(width - expected) > 1 || left < -1 || right > innerWidth + 1)
+            throw Error('Options geometry ' + JSON.stringify({width,left,right,expected,screen:screen.width,viewport:innerWidth}));
+          for (const button of menu.querySelectorAll('button')) {
+            const rect = button.getBoundingClientRect();
+            if (!menu.contains(document.elementFromPoint(rect.x + rect.width/2, rect.y + rect.height/2)))
+              throw Error('Unreachable options action');
+          }
+          return width;
+        }, expected));
+      }
+      return finish('PASS Electron options widths ' + widths.join(', '), 0);
+    }
+
     if(process.env.HORIZON_SMOKE_QUESTION_ONLY){
       await require('./smoke-question.cjs').verifyQuestionEditor(win.webContents);
       return finish('PASS question modal, legacy references, confirmed save and reopen',0);
@@ -1057,7 +1082,7 @@ app.on('browser-window-created', (_, win) => win.webContents.once('did-finish-lo
       if (main.getBoundingClientRect().width !== full || !main.contains(material)) throw Error('Library detail changed the content panel width');
       const bounds = detail.getBoundingClientRect();
       const panel = main.getBoundingClientRect();
-      if (Math.abs(bounds.left + bounds.width / 2 - panel.left - panel.width / 2) > 2 || bounds.height > innerHeight * .8) throw Error('Library detail must be centered and fit within 80% of the viewport');
+      if (Math.abs(bounds.left - Math.min(innerWidth - bounds.width, panel.left + (panel.width - bounds.width) / 2)) > 2 || bounds.height > innerHeight * .8) throw Error('Library detail must be centered and fit within 80% of the viewport');
       const originalHeading = [...detail.querySelectorAll('h1')].find(item => item.textContent === 'Original HTML snapshot');
       if (getComputedStyle(originalHeading).color !== 'rgb(114, 74, 179)' ||
           getComputedStyle(originalHeading).backgroundColor !== 'rgb(245, 235, 255)')

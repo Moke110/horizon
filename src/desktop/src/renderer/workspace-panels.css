@@ -193,7 +193,7 @@
   position:fixed;
   inset:auto;
   margin:0;
-  min-width:9em;
+  min-width:0;
   background:var(--surface-0);
   color:var(--text-2);
   border:1px solid var(--border-visible);
