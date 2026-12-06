@@ -96,7 +96,7 @@
   overflow-wrap:anywhere;
   font-weight:700;
 }
-:is(.hpedia-panel,.bulletin-panel) .module-card-list :is(.module-card-summary,.entry-states,.workbench-result-meta) {
+:is(.hpedia-panel,.bulletin-panel,.library-panel) .module-card-list :is(.module-card-summary,.entry-states,.workbench-result-meta) {
   font-family:inherit;
   font-size:14px;
   line-height:1.5;
@@ -120,7 +120,7 @@
 .shell .dictionary-heading h1,.shell .dictionary-heading h1 .module-title {
   color:var(--text-2);
 }
-.hpedia-panel .module-card-list .workbench-result-title {
+:is(.hpedia-panel,.library-panel) .module-card-list .workbench-result-title {
   font-weight:700;
 }
 :is(.bulletin-panel,.library-panel) > .tracked-section {
@@ -249,4 +249,11 @@
 }
 .shell :is(.module-card-summary,.workbench-result-summary,.workbench-result-meta,.hint,.workbench-count,.dictionary-card-alias,.library-test-tag) {
   font-size:14px;
+}
+.shell .library-panel .module-card-list .workbench-result-title,
+.shell .gui-dialog-layer:has([aria-label="报道条目"]) :is(h2,h3,h4,button) {
+  color:var(--text-2);
+}
+.shell .gui-dialog-layer:has([aria-label="报道条目"]) p {
+  color:var(--text-1);
 }
