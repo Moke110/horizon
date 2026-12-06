@@ -806,18 +806,28 @@ dialog.modal {position:fixed;inset:0;margin:auto;color:var(--text-1)}
 .bulletin-panel .module-card-list button[data-result] { height: 100%!important; align-content: start; }
 
 .conversation-questions fieldset { border: 0; padding: 8px 0; margin: 0; }
-.conversation-questions label { display: flex; gap: 8px; align-items: center; }
+.conversation-questions :is(label, textarea) { font-size:16px; }
+.conversation-questions legend { font-size:18px; font-weight:700; }
+.conversation-questions label {
+  display:flex; align-items:center; gap:8px; width:100%; box-sizing:border-box;
+  padding:4px 8px; margin:4px 0; border:1px solid var(--border-visible); border-radius:6px;
+  background:var(--border-none); cursor:pointer;
+}
+.conversation-questions label:has(input:checked) { background:var(--theme); color:var(--on-theme); }
+.conversation-questions label:has(input:focus-visible) { outline:2px solid var(--theme); outline-offset:1px; }
+.shell .conversation-questions .compose-footer button { border:1px solid var(--border-visible); }
 .conversation-questions input { width: auto; }
 .conversation-questions textarea { width: 100%; color: inherit; background: var(--field-rest); }
 
 .knowledge-question-comparison { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; margin:8px 0; }
 .knowledge-question-card { min-width:0; max-height:24vh; overflow:auto; border:1px solid var(--border-visible); border-radius:8px; padding:8px 10px; }
 .knowledge-question-card h4,.knowledge-question-card dl { margin:0; }
-.knowledge-question-card dt { margin-top:8px; font-weight:600; }
+.knowledge-question-card dt { font-size:16px; margin-top:8px; font-weight:600; }
+.knowledge-question-card dd,.knowledge-question-card > p { font-size:14px; }
 .knowledge-question-card dd { margin:0; white-space:pre-wrap; overflow-wrap:anywhere; }
-.knowledge-question-card mark { color:var(--on-theme); }
-.knowledge-text-removed { background:var(--warning); }
-.knowledge-text-added { background:var(--success); }
+.knowledge-question-card mark { color:inherit; }
+.knowledge-text-removed { background:var(--diff-removed); }
+.knowledge-text-added { background:var(--diff-added); }
 
 .conversation-knowledge-history { min-height:0; overflow:auto; padding:12px 30px; }
 .conversation-knowledge-history article { padding:12px 0; border-bottom:1px solid var(--border-visible); }
