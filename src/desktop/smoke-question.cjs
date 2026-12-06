@@ -22,7 +22,7 @@ async function exerciseQuestionEditor(wait) {
     throw Error('Legacy question references were not merged as a whole-entry set');
   if(editor.textContent.includes('First Pedia')||editor.textContent.includes('返回详情')||
       !editor.querySelector('[role="radiogroup"][aria-label="确定性"]')||
-      !editor.querySelector('input[role="switch"]'))
+      !editor.querySelector('button[role="switch"]'))
     throw Error('Unexpected question editor controls');
   editor.querySelector('[aria-label="关闭"]').click();
   await wait(()=>!editor.isConnected);
@@ -36,7 +36,7 @@ async function exerciseQuestionEditor(wait) {
     return options.length===1&&options[0].textContent==='Replacement term'&&options[0];
   })).click();
   await wait(()=>chips().join()==='Related term×,Replacement term×');
-  editor.querySelector('input[role="switch"]').click();
+  editor.querySelector('button[role="switch"]').click();
   const save=editor.querySelector('button[type="submit"]');
   if(save.textContent!=='保存修改')throw Error('Question did not use the common save footer');
   save.click();

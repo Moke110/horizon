@@ -113,3 +113,9 @@ fieldset.term-editor-fields { border: 0; padding: 0; margin: 0; min-width: 0; }
 .term-alias-remove { opacity: 0; }
 .term-alias-row:hover .term-alias-remove,
 .term-alias-row:focus-within .term-alias-remove { opacity: 1; }
+.term-alias-row { position: relative; display: block; }
+.term-alias-row > :first-child { width: 100%; padding-inline-end: 2rem; }
+.term-alias-row .term-alias-remove { position: absolute; inset-inline-end: 2px; top: 50%; transform: translateY(-50%); }
+.term-editor-actions > button { width: 100%; }
+:is(.term-editor-fields,.hpedia-form) .segmented-options label { font-weight: normal; }
+:is(.term-editor-fields,.hpedia-form) .term-picker > label { display: block; margin-bottom: .25rem; }

@@ -1,5 +1,5 @@
 import {SegmentedChoice} from '../common/elements/SegmentedChoice';
-import React from 'react';
+import {PillSwitch} from '../common/elements/ChoiceElements';
 
 export type Convergence = 'resolved'|'unresolved'|'conflicted';
 
@@ -34,7 +34,6 @@ export function ConvergenceSelect({value,onChange}:{value:EntryState;onChange:(v
     <SegmentedChoice label="确定性" value={value.certainty}
       options={Object.entries(certaintyLabels)}
       onChange={certainty=>onChange({...value,certainty:certainty as Certainty})}/>
-    <label className="tracking-field"><input type="checkbox" role="switch" checked={value.tracked}
-      onChange={event=>onChange({...value,tracked:event.target.checked})}/>追踪中</label>
+    <PillSwitch aria-checked={value.tracked} onClick={()=>onChange({...value,tracked:!value.tracked})}>追踪中</PillSwitch>
   </>;
 }

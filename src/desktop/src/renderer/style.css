@@ -799,11 +799,7 @@ dialog.modal {position:fixed;inset:0;margin:auto;color:var(--text-1)}
 .workspace-remove-actions { display: flex; align-items: center; gap: 12px; padding: 6px; }
 .workspace-remove-actions button { flex: 1; margin: 0; }
 .library-panel > .tracked-section > h2 { color: var(--text-2); }
-.bulletin-panel .module-card-list {
-  display: grid; grid-template-columns: repeat(var(--term-columns),minmax(0,1fr)); grid-auto-rows: 1fr; gap: 8px;
-}
-.bulletin-panel .module-card-list > li { position: static; display: grid; }
-.bulletin-panel .module-card-list button[data-result] { height: 100%!important; align-content: start; }
+
 
 .conversation-questions fieldset { border: 0; padding: 8px 0; margin: 0; }
 .conversation-questions :is(label, textarea) { font-size:16px; }
@@ -880,3 +876,5 @@ body dialog, body [popover] { width: var(--floating-width); max-width: 100vw; }
 .model-service-fields input,.model-service-actions button {border:1px solid currentColor}
 .model-service-actions {display:flex;align-items:center;gap:8px}
 .model-service-actions button:last-child {margin-left:auto}
+.frontier-source { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.frontier-add-progress { width: 100%; }
