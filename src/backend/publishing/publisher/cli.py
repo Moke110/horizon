@@ -18,7 +18,7 @@ from publisher.service import resolve_send, send_push
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="publisher", description=__doc__)
     parser.add_argument("--code", help="code directory (default: this checkout)")
-    parser.add_argument("--archive", help="archive directory (default: <code>/../horizon-archive)")
+    parser.add_argument("--archive", help="archive directory (default: registered archive or <HORIZON-HOME>/horizon-archive)")
     sub = parser.add_subparsers(dest="cmd", required=True)
 
     p = sub.add_parser("send", help="send one push: HTML or PDF file")

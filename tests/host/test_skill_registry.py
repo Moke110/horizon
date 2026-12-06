@@ -96,3 +96,11 @@ def test_bundled_maintenance_registration_loads_the_exact_writing_skills(tmp_pat
         assert all(file.name == "SKILL.md" and file.is_file() for file in paths)
         assert reopened.invocations(f"/{command} args") == [paths[0]]
     assert reopened.maintenance_paths(None) == []
+
+def test_skill_root_is_persisted_at_first_open(tmp_path, monkeypatch):
+    user = tmp_path / "first-user"
+    monkeypatch.setattr("pathlib.Path.home", lambda: user)
+    home, code = tmp_path / "app", tmp_path / "code"
+    SkillRegistry(home, code)
+    monkeypatch.setattr("pathlib.Path.home", lambda: tmp_path / "other-user")
+    assert SkillRegistry(home, code).snapshot()["root"] == str(user / ".agents")

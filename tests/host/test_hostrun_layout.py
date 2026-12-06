@@ -244,7 +244,7 @@ def test_an_explicit_flag_wins_over_the_child_handoff(tmp_path):
 
     assert Path(child["code"]) == (tmp_path / "other").resolve()
     assert Path(child["runtime"]) == Path.home() / ".horizon"
-    assert Path(child["archive"]) == (tmp_path / "other").resolve().parent / layout.ARCHIVE_DIRNAME
+    assert Path(child["archive"]) == Path.home() / ".horizon" / layout.ARCHIVE_DIRNAME
 
 
 # --------------------------------------------------------------- CLI surface
@@ -306,7 +306,7 @@ def test_cli_with_code_and_archive_lands_in_the_runtime_area(tmp_path, capsys, m
     assert not (code / "install").exists()
 
 
-def test_cli_archive_defaults_next_to_the_code_directory(tmp_path, capsys, monkeypatch):
+def test_cli_archive_defaults_under_selected_home(tmp_path, capsys, monkeypatch):
     monkeypatch.setenv('HORIZON_HOME', str(tmp_path / 'checkout' / '.horizon'))
     code = tmp_path / "checkout"
     code.mkdir()
@@ -326,7 +326,7 @@ def test_cli_archive_defaults_next_to_the_code_directory(tmp_path, capsys, monke
 
     assert rc == 0
     capsys.readouterr()
-    default_archive = tmp_path / layout.ARCHIVE_DIRNAME
+    default_archive = code / ".horizon" / layout.ARCHIVE_DIRNAME
     assert sorted(p.name for p in default_archive.iterdir()) == ["originals", "pushes"]
 
 
@@ -411,3 +411,36 @@ def test_workspace_cannot_alias_application_home(tmp_path):
         pytest.skip("directory symlinks unavailable")
     with pytest.raises(CommandError, match="重合"):
         check_workspace_home(elsewhere, app_home)
+
+def test_first_initialization_records_roots_and_upgrades_existing_registry(tmp_path):
+    from common import read_json, write_json
+
+    home = tmp_path / "data"
+    write_json(home / "skills-registry.json", {"registered": ["field-note"]})
+    resolved = layout.resolve(code=tmp_path / "checkout", runtime=home, archive=tmp_path / "archive")
+    layout.ensure(resolved)
+    assert read_json(home / "skills-registry.json") == {
+        "registered": ["field-note"], "root": str(Path.home() / ".agents"),
+    }
+    assert read_json(home / "pedia-catalog.json")["root"] == str(home / "horizon-knowledge-bases")
+
+def test_child_handoff_uses_selected_home_after_parent_configuration_changes(tmp_path, monkeypatch):
+    home = tmp_path / "selected"
+    monkeypatch.setenv("HORIZON_HOME", str(tmp_path / "previous"))
+    for name, value in layout.handoff(home).items():
+        monkeypatch.setenv(name, value)
+    assert Path(layout.resolve_for_cli(SimpleNamespace())["runtime"]) == home
+
+def test_fresh_cli_does_not_depend_on_archive_beside_checkout(tmp_path, monkeypatch):
+    home = tmp_path / "selected-home"
+    code = tmp_path / "installation" / "checkout"
+    monkeypatch.setenv("HORIZON_HOME", str(home))
+    original = code.parent / layout.ARCHIVE_DIRNAME
+    original.parent.mkdir()
+    original.write_text("unavailable", encoding="utf-8")
+    resolved = layout.ensure(layout.resolve_for_cli(SimpleNamespace(code=str(code), archive=None)))
+    assert Path(resolved["archive"]) == home / layout.ARCHIVE_DIRNAME
+    assert original.is_file()
+
+def test_unrecorded_home_hands_off_the_running_checkout(tmp_path):
+    assert Path(layout.handoff(tmp_path / "custom-home")[layout.ENV_CODE]) == ROOT
