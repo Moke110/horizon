@@ -1,63 +1,74 @@
 import {useEffect,useId,useRef,useState} from 'react';
-import {MainPanelDialog,TextInput,VariableList} from '../common/elements/FormElements';
+import {MainPanelDialog,TextInput} from '../common/elements/FormElements';
 import {Button} from '../common/elements/Button';
 import {SegmentedChoice} from '../common/elements/SegmentedChoice';
 
 type Service = {provider:string;url:string};
 type Provider = {id:string;label:string;url:string};
 
-function ServiceCard({saved,providers,busy,onSaved}:{saved?:Service;providers:Provider[];busy:boolean;onSaved:()=>void}) {
-  const [provider,setProvider]=useState(saved?.provider||'');
-  const [url,setUrl]=useState(saved?.url||'');
+function ServiceCard({services,providers,busy,close}:{services:Service[];providers:Provider[];busy:boolean;close:()=>void}) {
+  const [provider,setProvider]=useState('');
+  const [url,setUrl]=useState('');
   const [key,setKey]=useState('');
-  const [status,setStatus]=useState('');
+  const [status,setStatus]=useState('未测试');
+  const [saving,setSaving]=useState(false);
   const request=useRef('');
   const list=useId();
+  const saved=services.find(item=>item.provider===provider.trim());
+  const canSubmit=!!provider.trim()&&!!url.trim()&&(!!key.trim()||saved?.url.replace(/\/$/,'')===url.trim().replace(/\/$/,''));
+  const catalog=new Map(providers.map(item=>[item.id,item]));
+  for(const item of services){
+    catalog.set(item.provider,{id:item.provider,label:catalog.get(item.provider)?.label||item.provider,url:item.url});
+  }
   useEffect(()=>window.horizon.subscribe(event=>{
     if(!request.current||event.data?.request!==request.current)return;
-    if(event.kind==='model_service_result')setStatus(event.data.status);
-    if(event.kind==='configuration_saved'){
-      setKey('');setStatus('已保存');
-      onSaved();
+    if(event.kind==='model_service_result'){
+      setSaving(false);
+      setStatus(event.data.status==='连接成功'?'已连接':'连接失败');
     }
-  }),[onSaved]);
-  const update=()=>{request.current='';setStatus('');};
+    if(event.kind==='configuration_saved')close();
+  }),[close]);
+  const update=()=>{request.current='';setStatus('未测试');};
   const submit=(action:'configure'|'test_model_service')=>{
-    if(!provider.trim()||!url.trim()||(!key&&!saved))return;
+    if(!canSubmit||saving)return;
     request.current=crypto.randomUUID();
-    setStatus(action==='configure'?'正在保存…':'正在测试…');
+    setSaving(action==='configure');
     window.horizon.send({action,provider:provider.trim(),url:url.trim(),key,request:request.current});
   };
-  return <div className="model-service-fields">
-      <label>提供商<TextInput value={provider} list={list} readOnly={!!saved} onChange={event=>{
-        update();const name=event.target.value;setProvider(name);
-        const match=providers.find(p=>p.id===name);
-        if(match?.url)setUrl(match.url);
-      }}/></label>
-      <datalist id={list}>{providers.filter(p=>p.id!=='custom').map(p=><option key={p.id} value={p.id}>{p.label}</option>)}</datalist>
-      <label>API 地址<TextInput type="url" value={url} onChange={event=>{update();setUrl(event.target.value);}}/></label>
-      <label>API Key<TextInput type="password" autoComplete="off" value={key} placeholder={saved?'已保存':''}
-        onChange={event=>{update();setKey(event.target.value);}}
-        onKeyDown={event=>{if(event.key==='Enter'){event.preventDefault();event.currentTarget.blur();}}}
-        onBlur={()=>submit('test_model_service')}/></label>
-      <div className="model-service-actions"><Button disabled={busy} onClick={()=>submit('test_model_service')}>测试</Button>
-        <span role="status">{status}</span><Button disabled={busy||!provider.trim()||!url.trim()||(!key&&!saved)} onClick={()=>submit('configure')}>保存</Button></div>
-  </div>;
+  return <fieldset className="model-service-fields" disabled={saving}>
+    <label>选择服务商<TextInput value={provider} list={list} onChange={event=>{
+      update();const name=event.target.value;setProvider(name);setKey('');
+      setUrl(catalog.get(name)?.url||'');
+    }}/></label>
+    <datalist id={list}>{Array.from(catalog.values()).map(item=><option key={item.id} value={item.id}>{item.label}</option>)}</datalist>
+    <label>API地址<TextInput type="url" value={url} onChange={event=>{update();setUrl(event.target.value);}}/></label>
+    <label>API KEY<TextInput type="password" autoComplete="off" value={key} placeholder={saved?'已保存':''}
+      onChange={event=>{update();setKey(event.target.value);}}/></label>
+    <div className="model-service-actions"><Button disabled={busy||!canSubmit} onClick={()=>submit('test_model_service')}>测试连接</Button>
+      <span role="status">{status}</span></div>
+    <Button onClick={close}>取消编辑</Button>
+    <Button variant="primary" disabled={busy||!canSubmit} onClick={()=>submit('configure')}>保存配置</Button>
+  </fieldset>;
 }
 
-export function ModelServices({appearance,providers,services,busy,close}:{
-  appearance:string;providers:Provider[];services:Service[];busy:boolean;close:()=>void;
+export function ModelServices({active,appearance,providers,services,busy,close}:{
+  active:string;appearance:string;providers:Provider[];services:Service[];busy:boolean;close:()=>void;
 }) {
-  const [editing,setEditing]=useState<number|null>(null);
-  const [saved,setSaved]=useState(false);
-  const edit=(index:number)=>{setSaved(false);setEditing(index);};
+  const [editing,setEditing]=useState(false);
+  const ordered=[...services].sort((a,b)=>Number(b.provider===active)-Number(a.provider===active));
   return <MainPanelDialog title="选项" onCancel={close}>
     <SegmentedChoice fullHeight label="外观" value={appearance} options={[['system','跟随系统'],['light','浅色'],['dark','深色']]}
       onChange={mode=>window.horizon.send({action:'appearance_set',mode})}/>
-    <VariableList label="模型服务" items={services.map(item=>item.provider)} onEdit={edit} onAdd={()=>edit(-1)}
-      editing={editing!==null && editing>=0 ? editing : undefined} adding={editing===-1}
-      onOutside={()=>setEditing(null)} editor={editing!==null&&<ServiceCard key={editing} providers={providers}
-        saved={services[editing]} busy={busy} onSaved={()=>{setEditing(null);setSaved(true);}}/>}/>
-    {saved&&<p role="status">已保存</p>}
+    <section className="model-config"><label>配置模型<select className="gui-select" disabled={busy}
+      value={editing?'new':ordered[0]?'saved:'+ordered[0].provider:''} onChange={event=>{
+        const value=event.target.value;
+        setEditing(value==='new');
+        if(value.startsWith('saved:'))window.horizon.send({action:'select_service',provider:value.slice(6)});
+      }}>
+      {!ordered.length&&<option value="" hidden>选择服务商</option>}
+      {ordered.map(item=><option key={item.provider} value={'saved:'+item.provider}>{item.provider}</option>)}
+      <option value="new">配置新服务商</option>
+    </select></label>
+    {editing&&<ServiceCard services={services} providers={providers} busy={busy} close={()=>setEditing(false)}/>}</section>
   </MainPanelDialog>;
 }

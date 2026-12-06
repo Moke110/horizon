@@ -1347,6 +1347,8 @@ def serve(resolved):
                             app.task_id, app.turn = chat['task_id'], None
                             threading.Thread(target=app.run_agent, args=('/compact', chat['session_id']),
                                              kwargs={'compact': True}, daemon=True).start()
+                        elif action == 'select_service':
+                            embedded_agent.select_service(app.home, cmd['provider'])
                         elif action == 'select_model':
                             embedded_agent.select_model(app.home, cmd['model'])
                         elif action == 'open_chat_file':
