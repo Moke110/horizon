@@ -27,3 +27,4 @@ node_modules/
 /horizon-library/
 /.venv/
 /test-workspace/
+/artifacts/

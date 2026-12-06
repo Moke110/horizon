@@ -62,3 +62,5 @@ Chang Wang
 ## License
 
 Horizon is distributed under the [MIT license](LICENSE).
+
+Run `python scripts/download_installers.py` with an authenticated GitHub CLI to build installers from main and download successful packages into `artifacts/`. Use `--run-id ID` to download a previous run.

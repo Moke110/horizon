@@ -62,3 +62,5 @@ Chang Wang
 ## 许可证
 
 Horizon 采用 [MIT 许可证](LICENSE)。
+
+登录 GitHub CLI 后，运行 `python scripts/download_installers.py` 将从 main 构建安装包，并把成功生成的包下载到 `artifacts/`。追加 `--run-id ID` 可重新下载指定运行的安装包。
