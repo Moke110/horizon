@@ -18,7 +18,9 @@ Windows Electron reopened two sample knowledge bases after their original direct
 
 ## 2026-12-06 Windows development profile follow-up
 
-Local migration remains pending. The user profile exists and its workspace registry still points into the checkout. The knowledge-base root has yet to be created. Verify that the existing 生物信息学与人工智能 and Horizon开发 libraries reopen as 生物信息学与机器学习 and Horizon开发 under stable ID directories in the configured root, with their settings, entries and references intact. Move the development test workspaces under Desktop/horizon-test-workspace and verify the active workspace, conversations, tasks and pending reviews after restart. The upgrade log reports conflicting application databases and a conflicting summary for 甲湾东岸. Preserve both versions during reconciliation.
+The two registered test knowledge bases were copied under their stable IDs in the configured Windows knowledge-base root. Both databases matched their sources byte for byte at publication. The selected ID and private visibility were preserved. All 22 historical question-to-term references resolved across the combined catalog. The source catalog contained no workspace activations. After a normal exit and restart through Horizon.cmd, the official desktop showed both requested names and reopened an existing question with its linked term from each library. Both source copies and both application databases were retained. [#473](https://github.com/Moke110/horizon/issues/473)
+
+Workspace migration and recovery remain pending. The upgrade log reports differing application databases and a conflicting east-workspace summary. [#474](https://github.com/Moke110/horizon/issues/474)
 
 ## 2026-12-06 Spec 35 domain operations
 
