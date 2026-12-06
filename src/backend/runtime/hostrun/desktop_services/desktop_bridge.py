@@ -573,7 +573,7 @@ def serve(resolved):
                 if row.get('workspace') in grouped:
                     grouped[row['workspace']].append({'task_id': row['task_id'], 'title': row['title'], 'archived': bool(row.get('archived'))})
             pedias, workspace_pedias = locations.workspace_catalog(grouped)
-            active_pedias = workspace_pedias[registry['active']]
+            active_pedias = workspace_pedias.get(registry['active'], [])
             available_pedias = {item['identity'] for item in active_pedias if (Path(item['path']) / 'library.sqlite3').is_file()}
             unconnected_pedias = [item for item in local_workspace_data(registry['active']).get('pedias', [])
                                   if item['identity'] not in available_pedias]
