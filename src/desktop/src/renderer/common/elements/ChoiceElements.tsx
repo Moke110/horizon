@@ -1,5 +1,11 @@
 import {useEffect, useId, useState, type ComponentPropsWithRef, type ComponentPropsWithoutRef, type ReactNode} from 'react';
 
+export function PillSwitch({children, className, ...props}: ComponentPropsWithoutRef<'button'>) {
+  return <button {...props} type="button" role="switch" className={['serious-switch', className].filter(Boolean).join(' ')}>
+    <span aria-hidden="true" className="serious-pill"><span/></span><span>{children}</span>
+  </button>;
+}
+
 export function FixedSelect({className, ...props}: ComponentPropsWithRef<'select'>) {
   return <select {...props} className={['gui-text', 'gui-select', className].filter(Boolean).join(' ')}/>;
 }

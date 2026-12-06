@@ -7,6 +7,9 @@ async function exerciseLibrary(wait) {
   (await wait(() => byName('资料库'))).click();
   const card = await wait(() => [...document.querySelectorAll('[data-result]')]
     .find(row => row.textContent.includes('HTML document')));
+  const heading = getComputedStyle(card.querySelector('.workbench-result-title'));
+  if (heading.fontSize !== '18px' || heading.fontWeight !== '700') throw Error('Library heading typography');
+  if (getComputedStyle(card.querySelector('.module-card-summary')).fontSize !== '14px') throw Error('Library summary typography');
   card.focus();
   const panel = document.querySelector('main').getBoundingClientRect();
   card.click();

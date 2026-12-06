@@ -5,6 +5,7 @@ const path = require('node:path');
 
 if (process.env.HORIZON_SMOKE_PROFILE) app.setPath('userData', process.env.HORIZON_SMOKE_PROFILE);
 
+let typographySent = false;
 let delayPicker;
 const nativeOpenDialog=dialog.showOpenDialog.bind(dialog);
 dialog.showOpenDialog=async(win,options)=>{
@@ -157,6 +158,7 @@ let pediaActivationRequests = 0;
 const composerDrafts = new Map();
 const server = net.createServer(socket => socket.on('data', chunk => {
   for (const line of chunk.toString().trim().split('\n')) {
+    if (line.includes('"action":"send"') && JSON.parse(line).text === 'Typography smoke') typographySent = true;
     if(line.includes('"action":"save_composer_draft"')){
       const {workspace,task_id,text,files}=JSON.parse(line);
       composerDrafts.set(JSON.stringify([workspace,task_id]),{text,files});
@@ -488,6 +490,34 @@ app.on('browser-window-created', (_, win) => win.webContents.once('did-finish-lo
     showWorkspace('A'); await tick(); await awaitComposer();
     if(!(await render("!!document.querySelector('.chat-files')")))throw Error('Original workspace lost its draft file');
     win.webContents.send('event',{kind:'state',data:libraryState}); await tick(); await awaitComposer();
+    if (process.env.HORIZON_SMOKE_TYPOGRAPHY_ONLY) {
+      const metrics = await render(`(() => {
+        const send = document.querySelector('.compose-footer .send');
+        const {width, height} = send.getBoundingClientRect();
+        const radius = getComputedStyle(send).borderRadius;
+        if (width !== height || radius !== '50%') throw Error('Send outline ' + [width,height,radius]);
+        const control = document.querySelector('.compose-footer select');
+        if (getComputedStyle(control).fontSize !== '16px') throw Error('Footer control font');
+        const editor = document.querySelector('.rich-composer');
+        editor.focus();
+        document.execCommand('insertText', false, 'Typography smoke');
+        return [width,height,radius];
+      })()`);
+      await tick();
+      await render("document.querySelector('.compose-footer .send').click()");
+      for (let attempt = 0; attempt < 50 && !typographySent; attempt++) await tick();
+      if (!typographySent) throw Error('Send did not deliver the entered text');
+      await render("document.querySelector('button[aria-label=白板]').click()");
+      await tick();
+      await render(`(() => {
+        const style = selector => getComputedStyle(document.querySelector(selector));
+        const section = style('.bulletin-panel .tracked-section h2');
+        if (section.fontSize !== '18px' || section.fontWeight !== '700') throw Error('Board section typography');
+        if (style('.brand .nav-label').fontSize !== '26px' || style('.module-title').fontSize !== '28px')
+          throw Error('Brand or module heading typography');
+      })()`);
+      return finish('PASS board, brand, heading, send, controls and outline ' + metrics.join(', '), 0);
+    }
     if (process.env.HORIZON_SMOKE_COMPOSER_PANEL_ONLY) {
       await win.webContents.executeJavaScript(`(async()=>{
         const wait = async find => {

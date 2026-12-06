@@ -5,7 +5,7 @@ import type {CardSummary} from './KnowledgeCardPanel';
 import {MainPanelDialog,MultilineInput,TextInput} from '../common/elements/FormElements';
 import {Button} from '../common/elements/Button';
 import {SegmentedChoice} from '../common/elements/SegmentedChoice';
-import {Checkbox} from '../common/elements/ChoiceElements';
+import {Checkbox,PillSwitch} from '../common/elements/ChoiceElements';
 import {TestTag} from '../library/TestCleanupPanel';
 import {KnowledgeHistoryPanel} from './KnowledgeHistoryPanel';
 import {useWritingRules,WritingCount} from './writingRules';
@@ -312,10 +312,10 @@ export function FrontierTracking({frontiers,terms,deleted={},matches,createReque
             aria-describedby={writing.id} onChange={event=>setSummary(event.target.value)}/></label>
           <WritingCount fieldLabel="摘要" status={writing} unchanged={unchangedSummary}/>
           <SegmentedChoice label="状态" value={status} options={frontierOptions} onChange={setStatus}/>
-          <Button type="button" className="serious-switch frontier-switch" role="switch" aria-label="追踪中"
+          <PillSwitch className="gui-button gui-button-standard frontier-switch" aria-label="追踪中"
             aria-checked={status==='following'} onClick={()=>setStatus(status==='following'?'paused':'following')}>
-            <span aria-hidden="true" className="serious-pill"><span/></span><span>追踪中</span>
-          </Button>
+            追踪中
+          </PillSwitch>
           {mode==='edit'&&<label>保存理由（可选）<TextInput name="reason" maxLength={500}/></label>}
           {mode==='edit'&&view&&<Button variant="warning" type="button" disabled={!!reviewId}
             onClick={()=>submit('frontier','frontier_delete',{frontier_id:view.frontier_id,expected_version:view.version})}>删除前沿</Button>}
