@@ -21,6 +21,12 @@ async function exerciseTermEditor(wait) {
     return await wait(()=>dialog('编辑术语')?.querySelector('form') && dialog('编辑术语'));
   };
   let editor=await edit();
+  const save = editor.querySelector('button[type="submit"]');
+  const remove = save?.previousElementSibling;
+  if (remove?.textContent !== '删除术语' || save.textContent !== '保存修改' ||
+      remove.getBoundingClientRect().width !== save.getBoundingClientRect().width ||
+      remove.getBoundingClientRect().bottom > save.getBoundingClientRect().top)
+    throw Error('术语 delete and save actions must stack at equal width');
   if(editor.textContent.includes('First Pedia')||editor.textContent.includes('Retired source fixture')||optionButton(editor,'编辑来源'))
     throw Error('Term editor exposed its collection or a retired citation');
   if(!editor.querySelector('[role="radiogroup"][aria-label="确定性"] input:checked')||!editor.querySelector('button[role="switch"]'))

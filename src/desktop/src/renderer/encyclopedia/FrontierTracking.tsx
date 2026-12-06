@@ -77,6 +77,8 @@ export function FrontierTracking({frontiers,terms,deleted={},matches,createReque
   const pending=useRef<Pending|null>(null);
   const sending=useRef(send);
   sending.current=send;
+  const dismiss=useRef(closeDetail);
+  dismiss.current=closeDetail;
 
   function clearPending() {
     pending.current=null;
@@ -94,6 +96,7 @@ export function FrontierTracking({frontiers,terms,deleted={},matches,createReque
       }
       if(work && result?.operation_id===work.id){
         clearPending();
+        if(result.status==='deleted'){dismiss.current();return;}
         setView(result);
         setMode('view');
         setMessage('');
@@ -168,6 +171,10 @@ export function FrontierTracking({frontiers,terms,deleted={},matches,createReque
   function save(event:React.FormEvent<HTMLFormElement>) {
     if(invalidSummary)return;
     const fields=new FormData(event.currentTarget);
+    if(mode==='view'&&view){
+      submit('frontier_update',{frontier_id:view.frontier_id,expected_version:view.version,description:fields.get('description')});
+      return;
+    }
     submit('frontier_create',{question:fields.get('question'),description:summary,status,relations:[]});
   }
 
@@ -183,14 +190,15 @@ export function FrontierTracking({frontiers,terms,deleted={},matches,createReque
       ownerName={ownerName} selected={opened && selectedId===item.frontier_id}
       onOpen={()=>show({kind:'open',nonce:crypto.randomUUID(),id:item.frontier_id,version:item.version})}/>)}</ResultCards>
     {opened&&selection&&<MainPanelDialog key={mode} title={title} onCancel={cancel} closeLabel={mode==='view'?'关闭详情':'关闭'}
-      onSave={mode==='view'?undefined:save} saveDisabled={!!reviewId||invalidSummary}>
+      beforeSave={mode==='view'&&view&&<Button variant="warning" type="button" disabled={!!reviewId} onClick={()=>
+        submit('frontier_delete',{frontier_id:view.frontier_id,expected_version:view.version})}>删除前沿</Button>}
+      onSave={mode==='create'||view?save:undefined} saveDisabled={!!reviewId||invalidSummary}>
       <div className="frontier-detail">
         {message&&<p role="alert">{message}</p>}
         {mode==='view' && (view?<section aria-label="前沿详情">
           <h3>{termLinkLabels(view.question,terms,deleted)} <TestTag tags={view.tags}/></h3>
-          <label>描述<MultilineInput key={view.frontier_id+view.version} defaultValue={view.description} disabled={!!reviewId}
-            onBlur={event=>{const description=event.currentTarget.value.trim();if(description&&description!==view.description)
-              submit('frontier_update',{frontier_id:view.frontier_id,expected_version:view.version,description});}}/></label>
+          <label>描述<MultilineInput key={view.frontier_id+view.version} name="description" required
+            defaultValue={view.description} disabled={!!reviewId}/></label>
           <PillSwitch type="button" aria-checked={view.tracked??view.status==='following'} disabled={!!reviewId} onClick={()=>
             submit('frontier_update',{frontier_id:view.frontier_id,expected_version:view.version,tracked:!(view.tracked??view.status==='following')})}>追踪中</PillSwitch>
           <section aria-label="前沿进展"><h3>进展</h3>

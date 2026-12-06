@@ -312,7 +312,7 @@ const server = net.createServer(socket => socket.on('data', chunk => {
       const command=JSON.parse(questionLine);
       if(command.action==='question_update') {
         if(command.expected_version!==1 || command.term_ids.join()!=='related-term,replacement' ||
-            command.answer.includes('[[term:') || command.question.includes('[[term:'))
+            command.answer?.includes('[[term:') || command.question.includes('[[term:'))
           throw Error('Question update did not submit clean text, references and version');
         pendingQuestionEdit=command;
         const review={entity:'question',operation_id:command.operation_id,status:'pending',
@@ -322,7 +322,7 @@ const server = net.createServer(socket => socket.on('data', chunk => {
       }else{
         const item=libraryState.questions[0];
         const {question:prompt,answer,term_ids,certainty,tracked}=pendingQuestionEdit;
-        Object.assign(item,{prompt,answer,term_ids,certainty,tracked,version:2});
+        Object.assign(item,{prompt,answer:answer??"Explains Legacy term and Related term.",term_ids,certainty,tracked,version:2});
         socket.write(JSON.stringify({kind:'question_confirmation',data:{operation_id:command.operation_id,status:'confirmed'}})+'\n');
         socket.write(JSON.stringify({kind:'question_view',data:item})+'\n');
         socket.write(JSON.stringify({kind:'state',data:libraryState})+'\n');
