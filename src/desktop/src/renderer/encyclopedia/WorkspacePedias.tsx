@@ -19,7 +19,8 @@ export function WorkspacePedias({workspace, pedias, activeIds, send}: Props) {
       const box = event.currentTarget.getBoundingClientRect();
       if (popup.current) {
         popup.current.style.bottom = (innerHeight - box.top + 4) + 'px';
-        popup.current.style.left = 'min(' + box.left + 'px, calc(100vw - var(--floating-width)))';
+        popup.current.style.setProperty('--trigger-left', box.left + 'px');
+        popup.current.style.left = box.left + 'px';
       }
     }}>{knowledgeText(activeIds.length + ' 个知识库', 'Knowledge (' + activeIds.length + ')')}</Button>
     <div id={id} ref={popup} popover="auto" className="workspace-pedias" aria-label={knowledgeText('工作区知识库', 'Workspace Knowledge')}>
