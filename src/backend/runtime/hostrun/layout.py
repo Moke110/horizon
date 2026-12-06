@@ -169,17 +169,19 @@ def resolve(*, code: str | Path | None = None, archive: str | Path | None = None
     checkout update or archive cleanup could delete the other side.
     """
     code_dir = Path(code).expanduser().resolve() if code else repo_root()
+    # Explicit installation/migration calls without a user HOME retain the legacy layout.
+    fresh_archive = default_archive(code_dir) if runtime is None else runtime / ARCHIVE_DIRNAME
     runtime = runtime if runtime is not None else code_dir / RUNTIME_DIRNAME
     remembered = remembered_archive(code_dir, runtime=runtime) if not archive else None
     archive_root = (
         Path(archive).expanduser().resolve()
         if archive
-        else (remembered.resolve() if remembered else default_archive(code_dir))
+        else (remembered.resolve() if remembered else fresh_archive)
     )
 
     if archive_root == code_dir:
         raise HostRunError("资料目录不能就是代码目录")
-    if _is_inside(archive_root, code_dir):
+    if _is_inside(archive_root, code_dir) and archive_root != runtime / ARCHIVE_DIRNAME:
         raise HostRunError("资料目录不能放在代码目录内，否则更新代码会覆盖研究资料")
     if _is_inside(code_dir, archive_root):
         raise HostRunError("代码目录不能放在资料目录内")
@@ -233,15 +235,16 @@ def handoff(runtime: str | Path) -> dict[str, str]:
     """
     runtime_path = Path(runtime).expanduser().resolve()
     record = read_json(runtime_path / LAYOUT_FILENAME) or {}
-    code = record.get("code") or os.environ.get(ENV_CODE) or runtime_path.parent
+    code = record.get("code") or os.environ.get(ENV_CODE) or checkout_root()
     try:
         archive = resolve(code=code, runtime=runtime_path)["archive"]
     except HostRunError:
-        archive = str(default_archive(code))
+        archive = str(runtime_path / ARCHIVE_DIRNAME)
     return {
         ENV_CODE: str(code),
         ENV_ARCHIVE: str(archive),
         ENV_RUNTIME: str(runtime_path),
+        "HORIZON_HOME": str(runtime_path),
     }
 
 
@@ -268,6 +271,9 @@ def _is_inside(child: Path, parent: Path) -> bool:
 
 def ensure(resolved: dict) -> dict:
     """Create the runtime categories and the two archive directories.  Idempotent."""
+    from hostrun.skill_registry import SkillRegistry
+    from library.locations import PediaLocations
+
     created: list[str] = []
     targets = [Path(resolved["runtime"])]
     targets.extend(Path(resolved["runtime"]) / rel for rel in RUNTIME_DIRS)
@@ -277,6 +283,8 @@ def ensure(resolved: dict) -> dict:
             if not target.is_dir():
                 target.mkdir(parents=True, exist_ok=True)
                 created.append(str(target))
+        SkillRegistry(resolved["runtime"], resolved["code"])
+        PediaLocations(resolved["code"], resolved["runtime"]).initialize_root()
     except OSError as exc:
         raise HostRunError(
             f"无法建立运行时区或资料目录：{exc}；请检查 --code/--archive 的位置是否可写"

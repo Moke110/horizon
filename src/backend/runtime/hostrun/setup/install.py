@@ -138,13 +138,13 @@ def record(
 
 
 # ------------------------------------------------------------------- probes
-def _location_flags(code: Path) -> str:
+def _location_flags(code: Path, home: Path) -> str:
     """The ``--code``/``--archive`` pair a generated command must carry."""
     code = Path(code).expanduser().resolve()
     try:
-        archive = layout.resolve(code=code)["archive"]
+        archive = layout.resolve(code=code, runtime=home)["archive"]
     except HostRunError:
-        archive = str(layout.default_archive(code))
+        archive = str(home / layout.ARCHIVE_DIRNAME)
     return f'--code "{code}" --archive "{archive}"'
 
 
@@ -362,18 +362,18 @@ def probe_lark_cli(home: Path, spec: str | None, *, names: list[str] | None = No
 LARK_STORE_ENV = "LARK_CLI_HOME"
 
 
-def lark_store_dir(store_dir: str | Path | None = None) -> Path:
+def lark_store_dir(home: str | Path, store_dir: str | Path | None = None) -> Path:
     """The Lark CLI credential/config store location, without reading it.
 
     ``LARK_CLI_HOME`` wins when the CLI is configured to use a non-default
-    store; otherwise the CLI's documented home is ``~/.lark-cli``.
+    store; otherwise use the desktop adapter's HOME-local store.
     """
     if store_dir:
         return Path(store_dir).expanduser()
     configured = os.environ.get(LARK_STORE_ENV)
     if configured:
         return Path(configured).expanduser()
-    return Path.home() / ".lark-cli"
+    return Path(home) / "feishu" / "cli-state"
 
 
 def _probe_file_writer(path: Path) -> None:
@@ -443,7 +443,7 @@ def probe_writes(home: str | Path, *, store_dir=None, writer=None) -> dict:
     """
     checks = {
         "data_root": _probe_one_write(Path(home), writer=writer),
-        "lark_store": _probe_one_write(lark_store_dir(store_dir), writer=writer),
+        "lark_store": _probe_one_write(lark_store_dir(home, store_dir), writer=writer),
     }
     status = (
         "ok"
@@ -620,7 +620,7 @@ def check(
     repair = (
         workspace_mod.repair_command(workspace_root, home)
         if workspace_root
-        else f"python -m hostrun.cli {_location_flags(repo_path)} install toolchain "
+        else f"python -m hostrun.cli {_location_flags(repo_path, home)} install toolchain "
         f"--root <workspace> --clear"
     )
     results["dependencies"] = probe_dependencies(

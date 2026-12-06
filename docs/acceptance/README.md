@@ -1,5 +1,9 @@
 # Desktop acceptance
 
+## 2026-12-06 Shared storage configuration
+
+Windows Electron reopened two sample knowledge bases after their original directories were moved aside. A separate CLI process returned the same selected database ID under the changed root. Embedded Pi loaded a registered skill from a separate custom skills root and used the selected home's loopback model configuration. The scheduled trigger wrote its dry-run request to that home. These checks used an isolated Windows profile. [#471](https://github.com/Moke110/horizon/issues/471)
+
 ## 2026-12-06 Windows development profile follow-up
 
 Local migration remains pending. The user profile exists and its workspace registry still points into the checkout. The knowledge-base root has yet to be created. Verify that the existing 生物信息学与人工智能 and Horizon开发 libraries reopen as 生物信息学与机器学习 and Horizon开发 under stable ID directories in the configured root, with their settings, entries and references intact. Move the development test workspaces under Desktop/horizon-test-workspace and verify the active workspace, conversations, tasks and pending reviews after restart. The upgrade log reports conflicting application databases and a conflicting summary for 甲湾东岸. Preserve both versions during reconciliation.

@@ -881,3 +881,9 @@ def test_check_no_longer_records_listener_steps(tmp_path, monkeypatch):
     assert "listener_health" not in result["steps"]
     assert "scheduled_run" not in result["steps"]
     assert "schedules" not in install.load_state(home)["steps"]
+
+def test_probe_default_uses_the_desktop_feishu_store(tmp_path, monkeypatch):
+    monkeypatch.delenv("LARK_CLI_HOME", raising=False)
+    home = tmp_path / "custom-home"
+    home.mkdir()
+    assert install.probe_writes(home)["lark_store"]["path"] == str(home / "feishu" / "cli-state")

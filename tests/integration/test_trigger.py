@@ -269,3 +269,13 @@ def test_run_agent_kills_process_group_on_timeout(monkeypatch, tmp_path):
         trigger_service.run_agent(config, "prompt")
     assert killed == [(43210, signal.SIGKILL)]
     assert proc.calls == 2
+
+def test_trigger_uses_owner_configuration_from_selected_home(tmp_path, monkeypatch):
+    from trigger.service import load_owner
+
+    home = tmp_path / "moved"
+    home.mkdir()
+    (home / "env").write_text("HORIZON_OWNER_ID=ou_new", encoding="utf-8")
+    monkeypatch.setenv("HORIZON_HOME", str(home))
+    monkeypatch.delenv("HORIZON_OWNER_ID", raising=False)
+    assert load_owner() == "ou_new"

@@ -366,6 +366,7 @@ def serve(resolved):
         offline_archive = upgrade.unavailable_archive()
         if offline_archive and (not current_archive or current_archive == str(offline_archive)):
             locations.archive_unavailable = offline_archive
+    locations.initialize_root()
     selected_locations = {kind: locations.current(kind) for kind in ("archive", "pedia")}
     app = DesktopWorker()
     app.library_locations = locations
