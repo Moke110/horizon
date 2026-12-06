@@ -269,7 +269,7 @@ Recovery attempt 4 (2026-11-08): the installed package launched with isolated ho
 
 The bridge now selects the task_id returned by create_task on operation replay instead of always selecting the newest task. A regression through the authenticated socket failed before the fix and passed afterward: creating A/B then replaying A selects A without adding a task or event. The desktop, agent-service and embedded-agent checks passed together (26 passed in 11.90s); diff whitespace checks passed.
 
-The existing installed-package Electron renderer smoke passed (exit 0): welcome, settings, cancel and Console. Electron capturePage produced a complete rendered interface, inspected at C:/Users/Chang/AppData/Local/Temp/horizon-render-diag/render.png. This narrows the earlier capture failure to the external Windows observation path; it does not establish live task creation, normal desktop close/reopen persistence or zero-console acceptance. The smoke used a diagnostic authenticated socket, not the production Python service. The diagnostic owner and Electron exited under Job containment. The installed package predates this replay correction and must be rebuilt before final acceptance. #128 remains open; no commit, push or release tag.
+The existing installed-package Electron renderer smoke passed (exit 0): welcome, settings, cancel and Console. Electron capturePage produced a complete rendered interface, inspected at %TEMP%/horizon-render-diag/render.png. This narrows the earlier capture failure to the external Windows observation path; it does not establish live task creation, normal desktop close/reopen persistence or zero-console acceptance. The smoke used a diagnostic authenticated socket, not the production Python service. The diagnostic owner and Electron exited under Job containment. The installed package predates this replay correction and must be rebuilt before final acceptance. #128 remains open; no commit, push or release tag.
 
 ### User-assisted packaged task persistence — 2026-11-08
 
@@ -351,7 +351,7 @@ Clean Windows 11 and outstanding GUI acceptance remain pending. The user request
 
 ### Windows isolated cleanup — 2026-11-11
 
-[#230](https://github.com/Moke110/horizon/issues/230) remains **open**. The current independent Windows tool supports prepare/install, preview, retained diagnostics, confirmed keep-data/full cleanup, compatible-schema upgrade and explicit interrupted-upgrade recovery. It bundles pinned CPython 3.13.7 and PyYAML 6.0.2, and runs with minimal PATH and invalid developer PYTHONHOME/PYTHONPATH. These are development results, not final-kit delivery or physical Windows 11 acceptance. The authoritative boundaries are in [the cleanup contract](../../contracts/windows-test-cleanup.md); intermediate results remain in the issue and Git history.
+[#230](https://github.com/Moke110/horizon/issues/230) remains **open**. The current independent Windows tool supports prepare/install, preview, retained diagnostics, confirmed keep-data/full cleanup, compatible-schema upgrade and explicit interrupted-upgrade recovery. It bundles pinned CPython 3.13.7 and PyYAML 6.0.2, and runs with minimal PATH and invalid developer PYTHONHOME/PYTHONPATH. These are development results, not final-kit delivery or physical Windows 11 acceptance. The [cleanup contract for that version](https://github.com/Moke110/horizon/blob/5cb261ff12584fdc097786d328041e20d85bcefc/contracts/windows-test-cleanup.md) records its original scope; intermediate results remain in the issue and Git history.
 
 Ownership and safety: current-user DPAPI registrations contain canonical paths and filesystem identities. Native handles pin ancestors and owned entries through writes/deletion; unknown files and same-name replacements are retained. Reports are outside the removable instance and exported before process termination. Exact recorded owner identity plus Windows Job containment stops the instance; an unrelated real-process sentinel survives. The reported process snapshot count is not a complete Job enumeration. Failed diagnostics prevent process stopping/deletion, and an exclusive entrance gate prevents concurrent startup/upgrade.
 
@@ -589,7 +589,7 @@ builds passed, including desktop typecheck.
   free-budget stop and unknown allowance. These checks used rendered markup
   and service state.
 
-- Installed `.11` (`C:/Users/Chang/AppData/Local/Horizon-V11-4659167e/code`)
+- Installed `.11` (`%LOCALAPPDATA%/Horizon-V11-4659167e/code`)
   completed a real Pi-to-Voyager delegation with the saved model, exit code 0
   and no additional Unpaywall contact. Parent turn
   `02bd87c8-958e-4309-adc5-85f9b25541da` had exactly one successful Voyager

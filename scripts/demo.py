@@ -79,7 +79,7 @@ def main() -> int:
         [
             PY, "-m", "retriever.cli", "fetch", "--plan", str(home / "plan.json"),
             "--out", str(home / "candidates.jsonl"), "--source", "fixture",
-            "--fixtures", "tests/fixtures/papers",
+            "--fixtures", str(ROOT / "tests" / "fixtures" / "papers"),
         ],
         env,
     )

@@ -1,6 +1,9 @@
 import './check-palette.mjs';
 import {build} from 'esbuild';
-import {mkdir,copyFile,cp,readFile,appendFile} from 'node:fs/promises';
+import {mkdir,copyFile,cp,readFile,appendFile,rm} from 'node:fs/promises';
+import {fileURLToPath} from 'node:url';
+process.chdir(fileURLToPath(new URL('.', import.meta.url)));
+await rm('dist',{recursive:true,force:true});
 await mkdir('dist',{recursive:true});
 await build({entryPoints:['src/main/main.ts','src/preload/preload.ts'],outdir:'dist',outExtension:{'.js':'.cjs'},entryNames:'[name]',bundle:true,platform:'node',external:['electron'],format:'cjs'});
 await build({entryPoints:['src/renderer/app.tsx'],outfile:'dist/app.js',external:['/assets/brand-*.svg'],bundle:true,platform:'browser',format:'iife'});

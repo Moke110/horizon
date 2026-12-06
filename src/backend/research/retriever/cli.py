@@ -16,7 +16,7 @@ from retriever.adapters import RetrieverError, fetch
 def run(
     plan: dict,
     mode: str,
-    fixtures: Path,
+    fixtures: Path | None,
     checkpoint: str | None = None,
     check_window: bool = True,
     errors: list[dict] | None = None,
@@ -78,8 +78,8 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("fetch")
     p.add_argument("--plan", required=True)
     p.add_argument("--out", required=True, help="candidates.jsonl path")
-    p.add_argument("--source", choices=["fixture", "live"], default="fixture")
-    p.add_argument("--fixtures", default="tests/fixtures/papers")
+    p.add_argument("--source", choices=["fixture", "live"], default="live")
+    p.add_argument("--fixtures", type=Path, help="directory of offline paper JSON records")
     p.add_argument("--card", "--checkpoint", dest="checkpoint", help="filter by knowledge card id")
     p.add_argument("--no-window", action="store_true", help="do not filter by publication window")
     return parser
@@ -87,7 +87,10 @@ def build_parser() -> argparse.ArgumentParser:
 
 def main(argv: list[str] | None = None) -> int:
     try:
-        args = build_parser().parse_args(layout.cli_argv(argv))
+        parser = build_parser()
+        args = parser.parse_args(layout.cli_argv(argv))
+        if args.source == "fixture" and (args.fixtures is None or not args.fixtures.is_dir()):
+            parser.error("--source fixture requires --fixtures with an existing directory")
         resolved = layout.resolve_for_cli(args)
     except HostRunError as exc:
         print(json.dumps({"ok": False, "error": str(exc)}, ensure_ascii=False), file=sys.stderr)
@@ -102,7 +105,7 @@ def main(argv: list[str] | None = None) -> int:
         rows = run(
             plan,
             args.source,
-            Path(args.fixtures),
+            args.fixtures,
             args.checkpoint,
             check_window=not args.no_window,
             errors=errors,

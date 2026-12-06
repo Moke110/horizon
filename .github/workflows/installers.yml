@@ -12,7 +12,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
-          node-version: '24'
+          node-version: '24.16.0'
       - uses: actions/setup-python@v5
         with:
           python-version: '3.13'
@@ -20,17 +20,20 @@ jobs:
       - run: npm run build --prefix src/agent/pi
       - run: npm ci --prefix src/desktop
       - run: npm run build --prefix src/desktop
+      - run: python scripts/stage_windows_payload.py
       - name: Prepare relocatable Python and Node
         shell: pwsh
         run: |
-          New-Item -ItemType Directory -Force tmp/package/runtime | Out-Null
+          New-Item -ItemType Directory -Force tmp/package/app/runtime | Out-Null
           $version = python -c "import platform; print(platform.python_version())"
           Invoke-WebRequest "https://www.python.org/ftp/python/$version/python-$version-embed-amd64.zip" -OutFile tmp/package/python.zip
-          Expand-Archive tmp/package/python.zip tmp/package/runtime
-          python -m pip install --only-binary=:all: -r requirements.txt --target tmp/package/runtime/Lib/site-packages
+          Expand-Archive tmp/package/python.zip tmp/package/app/runtime
+          python -m pip install --no-compile --prefer-binary -r requirements.txt --target tmp/package/app/runtime/Lib/site-packages
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          Add-Content tmp/package/runtime/python313._pth @('Lib/site-packages','../src/backend','../src/backend/runtime','../src/backend/library_services','../src/backend/publishing','../src/backend/research','import site')
-          Copy-Item (Get-Command node.exe).Source tmp/package/runtime/node.exe
+          Add-Content tmp/package/app/runtime/python313._pth @('Lib/site-packages','../src/backend','../src/backend/runtime','../src/backend/library_services','../src/backend/publishing','../src/backend/research','import site')
+          Copy-Item (Get-Command node.exe).Source tmp/package/app/runtime/node.exe
+      - run: python scripts/sanitize_windows_payload.py
+      - run: python scripts/sanitize_windows_payload.py --verify-only
       - name: Build installer
         shell: pwsh
         run: |

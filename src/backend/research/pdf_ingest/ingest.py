@@ -1,6 +1,6 @@
 """Ingest the PDF corpus into ``archive/raw`` with page-level anchors.
 
-The manifest (``tests/fixtures/pdf-manifest.jsonl``) is authoritative for identity
+The supplied JSONL manifest is authoritative for identity
 and bibliography: PDF ``/Title``, printed DOIs and ``/CreationDate`` are known
 to be unreliable for this corpus.
 
@@ -27,7 +27,6 @@ from archive.store import Archive, ArchiveError
 from common import emit, now, paper_id as make_source_paper_id, slug, write_json
 
 PAGE_SEP = "\n\n"
-DEFAULT_MANIFEST = "tests/fixtures/pdf-manifest.jsonl"
 
 
 # ------------------------------------------------------------------ identity
@@ -182,7 +181,7 @@ def _read_manifest(path: Path) -> list[dict]:
 
 def run(
     home_dir: str | Path,
-    manifest: str | Path = DEFAULT_MANIFEST,
+    manifest: str | Path,
     *,
     limit: int | None = None,
     dry_run: bool = False,
@@ -324,7 +323,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--archive", help="archive directory (default: registered archive or <HORIZON-HOME>/horizon-archive)")
     sub = parser.add_subparsers(dest="cmd", required=True)
     p = sub.add_parser("run", help="ingest a manifest of PDFs")
-    p.add_argument("--manifest", default=DEFAULT_MANIFEST)
+    p.add_argument("--manifest", required=True)
     p.add_argument("--limit", type=int)
     p.add_argument("--dry-run", action="store_true")
     try:

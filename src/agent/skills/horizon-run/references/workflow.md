@@ -105,7 +105,7 @@ python -m horizon.cli plan --date <YYYY-MM-DD> --days 7 --out plan.json
 
 ```bash
 python -m retriever.cli fetch --plan plan.json --out candidates.jsonl --source live
-# 离线：--source fixture --fixtures tests/fixtures/papers
+# 离线：--source fixture --fixtures <本地论文 JSON 目录>
 ```
 
 逐条 `python -m archive.cli add-paper --file <json>`；`add-paper` 按 `source:source_id` 去重。

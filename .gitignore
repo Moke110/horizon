@@ -28,3 +28,5 @@ node_modules/
 /.venv/
 /test-workspace/
 /artifacts/
+/install/
+/%SystemDrive%/
