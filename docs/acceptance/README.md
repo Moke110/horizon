@@ -1,5 +1,11 @@
 # Desktop acceptance
 
+## 2026-12-06 Windows test workspace recovery
+
+The production workspace registry and historical task records identified two workspaces. Both were copied to the desktop test workspace root, with original directories retained. Two knowledge-base directories and a source-document collection were excluded. After restarting through Horizon.cmd, all 13 historical sessions opened with their original IDs, including one archived session whose archived flag was restored after inspection. The original active workspace and both remembered session selections were restored. Both workspaces also reopened while their original paths were temporarily unavailable.
+
+The two conflicting records were distinct archived task lists for the same session. Their items, order and multiplicity were preserved, along with plans and command receipts. The eight draft-version links and ten writing versions matched the source. There were no pending strict-delivery candidates or workspace-specific knowledge-base activations in the original data. Both application database versions were retained and a repeat migration verified the same task and session identities. [#474](https://github.com/Moke110/horizon/issues/474)
+
 ## 2026-12-06 Windows desktop controls and restart
 
 The integrated desktop started through `Horizon.cmd` with the existing Windows user profile and loaded the workspace after the C: to E: Archive initialization fix. Exiting through Options released all six observed owner and descendant processes. A second launch reopened the workspace with a new Electron process and no new desktop error. [#471](https://github.com/Moke110/horizon/issues/471)
