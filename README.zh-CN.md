@@ -6,6 +6,12 @@
 
 Horizon 是一个上手即用的知识库增强 Agent，适合在工作和学习中持续吸收大量专业知识的人。从手头的材料建立结构化知识库，在提问时引用它，再让新的理解回到库中。条目为你和智能体提供共同参照，掌握程度由你自己判断。
 
+## 主要功能
+
+- 从项目文档或论文中提取术语，在知识库中核对定义和适用范围。
+- 在对话中用 `@` 引用已有条目，让 Agent 结合原始材料解释概念。
+- 将定时任务绑定到工作区，持续跟进研究进展或代码变更。
+
 ## 安装并启动
 
 在 Windows 10 或 11 x64 上准备 Git、uv、Node.js 22.19 或更高版本及 npm，在 PowerShell 中运行：
@@ -41,6 +47,18 @@ npm --prefix src/desktop run build
 - Horizon 不取代传统的知识库与检索增强生成（RAG）方案，也不用于为企业海量原始资料搭建知识库或 RAG 系统。
 - Horizon 不面向对术语、规则或一致性没有显著要求的一般办公和创意创作，例如制作演示文稿、设计或绘图。
 
-## 项目信息
+## 使用文档
 
-[中文产品文档](https://moke110.github.io/horizon/) · [问题反馈](https://github.com/Moke110/horizon/issues) · [MIT 许可证](https://github.com/Moke110/horizon/blob/main/LICENSE)
+工作区设置、知识库管理和日常操作详见[中文产品指南](https://moke110.github.io/horizon/)。
+
+## 反馈与贡献
+
+在 [GitHub Issues](https://github.com/Moke110/horizon/issues) 搜索已有讨论或提出改进建议。报告问题时，请附上 Windows 版本、复现步骤、预期结果和实际结果。参与开发前请阅读[项目协作指南](AGENTS.md)。
+
+## 作者
+
+Chang Wang
+
+## 许可证
+
+Horizon 采用 [MIT 许可证](LICENSE)。
