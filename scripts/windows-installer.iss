@@ -7,6 +7,7 @@ ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 OutputDir=..\tmp\package
 OutputBaseFilename=Horizon-windows-x64
+SetupIconFile=..\src\desktop\assets\horizon.ico
 Compression=lzma2/fast
 
 [Files]
