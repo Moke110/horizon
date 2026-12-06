@@ -16,5 +16,7 @@ Replayed the official Windows desktop sample launcher in isolated code and data 
 | frontier-edit | [Before](before-frontier-edit.png) | [After](after-frontier-edit.png) |
 | import | [Before](before-import.png) | [After](after-import.png) |
 | rename | [Before](before-rename.png) | [After](after-rename.png) |
+| copy | [Before](before-copy.png) | [After](after-copy.png) |
+| progress | [Before](before-progress.png) | [After](after-progress.png) |
 
-The second capture pass created a private collection, tracked term, linked question, and active frontier in each isolated sample using the desktop catalog and domain operations. Open and close were replayed for each reachable entry. The archive directory dialog has no opening action at this revision. Workspace copy detection, historical material packages and the upgrade prompt require special fixtures.
+The populated fixture used a private collection, tracked term, linked question and frontier created with the desktop domain operations. The workspace-copy prompt used a detached copy of the sample workspace bearing the same identity. Each photographed control opened the corresponding dialog and permitted dismissal. The archive-directory dialog has no opening action at this revision. The production-only storage upgrade gate is skipped by the official isolated sample. A historical paste fixture and its archive link were registered in each sample, but the library list filters rows without a document SHA-256 in both builds; no list capture exists for this historical package.
