@@ -200,6 +200,14 @@ class ArchiveDocuments:
     def managed_path(self, source_id, media_type):
         return self.original_directory("documents") / f"{source_id}.{EXTENSIONS[media_type]}"
 
+    def purge_original(self, record):
+        identity = record["source_id"]
+        media_type = record.get("media_type")
+        if DOCUMENT_ID.fullmatch(identity) and media_type in EXTENSIONS:
+            path = self.managed_path(identity, media_type)
+            if not record.get("local_path") or path.resolve() != Path(record["local_path"]).resolve():
+                path.unlink(missing_ok=True)
+
     def publish(self, path, data, digest):
         self._publish(path, data, digest)
 

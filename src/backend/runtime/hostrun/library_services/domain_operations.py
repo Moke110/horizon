@@ -158,6 +158,8 @@ class _Confirmations:
                                 term_ids.add(term_id)
                     elif entity == "source":
                         proposed = self.library.archive.apply(db, action, command)
+                        if action == "delete":
+                            summaries.append("删除资料记录及其缓存原件，保留导入时选择的源文件：" + proposed["title"])
                         if action in ("register", "import", "restore"):
                             summaries.append(proposed["title"])
                         if action not in ("register", "create"):
@@ -225,6 +227,7 @@ class _Confirmations:
             if expected_entity is not None and card.get("entity", "term") != expected_entity:
                 raise CommandError("not_found", "本会话没有该类型的确认请求")
             if card["status"] != "pending":
+                self._purge_deleted_documents(card)
                 return card
             if choice == "confirm" and card.get("entity") == "report" and archive_execute(db, "SELECT 1 FROM {archive}.library_report_publications WHERE request_id=?", (request_id,)).fetchone():
                 self.library.reports.begin_publications(db, request_id)
@@ -283,6 +286,7 @@ class _Confirmations:
                        (json.dumps(card), request_id))
             if card.get("entity") == "report":
                 self.library.reports.recover_publications(db)
+        self._purge_deleted_documents(card)
         for term in notifications:
             self.library.notify_committed(term)
         for frontier in frontier_notifications:
@@ -291,6 +295,14 @@ class _Confirmations:
             if any(action == "replace" for action, _ in card["changes"]):
                 self.library.reports.purge_retired_originals()
         return card
+
+
+    def _purge_deleted_documents(self, card):
+        if card.get("entity") != "source" or card["status"] != "confirmed":
+            return
+        for (action, _), record in zip(card["changes"], card["results"]):
+            if action == "delete":
+                self.library.archive.documents.purge_original(record)
 
 
 class KnowledgeOperations(_Confirmations):

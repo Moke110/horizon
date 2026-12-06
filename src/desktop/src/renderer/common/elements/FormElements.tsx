@@ -62,10 +62,11 @@ export function VariableList({label, items, onAdd, onEdit, onDelete, adding, edi
   </div>;
 }
 
-export function MainPanelDialog({title, onCancel, onSave, saveDisabled, saveLabel = '保存修改', closeLabel = '关闭', children}: {
+export function MainPanelDialog({title, onCancel, onSave, saveDisabled, saveLabel = '保存修改', closeLabel = '关闭', beforeSave, children}: {
   title: string;
   onCancel: () => void;
   onSave?: React.FormEventHandler<HTMLFormElement>;
+  beforeSave?: React.ReactNode;
   saveDisabled?: boolean;
   saveLabel?: string;
   closeLabel?: string;
@@ -102,6 +103,7 @@ export function MainPanelDialog({title, onCancel, onSave, saveDisabled, saveLabe
       }}>
         <div className="gui-dialog-content">{children}</div>
         <div className="gui-dialog-actions">
+          {beforeSave}
           <Button type="submit" variant="primary" disabled={saveDisabled}>{saveLabel}</Button>
         </div>
       </form> : <div className="gui-dialog-content">{children}</div>}

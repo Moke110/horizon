@@ -303,3 +303,20 @@ def test_web_address_edit_preserves_archived_original(tmp_path, monkeypatch):
     assert updated["url"] == "https://example.org/moved"
     assert updated["content"] == "https://example.org/original"
     assert service.source_original(record["source_id"], token=token)[1] == b"Snapshot"
+
+def test_delete_document_only_removes_managed_original_after_confirmation(tmp_path):
+    token = "desktop"
+    library = DomainFixture(KnowledgeCardService(tmp_path, token=token), token=token)
+    selected = tmp_path / "selected.html"
+    selected.write_bytes(b"<p>source</p>")
+    library.request_document_file(selected, {"operation_id": "add", "title": "Selected", "summary": "Original"}, token=token, origin="gui")
+    record = library.decide("add", "confirm", token=token, origin="gui")["results"][0]
+    cached = Path(record["file_path"])
+    for choice in ("reject", "confirm"):
+        review = library.request_source("delete", {"operation_id": choice, "source_id": record["source_id"], "expected_version": 1}, token=token, origin="gui")
+        assert review["summaries"]
+        assert cached.read_bytes() == selected.read_bytes()
+        library.decide(choice, choice, token=token, origin="gui")
+    assert library.list_sources(token=token) == []
+    assert not cached.exists()
+    assert selected.read_bytes() == b"<p>source</p>"
