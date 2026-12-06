@@ -120,6 +120,7 @@ const [ownedPediaLink,setOwnedPediaLink]=useState<OwnedPediaLink|null>(null);
 const pendingPediaLink=useRef<{request:string;panel:'bulletin'|'hpedia'}|null>(null);
 const [boardLink,setBoardLink]=useState<BulletinLink|null>(null);
 const [navCollapsed,setNavCollapsed]=useState(false);
+const [aboutOpen,setAboutOpen]=useState(false);
 const [archiveConfirmation,setArchiveConfirmation]=useState<{task_id:string;workspace:string}|null>(null);
 const [collapsed,setCollapsed]=useState<Record<string,boolean>>({});
 const [onlyArchived,setOnlyArchived]=useState<Record<string,boolean>>({});
@@ -431,7 +432,17 @@ const references=[
 return <div className={'shell'+(navCollapsed?' navigation-collapsed':'')}>
   <div className="window-bar">
     <Button className="navigation-toggle" aria-controls="workspace-navigation" aria-expanded={!navCollapsed}
-      aria-label={navCollapsed?'展开导航':'折叠导航'} onClick={()=>setNavCollapsed(value=>!value)}></Button>
+      aria-label={navCollapsed?'展开导航':'折叠导航'} onClick={()=>setNavCollapsed(value=>!value)}>
+      <svg aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.5">
+        <rect x="2" y="3" width="16" height="14" rx="2.5"/><path d="M7 3v14"/>
+      </svg>
+    </Button>
+    <Button className="application-menu-trigger" type="button" popoverTarget="application-menu">应用</Button>
+    <div id="application-menu" popover="auto">
+      <Button type="button" popoverTarget="application-menu" popoverTargetAction="hide" onClick={()=>setAboutOpen(true)}>关于Horizon</Button>
+      <Button type="button" popoverTarget="application-menu" popoverTargetAction="hide" onClick={()=>send({action:'open_devtools'})}>开发者工具</Button>
+    </div>
+    {aboutOpen&&<MainPanelDialog title="Horizon版本" onCancel={()=>setAboutOpen(false)}><p>版本号：v1.0.0-beta.1</p></MainPanelDialog>}
   </div>
   <aside id="workspace-navigation">
     <div className="brand"><BrandMark active={precision.active} transition={precision.transition}/><span className="nav-label">HORIZON</span></div>

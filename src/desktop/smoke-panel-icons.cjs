@@ -51,6 +51,19 @@ async function verifyNavigationGeometry() {
       icons: Array.from(aside.querySelectorAll(':is(.new,.nav button,.settings) .panel-icon'), bounds),
     };
   };
+  const trigger = document.querySelector('.window-bar button[popovertarget]');
+  if (!trigger || trigger.textContent !== '应用') throw Error('Application menu trigger missing');
+  trigger.click();
+  const menu = document.getElementById(trigger.getAttribute('popovertarget'));
+  const items = [...menu.querySelectorAll('button')];
+  if (!menu.matches(':popover-open') || items.map(item=>item.textContent).join('|') !== '关于Horizon|开发者工具' ||
+      [trigger,...items].some(item=>getComputedStyle(item).borderTopWidth !== '0px'))
+    throw Error('Application menu items or borders changed');
+  items[0].click();
+  await new Promise(resolve=>requestAnimationFrame(resolve));
+  const about = document.querySelector('dialog[open][aria-label="Horizon版本"]');
+  if (!about?.textContent.includes('版本号：v1.0.0-beta.1')) throw Error('Release version missing');
+  about.querySelector('button[aria-label="关闭"]').click();
   const expanded = await measure(true);
   const collapsed = await measure(false);
   await measure(true);

@@ -547,7 +547,7 @@ button {
 .gui-select:not([multiple])::picker-icon,
 details > summary::after,
 .term-field::after,
-button[aria-expanded]:not(.gui-variable-toggle)::after,
+button[aria-expanded]:not(.gui-variable-toggle,.navigation-toggle)::after,
 button[popovertarget]::after {
   content: "";
   display: inline-block;
