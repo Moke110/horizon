@@ -41,3 +41,28 @@ jobs:
           name: windows-x64
           path: tmp/package/Horizon-windows-x64.exe
           if-no-files-found: error
+  macos-arm64:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - uses: astral-sh/setup-uv@v6
+      - name: Build Horizon
+        run: |
+          test "$(uname -m)" = arm64
+          npm ci --prefix src/agent/pi
+          npm run build --prefix src/agent/pi
+          npm ci --prefix src/desktop
+          npm run build --prefix src/desktop
+      - name: Build unsigned installer
+        run: bash scripts/macos-installer.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos-arm64
+          path: tmp/package/Horizon-macos-arm64.pkg
+          if-no-files-found: error
