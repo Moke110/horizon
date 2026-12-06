@@ -309,3 +309,53 @@ def test_initial_frontier_quantity_excludes_progress_on_existing_frontier(tmp_pa
     stored, = librarian.list_progress(frontier["frontier_id"], token="fixture")
     assert stored["source_ids"] == [source["source_id"]]
     assert stored["content"] == "The measurement changed."
+
+def test_frontier_update_previews_and_applies_only_to_active_owner(tmp_path):
+    from hostrun.agent_service import AgentService
+    from hostrun.desktop_services.knowledge_questions import KnowledgeQuestions
+    from library.locations import PediaLocations
+    from library.pedia.knowledge_cards import KnowledgeCardService
+    from tests.support.domain_fixture import DomainFixture
+    from tests.support.legacy_materials import seed_source
+
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    home = tmp_path / "home"
+    locations = PediaLocations(workspace, home)
+    locations.current("archive")
+    owner = locations.create_pedia("Target")["identity"]
+    locations.set_pedia_active(str(workspace), owner, True)
+    library = DomainFixture(KnowledgeCardService(home, token="fixture", locations=locations),
+                            token="fixture", locations=locations)
+    gui = dict(token="fixture", origin="gui")
+    library.request_frontier("create", dict(operation_id="target", question="Release status?",
+                             description="Track release dates."), **gui)
+    frontier = library.decide("target", "confirm", **gui)["results"][0]["frontier_id"]
+    source = seed_source(library, title="Release", label="Fixture", url="https://example.org/release")
+    other = locations.create_pedia("Browsed collection")["identity"]
+    service = AgentService(workspace / ".horizon", token="fixture")
+    turn = service.begin_turn(dict(schema_version=1, operation_id="turn", text="/get-frontier-update Release status?",
+                              workspace=str(workspace), draft=True, expected_version=1), token="fixture")
+    questions = KnowledgeQuestions(service, library.library, "fixture")
+    change = dict(owner=owner, kind="progress", action="create", frontier_id=frontier,
+                  fields=dict(content="Released today.", source_ids=[source["source_id"]], test_data=True))
+    from hostrun.agent_service import CommandError
+    with pytest.raises(CommandError, match="已登记"):
+        questions.start(turn["task_id"], "missing-source", [
+            {**change, "fields": {**change["fields"], "source_ids": []}}
+        ])
+    preview = questions.start(turn["task_id"], "review-release", [change])
+    assert preview["questions"][0]["comparison"]["after"]["tags"] == ["测试"]
+    with locations.read_pedia(owner):
+        assert library.list_progress(frontier, token="fixture") == []
+    service.commit_turn(dict(schema_version=1, operation_id="done", turn_id=turn["turn_id"],
+                        expected_version=1, status="completed"), token="fixture")
+    service.change_questions(turn["task_id"], "draft", {"id":"review-release", "index":0, "collapsed":False,
+                             "answers":[{"selected":[0]}]}, token="fixture")
+    questions.submit(dict(schema_version=1, operation_id="approve", task_id=turn["task_id"],
+                     expected_version=service.read_task(turn["task_id"], token="fixture")["version"],
+                     question_round_id="review-release"))
+    assert locations.current("pedia")["identity"] == other
+    with locations.read_pedia(owner):
+        stored, = library.list_progress(frontier, token="fixture")
+        assert stored["source_ids"] == [source["source_id"]]

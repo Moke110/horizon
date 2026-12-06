@@ -106,6 +106,10 @@ class KnowledgeQuestions:
                 or any(not isinstance(item, dict) for item in changes)):
             raise CommandError('invalid_questions', 'At least one Knowledge change is required')
         task = self.service.read_task(task_id, token=self.token)
+        frontier_update = maintenance is None and any(
+            message.get('role') == 'You' and '/get-frontier-update' in message.get('text', '').split()
+            for message in task.get('messages', [])
+        )
         locations = self.library.locations
         needs_archive = any(change.get('kind') == 'progress' for change in changes)
         with locations.guard:
@@ -153,11 +157,15 @@ class KnowledgeQuestions:
                 for index, change in enumerate(changes):
                     owner, kind, action = (change.get(key) for key in ('owner', 'kind', 'action'))
                     fields = change.get('fields', {})
+                    source_update = frontier_update and kind == 'progress' and action == 'create'
+                    permitted_extra = {'test_data'} if source_update else set()
                     if (not isinstance(kind, str) or kind not in ENTRY_FIELDS or action not in ('create','update','delete')
-                            or not isinstance(fields, dict) or fields.keys() - ENTRY_FIELDS[kind][2]
+                            or not isinstance(fields, dict) or fields.keys() - ENTRY_FIELDS[kind][2] - permitted_extra
                             or (action == 'delete' and fields)):
                         raise CommandError('invalid_questions', 'Invalid Knowledge change fields')
-                    if kind == 'progress' and maintenance is None:
+                    if source_update and (not fields.get('source_ids') or type(fields.get('test_data', False)) is not bool):
+                        raise CommandError('invalid_questions', '前沿新进展需要已登记的报道来源。')
+                    if kind == 'progress' and maintenance is None and not source_update:
                         raise CommandError('invalid_questions', '前沿进展需要经过固定范围审查。')
                     if (maintenance is not None and kind == 'frontier' and action == 'update'
                             and fields.keys() & {'status', 'tracked'} and len(fields) != 1):
@@ -208,10 +216,14 @@ class KnowledgeQuestions:
                         if key not in frontier_baselines:
                             frontier_baselines[key] = self._read(db, 'frontier', frontier_id)
                         frontier = frontier_baselines[key]
-                        if (not frontier or frontier['version'] != maintenance['versions'].get(frontier_id)
-                                or (action != 'create' and (before is None or
-                                    maintenance['progress_versions'].get(identity) != [frontier_id, before['version']]))):
-                            raise CommandError('knowledge_conflict', '审核后前沿或进展已变更，请重新审核。')
+                        if not frontier:
+                            raise CommandError('knowledge_conflict', '所选前沿已不可用。')
+                        if maintenance is not None:
+                            parent_changed = frontier['version'] != maintenance['versions'].get(frontier_id)
+                            progress_changed = action != 'create' and (before is None or
+                                maintenance['progress_versions'].get(identity) != [frontier_id, before['version']])
+                            if parent_changed or progress_changed:
+                                raise CommandError('knowledge_conflict', '审核后前沿或进展已变更，请重新审核。')
                         entry.update(frontier_id=frontier_id, frontier_before=frontier)
                     after = self._apply(db, entry)
                     entry['after'] = after
