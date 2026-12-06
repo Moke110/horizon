@@ -582,6 +582,7 @@ def serve(resolved):
                 origins.append('agent:' + task_id)
             confirmations = _confirmation_snapshot(knowledge.library, origins, token=token, now=knowledge.clock())
             emit('state', {'workspace': registry['active'], 'workspaces': list(grouped), 'workspace_sessions': grouped,
+                           'workspace_pedias': {path: [item['identity'] for item in locations.active_pedias(path)] for path in grouped},
                            'workspace_names': registry.get('names', {}), 'unconnected_pedias': unconnected_pedias,
                            'archived_chats': [row for row in grouped.get(registry['active'], []) if row['archived']], 'chats': chats, 'current': current, 'draft_precision': draft_precision, 'busy': app.busy, 'busy_task_id': getattr(app, 'task_id', None) if app.busy else None,'materials':materials.list_summaries(token=token,include_version=True),'frontiers':knowledge.list_frontiers(token=token),'cards':knowledge.list(token=token),'questions':knowledge.list_questions(token=token),'pedia_identity':selected_locations['pedia']['identity'], 'pedias':pedias, 'other_pedia_entries':other_pedia_entries(pedias), 'active_pedia_ids':[item['identity'] for item in active_pedias],
                            'pedia_references':pedia_references(active_pedias), 'archive_identity':selected_locations['archive']['identity'],
@@ -671,6 +672,29 @@ def serve(resolved):
                     } and not any(pedia['identity'] == locations.current('pedia')['identity']
                                   for pedia in locations.catalog()):
                         raise CommandError('invalid_pedia', '请先选择可用的百科。')
+                    if action == 'frontier_agent_progress':
+                        directory = cmd.get('workspace')
+                        owner = cmd.get('pedia')
+                        if app.busy or configuring.is_set():
+                            raise CommandError('busy', '请等待当前任务结束。')
+                        if directory not in registry['views'] or not Path(directory).is_dir() or not any(
+                                item['identity'] == owner for item in locations.active_pedias(directory)):
+                            raise CommandError('invalid_workspace', '请在目标工作区激活此知识库。')
+                        if owner != locations.current('pedia')['identity']:
+                            raise CommandError('invalid_pedia', '前沿所属知识库已切换。')
+                        fid = cmd.get('frontier_id')
+                        frontier = next((row for row in knowledge.list_frontiers(token=token)
+                                         if row['frontier_id'] == fid and row['status'] != 'deleted'), None)
+                        if not frontier:
+                            raise CommandError('invalid_frontier', '前沿已不可用。')
+                        registry['active'] = directory
+                        chats, current = restore_view()
+                        current = -1
+                        remember_view()
+                        draft_precision = 'serious'
+                        action = 'send'
+                        cmd = dict(cmd, action=action, draft=True, task_id=None, expected_version=1,
+                                   text=f"请为知识库 {owner} 的前沿 {fid}（{frontier['question']}）查证资料并添加有来源的进展，按正常审批流程提交。")
                     if configuring.is_set() and action in ('configure', 'refresh_models', 'select_model', 'send'):
                         raise CommandError('configuration_busy', '正在查询模型，请稍后重试')
                     if action in ('save_composer_draft', 'load_composer_draft'):

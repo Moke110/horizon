@@ -286,7 +286,7 @@ export function HpediaPanel({questions,terms,deleted={},dismissBoard,closeDetail
       setEntryType(creation.kind);
       if(term)editTerm(term);
       else if(question)start(question);
-      else if(frontier)setFrontierLookup({id:frontier.frontier_id,version:frontier.version,nonce:crypto.randomUUID(),edit:true});
+      else if(frontier)setFrontierLookup({id:frontier.frontier_id,version:frontier.version,nonce:crypto.randomUUID()});
       else setError(knowledgeText('原知识库条目不可用。','The original Knowledge entry is unavailable.'));
       return;
     }

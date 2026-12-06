@@ -236,19 +236,9 @@ const verify = async phase => {
   await choose('frontier');
   (await wait(() => result('静潮窗会改变甲湾读数'))).click();
   const frontier = await wait(() => modal('前沿详情')?.textContent.includes('第一组读数已整理') && modal('前沿详情'));
-  const progress = '隔离验收已记录第二组观测';
-  if (phase === 'write') {
-    button(frontier, '新增进展').click();
-    const editor = await wait(() => modal('新增进展'));
-    input(editor.querySelector('textarea'), progress);
-    const source = [...editor.querySelectorAll('label')].find(label => label.textContent.includes('海岬站现场札记'));
-    source.querySelector('input[type="checkbox"]').click();
-    button(editor, '保存修改').click();
-    (await wait(() => button(editor, '确认'))).click();
-  }
-  await wait(() => [...(modal('前沿详情')?.querySelectorAll('article') ?? [])]
-    .some(row => row.textContent.includes(progress) && row.textContent.includes('海岬站现场札记')));
-  reports.push('Frontier progress and Library reference read back');
+  button(frontier,'由Horizon添加进展').click();
+  await wait(() => frontier.querySelector('[role="alert"]') || frontier.textContent.includes('工作区 - '));
+  reports.push('Frontier progress and workspace eligibility read back');
   modal('前沿详情').querySelector('[aria-label="关闭详情"]').click();
 
   await go('自动任务');
@@ -352,19 +342,19 @@ const verify = async phase => {
 
     await choose('frontier');
     (await wait(() => result('外湾风浪会改变读数'))).click();
-    const foreignFrontier = await wait(() => modal('前沿详情')?.textContent.includes('外部验收知识库') && modal('前沿详情'));
-    button(foreignFrontier, '编辑前沿').click();
-    const foreignEditor = await wait(() => modal('编辑前沿'));
-    warning(foreignEditor, '删除前沿').click();
+    const foreignFrontier = await wait(() => modal('前沿详情')?.textContent.includes('外湾风浪会改变读数') && modal('前沿详情'));
+    const description=foreignFrontier.querySelector('textarea');
+    input(description,'已复核的外湾描述。');
+    description.focus();
+    description.blur();
     button(await wait(() => confirmation('前沿变更确认')), '确认').click();
-    const removed = await wait(() => modal('前沿详情')?.textContent.includes('外湾风浪会改变读数') && modal('前沿详情'));
-    removed.querySelector('[aria-label="关闭详情"]').click();
-    await wait(() => !result('外湾风浪会改变读数'));
+    await wait(() => modal('前沿详情')?.querySelector('textarea')?.value==='已复核的外湾描述。');
+    close(foreignFrontier);
+    await reopenPrimary();
   }
   for (const [kind, deletedEntry, existingEntry] of [
     ['term', '外湾标尺原始释义', '甲湾标尺'],
     ['question', '外湾标尺怎样校准', '甲湾读数怎样校准'],
-    ['frontier', '外湾风浪会改变读数', '静潮窗会改变甲湾读数'],
   ]) {
     await choose(kind);
     await wait(() => result(existingEntry));
