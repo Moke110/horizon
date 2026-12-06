@@ -28,11 +28,11 @@ const verify = async phase => {
 
   await go('资料库');
   (await wait(() => result('海岬站现场札记'))).click();
-  const material = await wait(() => document.querySelector('dialog[open]:has([aria-label="文档条目"])'));
-  if (!material.textContent.includes('海岬站现场札记')) throw Error('Wrong persisted Library material');
+  const material = await wait(() => document.querySelector('dialog[open][aria-label="编辑资料"]'));
+  if (material.querySelector('input[name="title"]').value!=='海岬站现场札记') throw Error('Wrong persisted Library material');
   await wait(() => material.querySelector('[aria-label="文档原文"]')?.textContent.includes('甲湾潮位观测'));
   reports.push('Library managed HTML original and preview opened');
-  material.querySelector('[aria-label="关闭详情"]').click();
+  material.querySelector('[aria-label="关闭"]').click();
   await go('知识库');
   const scope = await wait(() => document.querySelector('.pedia-scope-trigger'));
   const addEntry = await wait(() => document.querySelector('button[aria-label="新建条目"]'));
@@ -345,8 +345,14 @@ const verify = async phase => {
     const foreignFrontier = await wait(() => modal('前沿详情')?.textContent.includes('外湾风浪会改变读数') && modal('前沿详情'));
     const description=foreignFrontier.querySelector('textarea');
     input(description,'已复核的外湾描述。');
-    description.focus();
-    description.blur();
+    const tracking = foreignFrontier.querySelector('[role=switch]');
+    const prior = tracking.getAttribute('aria-checked');
+    tracking.click();
+    button(await wait(() => confirmation('前沿变更确认')), '确认').click();
+    await wait(() => tracking.getAttribute('aria-checked') !== prior);
+    if (foreignFrontier.querySelector('textarea').value !== '已复核的外湾描述。')
+      throw Error('Tracking toggle discarded the unsaved frontier description');
+    button(foreignFrontier, '保存修改').click();
     button(await wait(() => confirmation('前沿变更确认')), '确认').click();
     await wait(() => modal('前沿详情')?.querySelector('textarea')?.value==='已复核的外湾描述。');
     close(foreignFrontier);

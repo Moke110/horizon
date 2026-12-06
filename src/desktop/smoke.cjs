@@ -312,7 +312,7 @@ const server = net.createServer(socket => socket.on('data', chunk => {
       const command=JSON.parse(questionLine);
       if(command.action==='question_update') {
         if(command.expected_version!==1 || command.term_ids.join()!=='related-term,replacement' ||
-            command.answer.includes('[[term:') || command.question.includes('[[term:'))
+            command.answer?.includes('[[term:') || command.question.includes('[[term:'))
           throw Error('Question update did not submit clean text, references and version');
         pendingQuestionEdit=command;
         const review={entity:'question',operation_id:command.operation_id,status:'pending',
@@ -322,7 +322,7 @@ const server = net.createServer(socket => socket.on('data', chunk => {
       }else{
         const item=libraryState.questions[0];
         const {question:prompt,answer,term_ids,certainty,tracked}=pendingQuestionEdit;
-        Object.assign(item,{prompt,answer,term_ids,certainty,tracked,version:2});
+        Object.assign(item,{prompt,answer:answer??"Explains Legacy term and Related term.",term_ids,certainty,tracked,version:2});
         socket.write(JSON.stringify({kind:'question_confirmation',data:{operation_id:command.operation_id,status:'confirmed'}})+'\n');
         socket.write(JSON.stringify({kind:'question_view',data:item})+'\n');
         socket.write(JSON.stringify({kind:'state',data:libraryState})+'\n');
@@ -716,17 +716,25 @@ app.on('browser-window-created', (_, win) => win.webContents.once('did-finish-lo
         if (actual !== expectedHeading) throw Error(workspace+' heading '+actual+' differs from 百科 '+expectedHeading);
       }
       const homeCards = await wait(() => {
-        const buttons = Array.from(document.querySelectorAll('.home-board-grid .home-card'));
+        const buttons = Array.from(document.querySelectorAll('.home-board-grid [data-result]'));
         return buttons.length === 3 && buttons;
       });
+      const height=homeCards[0].getBoundingClientRect().height;
+      for(const card of homeCards){
+        const bounds=card.getBoundingClientRect();
+        const plus=card.parentElement.querySelector('.home-card-add').getBoundingClientRect();
+        if(Math.abs(bounds.height-height)>1 || plus.top<bounds.bottom-1 ||
+           Math.abs(plus.left+plus.width/2-bounds.left-bounds.width/2)>1)
+          throw Error('Home suggestions must be equal height with a centered add button underneath');
+      }
       const homeTitles = homeCards.map(card => card.textContent);
       if (new Set(homeTitles).size !== 3) throw Error('Duplicate board preview');
-      homeCards.find(card => card.textContent === 'Related term').click();
-      const preview = await wait(() => document.querySelector('.home-preview[open]'));
-      if (!preview.textContent.includes('Definition only')) throw Error('Missing card content');
-      preview.querySelector('button').click();
+      homeCards.find(card => card.querySelector('.workbench-result-title')?.textContent === 'Related term').click();
+      const preview = await wait(() => document.querySelector('dialog[open]:has([name="content"]),dialog[open]:has(textarea)'));
+      await wait(()=>[...preview.querySelectorAll('textarea')].some(input=>input.value.includes('Definition only')));
+      preview.querySelector('button[aria-label="关闭"]').click();
       await wait(() => !preview.open);
-      if (Array.from(document.querySelectorAll('.home-board-grid .home-card'), b => b.textContent).join() !== homeTitles.join())
+      if (Array.from(document.querySelectorAll('.home-board-grid [data-result]'), b => b.textContent).join() !== homeTitles.join())
         throw Error('Closing preview resampled this home');
       const composer = document.querySelector('.composer');
       const message = composer.querySelector('[role=textbox]');
@@ -1073,16 +1081,14 @@ app.on('browser-window-created', (_, win) => win.webContents.once('did-finish-lo
           getComputedStyle(masthead).borderTopColor !== (darkOriginal ? 'rgb(127, 196, 212)' : 'rgb(15, 76, 92)'))
         throw Error('Original Writer colors must follow its own preferred-color-scheme rules');
       if(detail.querySelector('script'))throw Error('Stored HTML script isolation failed');
+      detail.querySelector('[aria-label="关闭"]').click();
       for (const dismiss of [
         editor => editor.querySelector('[aria-label="关闭"]').click(),
         editor => press(editor.querySelector('input'), 'Escape'),
         editor => editor.click(),
       ]) {
-        clickNamed('关闭详情');
         await wait(()=>!document.querySelector('dialog:modal'));
         material.click();
-        const viewer = await wait(() => document.querySelector('dialog[open]:has([aria-label="资料详情"])'));
-        buttonByText(viewer, '编辑资料').click();
         const editor = await wait(() => document.querySelector('dialog[aria-label="编辑资料"][open]'));
         const title = editor.querySelector('input[name="title"]');
         if (title.value !== 'Shared title') throw Error('Library editor did not load the saved title');
@@ -1093,7 +1099,6 @@ app.on('browser-window-created', (_, win) => win.webContents.once('did-finish-lo
         dismiss(editor);
         await wait(() => !editor.isConnected);
       }
-      clickNamed('关闭详情');
       await wait(() => main.getBoundingClientRect().width === full);
 
       setField(libraryQuery,'Test PDF');

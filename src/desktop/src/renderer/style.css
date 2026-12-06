@@ -413,7 +413,7 @@ dialog.gui-dialog-layer::backdrop { background: var(--border-none); }
 .gui-dialog label:has(> select:only-child) { display: flex; justify-content: space-between; align-items: center; }
 .gui-dialog .gui-select { width: auto; max-width: 100%; }
 .gui-dialog label.gui-checkbox { display: inline-flex; align-items: center; margin: 3px; }
-.gui-dialog-actions { padding-top: 12px; }
+.gui-dialog-actions { display: grid; padding-top: 12px; }
 .gui-dialog-actions .gui-button { width: 100%; border: 1px solid var(--border-visible); }
 .gui-collapsible > summary{
   display: flex;
@@ -726,19 +726,15 @@ dialog.modal {position:fixed;inset:0;margin:auto;color:var(--text-1)}
 
 .home-board {margin-top:2.5rem}
 .home-board h2 {font-size:1rem}
-.home-board-grid {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.6rem}
-.home-board-grid button {height:4rem;overflow:hidden;overflow-wrap:anywhere}
-.home-preview {padding:0;max-height:80vh;border:1px solid var(--border-visible);border-radius:12px;color:var(--text-1);background:var(--surface-0)}
-.home-preview > div {padding:1.5rem}
-.home-preview p {white-space:pre-wrap;overflow-wrap:anywhere}
-.home-preview::backdrop {background:var(--surface-0);opacity:.65}
-
+.module-card-container .home-board-grid {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,14rem),1fr));grid-auto-rows:1fr;gap:.6rem}
+.module-card-container .home-board-grid > li {position:static;display:grid;grid-template-rows:1fr auto;gap:4px}
+.home-board-grid button[data-result] {height:100%;white-space:normal;text-align:left;overflow-wrap:anywhere}
 .rich-composer {width:100%;min-height:3.5rem;max-height:28vh;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;color:var(--text-2);padding:8px;outline:none}
 .rich-composer[data-empty=true]:not(:focus)::before {content:attr(data-placeholder);color:var(--text-1);pointer-events:none}
 .rich-composer a {font-weight:bold;color:var(--theme);text-decoration:none;cursor:pointer}
 .rich-composer a:hover {text-decoration:underline}
 .rich-composer::before {color:var(--text-1)} .composer-bullet {font-size:0} .composer-bullet::before {content:"•";font-size:14px}
-.home-board-grid .home-card {width:100%} .home-board-grid .home-card-add {display:block;height:2rem;min-width:2rem;margin:0 auto;border:none;background:var(--border-none);padding:0;color:inherit;font-size:1.25rem}
+.home-board-grid .home-card-add {display:block;height:2rem;min-width:2rem;margin:0 auto;border:none;background:var(--border-none);padding:0;color:inherit;font-size:1.25rem}
 
 .chat-files{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:6px}
 .chat-files>div{position:relative;display:flex;align-items:center;gap:4px}
@@ -878,3 +874,5 @@ body dialog, body [popover] { width: var(--floating-width); max-width: 100vw; }
 .model-service-actions button:last-child {margin-left:auto}
 .frontier-source { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
 .frontier-add-progress { width: 100%; }
+.source-address-field {display:grid;gap:6px}
+.source-address-row {display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px}

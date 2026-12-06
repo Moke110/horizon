@@ -636,11 +636,14 @@ def test_agent_file_handoff_replays_its_original_receipt_after_cache_clear(tmp_p
     app.service_token, app.task_id = "token", "task"
     file = app._role_request("char-executor", {"type":"task_cache_request", "action":"write",
                              "mediaType":"text/html", "text":"<p>source</p>", "requestId":"cache"})
-    fields = {"title":"Original", "summary":"Evidence", "file_path":file["file_path"]}
+    fields = {"title":"Original", "summary":"Evidence", "file_path":file["file_path"],
+              "source_address":"https://example.org/evidence"}
     cmd = {"type":"source_request", "action":"create", "requestId":"add", "fields":fields}
     assert app._role_request("char-executor", cmd)["status"] == "pending"
     service = DomainFixture(KnowledgeCardService(tmp_path, token="token"), token="token")
     receipt = service.decide("add", choice, token="token", origin="agent:task")
+    if choice == "confirm":
+        assert service.list_sources(token="token")[0]["source_address"] == fields["source_address"]
     app._role_request("char-executor", {"type":"task_cache_request", "action":"clear", "requestId":"clear"})
     assert app._role_request("char-executor", cmd) == receipt
     for changed in ({"file_path":str(tmp_path/"different.html")}, {"summary":"Different metadata"}):

@@ -1,5 +1,15 @@
 # Desktop acceptance
 
+## 2026-12-07 Spec 39 desktop acceptance
+
+In an isolated Windows library, a material card opened its editor directly. The editor opened the current HTTP and local HTML addresses. For a missing file, the Windows file picker filled in the replacement path. Dismissing the editor retained the prior address, and saving and confirming persisted the replacement. The service tests covered migration retries and preservation of the cached original. [Material editing](https://github.com/Moke110/horizon/issues/493#issuecomment-7461547772)
+
+The desktop displayed the deletion impact before confirmation. Canceling preserved the material. Confirming removed its card and managed HTML copy, and the imported source file still opened. The term, question and frontier windows displayed equal-width delete and save buttons in the same order. Each saved edit survived reopening, and confirming deletion removed the selected entry. [Material deletion](https://github.com/Moke110/horizon/issues/494) · [Knowledge editors](https://github.com/Moke110/horizon/issues/495#issuecomment-7461583494)
+
+Real Windows sessions at 1350, 750 and 640 CSS pixels showed four equal-height suggestion cards with a separately centered add button under each card. The narrowest window wrapped to four rows. Opening a card and returning preserved the draft. Selecting an add button added its entry. [New-session cards](https://github.com/Moke110/horizon/issues/496)
+
+At `64ba549` the Windows Python suite passed with 1,248 tests, five skips and two warnings. TypeScript checks and the desktop build passed. A subsequent real desktop check confirmed that changing frontier tracking preserves an unsaved description through confirmation, saving and reopening. The broad historical desktop runner stopped at a retired term ID display. Retrying with the ID from the public card list exposed an existing error in the knowledge-history command. That runner did not reach its restart phase. [Spec 39](https://github.com/Moke110/horizon/issues/492)
+
 ## 2026-12-06 Spec 38 desktop acceptance
 
 Windows Electron runs with isolated data verified the [conversation knowledge menu and task list](488/), [material cards and linked documents](489/README.md), [question certainty and appearance controls](490/), and [application menu, version dialog and detached developer tools](491/README.md). Each group includes before-and-after screenshots.

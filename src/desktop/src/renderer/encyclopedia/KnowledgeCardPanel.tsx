@@ -194,18 +194,16 @@ export function KnowledgeCardPanel({cards,selected,viewEvent,commandError,onComm
   <Button type="button" disabled={loading||saving||latest.status==='archived'} onClick={()=>{setEditing({card_id:latest.card_id,version:latest.version});setOriginalContent(latest.content);setLatest(null);setMessage('草稿已保留。请核对后保存。');}}>保留草稿并重试</Button>
   <Button type="button" disabled={loading||saving} onClick={()=>{if(latest.status==='archived'){clearDraft();setMessage('该卡片已归档，已放弃草稿。');}else{populate(latest);setMessage('已重新载入术语。');}}}>重新载入术语</Button>
   </section>}
-  {!creating&&isFullCard(selected)&&(!openId||selected.card_id===openId)&&<div className="term-editor-actions">
-  {!termMode&&<CopyEntryId id={selected.card_id}/>}
-  {termMode&&selected.status!=='deleted'&&<Button variant="warning" type="button" disabled={loading||saving} onClick={()=>{
+  {!termMode&&!creating&&isFullCard(selected)&&(!openId||selected.card_id===openId)&&<CopyEntryId id={selected.card_id}/>}
+  </>;
+  const canSave=!locked&&!staleDraft;
+  if(termMode&&onDismiss)return <MainPanelDialog title={creating?'新建术语':'编辑术语'}
+    beforeSave={!creating&&isFullCard(selected)&&(!openId||selected.card_id===openId)&&selected.status!=='deleted'&&<Button variant="warning" type="button" disabled={loading||saving} onClick={()=>{
     const operation_id=crypto.randomUUID();
     pending.current={kind:'delete',operation_id,card_id:selected.card_id};
     setSaving(true);
     send(operation_id,'card_delete',{card_id:selected.card_id,expected_version:selected.version});
   }}>删除术语</Button>}
-  </div>}
-  </>;
-  const canSave=!locked&&!staleDraft;
-  if(termMode&&onDismiss)return <MainPanelDialog title={creating?'新建术语':'编辑术语'}
     onCancel={onDismiss} onSave={canSave?()=>save():undefined}
     saveDisabled={loading||saving||!!latest||overLimit}>
     <div className="term-editor">{canSave&&fields}{status}</div>

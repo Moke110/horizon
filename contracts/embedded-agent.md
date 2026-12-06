@@ -29,7 +29,7 @@ This is an application tool boundary, not an operating-system sandbox.
 
 The Knowledge and Archive tools use the owning Python desktop session and stable request IDs. Reads return committed records. Explicit domain write tools return a confirmation card. The Strict delivery runtime applies eligible automatic Pedia updates and approved necessary updates together. A settle operation can return a stable failure receipt when a reviewed change no longer applies. The Agent may not confirm its own cards. Use `testData: true` when creating development test content, and use `test_data_cleanup` to preview marked records and request a confirmed cleanup.
 
-Executor obtains a shared task-cache `file_path` from a successful original download and provides it to `archive_source(create)` with the title, summary and optional citation. The host verifies the file against the cache's stored bytes
+Executor obtains a shared task-cache `file_path` from a successful original download and provides it to `archive_source(create)` with the title, summary and optional `source_address` (the original webpage or file address). The host verifies the file against the cache's stored bytes
 and submits it to the same Archive confirmation operation as the desktop file
 picker. Confirmation returns the permanent `d-` ID and publishes the original.
 URLs, raw text, metadata-only JSON and paths outside the shared cache cannot

@@ -464,13 +464,13 @@ Ask Executor to prepare task artifacts and inspect the resulting evidence. Do no
   });
   const archiveSource = defineTool({
     name: "archive_source", label: "Archive source",
-    description: "List, view or open Archive documents. Cache downloads one original PDF, image or HTML from a public HTTPS URL (JSON fields: url). For create, the providing role first obtains a local file with retriever_operation or task_cache. Executor calls create with file_path, title, summary and optional citation, then asks the Explorer to confirm. Restore takes sourceId plus expected_version and a cached file_id whose SHA-256 must match. Create, restore, legacy metadata updates and deletions require Explorer confirmation.",
+    description: "List, view or open Archive documents. Cache downloads one original PDF, image or HTML from a public HTTPS URL (JSON fields: url). For create, the providing role first obtains a local file with retriever_operation or task_cache. Executor calls create with file_path, title, summary and optional source_address (the original webpage or file address), then asks the Explorer to confirm. Restore takes sourceId plus expected_version and a cached file_id whose SHA-256 must match. Create, restore, legacy metadata updates and deletions require Explorer confirmation.",
     parameters: Type.Object({
       action: Type.Union([Type.Literal("list"), Type.Literal("view"), Type.Literal("open"),
         Type.Literal("cache"), Type.Literal("create"), Type.Literal("restore"),
         Type.Literal("update"), Type.Literal("delete")]),
       sourceId: Type.Optional(Type.String()),
-      fields: Type.Optional(Type.String({maxLength: 24000})),
+      fields: Type.Optional(Type.String({maxLength: 24000, description: "JSON fields for the action. Create accepts file_path, title, summary and optional source_address."})),
       testData: Type.Optional(Type.Boolean({description:"True for development test records being created."})),
     }),
     execute: (callId, p, signal) => requestHost(callId, {

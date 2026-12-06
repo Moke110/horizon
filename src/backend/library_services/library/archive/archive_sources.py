@@ -28,6 +28,12 @@ class ArchiveSources:
 
     def initialize(self, db):
         if self._initialized(db):
+            legacy = archive_execute(db, """SELECT 1 FROM {archive}.library_archive_sources
+                WHERE json_type(record, '$.citation') IS NOT NULL LIMIT 1""").fetchone()
+            if legacy:
+                archive_execute(db, """UPDATE {archive}.library_archive_sources
+                    SET record=json_remove(json_insert(record, '$.source_address', NULL), '$.citation')
+                    WHERE json_type(record, '$.citation') IS NOT NULL""")
             return
         self.create_table(db)
 
@@ -45,7 +51,7 @@ class ArchiveSources:
     def _ensure_initialized(self, db):
         if not self._initialized(db):
             db.execute("BEGIN IMMEDIATE")
-            self.initialize(db)
+        self.initialize(db)
 
     def list(self):
         with self._connect() as db:
@@ -176,7 +182,12 @@ class ArchiveSources:
         if action not in ("delete", "update"):
             raise CommandError("invalid_command", "未知的来源操作")
         allowed = {"operation_id", "schema_version", "source_id", "expected_version"}
-        if action != "delete":
+        source_id = command.get("source_id")
+        document_edit = (action == "update" and isinstance(source_id, str) and DOCUMENT_ID.fullmatch(source_id)
+                         and not command.keys() & {"url", "material_id", "label"})
+        if document_edit:
+            allowed |= {"title", "summary", "source_address", "judgment"}
+        elif action != "delete":
             allowed |= _FIELDS
         if set(command) - allowed:
             raise CommandError("invalid_command", "资料库来源包含未知字段")
@@ -187,7 +198,7 @@ class ArchiveSources:
         record = self.read_in_transaction(db, command.get("source_id"))
         web_address_edit = (record.get("source_kind") == "web" and isinstance(command.get("url"), str)
                             and command.keys() & _FIELDS == {"url"})
-        if action == "update" and not web_address_edit and (DOCUMENT_ID.fullmatch(record["source_id"]) or any(
+        if action == "update" and not document_edit and not web_address_edit and (DOCUMENT_ID.fullmatch(record["source_id"]) or any(
             field in command and command[field] != record.get(field) for field in ("material_id", "url")
         )):
             raise CommandError("immutable_document", "已登记的文档不能更换原文")
@@ -200,6 +211,15 @@ class ArchiveSources:
         if action == "delete":
             record["status"] = "deleted"
             self._drop_references(db, owner)
+        elif document_edit:
+            for field, limit in (("title", 500), ("summary", 2000), ("source_address", 2000)):
+                if field in command:
+                    record[field] = self.documents._text(command, field, limit, optional=field == "source_address")
+            record["label"] = record["summary"]
+            if "judgment" in command:
+                if command["judgment"] not in ("trusted", "questionable", "retired"):
+                    raise CommandError("invalid_document", "Invalid material judgment")
+                record["judgment"] = command["judgment"]
         else:
             record = self._validated(db, {**record, **{key: command[key] for key in _FIELDS & command.keys()}})
             material_id = record["material_id"]

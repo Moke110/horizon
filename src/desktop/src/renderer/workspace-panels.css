@@ -104,31 +104,31 @@
   overflow-wrap:anywhere;
   font-weight:700;
 }
-:is(.hpedia-panel,.bulletin-panel,.library-panel) .module-card-list :is(.module-card-summary,.entry-states,.workbench-result-meta) {
+:is(.hpedia-panel,.bulletin-panel,.library-panel,.home-board) .module-card-list :is(.module-card-summary,.entry-states,.workbench-result-meta) {
   font-family:inherit;
   font-size:14px;
   line-height:1.5;
   font-weight:400;
   color:var(--text-1);
 }
-:is(.hpedia-panel,.bulletin-panel) .module-card-summary {
+:is(.hpedia-panel,.bulletin-panel,.home-board) .module-card-summary {
   white-space:pre-line;
 }
-:is(.hpedia-panel,.bulletin-panel) .module-card-list .entry-states {
+:is(.hpedia-panel,.bulletin-panel,.home-board) .module-card-list .entry-states {
   order:4;
   gap:0;
 }
-:is(.hpedia-panel,.bulletin-panel) .entry-validity+.entry-tracking::before {
+:is(.hpedia-panel,.bulletin-panel,.home-board) .entry-validity+.entry-tracking::before {
   content:" · ";
   white-space:pre;
 }
-:is(.hpedia-panel,.bulletin-panel) .module-card-list .entry-states:empty {
+:is(.hpedia-panel,.bulletin-panel,.home-board) .module-card-list .entry-states:empty {
   display:none;
 }
 .shell .dictionary-heading h1,.shell .dictionary-heading h1 .module-title {
   color:var(--text-2);
 }
-:is(.hpedia-panel,.library-panel) .module-card-list .workbench-result-title {
+:is(.hpedia-panel,.library-panel,.home-board) .module-card-list .workbench-result-title {
   font-weight:700;
 }
 :is(.bulletin-panel,.library-panel) > .tracked-section {

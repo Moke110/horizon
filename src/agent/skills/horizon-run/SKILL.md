@@ -21,7 +21,7 @@ description: "Horizon built-in Pi agent workflow for bounded source retrieval, p
 ## 业务流程
 
 - 收录源文档：由提供材料的角色先获取原件。Executor 检索下载成功后，在结果中给出共享缓存原件的 `file_path`。
-  把 `file_path`、`title`、`summary` 及可选 `citation` 组成 JSON，交给 Executor 调用 `archive_source(create)`。
+  把 `file_path`、`title`、`summary` 及可选来源网页或文件地址 `source_address` 组成 JSON，交给 Executor 调用 `archive_source(create)`。
   等待探索者确认，然后引用返回的永久 `d-` 文档 ID。根据标题、内容和引用判断是否重复；文件哈希用于核对所选原件。
   恢复已有文档时，用 `restore` 提交哈希一致的原件并等待确认。
 - 撰写报道：主代理将已有材料交给 char-executor，按篇取得选材单。每份就绪的选材单可独立交给 char-executor，其他篇目可继续检索。Executor 将 HTML 草稿存入缓存；证据不足时向主代理报告缺口。严格模式由主智能体调度 char-reviewer 审阅最终草稿。随意模式与认真模式由 char-executor 提交登记申请，探索者确认后发布。

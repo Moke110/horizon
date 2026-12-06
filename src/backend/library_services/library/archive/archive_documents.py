@@ -130,7 +130,7 @@ class ArchiveDocuments:
         return (archive or self.home / "archive") / "originals" / kind
 
     def prepare(self, db, command, *, publish):
-        if set(command) - {"operation_id", "title", "summary", "source_files", "citation", "test_data", "judgment", "local_path", "source_kind", "content"}:
+        if set(command) - {"operation_id", "title", "summary", "source_files", "citation", "source_address", "test_data", "judgment", "local_path", "source_kind", "content"}:
             raise CommandError("invalid_document", "文档登记包含未知字段")
         files = command.get("source_files")
         if not isinstance(files, list) or len(files) != 1:
@@ -193,12 +193,20 @@ class ArchiveDocuments:
         summary = self._text(fields, "summary", 2000)
         return {
             "source_id": source_id, "horizon_id": "m-" + source_id, "version": 1, "status": "active", "title": self._text(fields, "title", 500),
-            "summary": summary, "label": summary, "citation": self._text(fields, "citation", 2000, optional=True),
+            "summary": summary, "label": summary, "source_address": self._text(fields, "source_address", 2000, optional=True),
             "media_type": media_type, "sha256": digest, "file_path": file_path, "material_id": None, "url": None,
         }
 
     def managed_path(self, source_id, media_type):
         return self.original_directory("documents") / f"{source_id}.{EXTENSIONS[media_type]}"
+
+    def purge_original(self, record):
+        identity = record["source_id"]
+        media_type = record.get("media_type")
+        if DOCUMENT_ID.fullmatch(identity) and media_type in EXTENSIONS:
+            path = self.managed_path(identity, media_type)
+            if not record.get("local_path") or path.resolve() != Path(record["local_path"]).resolve():
+                path.unlink(missing_ok=True)
 
     def publish(self, path, data, digest):
         self._publish(path, data, digest)

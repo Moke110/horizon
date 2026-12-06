@@ -16,6 +16,12 @@ async function exerciseQuestionEditor(wait) {
     return await wait(()=>document.querySelector('dialog[aria-label="编辑问答"][open]'));
   };
   let editor=await edit();
+  const saveButton = editor.querySelector('button[type="submit"]');
+  const remove = saveButton?.previousElementSibling;
+  if (remove?.textContent !== '删除问答' || saveButton.textContent !== '保存修改' ||
+      remove.getBoundingClientRect().width !== saveButton.getBoundingClientRect().width ||
+      remove.getBoundingClientRect().bottom > saveButton.getBoundingClientRect().top)
+    throw Error('问答 delete and save actions must stack at equal width');
   const chips=()=>[...editor.querySelectorAll('.term-chip.chosen')].map(chip=>chip.textContent.trim());
   const texts=()=>[...editor.querySelectorAll('textarea')].map(field=>field.value);
   if(chips().join()!=='Related term×,Legacy term×'||texts().join()!=='Prompt Related term,Explains Legacy term and Related term.')
