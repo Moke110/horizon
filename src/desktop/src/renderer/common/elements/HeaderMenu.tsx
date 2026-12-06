@@ -9,7 +9,7 @@ export function HeaderMenu({label,children}:{label:string;children:ReactNode}) {
     const box=event.currentTarget.getBoundingClientRect();
     if(popup.current){
       popup.current.style.top=(box.bottom+4)+'px';
-      popup.current.style.right=Math.max(4,innerWidth-box.right)+'px';
+      popup.current.style.right='min(' + Math.max(4,innerWidth-box.right) + 'px, calc(100vw - var(--floating-width)))';
     }
   }}>{label}</Button>{createPortal(<div id={id} ref={popup} popover="auto" className="header-action-popup"
     onClick={event=>{if((event.target as HTMLElement).closest('button'))popup.current?.hidePopover();}}>
