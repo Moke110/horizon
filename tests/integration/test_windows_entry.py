@@ -23,8 +23,13 @@ def test_installed_entry_hosts_desktop_in_its_own_process(tmp_path):
     )
     subprocess.run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File",
                     ROOT / "scripts/build-windows-entry.ps1", tmp_path], check=True)
-    with subprocess.Popen([tmp_path / "Horizon.exe"], cwd=ROOT) as owner:
+    owner = subprocess.Popen([tmp_path / "Horizon.exe"], cwd=ROOT)
+    try:
         assert owner.wait(timeout=30) == 0
+    finally:
+        if owner.poll() is None:
+            owner.kill()
+            owner.wait(timeout=10)
     pid, executable = (tmp_path / "observed").read_text().splitlines()
     assert int(pid) == owner.pid
     assert Path(executable) == runtime / "pythonw.exe"
