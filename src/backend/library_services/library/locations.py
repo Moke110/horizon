@@ -324,6 +324,16 @@ class PediaLocations(LibraryLocations):
         with self.guard, file_lock(self.pedia_lock):
             return self._catalog()["entries"]
 
+    def workspace_catalog(self, workspaces):
+        with self.guard, file_lock(self.pedia_lock):
+            catalog = self._catalog()
+            entries = catalog["entries"]
+            assignments = catalog.get("workspaces", {})
+            return entries, {
+                workspace: [entry for entry in entries if entry["identity"] in assignments.get(workspace, ())]
+                for workspace in workspaces
+            }
+
     def active_pedias(self, workspace):
         with self.guard, file_lock(self.pedia_lock):
             catalog = self._catalog()

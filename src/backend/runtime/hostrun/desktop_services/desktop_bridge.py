@@ -572,8 +572,8 @@ def serve(resolved):
             for row in sorted(tasks, key=lambda task: task.get('last_activity', 0), reverse=True):
                 if row.get('workspace') in grouped:
                     grouped[row['workspace']].append({'task_id': row['task_id'], 'title': row['title'], 'archived': bool(row.get('archived'))})
-            active_pedias = locations.active_pedias(registry['active'])
-            pedias = locations.catalog()
+            pedias, workspace_pedias = locations.workspace_catalog(grouped)
+            active_pedias = workspace_pedias[registry['active']]
             available_pedias = {item['identity'] for item in active_pedias if (Path(item['path']) / 'library.sqlite3').is_file()}
             unconnected_pedias = [item for item in local_workspace_data(registry['active']).get('pedias', [])
                                   if item['identity'] not in available_pedias]
@@ -582,7 +582,7 @@ def serve(resolved):
                 origins.append('agent:' + task_id)
             confirmations = _confirmation_snapshot(knowledge.library, origins, token=token, now=knowledge.clock())
             emit('state', {'workspace': registry['active'], 'workspaces': list(grouped), 'workspace_sessions': grouped,
-                           'workspace_pedias': {path: [item['identity'] for item in locations.active_pedias(path)] for path in grouped},
+                           'workspace_pedias': {path: [item['identity'] for item in items] for path, items in workspace_pedias.items()},
                            'workspace_names': registry.get('names', {}), 'unconnected_pedias': unconnected_pedias,
                            'archived_chats': [row for row in grouped.get(registry['active'], []) if row['archived']], 'chats': chats, 'current': current, 'draft_precision': draft_precision, 'busy': app.busy, 'busy_task_id': getattr(app, 'task_id', None) if app.busy else None,'materials':materials.list_summaries(token=token,include_version=True),'frontiers':knowledge.list_frontiers(token=token),'cards':knowledge.list(token=token),'questions':knowledge.list_questions(token=token),'pedia_identity':selected_locations['pedia']['identity'], 'pedias':pedias, 'other_pedia_entries':other_pedia_entries(pedias), 'active_pedia_ids':[item['identity'] for item in active_pedias],
                            'pedia_references':pedia_references(active_pedias), 'archive_identity':selected_locations['archive']['identity'],
@@ -624,6 +624,13 @@ def serve(resolved):
             prompt = reference_prompt(archive, knowledge_themes, prompt, selected_locations, token=token)
         history = [{'role': item['role'], 'text': item['text']} for item in chat['messages'][:-1]]
         threading.Thread(target=app.run_agent, args=(prompt,turn['session_id'],history),daemon=True).start()
+
+    def check_address(source_id, archive_service):
+        try:
+            archive_service.check_source_address(source_id, token=token)
+            state()
+        except Exception as error:
+            emit('notice', str(error))
 
     def test_model_service(command):
         from hostrun.model_catalog import discover
@@ -1137,8 +1144,7 @@ def serve(resolved):
                     elif action == 'archive_report_open':
                         emit('archive_report', archive.open_report(cmd.get('report_id'), token=token))
                     elif action == 'source_check_address':
-                        archive.check_source_address(cmd.get('source_id'), token=token)
-                        state()
+                        threading.Thread(target=check_address, args=(cmd.get('source_id'), archive), daemon=True).start()
                     elif action == 'source_open':
                         source_id = cmd.get('source_id')
                         try:

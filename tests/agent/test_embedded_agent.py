@@ -514,3 +514,22 @@ def test_configured_services_keep_independent_user_protected_keys(tmp_path):
     ]
     assert 'private-' not in embedded_agent.config_path(tmp_path).read_text()
     assert embedded_agent.load_model_config(tmp_path)['apiKey'] == 'private-alpha'
+
+def test_inactive_service_retains_selected_model(tmp_path, monkeypatch):
+    monkeypatch.setattr("hostrun.model_catalog.discover", lambda *args: ("https://example.org", ["first", "second"], {}))
+    for provider in ["a", "b", "a"]:
+        embedded_agent.discover_and_configure(tmp_path, provider=provider, api_key="test")
+        if provider == "a" and len(embedded_agent.model_services(tmp_path)) == 1:
+            embedded_agent.select_model(tmp_path, "second")
+    assert embedded_agent.load_model_config(tmp_path)["model"] == "second"
+
+
+@pytest.mark.skipif(__import__("os").name != "nt", reason="Windows credential protection")
+def test_readable_legacy_config_survives_unavailable_protection(tmp_path, monkeypatch):
+    path = embedded_agent.config_path(tmp_path)
+    path.parent.mkdir()
+    path.write_text('{"provider":"example","model":"chat","apiKey":"legacy"}')
+    def unavailable(*args, **kwargs):
+        raise OSError("profile unavailable")
+    monkeypatch.setattr("hostrun.windows_protection.protect", unavailable)
+    assert embedded_agent.load_model_config(tmp_path)["model"] == "chat"

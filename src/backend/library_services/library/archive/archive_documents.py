@@ -28,6 +28,20 @@ DOCUMENT_ID = re.compile(r"d-[0-9a-f]{32}")
 SHA256 = re.compile(r"[0-9a-f]{64}")
 
 
+def address_accessible(url):
+    try:
+        for _ in range(5):
+            status, headers, _ = fetch_public(url, {}, headers_only=True, timeout=5)
+            location = next((v for k, v in headers.items() if k.lower() == "location"), None)
+            if status in (301, 302, 303, 307, 308) and location:
+                url = urljoin(url, location)
+                continue
+            return 200 <= status < 300
+    except (OSError, ValueError, HTTPException):
+        pass
+    return False
+
+
 def fetch_original(url):
     try:
         for _ in range(5):

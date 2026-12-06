@@ -110,6 +110,9 @@ def _read_legacy_credentials(path, *, repair=False, migrate_home=None):
         elif migrate_home is not None and os.name == 'nt' and data.get('apiKey'):
             try:
                 _save_model_config(migrate_home, data, expected=(data, None))
+            except OSError:
+                # Keep the existing file readable until user-level protection is available.
+                return data
             except HostRunError:
                 return _read_legacy_credentials(path, repair=repair)
         return data
@@ -185,7 +188,8 @@ def discover_and_configure(home, *, provider, api_key, base_url='', expected=Non
     snapshot = expected if expected is not None else _model_snapshot(home)
     previous = snapshot[0]
     base, models, image_inputs = discover(provider, api_key, base_url)
-    selected = previous.get('model') if previous.get('provider') == provider and previous.get('model') in models else models[0]
+    saved_model = _services(previous).get(provider, {}).get('model')
+    selected = saved_model if saved_model in models else models[0]
     data = dict(previous, services=_services(previous), provider=provider, model=selected, apiKey=api_key.strip(), baseUrl=base, models=models, imageInputs=image_inputs)
     data['services'].pop(provider, None)
     _save_model_config(home, data, expected=snapshot)
