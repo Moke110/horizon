@@ -4,11 +4,11 @@ export type HomeSuggestion = {key:string;title:string;render:(action:ReactNode)=
 
 function sample(cards:HomeSuggestion[]) {
   const pool = [...new Set(cards.map(card=>card.key))];
-  for (let i = 0; i < Math.min(4, pool.length); i++) {
+  for (let i = 0; i < Math.min(3, pool.length); i++) {
     const j = i + Math.floor(Math.random() * (pool.length - i));
     [pool[i], pool[j]] = [pool[j], pool[i]];
   }
-  return pool.slice(0, 4);
+  return pool.slice(0, 3);
 }
 
 export function ConversationHome({workspaceName, active, transition, links}: {
@@ -29,7 +29,7 @@ export function ConversationHome({workspaceName, active, transition, links}: {
       <div className="module-card-container"><ul className="module-card-list home-board-grid">
         {cards.map(card=><Fragment key={card.key}>{card.render(
           <button className="home-card-add" aria-label={'加入会话：'+card.title}
-            onMouseDown={event=>event.preventDefault()} onClick={card.add}>+</button>
+            onMouseDown={event=>event.preventDefault()} onClick={card.add}><svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none"><path d="M8 2v12M2 8h12" stroke="currentColor" strokeWidth="1.5"/></svg></button>
         )}</Fragment>)}
       </ul></div>
     </section>}

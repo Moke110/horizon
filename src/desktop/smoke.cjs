@@ -722,7 +722,10 @@ app.on('browser-window-created', (_, win) => win.webContents.once('did-finish-lo
       const height=homeCards[0].getBoundingClientRect().height;
       for(const card of homeCards){
         const bounds=card.getBoundingClientRect();
-        const plus=card.parentElement.querySelector('.home-card-add').getBoundingClientRect();
+        const add=card.parentElement.querySelector('.home-card-add');
+        const plus=add.getBoundingClientRect();
+        if (!add.querySelector('svg') || Math.abs(plus.width-bounds.width)>1 || getComputedStyle(card.closest('ul')).gridTemplateColumns.split(' ').length!==3)
+          throw Error('Expected three home columns and a full-width SVG add button');
         if(Math.abs(bounds.height-height)>1 || plus.top<bounds.bottom-1 ||
            Math.abs(plus.left+plus.width/2-bounds.left-bounds.width/2)>1)
           throw Error('Home suggestions must be equal height with a centered add button underneath');
