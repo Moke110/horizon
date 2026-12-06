@@ -32,28 +32,11 @@
   inherits: true;
   initial-value: 0%;
 }
-@keyframes mark-enable {
-  from {
-    --mark-reveal: -10%;
-  }
-  to {
-    --mark-reveal: 110%;
-  }
-}
-@keyframes mark-disable {
-  from {
-    --mark-reveal: 110%;
-  }
-  to {
-    --mark-reveal: -10%;
-  }
-}
+.session-mark { --mark-reveal: -10%; }
+.session-mark[data-active='true'] { --mark-reveal: 110%; }
 @media (prefers-reduced-motion: no-preference) {
   .session-mark[data-transition] {
-    animation: mark-enable 220ms ease both;
-  }
-  .session-mark[data-transition='disable'] {
-    animation-name: mark-disable;
+    transition: --mark-reveal 480ms ease;
   }
   .session-mark[data-transition][data-active] > span {
     visibility: visible;

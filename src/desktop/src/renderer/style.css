@@ -823,7 +823,7 @@ dialog.modal {position:fixed;inset:0;margin:auto;color:var(--text-1)}
 .question-answer-message { white-space:pre-wrap; overflow-wrap:anywhere; }
 
 .welcome { margin-top: clamp(12px, 5vh, 44px); }
-.welcome .session-mark { width: 200px; height: 200px; }
+.welcome .session-mark { width: 160px; height: 160px; }
 .conversation-empty { padding: 12px 30px; }
 .navigation-collapsed .window-bar { padding-left: 14px; }
 .shell.navigation-collapsed .window-bar .navigation-toggle {
