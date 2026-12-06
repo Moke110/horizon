@@ -1,5 +1,11 @@
 # Desktop acceptance
 
+## 2026-12-06 Spec 38 desktop acceptance
+
+Windows Electron runs with isolated data verified the [conversation knowledge menu and task list](488/), [material cards and linked documents](489/README.md), [question certainty and appearance controls](490/), and [application menu, version dialog and detached developer tools](491/README.md). Each group includes before-and-after screenshots.
+
+The integrated Windows Python suite finished with 1,244 passed, five skipped and two warnings. The desktop build, TypeScript check, full Electron smoke and library smoke all passed. Two focused smoke scenarios failed on both the baseline and the integrated build. The panel-icons-only scenario failed its welcome-page assertion, and the question-only scenario could not locate its confirmation control. [Spec 38](https://github.com/Moke110/horizon/issues/487)
+
 ## 2026-12-06 Spec 37 desktop acceptance
 
 Windows desktop evidence covers [shared dialogs](478/shared-dialogs.md), [mode Logo transitions](479/), [knowledge edits from both entry points](480/README.md), [scheduled session precision](482/README.md), [model-service storage and connection tests](483/README.md), [task-list states](484/) and [change review](485/README.md).

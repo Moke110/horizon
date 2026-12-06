@@ -120,6 +120,7 @@ const [ownedPediaLink,setOwnedPediaLink]=useState<OwnedPediaLink|null>(null);
 const pendingPediaLink=useRef<{request:string;panel:'bulletin'|'hpedia'}|null>(null);
 const [boardLink,setBoardLink]=useState<BulletinLink|null>(null);
 const [navCollapsed,setNavCollapsed]=useState(false);
+const [aboutOpen,setAboutOpen]=useState(false);
 const [archiveConfirmation,setArchiveConfirmation]=useState<{task_id:string;workspace:string}|null>(null);
 const [collapsed,setCollapsed]=useState<Record<string,boolean>>({});
 const [onlyArchived,setOnlyArchived]=useState<Record<string,boolean>>({});
@@ -238,7 +239,6 @@ const precision=usePrecision(chat,appearance,send,state.draft_precision);
 const currentActivity=React.useMemo(()=>restoreActivity(state.turns?.find(turn=>turn.status==='running'),state.trace||[],live),[state.turns,state.trace,live]);
 
 const todos = chat?.todos || [];
-const currentTodo = todos.find(item=>!item.goal && (item.status==='active' || item.status==='in-progress')) || todos.find(item=>!item.goal && item.status==='pending');
 const conversationOpen=['chat','todos','knowledge-history'].includes(tab);
 const [historyEntry,setHistoryEntry]=useState<string|null>(null);
 const insertCard=useRef<((card:BulletinLink)=>void)|null>(null);
@@ -432,7 +432,17 @@ const references=[
 return <div className={'shell'+(navCollapsed?' navigation-collapsed':'')}>
   <div className="window-bar">
     <Button className="navigation-toggle" aria-controls="workspace-navigation" aria-expanded={!navCollapsed}
-      aria-label={navCollapsed?'展开导航':'折叠导航'} onClick={()=>setNavCollapsed(value=>!value)}></Button>
+      aria-label={navCollapsed?'展开导航':'折叠导航'} onClick={()=>setNavCollapsed(value=>!value)}>
+      <svg aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.5">
+        <rect x="2" y="3" width="16" height="14" rx="2.5"/><path d="M7 3v14"/>
+      </svg>
+    </Button>
+    <Button className="application-menu-trigger" type="button" popoverTarget="application-menu">应用</Button>
+    <div id="application-menu" popover="auto">
+      <Button type="button" popoverTarget="application-menu" popoverTargetAction="hide" onClick={()=>setAboutOpen(true)}>关于Horizon</Button>
+      <Button type="button" popoverTarget="application-menu" popoverTargetAction="hide" onClick={()=>send({action:'open_devtools'})}>开发者工具</Button>
+    </div>
+    {aboutOpen&&<MainPanelDialog title="Horizon版本" onCancel={()=>setAboutOpen(false)}><p>版本号：v1.0.0-beta.1</p></MainPanelDialog>}
   </div>
   <aside id="workspace-navigation">
     <div className="brand"><BrandMark active={precision.active} transition={precision.transition}/><span className="nav-label">HORIZON</span></div>
@@ -480,7 +490,7 @@ return <div className={'shell'+(navCollapsed?' navigation-collapsed':'')}>
   {boardLink&&boardLink.kind!=='frontier'?<HpediaPanel deleted={state.hpedia_deleted} key={boardLink.kind+boardLink.id} boardLink={boardLink} renderFrontiers={renderFrontiers} frontierRows={state.frontiers} questions={state.questions||[]} terms={state.cards||[]} send={send} closeDetail={closeDetail} cardEditor={{selected:cardView,viewEvent:cardViewEvent,commandError:cardError}}
   dismissBoard={dismissDetail}/>:null}</>:tab==='knowledge-history'?<ConversationKnowledgeHistory entries={state.conversation_knowledge_history??[]}
   collections={state.pedias??[]} highlightedEntry={historyEntry}/>:tab==='hpedia'?<HpediaPanel key={pediaViewKey} pedias={state.pedias} pediaIdentity={state.pedia_identity} otherPediaEntries={state.other_pedia_entries} openOwnedEntry={(kind,id,owner)=>requestOwnedEntry(kind,id,owner,'hpedia')} scope={pediaScope} setScope={setPediaScope} requestCreation={requestPediaCreation} creation={pediaCreation} consumeCreation={()=>setPediaCreation(null)} deleted={state.hpedia_deleted} renderFrontiers={renderFrontiers} frontierRows={state.frontiers} questions={state.questions||[]} terms={state.cards||[]} send={send} closeDetail={closeDetail} cardEditor={{selected:cardView,viewEvent:cardViewEvent,commandError:cardError}}
-  />:tab==='feishu'?<FeishuSetup send={send} close={()=>setTab('chat')}/>:tab==='retriever'?<RetrieverPanel send={send}/>:['knowledge','themes'].includes(tab)?<KnowledgeWorkbench key="knowledge" initialType={tab==='themes'?'theme':'all'} frontiers={state.frontiers||[]} cards={state.cards||[]} themes={state.themes||[]} materials={state.materials||[]} cardSelected={cardView} cardViewEvent={cardViewEvent} cardError={cardError} frontierSelected={frontierView} frontierViewEvent={frontierViewEvent} frontierError={frontierError} themeSelected={themeView} themeViewEvent={themeViewEvent} themeError={themeError}  onCommand={send}/>:tab==='materials'?null:tab==='schedules'?<SchedulePanel workspace={state.workspace} workspaces={state.workspaces} schedules={state.schedules||[]} onCommand={send}/>:<><div className="messages">{currentTodo&&<Button onClick={()=>navigate('todos')}>当前事项 · {currentTodo.text}</Button>}
+  />:tab==='feishu'?<FeishuSetup send={send} close={()=>setTab('chat')}/>:tab==='retriever'?<RetrieverPanel send={send}/>:['knowledge','themes'].includes(tab)?<KnowledgeWorkbench key="knowledge" initialType={tab==='themes'?'theme':'all'} frontiers={state.frontiers||[]} cards={state.cards||[]} themes={state.themes||[]} materials={state.materials||[]} cardSelected={cardView} cardViewEvent={cardViewEvent} cardError={cardError} frontierSelected={frontierView} frontierViewEvent={frontierViewEvent} frontierError={frontierError} themeSelected={themeView} themeViewEvent={themeViewEvent} themeError={themeError}  onCommand={send}/>:tab==='materials'?null:tab==='schedules'?<SchedulePanel workspace={state.workspace} workspaces={state.workspaces} schedules={state.schedules||[]} onCommand={send}/>:<><div className="messages">
 {!chat?.messages.length&&!state.busy?<ConversationHome key={JSON.stringify([state.workspace,chat?.task_id,homeLinks.map(card=>JSON.stringify([card.owner,card.kind,card.id])).sort()])} workspaceName={workspaceName} active={precision.active} transition={precision.transition} links={homeLinks} add={card=>insertCard.current?.(card)}/>:answerRows(chat?.messages || [],state.turns || []).map(({message:m,turn},i)=>{
   const linkedEntries = m.question_round_id ? (state.conversation_knowledge_history ?? []).filter(entry=>entry.round_ids.includes(m.question_round_id!)) : [];
   return <article key={i} className={m.role==='You'?'user':'assistant'}>{turn&&<TurnActivity key={turn.turn_id} events={state.trace||[]} turn={turn} retry={!state.busy && turn.turn_id===state.turns.at(-1)?.turn_id && ['failed','recovery_required'].includes(turn.status)?()=>send({action:'resume_turn',turn_id:turn.turn_id,operation_id:crypto.randomUUID()}):undefined} live={currentActivity?.turnId===turn.turn_id?currentActivity:null}/>}
@@ -507,7 +517,7 @@ return <div className={'shell'+(navCollapsed?' navigation-collapsed':'')}>
   openDocument={openArchiveSource} openReport={openArchiveReport}/>}
 <MaterialsPanel selectedPackage={detail==='material'?selectedMaterial:null} onDismiss={dismissDetail} onCommand={send}/></main>
   {detail && ['report','archive-document','archive-report','source-url'].includes(detail) &&
-    <MainPanelDialog key={editingArchiveDocument?'edit':'view'} title={editingArchiveDocument?'编辑资料':archiveDocument?.document.title ?? archiveReport?.report.title ?? selectedVersion?.title ?? '原始来源链接'}
+    <MainPanelDialog key={editingArchiveDocument?'edit':'view'} title={editingArchiveDocument?'编辑资料':archiveDocument?.document.title ?? (detail==='archive-report' ? '资料详情' : undefined) ?? selectedVersion?.title ?? '原始来源链接'}
       closeLabel={editingArchiveDocument?'关闭':'关闭详情'}
       onCancel={editingArchiveDocument?()=>setEditingArchiveDocument(false):dismissDetail}
       onSave={editingArchiveDocument && archiveDocument ? event=>{

@@ -4,3 +4,30 @@
   padding-right: calc(12px + 100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, calc(100vw - 144px)));
   app-region: drag;
 }
+.window-bar .application-menu-trigger {
+  anchor-name: --application-menu-trigger;
+  app-region: no-drag;
+}
+.shell .window-bar .application-menu-trigger,
+.shell #application-menu button {
+  border: 0;
+  background: var(--action-rest);
+  color: var(--text-2);
+}
+#application-menu {
+  position-anchor: --application-menu-trigger;
+  inset: anchor(bottom) auto auto anchor(left);
+  margin: 4px 0 0;
+  padding: 4px;
+  border: 1px solid var(--border-visible);
+  border-radius: 8px;
+  background: var(--action-rest);
+  app-region: no-drag;
+}
+#application-menu:popover-open { display: grid; }
+#application-menu button { text-align: left; }
+#application-menu button::after { display: none; }
+.shell .window-bar .application-menu-trigger:hover,
+.shell #application-menu button:hover { background: var(--action-active); }
+.window-bar .application-menu-trigger:focus-visible,
+#application-menu button:focus-visible { outline: 2px solid var(--theme); outline-offset: -2px; }

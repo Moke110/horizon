@@ -52,7 +52,7 @@ export function ModelServices({appearance,providers,services,busy,close}:{
   const [saved,setSaved]=useState(false);
   const edit=(index:number)=>{setSaved(false);setEditing(index);};
   return <MainPanelDialog title="选项" onCancel={close}>
-    <SegmentedChoice label="外观" value={appearance} options={[['system','跟随系统'],['light','浅色'],['dark','深色']]}
+    <SegmentedChoice fullHeight label="外观" value={appearance} options={[['system','跟随系统'],['light','浅色'],['dark','深色']]}
       onChange={mode=>window.horizon.send({action:'appearance_set',mode})}/>
     <VariableList label="模型服务" items={services.map(item=>item.provider)} onEdit={edit} onAdd={()=>edit(-1)}
       editing={editing!==null && editing>=0 ? editing : undefined} adding={editing===-1}

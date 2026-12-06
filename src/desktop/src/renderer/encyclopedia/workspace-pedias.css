@@ -1,5 +1,7 @@
-.workspace-pedias {
-  inset: auto;
+body .workspace-pedias[popover] {
+  width: max-content;
+  max-width: calc(100vw - var(--trigger-left, 0px));
+  inset: auto auto auto var(--trigger-left, 0px);
   margin: 0;
   padding: .5rem;
   min-width: 0;
@@ -14,6 +16,7 @@
   display: flex;
   justify-content: space-between;
   align-items: center;
-  gap: 1rem;
+  gap: 20px;
   padding: .35rem;
 }
+.workspace-pedia-row input { margin: 0; }
