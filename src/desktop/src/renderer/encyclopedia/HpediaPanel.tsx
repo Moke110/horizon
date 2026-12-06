@@ -319,6 +319,7 @@ export function HpediaPanel({questions,terms,deleted={},dismissBoard,closeDetail
     onCommitted={(id,version)=>setTermRequest({kind:'open',id,version,nonce:crypto.randomUUID()})}/>;
   const questionEditor=editing&&<MainPanelDialog title={question?'编辑问答':'新建问答'}
     onCancel={()=>{if(boardLink)dismissBoard?.();setEditing(false);setError('');}}
+    beforeSave={question&&<Button variant="warning" type="button" disabled={waiting} onClick={()=>sendChange('question_delete')}>删除问答</Button>}
     onSave={()=>sendChange(question?'question_update':'question_create')}
     saveDisabled={waiting||questionTerms.length===0||answerOverLimit}>
     <div className="hpedia-form">
@@ -332,7 +333,6 @@ export function HpediaPanel({questions,terms,deleted={},dismissBoard,closeDetail
       {writing.fields.term_ids&&<small>{writing.fields.term_ids}</small>}
       <TermPicker cards={activeTerms} selected={questionTerms} onChange={setQuestionTerms} disabled={waiting}/>
       <ConvergenceSelect value={convergence} onChange={setConvergence}/>
-      {question&&<Button variant="warning" type="button" disabled={waiting} onClick={()=>sendChange('question_delete')}>删除问答</Button>}
       {error&&<p role="alert">{error}</p>}
     </div>
   </MainPanelDialog>;
