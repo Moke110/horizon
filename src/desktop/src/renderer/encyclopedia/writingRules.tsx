@@ -39,6 +39,7 @@ export function WritingCount({fieldLabel,status,unchanged=false}:{
   fieldLabel:string;status:ReturnType<typeof useWritingRules>;unchanged?:boolean;
 }) {
   const {id,count,limit,fields,field,error,overLimit}=status;
+  if (!fields[field] && limit === undefined && !error && !overLimit) return null;
   return <p id={id} role={overLimit&&!unchanged?'alert':'status'}>
     {fields[field]&&<small>{fields[field]} </small>}
     {limit!==undefined&&<small>{count??'…'} / {limit} tokens</small>}

@@ -572,8 +572,8 @@ def serve(resolved):
             for row in sorted(tasks, key=lambda task: task.get('last_activity', 0), reverse=True):
                 if row.get('workspace') in grouped:
                     grouped[row['workspace']].append({'task_id': row['task_id'], 'title': row['title'], 'archived': bool(row.get('archived'))})
-            active_pedias = locations.active_pedias(registry['active'])
-            pedias = locations.catalog()
+            pedias, workspace_pedias = locations.workspace_catalog(grouped)
+            active_pedias = workspace_pedias.get(registry['active'], [])
             available_pedias = {item['identity'] for item in active_pedias if (Path(item['path']) / 'library.sqlite3').is_file()}
             unconnected_pedias = [item for item in local_workspace_data(registry['active']).get('pedias', [])
                                   if item['identity'] not in available_pedias]
@@ -582,6 +582,7 @@ def serve(resolved):
                 origins.append('agent:' + task_id)
             confirmations = _confirmation_snapshot(knowledge.library, origins, token=token, now=knowledge.clock())
             emit('state', {'workspace': registry['active'], 'workspaces': list(grouped), 'workspace_sessions': grouped,
+                           'workspace_pedias': {path: [item['identity'] for item in items] for path, items in workspace_pedias.items()},
                            'workspace_names': registry.get('names', {}), 'unconnected_pedias': unconnected_pedias,
                            'archived_chats': [row for row in grouped.get(registry['active'], []) if row['archived']], 'chats': chats, 'current': current, 'draft_precision': draft_precision, 'busy': app.busy, 'busy_task_id': getattr(app, 'task_id', None) if app.busy else None,'materials':materials.list_summaries(token=token,include_version=True),'frontiers':knowledge.list_frontiers(token=token),'cards':knowledge.list(token=token),'questions':knowledge.list_questions(token=token),'pedia_identity':selected_locations['pedia']['identity'], 'pedias':pedias, 'other_pedia_entries':other_pedia_entries(pedias), 'active_pedia_ids':[item['identity'] for item in active_pedias],
                            'pedia_references':pedia_references(active_pedias), 'archive_identity':selected_locations['archive']['identity'],
@@ -596,7 +597,7 @@ def serve(resolved):
                            'gui_term_confirmations':[card for origin in ('gui', 'gui:hpedia')
                                 for card in confirmations[origin]
                                 if card['status']=='pending'],
-                           'deliveries':task_deliveries(task_id).list(task_id,token=token) if task_id else [], 'delivery_enabled':deliveries.channel is not None, 'schedules':service.list_schedules(token=token), 'configuring': configuring.is_set(), 'model': facts['model'], 'provider': facts['provider'], 'configured': facts['configured'], 'models': facts.get('models', []), 'providers': providers(), 'trace': trace, 'turns': turns, 'children': children})
+                           'deliveries':task_deliveries(task_id).list(task_id,token=token) if task_id else [], 'delivery_enabled':deliveries.channel is not None, 'schedules':service.list_schedules(token=token), 'configuring': configuring.is_set(), 'model': facts['model'], 'provider': facts['provider'], 'configured': facts['configured'], 'models': facts.get('models', []), 'providers': providers(), 'model_services': embedded_agent.model_services(app.home) if facts['configured'] else [], 'trace': trace, 'turns': turns, 'children': children})
     def start_turn(turn):
         nonlocal current, response
         refresh_chats()
@@ -624,15 +625,38 @@ def serve(resolved):
         history = [{'role': item['role'], 'text': item['text']} for item in chat['messages'][:-1]]
         threading.Thread(target=app.run_agent, args=(prompt,turn['session_id'],history),daemon=True).start()
 
+    def check_address(source_id, archive_service):
+        try:
+            archive_service.check_source_address(source_id, token=token)
+            state()
+        except Exception as error:
+            emit('notice', str(error))
+
+    def test_model_service(command):
+        from hostrun.model_catalog import discover
+        status = '连接成功'
+        try:
+            provider, url = command['provider'], command['url']
+            key = embedded_agent.service_key(app.home, provider, url, command.get('key'))
+            discover(provider, key, url)
+        except Exception as exc:
+            status = str(exc)
+        emit('model_service_result', {'request': command.get('request'), 'status': status})
+
     def discover_models(command):
         try:
             if command['action'] == 'configure':
-                embedded_agent.discover_and_configure(app.home, provider=command['provider'], api_key=command['key'], base_url=command.get('url', ''))
-                emit('configuration_saved')
+                provider, url = command['provider'], command.get('url', '')
+                key = embedded_agent.service_key(app.home, provider, url, command.get('key'))
+                embedded_agent.discover_and_configure(app.home, provider=provider, api_key=key, base_url=url)
+                emit('configuration_saved', {'request': command.get('request')})
             else:
                 embedded_agent.refresh_models(app.home)
         except Exception as exc:
-            emit('configuration_error' if command['action'] == 'configure' else 'notice', str(exc))
+            if command.get('request'):
+                emit('model_service_result', {'request': command['request'], 'status': str(exc)})
+            else:
+                emit('configuration_error' if command['action'] == 'configure' else 'notice', str(exc))
         finally:
             configuring.clear()
             state()
@@ -671,6 +695,29 @@ def serve(resolved):
                     } and not any(pedia['identity'] == locations.current('pedia')['identity']
                                   for pedia in locations.catalog()):
                         raise CommandError('invalid_pedia', '请先选择可用的百科。')
+                    if action == 'frontier_agent_progress':
+                        directory = cmd.get('workspace')
+                        owner = cmd.get('pedia')
+                        if app.busy or configuring.is_set():
+                            raise CommandError('busy', '请等待当前任务结束。')
+                        if directory not in registry['views'] or not Path(directory).is_dir() or not any(
+                                item['identity'] == owner for item in locations.active_pedias(directory)):
+                            raise CommandError('invalid_workspace', '请在目标工作区激活此知识库。')
+                        if owner != locations.current('pedia')['identity']:
+                            raise CommandError('invalid_pedia', '前沿所属知识库已切换。')
+                        fid = cmd.get('frontier_id')
+                        frontier = next((row for row in knowledge.list_frontiers(token=token)
+                                         if row['frontier_id'] == fid and row['status'] != 'deleted'), None)
+                        if not frontier:
+                            raise CommandError('invalid_frontier', '前沿已不可用。')
+                        registry['active'] = directory
+                        chats, current = restore_view()
+                        current = -1
+                        remember_view()
+                        draft_precision = 'serious'
+                        action = 'send'
+                        cmd = dict(cmd, action=action, draft=True, task_id=None, expected_version=1,
+                                   text=f"请为知识库 {owner} 的前沿 {fid}（{frontier['question']}）查证资料并添加有来源的进展，按正常审批流程提交。")
                     if configuring.is_set() and action in ('configure', 'refresh_models', 'select_model', 'send'):
                         raise CommandError('configuration_busy', '正在查询模型，请稍后重试')
                     if action in ('save_composer_draft', 'load_composer_draft'):
@@ -1097,8 +1144,7 @@ def serve(resolved):
                     elif action == 'archive_report_open':
                         emit('archive_report', archive.open_report(cmd.get('report_id'), token=token))
                     elif action == 'source_check_address':
-                        archive.check_source_address(cmd.get('source_id'), token=token)
-                        state()
+                        threading.Thread(target=check_address, args=(cmd.get('source_id'), archive), daemon=True).start()
                     elif action == 'source_open':
                         source_id = cmd.get('source_id')
                         try:
@@ -1281,6 +1327,8 @@ def serve(resolved):
                             if not 0 <= index < len(chats): raise ValueError('Invalid session')
                             current = index
                             remember_view()
+                        elif action == 'test_model_service':
+                            threading.Thread(target=test_model_service, args=(dict(cmd),), daemon=True).start()
                         elif action in ('configure', 'refresh_models'):
                             configuring.set()
                             threading.Thread(target=discover_models, args=(dict(cmd),), daemon=True).start()

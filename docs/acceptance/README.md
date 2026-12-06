@@ -1,5 +1,13 @@
 # Desktop acceptance
 
+## 2026-12-06 Spec 37 desktop acceptance
+
+Windows desktop evidence covers [shared dialogs](478/shared-dialogs.md), [mode Logo transitions](479/), [knowledge edits from both entry points](480/README.md), [scheduled session precision](482/README.md), [model-service storage and connection tests](483/README.md), [task-list states](484/) and [change review](485/README.md).
+
+The frontier workspace chooser opened a real session. On the authorized retry, the agent submitted a progress proposal with the registered source. After approval, reopening the frontier showed the saved progress and its source link opened the matching archive record. [Frontier execution record](481/README.md)
+
+The complete Windows Python suite passed at `b4fb09e` with 1,244 passed and five skipped. An earlier run encountered a transient Windows read-sharing error in the parallel prompt staging test. The final run used a fresh test directory. The full Electron smoke test passed twice after the review fixes and fixture updates at `a780818`. [Spec 37](https://github.com/Moke110/horizon/issues/477)
+
 ## 2026-12-06 Windows test workspace recovery
 
 The production workspace registry and historical task records identified two workspaces. Both were copied to the desktop test workspace root, with original directories retained. Two knowledge-base directories and a source-document collection were excluded. After restarting through Horizon.cmd, all 13 historical sessions opened with their original IDs, including one archived session whose archived flag was restored after inspection. The original active workspace and both remembered session selections were restored. Both workspaces also reopened while their original paths were temporarily unavailable.

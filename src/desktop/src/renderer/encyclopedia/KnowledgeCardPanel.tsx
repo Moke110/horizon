@@ -195,7 +195,7 @@ export function KnowledgeCardPanel({cards,selected,viewEvent,commandError,onComm
   <Button type="button" disabled={loading||saving} onClick={()=>{if(latest.status==='archived'){clearDraft();setMessage('该卡片已归档，已放弃草稿。');}else{populate(latest);setMessage('已重新载入术语。');}}}>重新载入术语</Button>
   </section>}
   {!creating&&isFullCard(selected)&&(!openId||selected.card_id===openId)&&<div className="term-editor-actions">
-  <CopyEntryId id={selected.card_id}/>
+  {!termMode&&<CopyEntryId id={selected.card_id}/>}
   {termMode&&selected.status!=='deleted'&&<Button variant="warning" type="button" disabled={loading||saving} onClick={()=>{
     const operation_id=crypto.randomUUID();
     pending.current={kind:'delete',operation_id,card_id:selected.card_id};

@@ -1,6 +1,7 @@
 """Horizon-owned Pi runtime and model configuration (no external agent)."""
 from __future__ import annotations
 
+import base64
 import json
 import os
 import shutil
@@ -20,7 +21,29 @@ def config_path(home: Path) -> Path:
 
 def load_model_config(home):
     data = _model_snapshot(home)[0]
-    return {key: value for key, value in data.items() if key not in ('sourceKeys','voyagerKeys')}
+    return {key: value for key, value in data.items() if key not in ('sourceKeys','voyagerKeys','services')}
+
+
+def _services(data):
+    services = dict(data.get('services', {}))
+    if data.get('provider') and data.get('apiKey'):
+        services[data['provider']] = {key: data[key] for key in
+            ('provider', 'model', 'apiKey', 'baseUrl', 'models', 'imageInputs') if key in data}
+    return services
+
+
+def model_services(home):
+    return [{'provider': name, 'url': entry.get('baseUrl', '')}
+            for name, entry in sorted(_services(_model_snapshot(home)[0]).items())]
+
+
+def service_key(home, provider, url, key):
+    if key:
+        return key
+    saved = _services(_model_snapshot(home)[0]).get(provider, {})
+    if not saved.get('apiKey') or saved.get('baseUrl', '').rstrip('/') != url.strip().rstrip('/'):
+        raise HostRunError('请输入当前服务地址的 API Key')
+    return saved['apiKey']
 
 
 def _registered_keys(data):
@@ -74,11 +97,24 @@ def save_tavily_budget(home, monthly_limit):
     return True
 
 
-def _read_legacy_credentials(path, *, repair=False):
+def _read_legacy_credentials(path, *, repair=False, migrate_home=None):
     try:
         data = read_json(path) or {}
         if not isinstance(data, dict):
             raise ValueError("model configuration must be an object")
+        if 'dpapi' in data:
+            from hostrun.windows_protection import protect
+            payload = protect(base64.b64decode(data['dpapi']), b'Horizon model services v1', decrypt=True)
+            data.pop('dpapi')
+            data.update(json.loads(payload))
+        elif migrate_home is not None and os.name == 'nt' and data.get('apiKey'):
+            try:
+                _save_model_config(migrate_home, data, expected=(data, None))
+            except OSError:
+                # Keep the existing file readable until user-level protection is available.
+                return data
+            except HostRunError:
+                return _read_legacy_credentials(path, repair=repair)
         return data
     except ValueError:
         if repair:
@@ -88,7 +124,8 @@ def _read_legacy_credentials(path, *, repair=False):
 
 def _model_snapshot(home, *, repair_legacy=False):
     from hostrun.workspace_home import source_home
-    data = _read_legacy_credentials(config_path(source_home(home)), repair=repair_legacy)
+    home = source_home(home)
+    data = _read_legacy_credentials(config_path(home), repair=repair_legacy, migrate_home=home)
     if not isinstance(data, dict):
         raise ValueError("model configuration must be an object")
     return data, None
@@ -101,7 +138,8 @@ def configure(home: Path, *, provider: str, model: str, api_key: str, base_url: 
     if base_url and not base_url.startswith(("https://", "http://localhost:", "http://127.0.0.1:")):
         raise HostRunError("模型地址必须使用 HTTPS（本机服务可以使用 HTTP）")
     snapshot = _model_snapshot(home, repair_legacy=True)
-    data = dict(snapshot[0])
+    data = dict(snapshot[0], services=_services(snapshot[0]))
+    data['services'].pop(provider, None)
     data.pop('models', None)
     data.pop('imageInputs', None)
     data.update(provider=provider, model=model, apiKey=api_key, baseUrl=base_url.strip())
@@ -150,8 +188,10 @@ def discover_and_configure(home, *, provider, api_key, base_url='', expected=Non
     snapshot = expected if expected is not None else _model_snapshot(home)
     previous = snapshot[0]
     base, models, image_inputs = discover(provider, api_key, base_url)
-    selected = previous.get('model') if previous.get('provider') == provider and previous.get('model') in models else models[0]
-    data = dict(previous, provider=provider, model=selected, apiKey=api_key.strip(), baseUrl=base, models=models, imageInputs=image_inputs)
+    saved_model = _services(previous).get(provider, {}).get('model')
+    selected = saved_model if saved_model in models else models[0]
+    data = dict(previous, services=_services(previous), provider=provider, model=selected, apiKey=api_key.strip(), baseUrl=base, models=models, imageInputs=image_inputs)
+    data['services'].pop(provider, None)
     _save_model_config(home, data, expected=snapshot)
     return models
 
@@ -167,6 +207,12 @@ def _save_model_config(home, data, *, expected=None, repair_legacy=False):
         fd, name = tempfile.mkstemp(dir=path.parent, prefix='model-', suffix='.tmp')
         try:
             with os.fdopen(fd, 'w', encoding='utf-8') as stream:
+                if os.name == 'nt' and (data.get('apiKey') or data.get('services')):
+                    from hostrun.windows_protection import protect
+                    data = data.copy()
+                    secrets = {key: data.pop(key) for key in ('apiKey', 'services') if key in data}
+                    protected = protect(json.dumps(secrets).encode(), b'Horizon model services v1')
+                    data['dpapi'] = base64.b64encode(protected).decode('ascii')
                 json.dump(data, stream, ensure_ascii=False)
             os.replace(name, path)
         finally:

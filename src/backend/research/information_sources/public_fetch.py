@@ -18,7 +18,7 @@ def public_address(url):
     return parts
 
 
-def fetch_public(url, headers, *, byte_limit=2*1024*1024, timeout=12):
+def fetch_public(url, headers, *, byte_limit=2*1024*1024, timeout=12, headers_only=False):
     parts = public_address(url)
     addresses = socket.getaddrinfo(parts.hostname, 443, type=socket.SOCK_STREAM)
     if not addresses or any(not ipaddress.ip_address(row[4][0]).is_global for row in addresses):
@@ -34,7 +34,7 @@ def fetch_public(url, headers, *, byte_limit=2*1024*1024, timeout=12):
                 connection.request('GET', urlunsplit(('', '', parts.path or '/', parts.query,'')),
                                    headers={'User-Agent':'Horizon/1.0 feed discovery', **headers})
                 response = connection.getresponse()
-                body = response.read(byte_limit+1)
+                body = b'' if headers_only else response.read(byte_limit+1)
                 if len(body) > byte_limit:
                     raise ValueError('response_too_large')
                 return response.status, dict(response.getheaders()), body
