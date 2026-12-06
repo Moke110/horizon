@@ -1,5 +1,9 @@
 # Desktop acceptance
 
+## 2026-12-06 Windows development profile follow-up
+
+Local migration remains pending. The user profile exists and its workspace registry still points into the checkout. The knowledge-base root has yet to be created. Verify that the existing 生物信息学与人工智能 and Horizon开发 libraries reopen as 生物信息学与机器学习 and Horizon开发 under stable ID directories in the configured root, with their settings, entries and references intact. Move the development test workspaces under Desktop/horizon-test-workspace and verify the active workspace, conversations, tasks and pending reviews after restart. The upgrade log reports conflicting application databases and a conflicting summary for 甲湾东岸. Preserve both versions during reconciliation.
+
 ## 2026-12-06 Spec 35 domain operations
 
 Windows Electron and the Python bridge wrote and reopened Knowledge entries in an isolated profile, retained historical references after restart, and opened an Archive original. Embedded Pi called the dictionary and Archive source tools in one Executor conversation using a deterministic loopback provider. Both calls reached the desktop worker. The domain tests also replayed a pending approval from the prior schema after restart and rejected a decision in the wrong domain. [#468](https://github.com/Moke110/horizon/issues/468) · [#469](https://github.com/Moke110/horizon/issues/469)
