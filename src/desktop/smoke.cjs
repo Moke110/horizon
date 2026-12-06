@@ -756,7 +756,7 @@ app.on('browser-window-created', (_, win) => win.webContents.once('did-finish-lo
       const addCard=document.querySelector('.home-board-grid button[aria-label="加入会话：Related term"]');
       if(!addCard) throw Error('Missing add-to-conversation control');
       addCard.click();
-      await wait(()=>message.querySelector('a')?.textContent==='[术语]Related term');
+      await wait(()=>message.querySelector('a')?.textContent==='Related term');
       addCard.click();
       if(message.querySelectorAll('a').length!==1 || !window.getSelection().toString().includes('Related term'))
         throw Error('Duplicate card did not select the original reference');
