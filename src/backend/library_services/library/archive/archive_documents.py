@@ -124,7 +124,7 @@ class ArchiveDocuments:
         digest, media_type, original = self._cached_original(db, files[0])
         identity = f"horizon:archive-document:{digest}:{command['operation_id']}"
         source_id = "d-" + uuid.uuid5(uuid.NAMESPACE_URL, identity).hex
-        path = self._path(source_id, media_type)
+        path = self.managed_path(source_id, media_type)
         record = self._record(command, source_id, digest, media_type, str(path))
         if "local_path" in command or "source_kind" in command:
             judgment = command.get("judgment", "trusted")
@@ -148,7 +148,7 @@ class ArchiveDocuments:
         if digest != record["sha256"]:
             raise CommandError("hash_mismatch", "所选文件的 SHA-256 与原文不一致")
         media_type = record["media_type"] or media_type
-        path = self._path(record["source_id"], media_type)
+        path = self.managed_path(record["source_id"], media_type)
         if command.get("local_path"):
             candidate = Path(command["local_path"])
             if not candidate.is_absolute() or str(candidate).startswith(("//", chr(92) * 2)):
@@ -183,7 +183,7 @@ class ArchiveDocuments:
             "media_type": media_type, "sha256": digest, "file_path": file_path, "material_id": None, "url": None,
         }
 
-    def _path(self, source_id, media_type):
+    def managed_path(self, source_id, media_type):
         return self.original_directory("documents") / f"{source_id}.{EXTENSIONS[media_type]}"
 
     def publish(self, path, data, digest):
@@ -195,7 +195,7 @@ class ArchiveDocuments:
         media_type = record.get("media_type")
         if media_type not in EXTENSIONS or not DOCUMENT_ID.fullmatch(record["source_id"]):
             return {**record, "storage_status": "pending"}
-        target = self._path(record["source_id"], media_type)
+        target = self.managed_path(record["source_id"], media_type)
         try:
             if target.exists():
                 self.read_file(target, digest)
@@ -215,7 +215,7 @@ class ArchiveDocuments:
     def read(self, record):
         if record["file_path"] is None:
             raise CommandError("source_unavailable", "原文不可用")
-        path = self._path(record["source_id"], record["media_type"])
+        path = self.managed_path(record["source_id"], record["media_type"])
         return self.read_file(path, record["sha256"])
 
     def read_file(self, path, digest):

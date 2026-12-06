@@ -162,3 +162,26 @@ def test_cross_volume_archive_creation_and_reopen(tmp_path, monkeypatch):
     opened = LibraryLocations(project, settings_home=settings).current("archive")
     assert Path(opened["path"]) == project / "horizon-library" / "archive"
     assert LibraryLocations(project, settings_home=settings).current("archive") == opened
+
+def test_moving_archive_preserves_managed_document_path_and_preview(tmp_path):
+    project = tmp_path / "project"
+    locations = LibraryLocations(project)
+    initial = Path(locations.current("archive")["path"])
+    token = "desktop"
+    library = DomainFixture(KnowledgeCardService(tmp_path / "home", token=token), token=token, locations=locations)
+    original = tmp_path / "selected.html"
+    original.write_bytes(b"<p>Selected</p>")
+    library.request_document_file(original, dict(operation_id="register", title="Selected", summary="Archive", judgment="trusted"),
+                                  token=token, origin="gui")
+    document, = library.decide("register", "confirm", token=token, origin="gui")["results"]
+    reference = document["horizon_id"]
+    moved = initial.rename(project / "relocated")
+    original.unlink()
+    locations.select("archive", str(moved), occupied=lambda: False)
+    entry, = library.list_sources(token=token)
+    assert not entry["file_missing"]
+    expected_path = moved / Path(document["file_path"]).relative_to(initial)
+    assert Path(entry["file_path"]) == expected_path
+    package, content = library.source_original(reference, token=token)
+    assert Path(package["document"]["file_path"]) == expected_path
+    assert content == b"<p>Selected</p>"
