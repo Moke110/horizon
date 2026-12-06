@@ -7,6 +7,7 @@ from pathlib import Path
 import re
 import shutil
 import subprocess
+import zipfile
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -68,6 +69,24 @@ def clean_records(verify):
                 csv.writer(stream).writerows(kept)
 
 
+def matches_upstream_wheel(file):
+    if not file.is_relative_to(SITE):
+        return False
+    member = file.relative_to(SITE).as_posix()
+    for wheel in (APP.parent / "wheels").glob("*.whl"):
+        with zipfile.ZipFile(wheel) as archive:
+            try:
+                info = archive.getinfo(member)
+            except KeyError:
+                continue
+            if info.file_size != file.stat().st_size:
+                continue
+            with archive.open(info) as source, file.open("rb") as installed:
+                if hashlib.file_digest(source, "sha256").digest() == hashlib.file_digest(installed, "sha256").digest():
+                    return True
+    return False
+
+
 def verify_build_paths():
     # Search packaged bytes without logging matched paths or file contents.
     common = subprocess.check_output(
@@ -93,6 +112,10 @@ def verify_build_paths():
             while chunk := stream.read(1024 * 1024):
                 data = tail + chunk.lower()
                 if pattern.search(data):
+                    # An upstream wheel may have been built under the same hosted
+                    # runner account. Compare the complete file before accepting it.
+                    if matches_upstream_wheel(file):
+                        break
                     raise RuntimeError(f"Local build path embedded in {file.relative_to(APP)}")
                 tail = data[-overlap:]
 

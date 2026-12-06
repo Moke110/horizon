@@ -28,7 +28,9 @@ jobs:
           $version = python -c "import platform; print(platform.python_version())"
           Invoke-WebRequest "https://www.python.org/ftp/python/$version/python-$version-embed-amd64.zip" -OutFile tmp/package/python.zip
           Expand-Archive tmp/package/python.zip tmp/package/app/runtime
-          python -m pip install --no-compile --prefer-binary -r requirements.txt --target tmp/package/app/runtime/Lib/site-packages
+          python -m pip download --only-binary=:all: -r requirements.txt --dest tmp/package/wheels
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python -m pip install --no-index --find-links tmp/package/wheels --no-compile -r requirements.txt --target tmp/package/app/runtime/Lib/site-packages
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           Add-Content tmp/package/app/runtime/python313._pth @('Lib/site-packages','../src/backend','../src/backend/runtime','../src/backend/library_services','../src/backend/publishing','../src/backend/research','import site')
           Copy-Item (Get-Command node.exe).Source tmp/package/app/runtime/node.exe
