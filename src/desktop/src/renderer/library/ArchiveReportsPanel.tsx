@@ -33,7 +33,7 @@ export function ArchiveReportView({entry, sources, onOpenSource}: {
   return <section aria-label="报道条目">
     <h3>{report.title}</h3>
     <p>{report.summary}</p>
-    <p>原文件：{report.file_path ?? '原文不可用'}</p>
+    <p>原文件：{entry.html === null ? '原文不可用' : report.file_path ?? '原文不可用'}</p>
     <h4>被报道文档</h4><ol>{report.covered_docs.map((identity, index) => {
       const source = sources.find(row => row.source_id === identity);
       return <li key={index}>{source ? <Button onClick={() => onOpenSource(source)}>{source.title}</Button> : identity}</li>;
