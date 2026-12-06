@@ -8,9 +8,9 @@
 
 | 维护范围 | 随应用提供的技能 | 写入时读取的条目规范 |
 |---|---|---|
-| 术语 | `update-term`、`initiate-term` | `write-horizon-term` |
-| 问答 | `update-qna`、`initiate-qna` | `write-horizon-qna` |
-| 前沿及其进展 | `update-frontier`、`initiate-frontier` | `write-horizon-frontier` |
+| 术语 | `update-term`、`init-term` | `write-horizon-term` |
+| 问答 | `update-qna`、`init-qna` | `write-horizon-qna` |
+| 前沿及其进展 | `update-frontier`、`init-frontier` | `write-horizon-frontier` |
 | 综合知识维护 | `update-knowledge` | 按实际处理的条目类型读取对应规范；涉及多类时读取各自规范。 |
 
 技能化沿用各流程现有的作用范围、审核和授权时机，包括依赖既有修改的新增项与相关修改一并审阅。

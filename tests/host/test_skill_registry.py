@@ -68,9 +68,9 @@ EXPECTED_MAINTENANCE = {
     "update-qna": ["qna"],
     "update-frontier": ["frontier"],
     "update-knowledge": ["term", "qna", "frontier"],
-    "initiate-term": ["term"],
-    "initiate-qna": ["qna"],
-    "initiate-frontier": ["frontier"],
+    "init-term": ["term"],
+    "init-qna": ["qna"],
+    "init-frontier": ["frontier"],
 }
 
 

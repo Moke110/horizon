@@ -100,7 +100,7 @@ class KnowledgeQuestions:
 
     def start(self, task_id, round_id, changes, *, review=None, maintenance=None):
         self.library.authorize(self.token)
-        initiating = maintenance is not None and maintenance.get('command', '').startswith('initiate-')
+        initiating = maintenance is not None and maintenance.get('command', '').startswith('init-')
         quantified = initiating and maintenance['command'] in QUANTITY_COMMANDS
         if (not isinstance(changes, list) or (not changes and not quantified)
                 or any(not isinstance(item, dict) for item in changes)):
