@@ -48,7 +48,7 @@ export const ArchiveDocumentView=React.memo(function ArchiveDocumentView({entry,
       <dt>类型</dt><dd>{document.source_kind==='web'?'网页':document.source_kind==='text'?'纯文本':'本地文件'}</dd>
       <dt>状态</dt><dd>{available?({trusted:'可信',questionable:'存疑',retired:'弃用'}[document.judgment??'trusted']):'文件丢失'}</dd>
       <dt>SHA-256</dt><dd>{document.sha256}</dd>
-      <dt>{document.source_kind==='text'?'纯文本内容':'地址'}</dt><dd>{document.content??(available?(document.local_path??document.file_path):'NA')}</dd>
+      <dt>{document.source_kind==='text'?'纯文本内容':'地址'}</dt><dd>{document.content??(available?document.file_path:'NA')}</dd>
       {document.citation&&<><dt>学术引用</dt><dd>{document.citation}</dd></>}
     </dl></Collapsible>
     {available?<article className="local-html" aria-label="文档原文">{preview}</article>:<>

@@ -132,7 +132,7 @@ class ArchiveDocuments:
                 raise CommandError("invalid_document", "请选择有效的资料状态")
             record["judgment"] = judgment
             if "local_path" in command:
-                record["local_path"] = command["local_path"]
+                record.update(local_path=command["local_path"], storage_status="managed")
             else:
                 record.update(source_kind=command["source_kind"], content=command["content"])
                 if command["source_kind"] == "web":
@@ -156,7 +156,7 @@ class ArchiveDocuments:
             self.read_file(candidate, digest)
             if publish:
                 self.publish(path, original, digest)
-            return {**record, "local_path": str(candidate), "file_path": str(path),
+            return {**record, "local_path": str(candidate), "storage_status": "managed", "file_path": str(path),
                     "media_type": media_type, "version": record["version"] + 1}
         if publish:
             self.publish(path, original, digest)
@@ -189,10 +189,33 @@ class ArchiveDocuments:
     def publish(self, path, data, digest):
         self._publish(path, data, digest)
 
+    def upgrade_local(self, db, record):
+        """Publish and verify the original before switching a historical reference."""
+        digest = record["sha256"]
+        media_type = record.get("media_type")
+        if media_type not in EXTENSIONS or not DOCUMENT_ID.fullmatch(record["source_id"]):
+            return {**record, "storage_status": "pending"}
+        target = self._path(record["source_id"], media_type)
+        try:
+            if target.exists():
+                self.read_file(target, digest)
+            else:
+                try:
+                    _, _, data = self._cached_original(db, f"{digest}.{EXTENSIONS[media_type]}")
+                except CommandError:
+                    source = Path(record["local_path"])
+                    if not source.is_absolute() or str(source).startswith(("//", chr(92) * 2)):
+                        raise CommandError("source_unavailable", "原件不可用")
+                    data = self.read_file(source, digest)
+                self.publish(target, data, digest)
+        except CommandError:
+            return {**record, "storage_status": "pending"}
+        return {**record, "file_path": str(target), "storage_status": "managed"}
+
     def read(self, record):
         if record["file_path"] is None:
             raise CommandError("source_unavailable", "原文不可用")
-        path = Path(record["local_path"]) if record.get("local_path") else self._path(record["source_id"], record["media_type"])
+        path = self._path(record["source_id"], record["media_type"])
         return self.read_file(path, record["sha256"])
 
     def read_file(self, path, digest):

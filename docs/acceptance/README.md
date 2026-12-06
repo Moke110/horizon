@@ -1,5 +1,9 @@
 # Desktop acceptance
 
+## 2026-12-06 Managed archive originals
+
+An isolated Windows Electron profile opened the selected HTML original and rendered its saved body. After the original directory was moved aside, the restarted desktop rendered the same body and reopened a historical Library reference. The archive tests also verified that an offline external-only record retains its identity and resumes migration when the original returns. [#472](https://github.com/Moke110/horizon/issues/472)
+
 ## 2026-12-06 Shared storage configuration
 
 Windows Electron reopened two sample knowledge bases after their original directories were moved aside. A separate CLI process returned the same selected database ID under the changed root. Embedded Pi loaded a registered skill from a separate custom skills root and used the selected home's loopback model configuration. The scheduled trigger wrote its dry-run request to that home. These checks used an isolated Windows profile. [#471](https://github.com/Moke110/horizon/issues/471)
