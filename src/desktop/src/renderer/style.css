@@ -413,7 +413,7 @@ dialog.gui-dialog-layer::backdrop { background: var(--border-none); }
 .gui-dialog label:has(> select:only-child) { display: flex; justify-content: space-between; align-items: center; }
 .gui-dialog .gui-select { width: auto; max-width: 100%; }
 .gui-dialog label.gui-checkbox { display: inline-flex; align-items: center; margin: 3px; }
-.gui-dialog-actions { padding-top: 12px; }
+.gui-dialog-actions { display: grid; padding-top: 12px; }
 .gui-dialog-actions .gui-button { width: 100%; border: 1px solid var(--border-visible); }
 .gui-collapsible > summary{
   display: flex;

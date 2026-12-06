@@ -520,6 +520,11 @@ return <div className={'shell'+(navCollapsed?' navigation-collapsed':'')}>
 <MaterialsPanel selectedPackage={detail==='material'?selectedMaterial:null} onDismiss={dismissDetail} onCommand={send}/></main>
   {detail && ['report','archive-document','archive-report','source-url'].includes(detail) &&
     <MainPanelDialog key={editingArchiveDocument?'edit':'view'} title={editingArchiveDocument?'编辑资料':archiveDocument?.document.title ?? (detail==='archive-report' ? '资料详情' : undefined) ?? selectedVersion?.title ?? '原始来源链接'}
+      beforeSave={editingArchiveDocument && archiveDocument && <Button type="button" variant="warning" onClick={()=>{
+        send({action:'source_delete',operation_id:crypto.randomUUID(),source_id:archiveDocument.document.source_id,
+          expected_version:archiveDocument.document.version});
+        dismissDetail();
+      }}>删除资料</Button>}
       closeLabel={editingArchiveDocument?'关闭':'关闭详情'}
       onCancel={dismissDetail}
       onSave={editingArchiveDocument && archiveDocument ? event=>{
