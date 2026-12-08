@@ -96,3 +96,69 @@ def test_abandon_after_two_pairs_preserves_confirmed_edges_and_discards_unresolv
         assert rows[key(25)]["relations"] == [merged,key(24)]
         assert all(key(n) not in rows for n in range(10,15))
         assert all(key(n) in rows for n in range(22,25))
+
+def test_source_hardlink_to_target_rejected(tmp_path):
+    import os
+    import pytest
+    from hostrun.agent_service import CommandError
+    target = tmp_path / "target"
+    with sqlite3.connect(target) as db:
+        initialize_pedia(db)
+        db.execute("CREATE TABLE library_identity(kind,identity)")
+        db.execute("INSERT INTO library_identity VALUES('pedia','here')")
+        db.commit()
+        source = tmp_path / "alias"
+        os.link(target, source)
+        with pytest.raises(CommandError):
+            begin_merge(db, source)
+
+
+def test_frontier_progress_survives_import_and_replacement(tmp_path):
+    from library.pedia.collection_merge import confirm_pair
+    src, dst = tmp_path / "source", tmp_path / "target"
+    for path, offset in [(src, 1), (dst, 3)]:
+        with sqlite3.connect(path) as db:
+            initialize_pedia(db)
+            db.execute("CREATE TABLE library_identity(kind,identity)")
+            db.execute("INSERT INTO library_identity VALUES('pedia',?)", (path.stem,))
+            for i in range(2 if path == src else 1):
+                key = f"f-{offset+i:032x}"
+                title = "Shared" if i == 0 else "Independent"
+                progress = dict(progress_id=str(i), frontier_id=key, content=path.stem)
+                db.execute("INSERT INTO frontiers VALUES (?,?)", (key,json.dumps(dict(
+                    frontier_id=key, question=title, description=title))))
+                db.execute("INSERT INTO frontier_progress VALUES (?,?,?)", (str(i), key,json.dumps(progress)))
+    with sqlite3.connect(dst) as db:
+        session = begin_merge(db,src)
+        confirm_pair(db,session,["target","source"],{})
+    with sqlite3.connect(dst) as db:
+        rows = db.execute("SELECT p.progress_id,p.frontier_id,p.result FROM frontier_progress p JOIN frontiers f ON f.frontier_id=p.frontier_id").fetchall()
+    assert len(rows) == 3
+    assert all((k, f) == (json.loads(v)["progress_id"], json.loads(v)["frontier_id"]) for k,f,v in rows)
+
+
+def test_confirmation_preserves_inline_edges_across_namespaces_and_types(tmp_path):
+    from library.pedia.collection_merge import confirm_pair
+    src, dst = tmp_path / "source", tmp_path / "target"
+    a,b,c,d,e,external = [f"t-{n:032x}" for n in range(6)]
+    question = "q-" + "e"*32
+    for path, cards in [(src, [(a,"first",f"[[term:{b}]]"), (b,"second","body")]),
+                        (dst, [(c,"first","body"), (e,"untouched",f"[[term:{external}]]")])]:
+        with sqlite3.connect(path) as db:
+            initialize_pedia(db)
+            db.execute("CREATE TABLE library_identity(kind,identity)")
+            db.execute("INSERT INTO library_identity VALUES('pedia',?)", (path.stem,))
+            for key,title,body in cards:
+                db.execute("INSERT INTO knowledge_cards VALUES(?,?)",(key,json.dumps(dict(
+                    card_id=key,title=title,content=body))))
+            if path == dst:
+                db.execute("INSERT INTO hpedia_questions VALUES(?,?)",(question,json.dumps(dict(
+                    question_id=question,prompt="second",answer=f"[[term:{c}]]"))))
+    with sqlite3.connect(dst) as db:
+        session=confirm_pair(db,begin_merge(db,src),["target"],{})
+        session=confirm_pair(db,session,["target"],{})
+        rows={k:json.loads(v) for k,v in db.execute("SELECT card_id,result FROM knowledge_cards")}
+        assert rows[e]["content"] == f"[[term:{external}]]"
+        assert rows[session["mapping"][a]]["relations"] == [session["mapping"][b]]
+        result=json.loads(db.execute("SELECT result FROM hpedia_questions").fetchone()[0])
+        assert result["term_ids"] == [session["mapping"][a]]

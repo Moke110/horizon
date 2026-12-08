@@ -10,7 +10,9 @@ export type MergeView = {
   pair?:Record<Side,{kind:Kind;data:Data}>; previews:Record<string,Data>;
 };
 const fields = {
-  term:['术语','title','content'],question:['问答','prompt','answer'],frontier:['前沿','question','description']
+  term:{label:'术语',title:'title',body:'content'},
+  question:{label:'问答',title:'prompt',body:'answer'},
+  frontier:{label:'前沿',title:'question',body:'description'}
 };
 
 export function MergeDialog({view,close,send}:{view:MergeView;close:()=>void;send:(c:unknown)=>void}) {
@@ -31,7 +33,7 @@ export function MergeDialog({view,close,send}:{view:MergeView;close:()=>void;sen
     <p>已导入 {view.imported} 张无冲突卡片，已确认 {view.confirmed} 对，待处理冲突 {view.remaining} 对。</p>
     {pair && (['target','source'] as const).map(side=>{
       const {kind,data}=pair[side];
-      const [label,title,body]=fields[kind];
+      const {label,title,body}=fields[kind];
       return <section key={side}><h3>{side==='target'?'当前库':'源库'} · {label}</h3>
         <strong>{String(data[title])}</strong><p>{String(data[body])}</p>
         {Array.isArray(data.aliases)&&<p>{data.aliases.join('、')}</p>}
@@ -41,8 +43,12 @@ export function MergeDialog({view,close,send}:{view:MergeView;close:()=>void;sen
         }}>{side==='target'?'选择当前库卡片':'选择源库卡片'}</Button>
       </section>;
     })}
-    {kind&&<section><h3>合并预览</h3>{[fields[kind][1],'aliases',fields[kind][2]].map((field,index)=>
-      <label key={field}>{['标题','别名（每行一个）','正文'][index]}
+    {kind&&<section><h3>合并预览</h3>{[
+      {field:fields[kind].title,label:'标题'},
+      {field:'aliases',label:'别名（每行一个）'},
+      {field:fields[kind].body,label:'正文'}
+    ].map(({field,label})=>
+      <label key={field}>{label}
         <textarea value={Array.isArray(preview[field])?(preview[field] as string[]).join('\n'):String(preview[field]??'')}
           onChange={e=>setEdits({...edits,[field]:field==='aliases'?e.target.value.split('\n'):e.target.value})}/>
       </label>)}<Button type="button" onClick={()=>setEdits({})}>重置预览</Button></section>}

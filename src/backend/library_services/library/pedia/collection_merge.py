@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 import re
 import sqlite3
+import uuid
 
 from hostrun.agent_service import CommandError
 from library.pedia.database import pedia_execute
@@ -34,7 +35,23 @@ def entries(db):
                 if key in data and (not isinstance(data[key], list)
                                     or any(not isinstance(ref, str) for ref in data[key])):
                     raise ValueError("invalid entry references")
+    for pid, parent, encoded in pedia_execute(db, "SELECT progress_id,frontier_id,result FROM {pedia}.frontier_progress"):
+        if parent in result:
+            progress = json.loads(encoded)
+            if progress["progress_id"] != pid or progress["frontier_id"] != parent:
+                raise ValueError("invalid progress identity")
+            result[parent].setdefault("progress", []).append(progress)
     return result
+
+
+def write_progress(db, parent, records):
+    for record in records:
+        pid = record["progress_id"]
+        if pedia_execute(db, "SELECT 1 FROM {pedia}.frontier_progress WHERE progress_id=?", (pid,)).fetchone():
+            pid = str(uuid.uuid4())
+        data = {**record, "progress_id": pid, "frontier_id": parent}
+        pedia_execute(db, "INSERT INTO {pedia}.frontier_progress VALUES(?,?,?)",
+                      (pid, parent, json.dumps(data, ensure_ascii=False)))
 
 
 def names(entry):
@@ -43,14 +60,44 @@ def names(entry):
     return {name.strip().lower() for name in [title, *data.get("aliases", [])] if name.strip()}
 
 
-def remap(data, mapping):
+TEXT_FIELDS = ("content", "prompt", "answer", "description", "question")
+
+
+def inline_refs(data):
+    return [ref for field in TEXT_FIELDS for ref in LINK.findall(data.get(field, ""))]
+
+
+def add_edges(data, kind, edges):
+    for ref in edges:
+        field = "term_ids" if kind == "question" and ref.startswith("t-") else "relations"
+        if ref not in data.get(field, []):
+            data[field] = [*data.get(field, []), ref]
+
+
+def remap(data, mapping, *, retain_unknown=False):
+    def translate(ref):
+        return mapping.get(ref, ref if retain_unknown else None)
+
     data = data.copy()
-    for field in ("relations", "term_ids"):
-        if field in data:
-            data[field] = list(dict.fromkeys(mapping[ref] for ref in data[field] if ref in mapping))
-    for field in ("content", "prompt", "answer", "description", "question"):
+    relations = [dest for ref in data.get("relations", []) if (dest := translate(ref))]
+    if "term_ids" in data:
+        terms = [dest for ref in data["term_ids"] if (dest := translate(ref))]
+        data["term_ids"] = unique(ref for ref in terms if ref.startswith("t-"))
+        relations.extend(ref for ref in terms if not ref.startswith("t-"))
+
+    def rewrite(match):
+        dest = translate(match[1])
+        if dest and dest.startswith("t-"):
+            return "[[term:" + dest + "]]"
+        if dest:
+            relations.append(dest)
+        return ""
+
+    for field in TEXT_FIELDS:
         if isinstance(data.get(field), str):
-            data[field] = LINK.sub(lambda m: "[[term:" + mapping[m[1]] + "]]" if m[1] in mapping else "", data[field])
+            data[field] = LINK.sub(rewrite, data[field])
+    if relations or "relations" in data:
+        data["relations"] = unique(relations)
     return data
 
 
@@ -66,6 +113,10 @@ def write_entry(db, kind, identity, data):
 
 def begin_merge(db, path):
     try:
+        schema = getattr(db, "pedia_schema", "main")
+        destination = next(filename for _, name, filename in db.execute("PRAGMA database_list") if name == schema)
+        if destination and Path(path).samefile(destination):
+            raise ValueError("source is the selected destination")
         with closing(sqlite3.connect(Path(path).resolve().as_uri() + "?mode=ro", uri=True)) as source:
             source.execute("PRAGMA trusted_schema=OFF")
             source.execute("BEGIN")
@@ -96,6 +147,7 @@ def begin_merge(db, path):
     for key, identity in mapping.items():
         entry = incoming[key]
         write_entry(db, entry["kind"], identity, remap(entry["data"], mapping))
+        write_progress(db, identity, entry.get("progress", []))
     return {"conflicts": conflicts, "mapping": mapping, "incoming": incoming}
 
 BODY = {"term": "content", "question": "answer", "frontier": "description"}
@@ -176,7 +228,8 @@ def confirm_pair(db, session, choices, edits):
     mapping = {key: redirects.get(value,value) for key,value in session["mapping"].items()}
     mapping[pair["source"]] = identity
     # Translate each side in its original namespace before joining outgoing edges.
-    sides = {side: remap(card["data"], mapping if side == "source" and not previous else redirects)
+    sides = {side: remap(card["data"], mapping if side == "source" and not previous else redirects,
+                         retain_unknown=side == "target" or bool(previous))
              for side, card in cards.items()}
     # Apply the appropriate namespace to selected text, including edited inline links.
     translated = {side: {"kind": cards[side]["kind"], "data": values} for side, values in sides.items()}
@@ -188,22 +241,28 @@ def confirm_pair(db, session, choices, edits):
         else:
             data[field] = translated_data[field]
     for field in ("relations", "term_ids"):
-        if any(field in side for side in sides.values()):
-            data[field] = unique(ref for side in sides.values() for ref in side.get(field, []))
+        data.pop(field, None)
+    for side in sides.values():
+        add_edges(data, kind, [*side.get("relations", []), *side.get("term_ids", []), *inline_refs(side)])
     for key in replaced:
         remove_entry(db, local[key]["kind"], key)
+        pedia_execute(db, "DELETE FROM {pedia}.frontier_progress WHERE frontier_id=?", (key,))
     for key, entry in local.items():
         if key in replaced:
             continue
-        updated = remap(entry["data"], redirects)
+        original = entry["data"]
+        references = [*original.get("relations", []), *original.get("term_ids", []), *inline_refs(original)]
+        updated = (remap(original, redirects, retain_unknown=True)
+                   if replaced.intersection(references) else original.copy())
         # References to a queued source were omitted at import until this confirmation.
         for source, destination in session["mapping"].items():
             if destination != key:
                 continue
             snapshot = session["incoming"][source]["data"]
-            for field in ("relations", "term_ids"):
-                if pair["source"] in snapshot.get(field, []):
-                    updated[field] = unique([*updated.get(field, []), identity])
+            if pair["source"] in [*snapshot.get("relations", []), *snapshot.get("term_ids", []), *inline_refs(snapshot)]:
+                add_edges(updated, entry["kind"], [identity])
+            else:
+                continue
             if source not in session.get("resolved", set()):
                 for field,value in remap(snapshot, mapping).items():
                     if isinstance(value, str) and LINK.search(str(snapshot.get(field,""))):
@@ -212,6 +271,9 @@ def confirm_pair(db, session, choices, edits):
             remove_entry(db, entry["kind"], key)
             write_entry(db, entry["kind"], key, updated)
     write_entry(db, kind, identity, data)
+    if kind == "frontier":
+        for side in choices:
+            write_progress(db, identity, cards[side].get("progress", []))
     conflicts = [{**p,"target":redirects.get(p["target"],p["target"])} for p in session["conflicts"][1:]]
     return {**session, "mapping":mapping, "conflicts":conflicts,
             "resolved":session.get("resolved", set()) | {pair["source"]},
