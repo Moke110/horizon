@@ -90,3 +90,20 @@ def test_unavailable_browse_location_does_not_block_archive_or_resolve_an_explic
         locations.current("pedia")
     with locations.read_pedia(pedia["identity"]), pytest.raises(CommandError, match="原百科条目不可用"):
         locations.current("pedia")
+
+
+def test_delete_pedia_removes_file_and_activations_across_reopen(tmp_path):
+    from pathlib import Path
+    locations = PediaLocations(tmp_path / "project", tmp_path / "data")
+    keep = locations.create_pedia("Keep")
+    remove = locations.create_pedia("Remove")
+    for workspace in ("east", "west"):
+        for item in (keep, remove):
+            locations.set_pedia_active(workspace, item["identity"], True)
+    locations.delete_pedia(remove["identity"])
+    reopened = PediaLocations(tmp_path / "project", tmp_path / "data")
+    assert reopened.catalog() == [keep]
+    assert reopened.current("pedia") == keep
+    assert not (Path(remove["path"]) / "library.sqlite3").exists()
+    for workspace in ("east", "west"):
+        assert reopened.active_pedias(workspace) == [keep]
