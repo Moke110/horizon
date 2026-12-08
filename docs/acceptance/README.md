@@ -6,6 +6,8 @@ Windows Electron exercised the title-bar options against two disposable collecti
 
 After canceling and then confirming deletion of a collection active in two workspaces, a fresh Electron process showed the surviving collection. Reopened SQLite data retained the independent term ID, both imported question-to-term links, two replacement IDs, three original conflict IDs and all three historical turn records. The source copy retained its SHA-256 digest. The deleted file was absent and both workspaces had cleared its activation. A focused Electron run verified recommendations for active and inactive workspaces and after changing panel browse scope. These runs covered Windows. [Deletion](https://github.com/Moke110/horizon/issues/515) · [Recommendations](https://github.com/Moke110/horizon/issues/518) · [Integrated acceptance](https://github.com/Moke110/horizon/issues/519)
 
+On December 9, the Windows Electron import, partial merge, deletion and fresh-process readback passed again after the reference and Frontier progress fixes. The desktop build and typecheck passed. The full Python suite reported 1,266 passed, five skipped and two warnings.
+
 ## 2026-12-07 Spec 43 desktop options
 
 Electron checks at 1280px and 720px verified dialog geometry, provider editing and connection feedback. An isolated Windows run exercised Electron, the production Python bridge and a loopback model endpoint. After saving two providers and rotating a key, restarting both processes restored the active provider and reused the rotated credential. [Desktop options](https://github.com/Moke110/horizon/issues/512)
