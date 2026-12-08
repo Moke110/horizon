@@ -30,7 +30,7 @@ import './serious-mode.css';
 import './window-caption.css';
 import './workspace-panels.css';
 import {SchedulePanel,type Schedule} from './settings/SchedulePanel';
-import {LibraryPanel,MaterialResult} from './library/LibraryPanel';
+import {LibraryPanel} from './library/LibraryPanel';
 import {ArchiveDocumentView,type ArchiveDocument,type ArchiveSource} from './library/ArchiveSourcesPanel';
 import {ArchiveReportView,assessmentBases,assessmentDecisions,type ArchiveReport,type ArchiveReportOriginal} from './library/ArchiveReportsPanel';
 import {MaterialsPanel,type MaterialSummary,type MaterialPackage} from './library/MaterialsPanel';
@@ -473,13 +473,6 @@ for(const link of homeLinks){
     render:action=>term?<TermResult term={term} selected={false} onOpen={onOpen} action={action} status={ownerName}/>:
       question?<QuestionResult row={question} terms={entries.terms} deleted={local?state.hpedia_deleted:undefined} selected={false} onOpen={onOpen} action={action} status={ownerName}/>:
       <FrontierResult item={frontier!} terms={entries.terms} deleted={local?state.hpedia_deleted:undefined} selected={false} onOpen={onOpen} action={action} ownerName={ownerName}/>});
-}
-for(const source of state.archive_sources??[]){
-  if(!state.archive_identity||!source.sha256)continue;
-  const target=refRow('资料库','document',source.horizon_id||source.source_id,source.title,state.archive_identity).target;
-  const markup='['+source.title.replace(/[\\\\\\[\\]]/g,'\\\\$&')+']('+target+')';
-  suggestions.push({key:target,title:source.title,add:()=>insertCard.current?.(target,markup),
-    render:action=><MaterialResult source={source} selected={false} onOpen={()=>openArchiveSource(source)} action={action}/>});
 }
 return <div className={'shell'+(navCollapsed?' navigation-collapsed':'')}>
   <div className="window-bar">
