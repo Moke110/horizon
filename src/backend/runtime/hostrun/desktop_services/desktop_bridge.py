@@ -1067,6 +1067,9 @@ def serve(resolved):
                     elif action == 'hpedia_migration_decide':
                         knowledge.decide_migration(cmd.get('review_id'),cmd.get('target'),token=token)
                         state()
+                    elif action == 'pedia_open_location':
+                        with locations.read_pedia(cmd.get('owner') or ''):
+                            emit('open_selected_chat_path', str(locations.path('pedia')))
                     elif action == 'pedia_link_open':
                         owner, identity, entry_kind = cmd.get('owner'), cmd.get('id'), cmd.get('kind')
                         try:
