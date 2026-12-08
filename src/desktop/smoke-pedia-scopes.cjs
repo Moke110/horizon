@@ -12,6 +12,12 @@ async function exercisePediaScopes(wait) {
   const scope=heading.parentElement.querySelector('.pedia-scope-trigger');
   if(!scope||!['所有知识库','All Knowledge collections'].includes(scope.textContent.trim()))
     throw Error('Missing all-collections switcher next to Knowledge heading');
+  const optionsButton=heading.parentElement.querySelector('button[aria-label="知识库选项"]');
+  if(!optionsButton?.querySelector('svg') || optionsButton.textContent.trim()) throw Error('Expected an icon-only Knowledge options button');
+  optionsButton.click();
+  const notice=await wait(()=>document.querySelector('dialog[aria-label="知识库选项"]'));
+  if(!notice.textContent.includes('目前未选中知识库，请创建(选择)一个知识库')) throw Error('Missing collection selection notice');
+  notice.querySelector('button[aria-label="关闭"]').click();
   const scopeStyle=getComputedStyle(scope);
   if(Math.abs(scope.getBoundingClientRect().left-heading.getBoundingClientRect().right-16)>1 ||
       parseFloat(scopeStyle.borderTopWidth)!==0 || scopeStyle.backgroundColor!=='rgba(0, 0, 0, 0)')

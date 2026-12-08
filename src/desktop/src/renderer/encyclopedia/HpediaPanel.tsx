@@ -125,6 +125,7 @@ export function HpediaPanel({questions,terms,deleted={},dismissBoard,closeDetail
   dismissBoard?:()=>void;
   send:(command:unknown)=>void;
 }) {
+  const [optionsOpen,setOptionsOpen]=useState(false);
   const [transferOwner,setTransferOwner]=useState<PediaRecord>();
   const [deletedLookup,setDeletedLookup]=useState('');
   const [frontierCreate,setFrontierCreate]=useState(0);
@@ -232,6 +233,7 @@ export function HpediaPanel({questions,terms,deleted={},dismissBoard,closeDetail
     send({action:'card_open',card_id:id,operation_id:crypto.randomUUID()});
   };
 
+  const selectedPedia=pedias.find(pedia=>pedia.identity===scope);
   const showLocal=pedias.some(pedia=>pedia.identity===pediaIdentity)&&(!scope||scope===pediaIdentity);
   const pediaName=pedias.find(pedia=>pedia.identity===pediaIdentity)?.name;
   const localOwner=scope?undefined:pediaName;
@@ -373,8 +375,19 @@ export function HpediaPanel({questions,terms,deleted={},dismissBoard,closeDetail
         setDeletedLookup('');
         closeDetail();
       }}/>
-      {pediaIdentity&&<Button type="button" onClick={()=>setTransferOwner(pedias.find(pedia=>pedia.identity===(scope||pediaIdentity)))}>导入与备份</Button>}
+      <Button type="button" style={{marginInlineStart:'auto'}} aria-label="知识库选项" onClick={()=>setOptionsOpen(true)}>
+        <svg aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="currentColor">
+          <circle cx="4" cy="10" r="1.7"/><circle cx="10" cy="10" r="1.7"/><circle cx="16" cy="10" r="1.7"/>
+        </svg>
+      </Button>
     </ModuleHeading>
+    {optionsOpen&&<MainPanelDialog title="知识库选项" onCancel={()=>setOptionsOpen(false)}>
+      {selectedPedia?<>
+        <Button type="button" onClick={()=>{setOptionsOpen(false);setTransferOwner(selectedPedia);}}>合并知识库</Button>
+        <Button type="button" onClick={()=>{send({action:'pedia_open_location',owner:selectedPedia.identity});setOptionsOpen(false);}}>打开文件位置</Button>
+        <Button type="button" disabled>删除知识库</Button>
+      </>:<p>目前未选中知识库，请创建(选择)一个知识库</p>}
+    </MainPanelDialog>}
     {transferOwner&&<MainPanelDialog title="导入与备份" onCancel={()=>setTransferOwner(undefined)}>
       <p>目标知识库：{transferOwner.name}</p>
       <HpediaTransfer key={transferOwner.identity} owner={transferOwner.identity}/>
