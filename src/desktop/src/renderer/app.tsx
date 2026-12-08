@@ -30,7 +30,7 @@ import './serious-mode.css';
 import './window-caption.css';
 import './workspace-panels.css';
 import {SchedulePanel,type Schedule} from './settings/SchedulePanel';
-import {LibraryPanel,MaterialResult} from './library/LibraryPanel';
+import {LibraryPanel} from './library/LibraryPanel';
 import {ArchiveDocumentView,type ArchiveDocument,type ArchiveSource} from './library/ArchiveSourcesPanel';
 import {ArchiveReportView,assessmentBases,assessmentDecisions,type ArchiveReport,type ArchiveReportOriginal} from './library/ArchiveReportsPanel';
 import {MaterialsPanel,type MaterialSummary,type MaterialPackage} from './library/MaterialsPanel';
@@ -474,13 +474,6 @@ for(const link of homeLinks){
       question?<QuestionResult row={question} terms={entries.terms} deleted={local?state.hpedia_deleted:undefined} selected={false} onOpen={onOpen} action={action} status={ownerName}/>:
       <FrontierResult item={frontier!} terms={entries.terms} deleted={local?state.hpedia_deleted:undefined} selected={false} onOpen={onOpen} action={action} ownerName={ownerName}/>});
 }
-for(const source of state.archive_sources??[]){
-  if(!state.archive_identity||!source.sha256)continue;
-  const target=refRow('资料库','document',source.horizon_id||source.source_id,source.title,state.archive_identity).target;
-  const markup='['+source.title.replace(/[\\\\\\[\\]]/g,'\\\\$&')+']('+target+')';
-  suggestions.push({key:target,title:source.title,add:()=>insertCard.current?.(target,markup),
-    render:action=><MaterialResult source={source} selected={false} onOpen={()=>openArchiveSource(source)} action={action}/>});
-}
 return <div className={'shell'+(navCollapsed?' navigation-collapsed':'')}>
   <div className="window-bar">
     <Button className="navigation-toggle" aria-controls="workspace-navigation" aria-expanded={!navCollapsed}
@@ -539,7 +532,7 @@ return <div className={'shell'+(navCollapsed?' navigation-collapsed':'')}>
 {tab==='todos'?<ConversationTodos items={todos} key={chat?.task_id ?? ''}/>:tab==='test-cleanup'?<TestCleanupPanel send={send} pending={Boolean(state.gui_term_confirmations?.some(card=>card.entity==='test_cleanup'))}/>:tab==='bulletin'?<><BulletinBoard deleted={state.hpedia_deleted} links={state.bulletin_links||[]} terms={state.cards||[]}
   selected={boardLink} onOpen={link=>openCard(cardTarget(link.kind,link.id,link.owner))}/>
 </>:tab==='knowledge-history'?<ConversationKnowledgeHistory entries={state.conversation_knowledge_history??[]}
-  collections={state.pedias??[]} highlightedEntry={historyEntry}/>:tab==='hpedia'?<HpediaPanel key={pediaViewKey} pedias={state.pedias} pediaIdentity={state.pedia_identity} otherPediaEntries={state.other_pedia_entries} openOwnedEntry={(kind,id,owner)=>requestOwnedEntry(kind,id,owner,'hpedia')} scope={pediaScope} setScope={setPediaScope} requestCreation={requestPediaCreation} creation={pediaCreation} consumeCreation={()=>setPediaCreation(null)} deleted={state.hpedia_deleted} renderFrontiers={renderFrontiers} frontierRows={state.frontiers} questions={state.questions||[]} terms={state.cards||[]} send={send} closeDetail={closeDetail} cardEditor={{selected:cardView,viewEvent:cardViewEvent,commandError:cardError}}
+  collections={state.pedias??[]} highlightedEntry={historyEntry}/>:tab==='hpedia'?<HpediaPanel key={pediaViewKey} workspacePedias={state.workspace_pedias} workspaceNames={state.workspace_names} pedias={state.pedias} pediaIdentity={state.pedia_identity} otherPediaEntries={state.other_pedia_entries} openOwnedEntry={(kind,id,owner)=>requestOwnedEntry(kind,id,owner,'hpedia')} scope={pediaScope} setScope={setPediaScope} requestCreation={requestPediaCreation} creation={pediaCreation} consumeCreation={()=>setPediaCreation(null)} deleted={state.hpedia_deleted} renderFrontiers={renderFrontiers} frontierRows={state.frontiers} questions={state.questions||[]} terms={state.cards||[]} send={send} closeDetail={closeDetail} cardEditor={{selected:cardView,viewEvent:cardViewEvent,commandError:cardError}}
   />:tab==='feishu'?<FeishuSetup send={send} close={()=>setTab('chat')}/>:tab==='retriever'?<RetrieverPanel send={send}/>:['knowledge','themes'].includes(tab)?<KnowledgeWorkbench key="knowledge" initialType={tab==='themes'?'theme':'all'} frontiers={state.frontiers||[]} cards={state.cards||[]} themes={state.themes||[]} materials={state.materials||[]} cardSelected={cardView} cardViewEvent={cardViewEvent} cardError={cardError} frontierSelected={frontierView} frontierViewEvent={frontierViewEvent} frontierError={frontierError} themeSelected={themeView} themeViewEvent={themeViewEvent} themeError={themeError}  onCommand={send}/>:tab==='materials'?null:tab==='schedules'?<SchedulePanel workspace={state.workspace} workspaces={state.workspaces} schedules={state.schedules||[]} onCommand={send}/>:<><div className="messages">
 {!chat?.messages.length&&!state.busy?<ConversationHome key={JSON.stringify([state.workspace,chat?.task_id,suggestions.map(card=>card.key).sort()])} workspaceName={workspaceName} active={precision.active} transition={precision.transition} links={suggestions}/>:answerRows(chat?.messages || [],state.turns || []).map(({message:m,turn},i)=>{
   const linkedEntries = m.question_round_id ? (state.conversation_knowledge_history ?? []).filter(entry=>entry.round_ids.includes(m.question_round_id!)) : [];

@@ -550,6 +550,8 @@ def serve(resolved):
             if frontier_ids:
                 emit('frontier_tracking_invalidated', frontier_ids)
 
+    merge_sessions = {}
+
     def state():
         selected_locations['pedia'] = locations.current('pedia')
         from hostrun.desktop_services.conversation_knowledge_history import conversation_history
@@ -1067,6 +1069,60 @@ def serve(resolved):
                     elif action == 'hpedia_migration_decide':
                         knowledge.decide_migration(cmd.get('review_id'),cmd.get('target'),token=token)
                         state()
+                    elif action == 'pedia_delete':
+                        owner = cmd.get('owner')
+                        locations.delete_pedia(owner)
+                        for directory in registry['views']:
+                            data = local_workspace_data(directory)
+                            if any(item['identity'] == owner for item in data.get('pedias', [])):
+                                local = service.for_workspace(directory)
+                                if local:
+                                    update_workspace(local, pedias=[item for item in data['pedias']
+                                                                    if item['identity'] != owner])
+                                app.notify_pedia_scope(directory)
+                                for worker, _ in list(scheduler.workers.values()):
+                                    worker.notify_pedia_scope(directory)
+                        state()
+                    elif action == 'pedia_merge_begin':
+                        from library.pedia.collection_merge import begin_merge, merge_view
+                        from library.pedia.database import pedia_connection
+                        owner = cmd.get('owner') or ''
+                        with locations.read_pedia(owner), pedia_connection(home, locations) as db:
+                            db.execute("BEGIN IMMEDIATE")
+                            session = begin_merge(db, cmd['path'])
+                            session['imported'] = len(session['mapping'])
+                            view = merge_view(db, session)
+                            db.commit()
+                        if session['conflicts']:
+                            merge_sessions[owner] = session
+                        else:
+                            merge_sessions.pop(owner, None)
+                        emit('pedia_merge_started', {'owner': owner, 'imported': len(session['mapping']),
+                                                     **view})
+                        state()
+                    elif action == 'pedia_merge_abandon':
+                        merge_sessions.pop(cmd.get('owner'), None)
+                    elif action == 'pedia_merge_confirm':
+                        from library.pedia.collection_merge import confirm_pair, merge_view
+                        from library.pedia.database import pedia_connection
+                        owner = cmd.get('owner') or ''
+                        session = merge_sessions[owner]
+                        if cmd.get('confirmed') != session.get('confirmed', 0):
+                            raise ValueError('此冲突已处理')
+                        with locations.read_pedia(owner), pedia_connection(home, locations) as db:
+                            db.execute("BEGIN IMMEDIATE")
+                            updated = confirm_pair(db, session, cmd['choices'], cmd.get('edits', {}))
+                            view = merge_view(db, updated)
+                            db.commit()
+                        if updated['conflicts']:
+                            merge_sessions[owner] = updated
+                        else:
+                            merge_sessions.pop(owner)
+                        emit('pedia_merge_started', {'owner': owner, 'imported': session['imported'], **view})
+                        state()
+                    elif action == 'pedia_open_location':
+                        with locations.read_pedia(cmd.get('owner') or ''):
+                            emit('open_selected_chat_path', str(locations.path('pedia')))
                     elif action == 'pedia_link_open':
                         owner, identity, entry_kind = cmd.get('owner'), cmd.get('id'), cmd.get('kind')
                         try:

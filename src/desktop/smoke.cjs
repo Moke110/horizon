@@ -494,6 +494,23 @@ app.on('browser-window-created', (_, win) => win.webContents.once('did-finish-lo
     const showWorkspace = workspace => win.webContents.send('event',{kind:'state',data:{...libraryState,workspace}});
     const render = code => win.webContents.executeJavaScript(code);
     const tick = () => render("new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done)))");
+    if (process.env.HORIZON_SMOKE_HOME_ONLY) {
+      const titles = async (workspace, active, browsed) => {
+        const local = {terms:libraryState.cards, questions:libraryState.questions, frontiers:libraryState.frontiers};
+        win.webContents.send('event',{kind:'state',data:{...libraryState, workspace,
+          pedia_identity:browsed, archive_identity:'archive', active_pedia_ids:active,
+          other_pedia_entries:{local}, chats:[{task_id:workspace, title:workspace, messages:[]}]}});
+        await tick();
+        return render("Array.from(document.querySelectorAll('.home-card-add'), b => b.getAttribute('aria-label').slice(5)).sort().join('|')");
+      };
+      if (await titles('Inactive', [], 'local') || await render("!!document.querySelector('.home-board') || !document.querySelector('.rich-composer')"))
+        throw Error('Empty workspace must show the composer without recommendations');
+      for (const scope of ['local','other']){
+        if(await titles('Active',['local'],scope)!=='Prompt marker|Related term|following')
+          throw Error('Expected tracked recommendations independent of browsing scope');
+      }
+      return finish('PASS workspace-scoped tracked suggestions',0);
+    }
     const awaitComposer = async () => {
       for(let i=0;i<50;i++){
         if(await render("!!document.querySelector('.rich-composer[contenteditable=true]')"))return;

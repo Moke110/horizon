@@ -74,6 +74,16 @@ ipcMain.on('command',async(event,value)=>{
    }
    return;
  }
+ if(value?.action==='choose_pedia_merge'){
+   try {
+     const choice=await dialog.showOpenDialog(win,{properties:['openFile'],filters:[
+       {name:'SQLite 知识库',extensions:['sqlite3','sqlite','db']},{name:'所有文件',extensions:['*']}]});
+     if(!choice.canceled && choice.filePaths[0]){
+       bridge.write(JSON.stringify({action:'pedia_merge_begin',owner:value.owner,path:choice.filePaths[0]})+'\n');
+     }
+   } catch {send({kind:'notice',data:'无法打开文件选择器。'});}
+   return;
+ }
  if(value?.action==='choose_workspace_directory'){
    try {
      const selected=await dialog.showOpenDialog(win,{properties:['openDirectory','createDirectory']});

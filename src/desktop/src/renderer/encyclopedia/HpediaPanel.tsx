@@ -1,3 +1,4 @@
+import {MergeDialog,type MergeView} from './MergeDialog';
 import {knowledgeLabel,knowledgeText} from './knowledgeLabel';
 import {SegmentedChoice} from '../common/elements/SegmentedChoice';
 import './encyclopedia.css';
@@ -12,7 +13,6 @@ import {MainPanelDialog,MultilineInput} from '../common/elements/FormElements';
 import {FixedSelect} from '../common/elements/ChoiceElements';
 import {TestTag} from '../library/TestCleanupPanel';
 import React, {useEffect, useId, useRef, useState} from 'react';
-import {HpediaTransfer} from './HpediaTransfer';
 import {PediaCatalog,type PediaRecord} from './PediaCatalog';
 import type {FrontierSummary} from './KnowledgePanel';
 import {KnowledgeCardPanel,type CardSummary,type KnowledgeCard} from './KnowledgeCardPanel';
@@ -104,7 +104,9 @@ export type PediaEntries = {terms:CardSummary[]; questions:Question[]; frontiers
 export type PediaEntryType = 'term'|'question'|'frontier';
 export type PediaEditorRequest = {kind:PediaEntryType;owner:string;id?:string};
 
-export function HpediaPanel({questions,terms,deleted={},dismissBoard,closeDetail,cardEditor,send,renderFrontiers,frontierRows=[],boardLink,scope:requestedScope='',setScope,requestCreation,creation,consumeCreation,pedias=[],pediaIdentity,otherPediaEntries={},openOwnedEntry}:{
+export function HpediaPanel({questions,terms,deleted={},dismissBoard,closeDetail,cardEditor,send,renderFrontiers,frontierRows=[],boardLink,scope:requestedScope='',setScope,requestCreation,creation,consumeCreation,workspacePedias={},workspaceNames={},pedias=[],pediaIdentity,otherPediaEntries={},openOwnedEntry}:{
+  workspacePedias?:Record<string,string[]>;
+  workspaceNames?:Record<string,string>;
   pedias?:PediaRecord[];
   pediaIdentity?:string;
   otherPediaEntries?:Record<string,PediaEntries>;
@@ -125,7 +127,9 @@ export function HpediaPanel({questions,terms,deleted={},dismissBoard,closeDetail
   dismissBoard?:()=>void;
   send:(command:unknown)=>void;
 }) {
-  const [transferOwner,setTransferOwner]=useState<PediaRecord>();
+  const [optionsOpen,setOptionsOpen]=useState(false);
+  const [deleteOwner,setDeleteOwner]=useState<PediaRecord>();
+  const [mergeResult,setMergeResult]=useState<MergeView>();
   const [deletedLookup,setDeletedLookup]=useState('');
   const [frontierCreate,setFrontierCreate]=useState(0);
   const [frontierLookup,setFrontierLookup]=useState<{id:string;version:number;nonce:string;edit?:boolean}>();
@@ -155,6 +159,7 @@ export function HpediaPanel({questions,terms,deleted={},dismissBoard,closeDetail
 
   useEffect(()=>{
     const unsubscribe=window.horizon.subscribe(event=>{
+    if(event.kind==='pedia_merge_started')setMergeResult(event.data);
     if(event.kind==='question_view'&&boardLink?.kind==='question'&&event.data.question_id===boardLink.id){
       const value=event.data as Question;
       if(value.status==='deleted'){
@@ -232,6 +237,7 @@ export function HpediaPanel({questions,terms,deleted={},dismissBoard,closeDetail
     send({action:'card_open',card_id:id,operation_id:crypto.randomUUID()});
   };
 
+  const selectedPedia=pedias.find(pedia=>pedia.identity===scope);
   const showLocal=pedias.some(pedia=>pedia.identity===pediaIdentity)&&(!scope||scope===pediaIdentity);
   const pediaName=pedias.find(pedia=>pedia.identity===pediaIdentity)?.name;
   const localOwner=scope?undefined:pediaName;
@@ -373,12 +379,32 @@ export function HpediaPanel({questions,terms,deleted={},dismissBoard,closeDetail
         setDeletedLookup('');
         closeDetail();
       }}/>
-      {pediaIdentity&&<Button type="button" onClick={()=>setTransferOwner(pedias.find(pedia=>pedia.identity===(scope||pediaIdentity)))}>导入与备份</Button>}
+      <Button type="button" style={{marginInlineStart:'auto'}} aria-label="知识库选项" onClick={()=>setOptionsOpen(true)}>
+        <svg aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="currentColor">
+          <circle cx="4" cy="10" r="1.7"/><circle cx="10" cy="10" r="1.7"/><circle cx="16" cy="10" r="1.7"/>
+        </svg>
+      </Button>
     </ModuleHeading>
-    {transferOwner&&<MainPanelDialog title="导入与备份" onCancel={()=>setTransferOwner(undefined)}>
-      <p>目标知识库：{transferOwner.name}</p>
-      <HpediaTransfer key={transferOwner.identity} owner={transferOwner.identity}/>
+    {optionsOpen&&<MainPanelDialog title="知识库选项" onCancel={()=>setOptionsOpen(false)}>
+      {selectedPedia?<>
+        <Button type="button" onClick={()=>{setOptionsOpen(false);send({action:'choose_pedia_merge',owner:selectedPedia.identity});}}>合并知识库</Button>
+        <Button type="button" onClick={()=>{send({action:'pedia_open_location',owner:selectedPedia.identity});setOptionsOpen(false);}}>打开文件位置</Button>
+        <Button type="button" onClick={()=>{setOptionsOpen(false);setDeleteOwner(selectedPedia);}}>删除知识库</Button>
+      </>:<p>目前未选中知识库，请创建(选择)一个知识库</p>}
     </MainPanelDialog>}
+    {deleteOwner&&<MainPanelDialog title="删除知识库" onCancel={()=>setDeleteOwner(undefined)}>
+      <p>{deleteOwner.name}</p>
+      <p>{deleteOwner.path}{deleteOwner.path.includes('\\')?'\\':'/'}library.sqlite3</p>
+      <p>受影响的工作区：{Object.entries(workspacePedias).filter(([,ids])=>ids.includes(deleteOwner.identity))
+        .map(([path])=>workspaceNames[path]||path).join('、')||'无'}</p>
+      <div className="workspace-remove-actions">
+        <Button type="button" onClick={()=>setDeleteOwner(undefined)}>取消</Button>
+        <Button type="button" className="pedia-delete-confirm" onClick={()=>{
+          send({action:'pedia_delete',owner:deleteOwner.identity});setDeleteOwner(undefined);
+        }}>确认删除</Button>
+      </div>
+    </MainPanelDialog>}
+    {mergeResult&&<MergeDialog key={mergeResult.confirmed} view={mergeResult} send={send} close={()=>setMergeResult(undefined)}/>}
     {creationKind&&<dialog className="modal" aria-label={knowledgeText('选择目标知识库','Select destination Knowledge collection')}
       ref={node=>{if(node&&!node.open)node.showModal();}}
       onCancel={event=>{event.preventDefault();setCreationKind(null);}}>

@@ -312,7 +312,8 @@ class KnowledgeCardService:
             if not preserve_historical_content:
                 validate_term(fields, card)
             if "relations" in fields:
-                self._relations(db, card["card_id"], fields["relations"])
+                self._relations(db, card["card_id"], [ref for ref in fields["relations"]
+                                                     if ref not in card.get("relations", [])])
             updated = dict(card)
             updated["operation_id"] = command["operation_id"]
             updated.update(fields)
