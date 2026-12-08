@@ -1067,6 +1067,20 @@ def serve(resolved):
                     elif action == 'hpedia_migration_decide':
                         knowledge.decide_migration(cmd.get('review_id'),cmd.get('target'),token=token)
                         state()
+                    elif action == 'pedia_delete':
+                        owner = cmd.get('owner')
+                        locations.delete_pedia(owner)
+                        for directory in registry['views']:
+                            data = local_workspace_data(directory)
+                            if any(item['identity'] == owner for item in data.get('pedias', [])):
+                                local = service.for_workspace(directory)
+                                if local:
+                                    update_workspace(local, pedias=[item for item in data['pedias']
+                                                                    if item['identity'] != owner])
+                                app.notify_pedia_scope(directory)
+                                for worker, _ in list(scheduler.workers.values()):
+                                    worker.notify_pedia_scope(directory)
+                        state()
                     elif action == 'pedia_open_location':
                         with locations.read_pedia(cmd.get('owner') or ''):
                             emit('open_selected_chat_path', str(locations.path('pedia')))

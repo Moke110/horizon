@@ -308,6 +308,7 @@ class PediaLocations(LibraryLocations):
             path.rmdir()
 
     def _catalog(self, *, writing=False):
+        self._finish_pedia_delete()
         transaction = read_json(self._workspace_journal)
         if transaction is not None:
             try:
@@ -345,6 +346,7 @@ class PediaLocations(LibraryLocations):
         with self.guard, file_lock(self.pedia_lock):
             catalog = self._catalog(writing=True)
             workspaces = catalog.setdefault("workspaces", {})
+            identities = [item for item in identities if item not in catalog.get("deleted_ids", [])]
             if workspaces.get(workspace, []) != identities:
                 workspaces[workspace] = identities
                 write_json(self.pedia_settings, catalog)
@@ -401,6 +403,37 @@ class PediaLocations(LibraryLocations):
             raise CommandError("pedia_root_changed", "请先预览知识库目录。")
         with self.guard, file_lock(self.pedia_lock):
             return connect(self, self._catalog(writing=True), directory, revision=revision, choices=choices)
+
+    def delete_pedia(self, identity):
+        with self.guard, file_lock(self.pedia_lock):
+            catalog = self._catalog(writing=True)
+            entry = next((item for item in catalog["entries"] if item["identity"] == identity), None)
+            if entry is None:
+                raise CommandError("invalid_pedia", "所选知识库不存在。")
+            path = Path(entry["path"])
+            self.check_database(path)
+            if self._read_identity(path, "pedia") != identity:
+                raise CommandError("invalid_pedia", "知识库身份已变化。")
+            entries = [item for item in catalog["entries"] if item != entry]
+            selected = catalog.get("selected")
+            if selected == identity:
+                selected = entries[0]["identity"] if entries else None
+            workspaces = {key: [item for item in ids if item != identity]
+                          for key, ids in catalog.get("workspaces", {}).items()}
+            # Keep the deletion intent until both the file and catalog are committed.
+            write_json(self.home / "pedia-delete.json", {"entry": entry, "catalog": {
+                **catalog, "entries": entries, "selected": selected, "workspaces": workspaces,
+                "deleted_ids": [*catalog.get("deleted_ids", []), identity],
+            }})
+            self._finish_pedia_delete()
+
+    def _finish_pedia_delete(self):
+        journal = self.home / "pedia-delete.json"
+        pending = read_json(journal)
+        if pending is not None:
+            self._discard_unregistered_pedia(pending["entry"])
+            write_json(self.pedia_settings, pending["catalog"])
+            journal.unlink()
 
     def create_pedia(self, name, directory=None, visibility="private"):
         self.home.mkdir(parents=True, exist_ok=True)

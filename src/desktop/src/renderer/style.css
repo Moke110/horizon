@@ -877,3 +877,5 @@ body dialog, body [popover] { width: var(--floating-width); max-width: 100vw; }
 .frontier-add-progress { width: 100%; }
 .source-address-field {display:grid;gap:6px}
 .source-address-row {display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px}
+
+button.pedia-delete-confirm { color: var(--warning); border-color: var(--warning); }
