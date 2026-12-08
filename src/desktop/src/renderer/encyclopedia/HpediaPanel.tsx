@@ -1,3 +1,4 @@
+import {MergeDialog,type MergeView} from './MergeDialog';
 import {knowledgeLabel,knowledgeText} from './knowledgeLabel';
 import {SegmentedChoice} from '../common/elements/SegmentedChoice';
 import './encyclopedia.css';
@@ -128,7 +129,7 @@ export function HpediaPanel({questions,terms,deleted={},dismissBoard,closeDetail
 }) {
   const [optionsOpen,setOptionsOpen]=useState(false);
   const [deleteOwner,setDeleteOwner]=useState<PediaRecord>();
-  const [mergeResult,setMergeResult]=useState<{imported:number;remaining:number}>();
+  const [mergeResult,setMergeResult]=useState<MergeView>();
   const [deletedLookup,setDeletedLookup]=useState('');
   const [frontierCreate,setFrontierCreate]=useState(0);
   const [frontierLookup,setFrontierLookup]=useState<{id:string;version:number;nonce:string;edit?:boolean}>();
@@ -403,9 +404,7 @@ export function HpediaPanel({questions,terms,deleted={},dismissBoard,closeDetail
         }}>确认删除</Button>
       </div>
     </MainPanelDialog>}
-    {mergeResult&&<MainPanelDialog title="合并知识库" onCancel={()=>setMergeResult(undefined)}>
-      <p>已导入 {mergeResult.imported} 张无冲突卡片，待处理冲突 {mergeResult.remaining} 对。</p>
-    </MainPanelDialog>}
+    {mergeResult&&<MergeDialog key={mergeResult.confirmed} view={mergeResult} send={send} close={()=>setMergeResult(undefined)}/>}
     {creationKind&&<dialog className="modal" aria-label={knowledgeText('选择目标知识库','Select destination Knowledge collection')}
       ref={node=>{if(node&&!node.open)node.showModal();}}
       onCancel={event=>{event.preventDefault();setCreationKind(null);}}>
