@@ -550,6 +550,8 @@ def serve(resolved):
             if frontier_ids:
                 emit('frontier_tracking_invalidated', frontier_ids)
 
+    merge_sessions = {}
+
     def state():
         selected_locations['pedia'] = locations.current('pedia')
         from hostrun.desktop_services.conversation_knowledge_history import conversation_history
@@ -1066,6 +1068,21 @@ def serve(resolved):
                             state()
                     elif action == 'hpedia_migration_decide':
                         knowledge.decide_migration(cmd.get('review_id'),cmd.get('target'),token=token)
+                        state()
+                    elif action == 'pedia_merge_begin':
+                        from library.pedia.collection_merge import begin_merge
+                        from library.pedia.database import pedia_connection
+                        owner = cmd.get('owner') or ''
+                        with locations.read_pedia(owner), pedia_connection(home, locations) as db:
+                            db.execute("BEGIN IMMEDIATE")
+                            session = begin_merge(db, cmd['path'])
+                            db.commit()
+                        if session['conflicts']:
+                            merge_sessions[owner] = session
+                        else:
+                            merge_sessions.pop(owner, None)
+                        emit('pedia_merge_started', {'owner': owner, 'imported': len(session['mapping']),
+                                                     'remaining': len(session['conflicts'])})
                         state()
                     elif action == 'pedia_open_location':
                         with locations.read_pedia(cmd.get('owner') or ''):

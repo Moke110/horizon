@@ -12,7 +12,6 @@ import {MainPanelDialog,MultilineInput} from '../common/elements/FormElements';
 import {FixedSelect} from '../common/elements/ChoiceElements';
 import {TestTag} from '../library/TestCleanupPanel';
 import React, {useEffect, useId, useRef, useState} from 'react';
-import {HpediaTransfer} from './HpediaTransfer';
 import {PediaCatalog,type PediaRecord} from './PediaCatalog';
 import type {FrontierSummary} from './KnowledgePanel';
 import {KnowledgeCardPanel,type CardSummary,type KnowledgeCard} from './KnowledgeCardPanel';
@@ -126,7 +125,7 @@ export function HpediaPanel({questions,terms,deleted={},dismissBoard,closeDetail
   send:(command:unknown)=>void;
 }) {
   const [optionsOpen,setOptionsOpen]=useState(false);
-  const [transferOwner,setTransferOwner]=useState<PediaRecord>();
+  const [mergeResult,setMergeResult]=useState<{imported:number;remaining:number}>();
   const [deletedLookup,setDeletedLookup]=useState('');
   const [frontierCreate,setFrontierCreate]=useState(0);
   const [frontierLookup,setFrontierLookup]=useState<{id:string;version:number;nonce:string;edit?:boolean}>();
@@ -156,6 +155,7 @@ export function HpediaPanel({questions,terms,deleted={},dismissBoard,closeDetail
 
   useEffect(()=>{
     const unsubscribe=window.horizon.subscribe(event=>{
+    if(event.kind==='pedia_merge_started')setMergeResult(event.data);
     if(event.kind==='question_view'&&boardLink?.kind==='question'&&event.data.question_id===boardLink.id){
       const value=event.data as Question;
       if(value.status==='deleted'){
@@ -383,14 +383,13 @@ export function HpediaPanel({questions,terms,deleted={},dismissBoard,closeDetail
     </ModuleHeading>
     {optionsOpen&&<MainPanelDialog title="知识库选项" onCancel={()=>setOptionsOpen(false)}>
       {selectedPedia?<>
-        <Button type="button" onClick={()=>{setOptionsOpen(false);setTransferOwner(selectedPedia);}}>合并知识库</Button>
+        <Button type="button" onClick={()=>{setOptionsOpen(false);send({action:'choose_pedia_merge',owner:selectedPedia.identity});}}>合并知识库</Button>
         <Button type="button" onClick={()=>{send({action:'pedia_open_location',owner:selectedPedia.identity});setOptionsOpen(false);}}>打开文件位置</Button>
         <Button type="button" disabled>删除知识库</Button>
       </>:<p>目前未选中知识库，请创建(选择)一个知识库</p>}
     </MainPanelDialog>}
-    {transferOwner&&<MainPanelDialog title="导入与备份" onCancel={()=>setTransferOwner(undefined)}>
-      <p>目标知识库：{transferOwner.name}</p>
-      <HpediaTransfer key={transferOwner.identity} owner={transferOwner.identity}/>
+    {mergeResult&&<MainPanelDialog title="合并知识库" onCancel={()=>setMergeResult(undefined)}>
+      <p>已导入 {mergeResult.imported} 张无冲突卡片，待处理冲突 {mergeResult.remaining} 对。</p>
     </MainPanelDialog>}
     {creationKind&&<dialog className="modal" aria-label={knowledgeText('选择目标知识库','Select destination Knowledge collection')}
       ref={node=>{if(node&&!node.open)node.showModal();}}
