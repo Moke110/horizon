@@ -14,6 +14,7 @@
 | [0010-materials-and-conversation-input.md](0010-materials-and-conversation-input.md) | 资料身份与会话输入 |
 | [0011-workspaces-and-writer-review.md](0011-workspaces-and-writer-review.md) | 会话工作区、待办与术语审核 |
 | [0012-precision-and-pedia-review.md](0012-precision-and-pedia-review.md) | 精准度、交付审核与百科更新 |
+| [0013-multiple-pedias.md](0013-multiple-pedias.md) | 用户级多百科、工作区激活与写作参考退役 |
 | [0014-conversation-queries-and-knowledge.md](0014-conversation-queries-and-knowledge.md) | 会话提问、知识库变更与任务验收 |
 | [0015-workspace-creation-and-term-saving.md](0015-workspace-creation-and-term-saving.md) | 工作区创建与术语保存 |
 | [0016-storage-roots.md](0016-storage-roots.md) | 三平台目录、升级迁移与工作区重连 |
