@@ -283,7 +283,8 @@ class FrontierService:
             if "status" in command or "tracked" in command:
                 updated["status"] = _tracking_status(command, frontier["status"])
             if "relations" in command:
-                updated["relations"] = _validate_relations(command["relations"])
+                if command["relations"] != frontier.get("relations", []):
+                    updated["relations"] = _validate_relations(command["relations"])
             event_type = "frontier.updated"
         else:
             updated["status"] = "deleted"
