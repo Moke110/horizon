@@ -19,6 +19,7 @@
 | [0015-workspace-creation-and-term-saving.md](0015-workspace-creation-and-term-saving.md) | 工作区创建与术语保存 |
 | [0016-storage-roots.md](0016-storage-roots.md) | 三平台目录、升级迁移与工作区重连 |
 | [0017-knowledge-writing-skills.md](0017-knowledge-writing-skills.md) | 技能登记与三类知识条目的写作规范 |
+| [0018-pedia-merge.md](0018-pedia-merge.md) | 知识库选项、逐对合并与新会话推荐范围 |
 
 ## Verification
 

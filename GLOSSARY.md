@@ -11,6 +11,7 @@
 | Library | 图书馆 | The Archive and the Explorer's Pedias. |
 | Term | 术语 | One vocabulary entry and its definition, corresponding to one existing Knowledge Card |
 | Pedia | 百科 | A named, Explorer-owned collection of Terms, QnAs and Frontiers. |
+| Pedia merge conflict | 知识库合并冲突 | A pair of entries whose names overlap across the source and target Pedias. Each entry's names include its title and aliases. |
 | Active Pedia | 已激活百科 | A Pedia the Explorer enables for use in a particular workspace. Conversations in that workspace share the selection. |
 | Workspace | 工作区 | A local directory to which conversations belong. Each conversation has one workspace, which scopes local file search and holds its temporary files. |
 | Cache | 缓存区 | Temporary files grouped by conversation within a workspace, including candidate deliveries. Clearing the cache preserves archived materials. |
