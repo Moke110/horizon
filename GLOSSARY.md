@@ -297,6 +297,13 @@ _Avoid_: chunk, segment, piece
 | Sub-task | 子任务 | 有独立说明、执行者、验收条件与状态的一项工作。 |
 | Knowledge change history | 知识库变更历史 | 当前会话已执行修改按卡片稳定标识合并后的记录。 |
 
+## 桌面界面
+
+| English | 中文 | Meaning |
+|---|---|---|
+| Dropdown menu | 下拉选单 | 展开后供用户选择值或执行操作的选项列表。 |
+| Menu trigger button | 选单展开按钮 | 用户点击后打开下拉选单的按钮。 |
+
 ## 存储目录与技能
 
 | English | 中文 | Meaning |
