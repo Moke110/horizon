@@ -458,6 +458,11 @@ app.on('browser-window-created', (_, win) => win.webContents.once('did-finish-lo
         const model = footer.querySelector('select[aria-label="选择模型"]');
         if (model) {
           if (getComputedStyle(model.options[1]).overflowWrap !== 'anywhere') throw Error('Model names must wrap');
+          const list = model.cloneNode(true);
+          list.multiple = true;
+          footer.append(list);
+          if (getComputedStyle(list.options[1]).overflowWrap === 'anywhere') throw Error('Persistent list adopted dropdown wrapping');
+          list.remove();
         } else {
           const setup = [...footer.querySelectorAll('button')].find(button => button.textContent.trim() === '配置模型');
           if (!setup || setup.querySelector('.disclosure-indicator')) throw Error('Unexpected setup indicator');
