@@ -118,15 +118,23 @@ fieldset.term-editor-fields { border: 0; padding: 0; margin: 0; min-width: 0; }
 :is(.term-editor-fields,.hpedia-form) .term-picker > label { display: block; margin-bottom: .25rem; }
 
 .shell .workzone[data-workspace="hpedia"] button.pedia-options-trigger {
-  margin-inline-start:auto;
+  margin-inline-start:auto !important;
   border:0;
   anchor-name:--pedia-options-trigger;
 }
-.pedia-options-popup {
+.pedia-options-trigger[popovertarget]::after,
+.pedia-options-popup button[popovertarget]::after { content:none; }
+body .pedia-options-popup[popover] {
   position-anchor:--pedia-options-trigger;
   top:calc(anchor(bottom) + 4px);
   right:anchor(right);
+  max-width:100vw;
+  left:0;
+  margin-left:auto;
+  width:fit-content;
 }
 .shell .workzone[data-workspace="hpedia"] .pedia-scope-popup button.pedia-create-collection {
   text-align:center;
 }
+
+.shell .workzone[data-workspace="hpedia"] .pedia-options-popup button { white-space:normal; overflow-wrap:anywhere; height:auto !important; max-height:none !important; }
