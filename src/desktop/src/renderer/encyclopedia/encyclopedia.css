@@ -68,7 +68,7 @@
   color:var(--warning);
   border-color:var(--warning);
 }
-:is(.pedia-scope-popup,.pedia-create-popup) {
+:is(.pedia-scope-popup,.pedia-create-popup,.pedia-options-popup) {
   inset:auto;
   margin:0;
   padding:4px;
@@ -80,7 +80,7 @@
   background:var(--surface-1);
   color:var(--text-2);
 }
-:is(.pedia-scope-popup,.pedia-create-popup):popover-open { display:grid; }
+:is(.pedia-scope-popup,.pedia-create-popup,.pedia-options-popup):popover-open { display:grid; }
 .pedia-scope-popup {
   position-anchor:--pedia-scope-trigger;
   top:calc(anchor(bottom) + 4px);
@@ -92,12 +92,12 @@
   left:clamp(calc(var(--floating-width) / 2), anchor(center), calc(100vw - var(--floating-width) / 2));
   translate:-50%;
 }
-.shell .workzone[data-workspace="hpedia"] :is(.pedia-scope-popup,.pedia-create-popup) button {
+.shell .workzone[data-workspace="hpedia"] :is(.pedia-scope-popup,.pedia-create-popup,.pedia-options-popup) button {
   border:0;
   text-align:start;
   background:var(--surface-1);
 }
-.shell .workzone[data-workspace="hpedia"] :is(.pedia-scope-popup,.pedia-create-popup) button:is(:hover,[aria-current="true"]) {
+.shell .workzone[data-workspace="hpedia"] :is(.pedia-scope-popup,.pedia-create-popup,.pedia-options-popup) button:is(:hover,[aria-current="true"]) {
   background:var(--action-active);
 }
 
@@ -116,3 +116,17 @@ fieldset.term-editor-fields { border: 0; padding: 0; margin: 0; min-width: 0; }
 .term-editor-actions > button { width: 100%; }
 :is(.term-editor-fields,.hpedia-form) .segmented-options label { font-weight: normal; }
 :is(.term-editor-fields,.hpedia-form) .term-picker > label { display: block; margin-bottom: .25rem; }
+
+.shell .workzone[data-workspace="hpedia"] button.pedia-options-trigger {
+  margin-inline-start:auto;
+  border:0;
+  anchor-name:--pedia-options-trigger;
+}
+.pedia-options-popup {
+  position-anchor:--pedia-options-trigger;
+  top:calc(anchor(bottom) + 4px);
+  right:anchor(right);
+}
+.shell .workzone[data-workspace="hpedia"] .pedia-scope-popup button.pedia-create-collection {
+  text-align:center;
+}

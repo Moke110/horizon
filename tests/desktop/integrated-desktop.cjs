@@ -44,6 +44,30 @@ const verify = async phase => {
   if (getComputedStyle(scope, '::after').content !== 'none' ||
       scope.querySelectorAll('.disclosure-indicator').length !== 1)
     throw Error('Expected one collection disclosure indicator');
+  scope.click();
+  const target = await wait(() => document.querySelector('.pedia-scope-popup:popover-open button[value]:not([value=""])'));
+  target.click();
+  await wait(() => scope.textContent.trim() === target.textContent.trim());
+  const collectionOptions = document.querySelector('button[aria-label="知识库选项"]');
+  collectionOptions.click();
+  await wait(() => document.querySelector('.hpedia-panel [popover]:popover-open'));
+  if (getComputedStyle(collectionOptions).borderTopWidth !== '0px')
+    throw Error('Expected borderless collection options');
+  const optionsMenu = document.querySelector('.pedia-options-popup:popover-open');
+  for (const caption of ['重命名知识库','合并知识库','打开文件位置','删除知识库']) {
+    const item = button(optionsMenu,caption);
+    if (!item || getComputedStyle(item).borderTopWidth !== '0px') throw Error('Missing borderless ' + caption);
+  }
+  button(optionsMenu,'重命名知识库').click();
+  const rename = await wait(() => modal('重命名知识库'));
+  if (rename.querySelector('input').value !== scope.textContent.trim()) throw Error('Wrong rename target');
+  close(rename);
+  scope.click();
+  const selector = document.querySelector('.pedia-scope-popup:popover-open');
+  if (button(selector,'重命名知识库') || getComputedStyle(button(selector,'新建知识库')).textAlign !== 'center')
+    throw Error('Unexpected collection selector actions');
+  selector.querySelector('button[value=""]').click();
+  reports.push('Verified collection options, borderless actions, rename dialog and centered creation');
   const openCreate = async () => {
     scope.click();
     const options = [...document.querySelectorAll('.pedia-scope-popup:popover-open button')];
