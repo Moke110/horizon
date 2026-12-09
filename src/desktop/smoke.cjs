@@ -375,6 +375,11 @@ const server = net.createServer(socket => socket.on('data', chunk => {
     }})+'\n');
   }
   if (!chunk.toString().includes('"action":"ready"')) return;
+  if(process.env.HORIZON_SMOKE_WARNINGS_ONLY){
+    for(const message of ['First warning','First warning','Second warning']){
+      socket.write(JSON.stringify({kind:'command_error',data:{operation_id:'warning-test',code:'failed',message}})+'\n');
+    }
+  }
   socket.write(JSON.stringify({kind:'state',data:libraryState}) + '\n');
 }));
 server.listen(0, '127.0.0.1', () => {
@@ -396,6 +401,19 @@ app.on('browser-window-created', (_, win) => win.webContents.once('did-finish-lo
     win.webContents.focus();
     win.webContents.debugger.attach();
     await win.webContents.debugger.sendCommand('Emulation.setFocusEmulationEnabled',{enabled:true});
+    if(process.env.HORIZON_SMOKE_WARNINGS_ONLY){
+      await require('./smoke-dom.cjs').runScenario(win.webContents,async wait=>{
+        for(const message of ['First warning','Second warning']){
+          const dialog=await wait(()=>Array.from(document.querySelectorAll('dialog:modal')).find(item=>item.textContent.includes(message)));
+          const confirm=Array.from(dialog.querySelectorAll('button')).find(button=>button.textContent==='确认');
+          if(!confirm)throw Error('Warning confirmation missing');
+          confirm.click();
+        }
+        await wait(()=>!document.querySelector('dialog[role=alertdialog]'));
+      });
+      finish('Warning dialog confirms unique errors in order',0);
+      return;
+    }
     if (process.env.HORIZON_SMOKE_OPTIONS_ONLY) {
       const {runScenario}=require('./smoke-dom.cjs');
       for (const width of [1280,720]) {
@@ -794,7 +812,7 @@ app.on('browser-window-created', (_, win) => win.webContents.once('did-finish-lo
     win.webContents.send('event',{kind:'command_error',data:{operation_id:modeRequest.operation_id,code:'session_changed',message:'Session changed'}});
     await checkMode('casual', '', 'mark-outline');
     setSessions(libraryState.chats);
-    await win.webContents.executeJavaScript("document.querySelector('.notice button')?.click()");
+    await win.webContents.executeJavaScript("document.querySelector('dialog[role=alertdialog] button')?.click()");
     if (process.env.HORIZON_SMOKE_PEDIA_SCOPE_ONLY) {
       await require('./local-scopes.cjs').verifyPediaScopes(win.webContents);
       if(pediaBrowseRequests.join()!=='other,local,other,local,other,local,other')
@@ -918,8 +936,8 @@ app.on('browser-window-created', (_, win) => win.webContents.once('did-finish-lo
       addCard.click();
       await wait(()=>message.querySelector('a'));
       composer.querySelector('button[aria-label="发送"]').click();
-      await wait(()=>document.querySelector('[role=alert]')?.textContent.includes('Card-only command received'));
-      document.querySelector('[role=alert] button').click();
+      await wait(()=>document.querySelector('dialog[role=alertdialog][open]')?.textContent.includes('Card-only command received'));
+      document.querySelector('dialog[role=alertdialog] button').click();
       message.focus();
       document.execCommand('selectAll');
       document.execCommand('delete');
