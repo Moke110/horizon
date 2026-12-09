@@ -578,10 +578,14 @@ class PediaLocations(LibraryLocations):
             directory.stat()
         except FileNotFoundError:
             return "知识库目录缺失"
+        except OSError:
+            return None
         try:
             (directory / DATABASE).lstat()
         except FileNotFoundError:
             return "知识库数据库文件缺失"
+        except OSError:
+            return None
         return None
 
     def missing_pedia(self, identity=None):

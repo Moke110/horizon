@@ -235,7 +235,6 @@ const requestPediaCreation=(request:PediaEditorRequest)=>{
 };
 useEffect(()=>window.horizon.subscribe(event=>{
   if(event.kind==='pedia_missing'){
-    browsingForCreation.current=false;
     const {identity,path,reason}=event.data;
     setNotice(reason+'：'+path,undefined,{label:'移除此知识库',run:()=>send({action:'pedia_forget_missing',owner:identity})});
   }
@@ -243,7 +242,7 @@ useEffect(()=>window.horizon.subscribe(event=>{
     setPediaScope('');
     setTab('hpedia');
   }
-  if(event.kind==='pedia_catalog_error'&&browsingForCreation.current){
+  if((event.kind==='pedia_catalog_error'||event.kind==='pedia_missing')&&browsingForCreation.current){
     browsingForCreation.current=false;
     setPediaCreation(null);
     setHomeEntry(null);
