@@ -1,5 +1,11 @@
 # Desktop acceptance
 
+## 2026-12-09 Spec 45 desktop warnings and collection menus
+
+Windows Electron displayed two distinct warnings in order when the bridge sent three command errors for one operation, including a duplicate. In a separate run with the production bridge, the missing-database warning identified the registered path. Removing the disposable registration returned to all collections. A fresh process retained the other collection, showed no warning, and the original directory still contained its preserved SQLite file. Four Python cases covered file preservation, workspace references, linked databases and uninspectable paths. [Warnings](https://github.com/Moke110/horizon/issues/521) · [Recovery](https://github.com/Moke110/horizon/issues/522)
+
+The title menu offered four borderless actions for the selected collection and opened the rename form with its existing name. The selector centered its create action. Focused Electron acceptance, the desktop build and typecheck passed. The broader integrated desktop script still fails in the term editor when it reads an absent code element. An independent run reproduced that failure on the pre-Spec 45 baseline at `2e01299`. [Menu](https://github.com/Moke110/horizon/issues/523)
+
 ## 2026-12-08 Spec 44 knowledge collections
 
 Windows Electron exercised the title-bar options against two disposable collections. With all collections selected, the button displayed the selection prompt. With a single collection selected, opening its location succeeded for each of two distinct SQLite directories. The production import path rejected an invalid file, imported four independent entries, and offered five conflict pairs. After two confirmations, the exit dialog reported two confirmed and three remaining. Continuing and then abandoning preserved both confirmations. The harness supplied the file-picker result. [Desktop options](https://github.com/Moke110/horizon/issues/514) · [Import](https://github.com/Moke110/horizon/issues/516) · [Conflict review](https://github.com/Moke110/horizon/issues/517)
