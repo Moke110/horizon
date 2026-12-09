@@ -1091,3 +1091,53 @@ def test_upgrade_keeps_offline_single_pedia_and_old_profile_visible(tmp_path, mo
     assert migrated["identity"] == original["identity"]
     assert migrated["path"] != str(directory)
     assert Path(migrated["path"],"library.sqlite3").read_bytes() == (directory / "library.sqlite3").read_bytes()
+
+
+def test_missing_pedia_registration_can_be_forgotten_without_touching_files(tmp_path):
+    from library.locations import PediaLocations
+    locations = PediaLocations(tmp_path, tmp_path / "home")
+    other = locations.create_pedia("Other")
+    entry = locations.create_pedia("Missing")
+    folder = Path(entry["path"])
+    marker = folder / "keep.txt"
+    marker.write_text("keep", encoding="utf8")
+    for workspace in ("one", "two"):
+        locations.set_pedia_active(workspace, entry["identity"], True)
+    database = folder / "library.sqlite3"
+    database.rename(folder / "saved.sqlite3")
+    locations.forget_missing_pedia(entry["identity"])
+    assert marker.read_text(encoding="utf8") == "keep"
+    assert (folder / "saved.sqlite3").is_file()
+    reopened = PediaLocations(tmp_path, tmp_path / "home")
+    assert reopened.catalog() == [other]
+    assert not reopened.active_pedias("one") and not reopened.active_pedias("two")
+
+
+def test_existing_linked_pedia_is_not_missing(tmp_path):
+    from library.locations import PediaLocations
+    from hostrun.agent_service import CommandError
+    locations = PediaLocations(tmp_path, tmp_path / "home")
+    entry = locations.create_pedia("Linked")
+    database = Path(entry["path"]) / "library.sqlite3"
+    (tmp_path / "link.sqlite3").hardlink_to(database)
+    assert locations.missing_pedia(entry["identity"]) is None
+    with pytest.raises(CommandError):
+        locations.forget_missing_pedia(entry["identity"])
+    assert locations.catalog() == [entry]
+
+
+@pytest.mark.parametrize("failure", [PermissionError, NotADirectoryError])
+def test_uninspectable_pedia_registration_is_retained(tmp_path, monkeypatch, failure):
+    from library.locations import PediaLocations
+    locations = PediaLocations(tmp_path, tmp_path / "home")
+    entry = locations.create_pedia("Unavailable")
+    original_stat = Path.stat
+
+    def stat(path, *args, **kwargs):
+        if path == Path(entry["path"]):
+            raise failure(str(path))
+        return original_stat(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "stat", stat)
+    assert locations.missing_pedia() is None
+    assert locations.catalog() == [entry]
