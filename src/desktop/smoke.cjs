@@ -406,6 +406,46 @@ app.on('browser-window-created', (_, win) => win.webContents.once('did-finish-lo
     win.webContents.focus();
     win.webContents.debugger.attach();
     await win.webContents.debugger.sendCommand('Emulation.setFocusEmulationEnabled',{enabled:true});
+    if (process.env.HORIZON_SMOKE_ACTION_MENUS) {
+      await win.webContents.debugger.sendCommand('Emulation.setDeviceMetricsOverride', {width:720,height:760,deviceScaleFactor:1,mobile:false});
+      await require('./smoke-dom.cjs').runScenario(win.webContents, async wait => {
+        const check = (trigger, menu) => {
+          if (getComputedStyle(trigger,'::after').content !== 'none') throw Error('Unexpected action indicator');
+          trigger.click();
+          const box = menu.getBoundingClientRect();
+          if (box.width > 250 || box.width <= 0) throw Error('Unexpected action menu width ' + box.width);
+          const first = menu.querySelector('button');
+          const caption = first.textContent;
+          first.textContent = 'LongActionName'.repeat(45);
+          const long = menu.getBoundingClientRect();
+          if (long.left < -1 || long.right > innerWidth + 1 || first.scrollWidth > first.clientWidth + 1 || first.offsetHeight <= 40)
+            throw Error('Long action overflows ' + JSON.stringify(long));
+          first.textContent = caption;
+          return box;
+        };
+        const app = await wait(() => document.querySelector('.application-menu-trigger'));
+        const applicationMenu = document.querySelector('#application-menu');
+        check(app, applicationMenu);
+        applicationMenu.querySelector('button').click();
+        const about = await wait(() => document.querySelector('dialog[open]'));
+        about.querySelector('[aria-label="关闭"]').click();
+        document.querySelector('button[aria-label="知识库"]').click();
+        const scope = await wait(() => document.querySelector('.pedia-scope-trigger'));
+        scope.click();
+        document.querySelector('.pedia-scope-popup button[value="local"]').click();
+        await wait(() => document.querySelector('.pedia-options-popup button'));
+        const trigger = document.querySelector('.pedia-options-trigger');
+        const menu = document.querySelector('.pedia-options-popup');
+        const box = check(trigger, menu);
+        const right = trigger.getBoundingClientRect().right;
+        const heading = trigger.closest('header');
+        if (Math.abs(right - box.right) > 1 || Math.abs(heading.getBoundingClientRect().right - parseFloat(getComputedStyle(heading).paddingRight) - right) > 1)
+          throw Error('Knowledge actions misaligned');
+        if (menu.querySelectorAll('button').length !== 4) throw Error('Missing knowledge actions');
+      });
+      finish('Verified action menus, compact widths, long names and right alignment',0);
+      return;
+    }
     if (process.env.HORIZON_SMOKE_SELECTORS) {
       const configured = process.env.HORIZON_SMOKE_SELECTORS === 'configured';
       await require('./smoke-dom.cjs').runScenario(win.webContents, async wait => {

@@ -4,6 +4,8 @@
 
 Windows Electron opened settings from the unconfigured model button and displayed the model selector in the configured state. The composer selectors had visible indicators and zero-width borders. At a 640 CSS-pixel viewport, the settings selector retained its border and indicator. Its short option measured 135 px under a 400 px trigger. A 480-character test name wrapped to 187 px high within a 631 px option without horizontal overflow. [Selection controls](https://github.com/Moke110/horizon/issues/525)
 
+At 720 CSS pixels, Windows Electron opened the application and collection action menus without trigger indicators. Both menus sized to their short labels and wrapped an unbroken 630-character action label inside the viewport. The collection menu aligned with the ellipsis at the padded right edge of the heading and displayed all four collection actions. [Action menus](https://github.com/Moke110/horizon/issues/526)
+
 ## 2026-12-09 Spec 45 desktop warnings and collection menus
 
 Windows Electron displayed two distinct warnings in order when the bridge sent three command errors for one operation, including a duplicate. In a separate run with the production bridge, the missing-database warning identified the registered path. Removing the disposable registration returned to all collections. A fresh process retained the other collection, showed no warning, and the original directory still contained its preserved SQLite file. Four Python cases covered file preservation, workspace references, linked databases and uninspectable paths. [Warnings](https://github.com/Moke110/horizon/issues/521) · [Recovery](https://github.com/Moke110/horizon/issues/522)

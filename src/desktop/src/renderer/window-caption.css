@@ -14,9 +14,11 @@
   background: var(--action-rest);
   color: var(--text-2);
 }
+.application-menu-trigger[popovertarget]::after { content:none; }
 #application-menu {
+  width:fit-content;
   position-anchor: --application-menu-trigger;
-  inset: anchor(bottom) auto auto anchor(left);
+  inset: anchor(bottom) 0 auto anchor(left);
   margin: 4px 0 0;
   padding: 4px;
   border: 1px solid var(--border-visible);
@@ -25,7 +27,7 @@
   app-region: no-drag;
 }
 #application-menu:popover-open { display: grid; }
-#application-menu button { text-align: left; }
+#application-menu button { text-align:left; white-space:normal; overflow-wrap:anywhere; height:auto !important; max-height:none !important; }
 #application-menu button::after { display: none; }
 .shell .window-bar .application-menu-trigger:hover,
 .shell #application-menu button:hover { background: var(--action-active); }
