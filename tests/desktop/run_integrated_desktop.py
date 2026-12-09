@@ -102,6 +102,11 @@ def main():
                  "name": "隔离验收知识库", "visibility": "private"}
         write_json(home / "pedia-catalog.json", {"entries": [pedia], "selected": pedia["identity"]})
         add_foreign_entries(run, home, pedia["identity"])
+        if os.environ.get("HORIZON_ACCEPTANCE_MISSING"):
+            locations = PediaLocations(run, home)
+            directory = run / "missing-pedia"
+            locations.create_pedia("失效验收库", str(directory))
+            (directory / "library.sqlite3").rename(directory / "preserved.sqlite3")
     if args.phase == "read" and (run / "originals").exists():
         (run / "originals").rename(run / "originals-offline")
     launch = desktop_processes.GuiProcess

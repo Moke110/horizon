@@ -51,7 +51,7 @@ export function PediaCatalog({pedias,scope,onScope,send,onDelete}:{
     </Button>
     <div id={menuId} ref={menu} popover="auto" className="pedia-scope-popup">
       {scopes.map(pedia=><Button key={pedia.identity} type="button" value={pedia.identity} aria-current={scope===pedia.identity}
-        onClick={()=>{menu.current?.hidePopover();onScope(pedia.identity);}}>{pedia.name}</Button>)}
+        onClick={()=>{menu.current?.hidePopover();onScope(pedia.identity);if(pedia.identity)send({action:'pedia_check_registration',identity:pedia.identity});}}>{pedia.name}</Button>)}
       <Button type="button" className="pedia-create-collection" onClick={()=>{menu.current?.hidePopover();showForm();}}>{createLabel}</Button>
     </div></>:<Button type="button" className="pedia-scope-trigger" onClick={()=>showForm()}>{createLabel}</Button>}
     <Button type="button" className="pedia-options-trigger" aria-label="知识库选项" popoverTarget={optionsId}>…</Button>

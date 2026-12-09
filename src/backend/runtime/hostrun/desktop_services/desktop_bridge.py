@@ -892,6 +892,10 @@ def serve(resolved):
                     elif action in ('archive_location', 'knowledge_location'):
                         kind = 'archive' if action == 'archive_location' else 'pedia'
                         emit(action, selected_locations[kind])
+                    elif action == 'pedia_check_registration':
+                        missing = locations.missing_pedia(cmd.get('identity'))
+                        if missing:
+                            emit('pedia_missing', missing)
                     elif action == 'pedia_set_active':
                         if cmd.get('workspace') != registry['active'] or not isinstance(cmd.get('active'), bool):
                             raise CommandError('invalid_pedia', '请重新选择工作区和百科')
@@ -941,7 +945,11 @@ def serve(resolved):
                                 locations.browse_pedia(cmd.get('identity'))
                             selected_locations['pedia'] = locations.current('pedia')
                         except (CommandError, OSError) as error:
-                            emit('pedia_catalog_error', str(error))
+                            missing = locations.missing_pedia(cmd.get('identity')) if action == 'pedia_browse' else None
+                            if missing:
+                                emit('pedia_missing', missing)
+                            else:
+                                emit('pedia_catalog_error', str(error))
                         else:
                             emit('storage_locations', {**selected_locations, 'changed': 'pedia'})
                             state()
@@ -1069,9 +1077,12 @@ def serve(resolved):
                     elif action == 'hpedia_migration_decide':
                         knowledge.decide_migration(cmd.get('review_id'),cmd.get('target'),token=token)
                         state()
-                    elif action == 'pedia_delete':
+                    elif action in ('pedia_delete', 'pedia_forget_missing'):
                         owner = cmd.get('owner')
-                        locations.delete_pedia(owner)
+                        if action == 'pedia_forget_missing':
+                            locations.forget_missing_pedia(owner)
+                        else:
+                            locations.delete_pedia(owner)
                         for directory in registry['views']:
                             data = local_workspace_data(directory)
                             if any(item['identity'] == owner for item in data.get('pedias', [])):
@@ -1083,6 +1094,8 @@ def serve(resolved):
                                 for worker, _ in list(scheduler.workers.values()):
                                     worker.notify_pedia_scope(directory)
                         state()
+                        if action == 'pedia_forget_missing':
+                            emit('pedia_forgotten', owner)
                     elif action == 'pedia_merge_begin':
                         from library.pedia.collection_merge import begin_merge, merge_view
                         from library.pedia.database import pedia_connection
@@ -1312,6 +1325,9 @@ def serve(resolved):
                             refresh_chats()
                     elif action == 'ready':
                         ui_ready.set()
+                        missing = locations.missing_pedia()
+                        if missing:
+                            emit('pedia_missing', missing)
                         try:
                             emit('skill_registry', skill_registry.snapshot())
                         except (OSError, ValueError) as error:
