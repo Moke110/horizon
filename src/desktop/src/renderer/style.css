@@ -310,6 +310,9 @@ select{font:inherit;background:var(--field-rest);color:var(--text-2);border:1px 
   appearance: base-select;
 }
 .gui-select:not([multiple])::picker(select) {
+  width: max-content;
+  min-width: 0;
+  max-width: calc(100vw - 8px);
   background: var(--field-rest);
   color: var(--text-2);
   border: 1px solid var(--border-visible);
@@ -317,7 +320,7 @@ select{font:inherit;background:var(--field-rest);color:var(--text-2);border:1px 
 }
 .gui-select:not([multiple]) { align-items: center; gap: 8px; white-space: nowrap; }
 .gui-select::picker-icon { margin-inline-start: auto; }
-.gui-select option { padding: 7px 10px; }
+.gui-select option { padding: 7px 10px; white-space: normal; overflow-wrap: anywhere; }
 .gui-select option:hover, .gui-select option:focus-visible { background: var(--action-active); }
 .gui-select option::checkmark { order: 1; margin-inline-start: auto; }
 label.gui-checkbox {

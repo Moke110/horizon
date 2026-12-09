@@ -123,6 +123,11 @@ if(process.env.HORIZON_SMOKE_PEDIA_SCOPE_ONLY) {
   libraryState.questions[0]={...libraryState.questions[0],prompt:'Shared marker local question'};
   libraryState.frontiers[0]={...libraryState.frontiers[0],question:'Shared marker local frontier'};
 }
+if (process.env.HORIZON_SMOKE_SELECTORS) {
+  libraryState.configured = process.env.HORIZON_SMOKE_SELECTORS === 'configured';
+  libraryState.model = 'Short';
+  libraryState.models = ['Short', 'Long'.repeat(90)];
+}
 let unexpectedDraftPlans = 0;
 
 if (process.env.HORIZON_SMOKE_COMPOSER_PANEL_ONLY) {
@@ -401,6 +406,30 @@ app.on('browser-window-created', (_, win) => win.webContents.once('did-finish-lo
     win.webContents.focus();
     win.webContents.debugger.attach();
     await win.webContents.debugger.sendCommand('Emulation.setFocusEmulationEnabled',{enabled:true});
+    if (process.env.HORIZON_SMOKE_SELECTORS) {
+      const configured = process.env.HORIZON_SMOKE_SELECTORS === 'configured';
+      await require('./smoke-dom.cjs').runScenario(win.webContents, async wait => {
+        const footer = await wait(() => document.querySelector('.compose-footer .precision-select')?.closest('.compose-footer'));
+        for (const button of footer.querySelectorAll('select,.workspace-pedias-trigger')) {
+          if (getComputedStyle(button).borderTopWidth !== '0px') throw Error('Composer selector border');
+          const icon = getComputedStyle(button, button.matches('select') ? '::picker-icon' : '::after');
+          if (icon.content === 'none' || icon.display === 'none') throw Error('Composer selector indicator');
+        }
+        const model = footer.querySelector('select[aria-label="选择模型"]');
+        if (model) {
+          if (getComputedStyle(model.options[1]).overflowWrap !== 'anywhere') throw Error('Model names must wrap');
+        } else {
+          const setup = [...footer.querySelectorAll('button')].find(button => button.textContent.trim() === '配置模型');
+          if (!setup || setup.querySelector('.disclosure-indicator')) throw Error('Unexpected setup indicator');
+          setup.click();
+          await wait(() => document.querySelector('dialog[open]'));
+        }
+      });
+      const hasModel = await win.webContents.executeJavaScript("!!document.querySelector('.compose-footer select[aria-label=选择模型]')");
+      if (hasModel !== configured) throw Error('Incorrect model state');
+      finish('Verified composer controls in ' + process.env.HORIZON_SMOKE_SELECTORS + ' state', 0);
+      return;
+    }
     if(process.env.HORIZON_SMOKE_WARNINGS_ONLY){
       await require('./smoke-dom.cjs').runScenario(win.webContents,async wait=>{
         for(const message of ['First warning','Second warning']){
