@@ -1124,3 +1124,20 @@ def test_existing_linked_pedia_is_not_missing(tmp_path):
     with pytest.raises(CommandError):
         locations.forget_missing_pedia(entry["identity"])
     assert locations.catalog() == [entry]
+
+
+@pytest.mark.parametrize("failure", [PermissionError, NotADirectoryError])
+def test_uninspectable_pedia_registration_is_retained(tmp_path, monkeypatch, failure):
+    from library.locations import PediaLocations
+    locations = PediaLocations(tmp_path, tmp_path / "home")
+    entry = locations.create_pedia("Unavailable")
+    original_stat = Path.stat
+
+    def stat(path, *args, **kwargs):
+        if path == Path(entry["path"]):
+            raise failure(str(path))
+        return original_stat(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "stat", stat)
+    assert locations.missing_pedia() is None
+    assert locations.catalog() == [entry]
