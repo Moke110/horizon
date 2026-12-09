@@ -571,6 +571,42 @@ class PediaLocations(LibraryLocations):
                 raise
             return item
 
+    @staticmethod
+    def _missing_reason(entry):
+        directory = Path(entry["path"])
+        try:
+            directory.stat()
+        except FileNotFoundError:
+            return "知识库目录缺失"
+        try:
+            (directory / DATABASE).lstat()
+        except FileNotFoundError:
+            return "知识库数据库文件缺失"
+        return None
+
+    def missing_pedia(self, identity=None):
+        with self.guard, file_lock(self.pedia_lock):
+            catalog = self._catalog()
+            owner = catalog.get("selected") if identity is None else identity
+            entry = next((row for row in catalog["entries"] if row["identity"] == owner), None)
+            if entry and (reason := self._missing_reason(entry)):
+                return {"identity": owner, "path": entry["path"], "reason": reason}
+
+    def forget_missing_pedia(self, identity):
+        with self.guard, file_lock(self.pedia_lock):
+            catalog = self._catalog(writing=True)
+            entry = next((row for row in catalog["entries"] if row["identity"] == identity), None)
+            if not entry or not self._missing_reason(entry):
+                raise CommandError("invalid_pedia", "知识库登记已变化，请重新选择。")
+            catalog["entries"].remove(entry)
+            if catalog["selected"] == identity:
+                catalog["selected"] = None
+            for ids in catalog.get("workspaces", {}).values():
+                if identity in ids:
+                    ids.remove(identity)
+            catalog.setdefault("deleted_ids", []).append(identity)
+            write_json(self.pedia_settings, catalog)
+
     def browse_pedia(self, identity):
         with self.guard, file_lock(self.pedia_lock):
             catalog = self._catalog(writing=True)

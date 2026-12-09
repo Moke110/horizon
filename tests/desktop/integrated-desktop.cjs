@@ -3,7 +3,7 @@ const {appendFileSync, writeFileSync} = require('node:fs');
 const note = event => appendFileSync(process.env.HORIZON_ACCEPTANCE_RESULT + '.log', event + '\n');
 note('Electron entry');
 
-const verify = async phase => {
+const verify = async (phase, missingPath) => {
   async function wait(find) {
     for (let attempt = 0; attempt < 180; attempt++) {
       const result = find();
@@ -26,6 +26,20 @@ const verify = async phase => {
   const choose = async kind => (await wait(() => document.querySelector('.hpedia-panel input[value=' + kind + ']'))).click();
   const reports = [];
 
+  if(missingPath){
+    if(phase==='write'){
+      const dialog=await wait(()=>modal('警告'));
+      if(!dialog.textContent.includes(missingPath)||!dialog.textContent.includes('数据库文件缺失'))throw Error(dialog.textContent);
+      button(dialog,'移除此知识库').click();
+    }else{
+      await go('知识库');
+    }
+    const trigger=await wait(()=>document.querySelector('.pedia-scope-trigger')?.textContent.includes('所有知识库')&&document.querySelector('.pedia-scope-trigger'));
+    trigger.click();
+    const menu=await wait(()=>document.querySelector('.pedia-scope-popup:popover-open'));
+    if(menu.textContent.includes('失效验收库')||!menu.textContent.includes('隔离验收知识库')||modal('警告'))throw Error('Unexpected catalog after recovery');
+    return ['Missing registration cleared, other library retained, all libraries selected'];
+  }
   await go('资料库');
   (await wait(() => result('海岬站现场札记'))).click();
   const material = await wait(() => document.querySelector('dialog[open][aria-label="编辑资料"]'));
@@ -412,7 +426,7 @@ app.once('browser-window-created', (_event, window) => {
       window.webContents.debugger.attach();
       await window.webContents.debugger.sendCommand('Emulation.setFocusEmulationEnabled', {enabled:true});
       const result = await window.webContents.executeJavaScript(
-        '(' + verify.toString() + ')(' + JSON.stringify(process.env.HORIZON_ACCEPTANCE_PHASE) + ')');
+        '(' + verify.toString() + ')(' + JSON.stringify(process.env.HORIZON_ACCEPTANCE_PHASE) + ',' + JSON.stringify(process.env.HORIZON_ACCEPTANCE_MISSING || '') + ')');
       writeFileSync(process.env.HORIZON_ACCEPTANCE_RESULT, 'PASS\n' + result.join('\n') + '\n');
     } catch (error) {
       writeFileSync(process.env.HORIZON_ACCEPTANCE_RESULT, String(error.stack) + '\n');
