@@ -1,12 +1,23 @@
 """Compare every passage of an immutable Writer submission to every full term block."""
 import json
 import re
+import subprocess
+import uuid
+
+from hostrun.base import HostRunError
 
 
 class ReviewRequired(ValueError):
     def __init__(self, message, *, unknown=()):
         super().__init__(message)
         self.unknown = tuple(unknown)
+
+
+class ReviewerFailure(ReviewRequired):
+    def __init__(self, stage, reason, retryable):
+        super().__init__(reason)
+        self.details = {'call_id': str(uuid.uuid4()), 'stage': stage, 'reason': reason,
+                        'retryable': retryable}
 
 
 def _blocks(values, budget):
@@ -73,6 +84,12 @@ def _check(worker, request):
     for attempt in range(2):
         try:
             return _review_response(worker, request)
+        except (OSError, HostRunError) as error:
+            reason = (str(error) if isinstance(error, HostRunError)
+                      else f'无法启动审核子进程 ({type(error).__name__}, {error.errno})')
+            raise ReviewerFailure('launch', reason, False) from error
+        except subprocess.TimeoutExpired as error:
+            raise ReviewerFailure('execute', '审核子进程超时', True) from error
         except json.JSONDecodeError as error:
             if attempt:
                 raise ReviewRequired('审核子代理未返回有效结果，请重试') from error
@@ -85,7 +102,7 @@ def _review_response(worker, request):
     from hostrun.desktop_worker import _agent_environment
     argv = embedded_agent.argv(worker.home, json.dumps(request, ensure_ascii=False), kind='term_review',
                                code=Path(worker.resolved['code']))
-    with subprocess.Popen(argv, cwd=worker.resolved['code'], env=_agent_environment(), stdin=subprocess.DEVNULL,
+    with subprocess.Popen(argv, cwd=worker.resolved['code'], env=_agent_environment(worker.home), stdin=subprocess.DEVNULL,
                           stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, encoding='utf8',
                           creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0)) as process:
         with worker._child_lock:
@@ -95,7 +112,7 @@ def _review_response(worker, request):
                 raise ReviewRequired('术语审核已停止')
             raw, _ = process.communicate(timeout=180)
             if process.returncode:
-                raise ReviewRequired('审核子代理未完成，请重试')
+                raise ReviewerFailure('execute', f'审核子进程退出 ({process.returncode})', True)
             messages = [json.loads(line) for line in raw.splitlines()]
             finals = [message['text'] for message in messages if message.get('type') == 'final']
             if len(finals) != 1:

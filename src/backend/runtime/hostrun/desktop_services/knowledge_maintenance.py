@@ -124,7 +124,7 @@ def _save_context(worker, context, *, question=None):
 
 def maintain_knowledge(worker, event):
     from hostrun.desktop_services.strict_delivery import review_batches
-    from hostrun.desktop_services.term_review import ReviewRequired, _check
+    from hostrun.desktop_services.term_review import ReviewRequired, ReviewerFailure, _check
     from hostrun.domain_operations import KnowledgeOperations
     from library.pedia import frontier_progress, hpedia
     from library.pedia.knowledge_cards import KnowledgeCardService
@@ -192,7 +192,12 @@ def maintain_knowledge(worker, event):
         raise CommandError('invalid_pedia_target', '请选择一本已激活的知识库。')
     if owner not in {entry['identity'] for entry in locations.catalog()}:
         raise CommandError('invalid_pedia_target', '已固定的知识库不可用。')
+    current_turn = (getattr(worker, 'turn', None) or {}).get('turn_id', context['origin'])
+    if context.get('review_failure') and context.get('failed_turn') == current_turn:
+        return context['review_failure']
     context = {**context, 'owner': owner, 'directory': directory, 'formal': formal, 'reviewed': False}
+    context.pop('review_failure', None)
+    context.pop('failed_turn', None)
     context.pop('shortage', None)
     _save_context(worker, context)
     last = next((item for item in reversed(task.get('question_round_history', []))
@@ -224,10 +229,18 @@ def maintain_knowledge(worker, event):
         ] if 'frontier' in kinds else []
     try:
         review_sources = [record for record in materials if record['text'].strip()] or [{'path': None, 'text': ''}]
-        findings = [dict(finding, path=record['path']) for record in review_sources
-                    for finding in review_batches(record['text'].encode('utf8'), terms, questions,
-                                                  lambda request: _check(worker, request),
-                                                  kinds=kinds, frontiers=frontiers)]
+        findings, files = [], []
+        for record in review_sources:
+            reviewed = review_batches(record['text'].encode('utf8'), terms, questions,
+                                      lambda request: _check(worker, request), kinds=kinds, frontiers=frontiers)
+            findings.extend(dict(item, path=record['path']) for item in reviewed)
+            if record['path']:
+                files.append(record['path'])
+    except ReviewerFailure as error:
+        result = {'status': 'partial_success' if files else 'failed', 'failure': error.details,
+                  'files': files, 'findings': findings, 'omitted': omitted, 'failed_file': record['path']}
+        _save_context(worker, {**context, 'review_failure': result, 'failed_turn': current_turn})
+        return result
     except ReviewRequired as error:
         raise CommandError('review_returned', str(error)) from error
     records = {'terms': (terms, 'card_id'), 'questions': (questions, 'question_id'),
@@ -238,7 +251,9 @@ def maintain_knowledge(worker, event):
     findings = [dict(finding, evidence_id=index) for index, finding in enumerate(findings)]
     evidence = {str(finding['evidence_id']): finding for finding in findings
                 if finding['item_id'] is None and finding['path'] is not None}
-    _save_context(worker, {**context, 'reviewed': True, 'versions': versions, 'creation_evidence': evidence,
+    outcome = ('partial_success' if omitted and files else 'failed' if omitted
+               else 'findings' if findings else 'no_changes')
+    _save_context(worker, {**context, 'review_outcome': outcome, 'reviewed': True, 'versions': versions, 'creation_evidence': evidence,
                            'kinds': list(kinds), 'progress_versions': progress_versions})
     found_ids = {finding['item_id'] for finding in findings}
     if command == 'init-qna':
@@ -248,6 +263,7 @@ def maintain_knowledge(worker, event):
         found_ids.update(term['card_id'] for term in terms
                          if any(name.casefold() in passages for name in (term['title'], *term.get('aliases', []))))
     return {'status': 'reviewed', 'owner': owner,
+            'review_outcome': outcome,
             **{name: [entry for entry in collection if entry[key] in found_ids]
                for name, (collection, key) in records.items()},
             'findings': findings,
