@@ -51,13 +51,20 @@ def _read_material(path, cache_home=None):
     return path.read_text(encoding='utf-8-sig')
 
 
+def excluded_material(path, workspace, formal, private_roots):
+    if not path.is_relative_to(workspace) or any(path.is_relative_to(root) for root in private_roots):
+        return True
+    excluded = CREDENTIAL_DIRECTORIES
+    if formal:
+        excluded = excluded | {'.horizon', '.horizon-agent', 'horizon-library', 'tmp'}
+    return any(part.casefold() in excluded for part in path.relative_to(workspace).parts)
+
+
 def material_paths(workspace, directory, *, formal=False, private_roots=()):
     workspace = Path(workspace).resolve()
     directory = (workspace / directory).resolve()
     private_roots = {Path(root).resolve() for root in private_roots}
-    if (not directory.is_relative_to(workspace) or not directory.is_dir()
-            or any(part.casefold() in CREDENTIAL_DIRECTORIES for part in directory.relative_to(workspace).parts)
-            or any(directory.is_relative_to(root) for root in private_roots)):
+    if not directory.is_dir() or excluded_material(directory, workspace, formal, private_roots):
         raise CommandError('invalid_location', '请选择工作区内可读取的目录。')
     materials = []
     omitted = []
@@ -69,7 +76,7 @@ def material_paths(workspace, directory, *, formal=False, private_roots=()):
         root = Path(root)
         for name in sorted(dirs):
             path = root / name
-            if (name.casefold() in CREDENTIAL_DIRECTORIES or path in private_roots or (formal and name.casefold() in {'.horizon', '.horizon-agent', 'horizon-library', 'tmp'})):
+            if excluded_material(path, workspace, formal, private_roots):
                 dirs.remove(name)
             elif path.resolve() != path:
                 omitted.append(path.relative_to(workspace).as_posix())

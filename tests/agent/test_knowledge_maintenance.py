@@ -559,3 +559,60 @@ def test_initialization_consumes_only_submitted_evidence_windows(tmp_path, monke
     assert end['coverage']['reviewer_calls'] == len(calls) == 2
     assert end['coverage']['unread'] == {'input/ignored.bin':'unsupported_format'}
     assert end['committed_count'] == 2 and not end['has_more']
+
+def test_partial_reviewer_receipt_retains_only_verbatim_source_findings():
+    from hostrun.desktop_services.strict_delivery import review_batches
+    rejected = []
+    result = review_batches(b'Alpha   is real.', [{'card_id':'t', 'version':1, 'title':'Prior','content':'Only old text.'}],
+        [], lambda _: {'findings': [
+            {'item_id':'t','quote':'Only old text.','reason':'conflict'},
+            {'item_id':None,'term':'Alpha','quote':'Alpha is real.','reason':'definition'},
+            {'item_id':None,'term':'Other','quote':'invented','reason':'missing'}]},
+        kinds=('term',), rejected=rejected)
+    assert [f['quote'] for f in result] == ['Alpha   is real.']
+    assert len(rejected) == 2
+
+
+def test_long_line_reassembles_across_byte_budgets():
+    from hostrun.desktop_services.term_initialization import _segments
+    source = '示例段abc🙂' * 80000
+    pieces = list(_segments([{'text':source}], 1024))
+    assert source == ''.join(piece for piece,_ in pieces)
+    assert all(len(piece.encode()) <= 1024 and pages == [1] for piece,pages in pieces)
+
+def test_legacy_failed_batch_recovers_cached_findings_without_reviewer_or_renumbering(tmp_path, monkeypatch):
+    import hashlib
+    import json
+    import sqlite3
+    from hostrun.desktop_services import term_initialization as init
+
+    db = sqlite3.connect(':memory:')
+    db.executescript("""
+        CREATE TABLE run(terms TEXT,budget INTEGER,started REAL);
+        INSERT INTO run VALUES ('[]',8000,0);
+        CREATE TABLE files(path TEXT PRIMARY KEY,digest TEXT,status TEXT,reason TEXT,pages INTEGER);
+        INSERT INTO files VALUES ('paper.pdf','digest','prepared',NULL,1);
+        CREATE TABLE batches(id INTEGER PRIMARY KEY,path TEXT,text TEXT,spans TEXT,status TEXT,reason TEXT);
+        INSERT INTO batches VALUES (1,'paper.pdf','Alpha   appears.','[1]','failed','old validation');
+        CREATE TABLE findings(id INTEGER PRIMARY KEY,batch INTEGER,value TEXT);
+        INSERT INTO findings VALUES (42,3,'{"existing":true}');
+        CREATE TABLE calls(batch INTEGER,request TEXT,result TEXT,elapsed REAL,error TEXT,launches INTEGER,model_calls INTEGER);
+    """)
+    request = dict(direction='term',passage='Alpha   appears.',items=[],maintenance=True)
+    key = hashlib.sha256(init._json(request).encode()).hexdigest()
+    db.execute('INSERT INTO calls VALUES (1,?,?,1,NULL,1,1)', (key,json.dumps({'findings':[
+        dict(item_id=None,term='Alpha',quote='Alpha appears.',reason='Defined'),
+        dict(item_id=None,term='Absent',quote='Absent',reason='Missing')]})))
+    def offline(*args):
+        pytest.fail('Migration should use the stored receipt')
+    monkeypatch.setattr(init.term_review,'_check',offline)
+    for _ in range(2):
+        init._initialize(db,None,None,None,None,None,None)
+        for row in db.execute("SELECT b.id,b.path,b.text,b.spans,f.digest,b.status FROM batches b JOIN files f ON b.path=f.path WHERE b.status='replay'").fetchall():
+            init._review_batch(db,None,row,[],4000)
+    assert db.execute('SELECT id FROM findings ORDER BY id').fetchall() == [(42,),(43,)]
+    assert db.execute('SELECT count(*) FROM calls').fetchone() == (1,)
+    assert json.loads(db.execute('SELECT value FROM findings WHERE id=43').fetchone()[0])['quote'] == 'Alpha   appears.'
+    assert init._coverage(db)['rejected_by_file'] == {'paper.pdf':1}
+    assert init._coverage(db)['partial'].keys() == {'paper.pdf'}
+    db.close()
