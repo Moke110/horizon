@@ -704,26 +704,40 @@ Ask Executor to prepare task artifacts and inspect the resulting evidence. Do no
     }
   }
   let recoveredMessages: any[] = [];
+  let termResume = "";
   if (values["turn-id"]) {
     const marker = sessionManager.getEntries().find((entry: any) => entry.type === "custom" && entry.customType === "horizon.turn" && entry.data?.turnId === values["turn-id"]) as any;
     if (marker) {
       const branch = sessionManager.getBranch();
       const index = branch.findIndex(entry => entry.id === marker.id);
       if (index < 0) throw new Error("Turn marker is not on active session branch");
-      // A failed model response is persisted as an assistant message. Pi's
-      // continue() requires a user/tool-result tail. Keep failure history on
-      // its original branch, resuming from the last committed input instead.
-      let tail = branch.length - 1;
-      while (tail > index) {
-        const entry: any = branch[tail];
-        if (entry.type !== "message") { tail--; continue; }
-        if (entry.message.role !== "assistant" || !["error", "aborted"].includes(entry.message.stopReason)) break;
-        tail--;
+      const checkpoint = maintenance && process.env.HORIZON_TERM_CHECKPOINT
+        ? JSON.parse(process.env.HORIZON_TERM_CHECKPOINT) : undefined;
+      if (!values.compact && checkpoint?.turn_id === values["turn-id"]) {
+        // Keep the append-only history and turn marker, but omit old tool traffic from
+        // the model input. The host grants the same scope and reopens the ledger cursor.
+        termResume = "Resume the confirmed term initialization from the host ledger. "
+          + "Call knowledge_maintenance review with the bound owner, directory and formal flag below. "
+          + "Submit only evidence returned by that call. Never repeat a historical proposal. "
+          + "Continue until the host reports no remaining batches. Checkpoint data: " + JSON.stringify(checkpoint);
+        sessionManager.appendCompaction("Confirmed term initialization. The host owns progress and committed changes.",
+          null, 0, {turnId:values["turn-id"], reason:"term_checkpoint"});
+      } else {
+        // A failed model response is persisted as an assistant message. Pi's
+        // continue() requires a user/tool-result tail. Keep failure history on
+        // its original branch, resuming from the last committed input instead.
+        let tail = branch.length - 1;
+        while (tail > index) {
+          const entry: any = branch[tail];
+          if (entry.type !== "message") { tail--; continue; }
+          if (entry.message.role !== "assistant" || !["error", "aborted", "length"].includes(entry.message.stopReason)) break;
+          tail--;
+        }
+        if (tail < branch.length - 1 && branch.slice(tail + 1).some((entry: any) => entry.type === "message")) {
+          sessionManager.branch(branch[tail].id);
+        }
+        recoveredMessages = sessionManager.getBranch().slice(index + 1).filter((entry: any) => entry.type === "message").map((entry: any) => entry.message);
       }
-      if (tail < branch.length - 1 && branch.slice(tail + 1).some((entry: any) => entry.type === "message")) {
-        sessionManager.branch(branch[tail].id);
-      }
-      recoveredMessages = sessionManager.getBranch().slice(index + 1).filter((entry: any) => entry.type === "message").map((entry: any) => entry.message);
     }
     else {
       if (sessionId && !childRole) {
@@ -797,7 +811,8 @@ Ask Executor to prepare task artifacts and inspect the resulting evidence. Do no
   // Tool-capable providers can send narration before disclosing tool calls.
   const streamFinalDeltas = judgement || (!reading && allowedTools.length === 0);
   let modelStep = "";
-  let nextModelInput = values.task || "";
+  let lastModelStop = "";
+  let nextModelInput = termResume || values.task || "";
   session.subscribe(event => {
     if (event.type === "message_start" && event.message.role === "assistant") {
       modelStep = crypto.randomUUID();
@@ -805,6 +820,7 @@ Ask Executor to prepare task artifacts and inspect the resulting evidence. Do no
       nextModelInput = "";
     }
     if (event.type === "message_end" && event.message.role === "assistant") {
+      lastModelStop = event.message.stopReason;
       const output = event.message.content.filter(part => part.type === "text").map(part => part.text).join("");
       emit({type:"model_end", toolCallId:modelStep, name:event.message.model, output,
         isError:["error","aborted"].includes(event.message.stopReason), ...(termReview && !output ? {reason:event.message.stopReason,parts:event.message.content.map(part=>part.type),tokens:event.message.usage.output}: {})});
@@ -842,6 +858,8 @@ Ask Executor to prepare task artifacts and inspect the resulting evidence. Do no
         + "请建立新核查事项并用 verifyCandidate 指向 writer_child_id。仅使用下面的新审核发现。"
         + refreshedReviews);
       await session.prompt(recovery.join("\n"));
+    } else if (termResume) {
+      await session.prompt(termResume);
     } else if (recoveredMessages.length) {
       const lastAssistant = recoveredMessages.findLast(message => message.role === "assistant");
       const calls = lastAssistant?.content.filter((part: any) => part.type === "toolCall") || [];
@@ -892,6 +910,7 @@ Ask Executor to prepare task artifacts and inspect the resulting evidence. Do no
       throw new Error(failed.message);
     }
     if (failure) throw new Error(failure);
+    if (lastModelStop === "length") throw new Error("Model output length limit reached; resume the interrupted turn.");
     if ((assignedProfile || assignment?.requiredTypes?.length) && !delivered) throw Error("Required structured delivery missing");
     let lastText = session.getLastAssistantText() || "";
     if (!maintenance && !childRole && precision === "strict" && values["turn-id"]) {

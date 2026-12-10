@@ -628,6 +628,7 @@ class DesktopWorker:
                 argv.append('--history-stdin')
             env = _agent_environment(self.home)
             env['HORIZON_SESSION_HOME'] = str(state_home)
+            env.pop('HORIZON_TERM_CHECKPOINT', None)
             if turn:
                 env['HORIZON_TASK_PRECISION'] = turn.get('precision', 'serious')
                 from hostrun.desktop_services.knowledge_maintenance import maintenance_context, selected_maintenance_command
@@ -640,6 +641,14 @@ class DesktopWorker:
                 if maintenance:
                     env['HORIZON_KNOWLEDGE_MAINTENANCE'] = '1'
                     self._maintenance_turn = turn['turn_id']
+                    if (maintenance.get('initialization_authorized') and not maintenance.get('cancelled')
+                            and maintenance.get('command') in ('init-term', 'init-terms')):
+                        applied = sum(len(r['applied_knowledge_changes'])
+                                      for r in conversation.get('automatic_knowledge_rounds', {}).values()
+                                      if r.get('origin') == maintenance['origin'])
+                        env['HORIZON_TERM_CHECKPOINT'] = json.dumps({
+                            'turn_id':turn['turn_id'], 'owner':maintenance['owner'], 'directory':maintenance['directory'],
+                            'formal':maintenance['formal'], 'committed_count':applied}, ensure_ascii=False)
                 else:
                     env.pop('HORIZON_KNOWLEDGE_MAINTENANCE', None)
                 if not compact:
