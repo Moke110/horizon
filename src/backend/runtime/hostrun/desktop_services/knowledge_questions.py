@@ -226,6 +226,8 @@ class KnowledgeQuestions:
                 or not isinstance(fields, dict) or not fields or fields.keys() - ENTRY_FIELDS['term'][2]
                 or not evidence or type(change.get('evidence_id')) is not int):
             raise CommandError('invalid_maintenance_evidence', '需要本轮已复核的术语证据。')
+        from hostrun.desktop_services.term_initialization import verified_commit_evidence
+        evidence = verified_commit_evidence(self.service.home, scope['origin'], evidence)
         if action == 'create':
             title = fields.get('title')
             if (not isinstance(title, str) or evidence.get('item_id') is not None
