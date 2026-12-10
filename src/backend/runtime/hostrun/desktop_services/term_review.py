@@ -3,8 +3,12 @@ import json
 import re
 import subprocess
 import uuid
+from contextvars import ContextVar
 
 from hostrun.base import HostRunError
+
+
+review_usage = ContextVar('review_usage', default=None)
 
 
 class ReviewRequired(ValueError):
@@ -82,6 +86,9 @@ def review_article(text, terms, check, progress):
 
 def _check(worker, request):
     for attempt in range(2):
+        meter = review_usage.get()
+        if meter is not None:
+            meter['launches'] += 1
         try:
             return _review_response(worker, request)
         except (OSError, HostRunError) as error:
@@ -111,9 +118,22 @@ def _review_response(worker, request):
             if worker.cancelled.is_set() or worker._children_cancelled.is_set():
                 raise ReviewRequired('术语审核已停止')
             raw, _ = process.communicate(timeout=180)
+            messages = []
+            for line in raw.splitlines():
+                try:
+                    messages.append(json.loads(line))
+                except json.JSONDecodeError:
+                    if not process.returncode:
+                        raise
+            meter = review_usage.get()
+            if meter is not None:
+                meter['model_calls'] += sum(m.get('type') in ('model_start', 'retry') for m in messages)
             if process.returncode:
-                raise ReviewerFailure('execute', f'审核子进程退出 ({process.returncode})', True)
-            messages = [json.loads(line) for line in raw.splitlines()]
+                category = next((m.get('category') for m in reversed(messages) if m.get('type') == 'error'), None)
+                if category not in ('authentication', 'configuration', 'quota', 'permanent', 'transient', 'cancelled'):
+                    category = 'unknown'
+                raise ReviewerFailure('execute', f'审核子进程退出 ({process.returncode}, {category})',
+                                      category in ('transient', 'unknown'))
             finals = [message['text'] for message in messages if message.get('type') == 'final']
             if len(finals) != 1:
                 raise ReviewRequired('缺少完整的审核子代理结果')

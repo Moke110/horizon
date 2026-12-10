@@ -536,7 +536,7 @@ Ask Executor to prepare task artifacts and inspect the resulting evidence. Do no
       Type.Object({action: Type.Literal("review"), owner: Type.String(), directory: Type.String(),
         formal: Type.Optional(Type.Boolean()), quantity: Type.Optional(Type.Integer({minimum: 1}))}),
     ]),
-    execute: (id, params, signal) => requestHost(id, {type: "knowledge_maintenance_request", ...params}, signal),
+    execute: (id, params, signal) => requestHost(id, {type: "knowledge_maintenance_request", ...params, modelContext:model.contextWindow}, signal),
   }));
   const taskFields = Type.Object({
     id:Type.String(), text:Type.String(), executor:Type.String(), acceptance:Type.String(),
