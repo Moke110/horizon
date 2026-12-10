@@ -525,6 +525,8 @@ Ask Executor to prepare task artifacts and inspect the resulting evidence. Do no
     description: "Discover active collections, run the scoped Reviewer assignments, or cancel maintenance.",
     parameters: Type.Union([
       Type.Object({action: Type.Literal("scope")}),
+      Type.Object({action: Type.Literal("resolve"), current: Type.Optional(Type.Boolean()),
+        owner: Type.Optional(Type.String()), directory: Type.Optional(Type.String())}),
       Type.Object({action: Type.Literal("cancel")}),
       Type.Object({action: Type.Literal("bind"), owner: Type.String()}),
       Type.Object({action: Type.Literal("review"), owner: Type.String(), directory: Type.String(),
