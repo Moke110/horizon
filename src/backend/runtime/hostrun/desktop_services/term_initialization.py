@@ -220,18 +220,27 @@ def _prepare(db, worker, workspace, name, digest, budget):
                        ('read_failed' if isinstance(error, OSError) else str(error), name))
 
 
-def _review_batch(db, worker, batch, terms, item_budget):
+def _review_batch(db, worker, batch, terms, item_budget, skipped=None):
     identity, name, text, raw_spans, digest, state = batch
     rejected = []
+    reviewed_blocks = 0
     def checked(request):
+        nonlocal reviewed_blocks
         key = hashlib.sha256(_json(request).encode()).hexdigest()
         saved = db.execute('SELECT result FROM calls WHERE batch=? AND request=? AND result IS NOT NULL',
                            (identity, key)).fetchone()
         if saved:
+            reviewed_blocks += 1
             return json.loads(saved[0])
         if state == 'replay':
-            rejected.append('missing_review_receipt')
+            rejected.append(skipped or 'missing_review_receipt')
             return {'findings': []}
+        prior = db.execute("SELECT error FROM calls WHERE batch=? AND request=? AND error LIKE '{%' ORDER BY rowid DESC LIMIT 1",
+                           (identity, key)).fetchone()
+        if prior and (receipt := json.loads(prior[0])).get('scope') == 'request':
+            error = term_review.ReviewerFailure('execute', 'request_refused', False)
+            error.details['provider'] = receipt
+            raise error
         started = time.monotonic()
         with db:
             call = db.execute('INSERT INTO calls(batch,request) VALUES (?,?)', (identity, key)).lastrowid
@@ -252,6 +261,7 @@ def _review_batch(db, worker, batch, terms, item_budget):
         with db:
             db.execute('UPDATE calls SET elapsed=?,result=? WHERE rowid=?',
                        (time.monotonic()-started, _json(response), call))
+        reviewed_blocks += 1
         return response
     try:
         findings = review_batches(text.encode(), terms, [], checked, kinds=('term',),
@@ -260,9 +270,10 @@ def _review_batch(db, worker, batch, terms, item_budget):
         receipt = error.details.get('provider', {})
         if receipt.get('scope') != 'request':
             raise
-        with db:
-            db.execute("UPDATE batches SET status='failed',reason=? WHERE id=?", (_json(receipt), identity))
-        return
+        # Reconstruct only previously successful responses. The refused passage
+        # must never be sent again, including with a different encyclopedia block.
+        return _review_batch(db, worker, (*batch[:-1], 'replay'), terms, item_budget,
+                             skipped=receipt.get('code', 'request_refused'))
     except term_review.ReviewRequired as error:
         if getattr(worker, 'cancelled', None) and worker.cancelled.is_set():
             raise
@@ -279,8 +290,13 @@ def _review_batch(db, worker, batch, terms, item_budget):
                     item['pages'] = [page]
                     break
             db.execute('INSERT INTO findings(batch,value) VALUES (?,?)', (identity, _json(item)))
-        status = 'partial' if rejected and findings else 'failed' if rejected else 'done'
-        reason = _json({'rejected': len(rejected), 'reasons': sorted(set(rejected))}) if rejected else None
+        status = 'partial' if rejected and (findings or (skipped and reviewed_blocks)) else 'failed' if rejected else 'done'
+        receipt = {'rejected':len(rejected), 'reasons':sorted(set(rejected))}
+        if skipped:
+            receipt['unreviewed_blocks'] = rejected.count(skipped)
+            receipt['reviewed_blocks'] = reviewed_blocks
+            receipt['rejected'] -= receipt['unreviewed_blocks']
+        reason = _json(receipt) if rejected else None
         db.execute("UPDATE batches SET status=?,reason=? WHERE id=?", (status, reason, identity))
 
 
@@ -292,6 +308,9 @@ def _coverage(db):
         batches = db.execute('SELECT spans,status,reason FROM batches WHERE path=?', (name,)).fetchall()
         covered = {p for spans,state,_ in batches if state in ('done', 'partial') for p in json.loads(spans)}
         unfinished = {p for spans,state,_ in batches if state not in ('done','partial') for p in json.loads(spans)}
+        for spans, state, detail in batches:
+            if state == 'partial' and detail and detail.startswith('{') and json.loads(detail).get('unreviewed_blocks'):
+                unfinished.update(json.loads(spans))
         reviewed_pages[name] = {'total': pages, 'reviewed': sorted(covered - unfinished)}
         failures = [why for _,state,why in batches if state in ('failed','partial','deferred')]
         rejected_count = 0
@@ -315,7 +334,7 @@ def _coverage(db):
             'elapsed_seconds':round(time.time()-db.execute('SELECT started FROM run').fetchone()[0], 3)}
 
 
-def _resume_unknown(db, previous):
+def _resume_unknown(db, previous, *, allow_skip=False):
     failure = previous.get('failure', {})
     if failure.get('stage') != 'execute' or failure.get('provider', {}).get('scope', 'unknown') != 'unknown':
         return True
@@ -326,7 +345,7 @@ def _resume_unknown(db, previous):
         WHERE b.status='pending' AND b.path=? AND c.model_calls>0 AND c.error IS NOT NULL
         ORDER BY c.rowid DESC LIMIT 1""", (previous.get('failed_file'),)).fetchone()
     if row:
-        if db.execute("SELECT 1 FROM batches WHERE status='deferred'").fetchone():
+        if not allow_skip and db.execute("SELECT 1 FROM batches WHERE status='deferred' OR reason LIKE '%unknown_service_error%'").fetchone():
             return False
         with db:
             db.execute("UPDATE batches SET status='deferred',reason='unknown_service_error' WHERE id=?", row)
@@ -356,7 +375,23 @@ def review_initialization(worker, context, task, library, roots, attempt, event)
             _initialize(db, worker, task, context, library, roots, event.get('modelContext', 64000))
             previous = current.get('review_failure', {})
             if previous and not _resume_unknown(db, previous):
-                return previous
+                round_id = current.get('skip_unknown_round')
+                if not round_id:
+                    round_id = event['requestId']
+                    _save_context(worker, {**current, 'skip_unknown_round': round_id}, question={
+                        'id': round_id, 'questions': [{'kind':'single',
+                            'text': f"审核服务再次失败。是否跳过「{previous['failed_file']}」的当前批次并继续？",
+                            'options':['跳过该批并继续', '结束维护']}]})
+                    worker.events.put(('plan_changed', worker.task_id))
+                answer = next((r for r in task.get('question_round_history', []) if r['id'] == round_id), None)
+                if not answer:
+                    return {'status':'waiting_for_confirmation'}
+                context.pop('skip_unknown_round', None)
+                if answer['status'] != 'answered' or answer['answers'][0].get('selected') != [0]:
+                    _save_context(worker, {**context, 'cancelled':True})
+                    return {'status':'cancelled'}
+                _resume_unknown(db, previous, allow_skip=True)
+            context.pop('skip_unknown_round', None)
             return _advance(db, worker, context, task, attempt)
 
 
@@ -369,6 +404,10 @@ def _advance(db, worker, context, task, attempt):
     workspace = Path(task['workspace']).resolve()
     item_budget = max(256, budget // 2)
     passage_budget = budget - item_budget if terms else budget
+    for batch in db.execute("""SELECT b.id,b.path,b.text,b.spans,f.digest,b.status FROM batches b
+            JOIN files f ON f.path=b.path WHERE b.status='deferred' AND EXISTS
+            (SELECT 1 FROM calls c WHERE c.batch=b.id AND c.result IS NOT NULL)""").fetchall():
+        _review_batch(db, worker, (*batch[:-1], 'replay'), terms, item_budget, skipped='unknown_service_error')
     failure = None
     while not db.execute('SELECT 1 FROM eligible_findings WHERE id>?', (submitted + 1,)).fetchone():
         batch = db.execute("""SELECT b.id,b.path,b.text,b.spans,f.digest,b.status FROM batches b JOIN files f ON f.path=b.path
