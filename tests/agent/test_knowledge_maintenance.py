@@ -108,17 +108,37 @@ def test_maintenance_reviews_bound_collection_after_activation_changes(tmp_path,
                     id=entries['Alpha']['card_id'], fields={'content': 'Revised'})
     changes = [proposal]
     if command == 'init-term':
+        proposal['evidence_id'] = 0
         changes += [
             dict(owner=owners['Alpha'], kind='term', action='create', evidence_id=1,
                  fields={'title': 'Independent', 'content': 'Stands alone'}),
             dict(owner=owners['Alpha'], kind='term', action='create', depends_on=[0], evidence_id=2,
                  fields={'title': 'Dependent', 'content': 'Requires the new Alpha definition'}),
         ]
+    if command == 'init-term' and workspace_store:
+        with locations.read_pedia(owners['Alpha']):
+            original = entries['Alpha']
+            cards.update(dict(schema_version=1, operation_id='concurrent-edit', card_id=original['card_id'],
+                              expected_version=original['version'], content='Concurrent edit'), token='test')
+        partial = questions.start(worker.task_id, 'review', changes, maintenance=maintenance_context(task))
+        assert partial['committed_count'] == 1
+        assert partial['failed'][0]['indices'] == [0, 2]
+        with locations.read_pedia(owners['Alpha']):
+            assert cards.view(original['card_id'], token='test')['content'] == 'Concurrent edit'
+            assert {card['title'] for card in cards.query(token='test')} == {'Alpha', 'Independent'}
+        return
     preview = questions.start(worker.task_id, 'review', changes, maintenance=maintenance_context(task))
     if command == 'init-term':
-        assert len(preview['questions']) == 1
+        assert preview['committed_count'] == 3
+        assert preview['failed'] == []
+        assert questions.start(worker.task_id, 'replay', changes, maintenance=maintenance_context(task))['committed_count'] == 3
         with locations.read_pedia(owners['Alpha']):
-            assert {card['title'] for card in cards.query(token='test')} == {'Alpha', 'Independent'}
+            assert {card['title'] for card in cards.query(token='test')} == {'Alpha', 'Independent', 'Dependent'}
+        from hostrun.desktop_services.conversation_knowledge_history import conversation_history
+        history = conversation_history([service.read_task(worker.task_id, token='test')], worker.task_id)
+        assert len(history) == 3
+        assert all(item['steps'][0]['evidence']['path'] == 'input/source.txt' for item in history)
+        return
     assert preview['questions'][0]['comparison']['after']['content'] == 'Revised'
     service.change_questions(worker.task_id, 'draft', {'id': 'review', 'index': 0,
                              'collapsed': False, 'answers': [{'selected': [0]}]}, token='test')

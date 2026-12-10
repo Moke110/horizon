@@ -152,6 +152,9 @@ def _resolve_term_scope(worker, task, context, event):
     else:
         if not owner:
             owner = active_ids[0] if event.get('current') and len(active_ids) == 1 else event.get('owner')
+            if owner not in active_ids:
+                named = [item['identity'] for item in active if item['name'] == owner]
+                owner = named[0] if len(named) == 1 else None
         directory = directory or event.get('directory')
 
     questions, fields = [], []
@@ -295,7 +298,7 @@ def maintain_knowledge(worker, event):
         return {'status': 'cancelled'}
     private_roots = [worker.home, *(item['path'] for item in locations.catalog())]
     materials, omitted = scan_materials(workspace, directory, formal=formal, private_roots=private_roots, cache_home=worker.home)
-    if omitted and (answer != [1] or context.get('omitted') != omitted):
+    if omitted and not context.get('initialization_authorized') and (answer != [1] or context.get('omitted') != omitted):
         identity = event['requestId']
         _save_context(worker, {**context, 'omitted': omitted, 'omission_round': identity}, question={
             'id': identity,
@@ -339,6 +342,7 @@ def maintain_knowledge(worker, event):
     outcome = ('partial_success' if omitted and files else 'failed' if omitted
                else 'findings' if findings else 'no_changes')
     _save_context(worker, {**context, 'review_outcome': outcome, 'reviewed': True, 'versions': versions, 'creation_evidence': evidence,
+                           'term_evidence': {str(item['evidence_id']): item for item in findings if item['path'] and item['direction'] == 'term'},
                            'kinds': list(kinds), 'progress_versions': progress_versions})
     found_ids = {finding['item_id'] for finding in findings}
     if command == 'init-qna':

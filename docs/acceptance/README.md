@@ -1,5 +1,9 @@
 # Desktop acceptance
 
+## 2026-12-10 Spec 47 controlled term initialization
+
+Windows Electron submitted `/init-terms` to an isolated collection containing one term. After one confirmation, the real Reviewer cited `input/source.txt`, and the host revised 相位锁定 and created 锁相环. The report identified the unreadable binary and recorded two committed changes. Both Diff entries retained the source quotation and current-session attribution. [Controlled desktop acceptance](https://github.com/Moke110/horizon/issues/531)
+
 ## 2026-12-09 Spec 46 desktop selectors
 
 Windows Electron opened settings from the unconfigured model button and displayed the model selector in the configured state. The composer selectors had visible indicators and zero-width borders. At a 640 CSS-pixel viewport, the settings selector retained its border and indicator. Its short option measured 135 px under a 400 px trigger. A 480-character test name wrapped to 187 px high within a 631 px option without horizontal overflow. [Selection controls](https://github.com/Moke110/horizon/issues/525)
