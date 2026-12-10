@@ -692,6 +692,11 @@ def test_explicit_resume_defers_one_unknown_without_resending_and_stops_on_secon
         CREATE TABLE calls(batch,model_calls,error);
         INSERT INTO batches VALUES(4,'one','pending',null),(5,'two','pending',null);
         INSERT INTO calls VALUES(4,1,'ReviewerFailure');""")
+    from hostrun.desktop_services.term_review import _provider_receipt
+    balance = _provider_receipt({'status':402,'code':'insufficient_balance_error'})
+    assert balance == {'scope':'global','status':402,'code':'insufficient_balance_error'}
+    assert _resume_unknown(db, {'failed_file':'one', 'failure':{'stage':'execute','provider':balance}})
+    assert db.execute('SELECT status FROM batches WHERE id=4').fetchone() == ('pending',)
     old = {'stage':'execute','reason':'审核子进程退出 (1, permanent)'}
     assert _resume_unknown(db, {'failure':old, 'failed_file':'one'})
     db.execute("INSERT INTO calls VALUES(5,1,'ReviewerFailure')")

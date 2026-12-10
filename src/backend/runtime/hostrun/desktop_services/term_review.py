@@ -30,9 +30,9 @@ def _provider_receipt(raw):
     result = {'scope': 'unknown'}
     if type(status) is int and 400 <= status <= 599:
         result['status'] = status
-        if code in ('content_filter', 'content_policy_violation', 'invalid_api_key', 'insufficient_quota'):
+        if code in ('content_filter', 'content_policy_violation', 'invalid_api_key', 'insufficient_quota', 'insufficient_balance_error'):
             result['code'] = code
-        if status in (401, 403, 429) or code in ('invalid_api_key', 'insufficient_quota'):
+        if status in (401, 402, 403, 429) or code in ('invalid_api_key', 'insufficient_quota', 'insufficient_balance_error'):
             result['scope'] = 'global'
         elif status in (400, 422) and code in ('content_filter', 'content_policy_violation'):
             result['scope'] = 'request'
