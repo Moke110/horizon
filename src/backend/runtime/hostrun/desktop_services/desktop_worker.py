@@ -176,6 +176,11 @@ class DesktopWorker:
         if kind == "conversation_question_request":
             if role != "char-main" or action not in ("start", "withdraw", "propose_knowledge", "clarify"):
                 raise CommandError("role_forbidden", "Only the main agent can ask or withdraw questions")
+            if maintenance and action in ('start', 'clarify'):
+                from hostrun.desktop_services.knowledge_maintenance import maintenance_context
+                scope = maintenance_context(self.service.read_task(self.task_id, token=self.service_token)) or {}
+                if scope.get('initialization_authorized'):
+                    raise CommandError('invalid_maintenance', '初始化已获确认，请继续处理已绑定的资料。')
             if action == "propose_knowledge":
                 from hostrun.desktop_services.knowledge_questions import KnowledgeQuestions
                 from hostrun.domain_operations import KnowledgeOperations
@@ -794,6 +799,15 @@ class DesktopWorker:
         }, token=self.service_token)
 
     def _commit_result(self, turn, result, *, pedia_updates=None):
+        if getattr(self, '_maintenance_turn', None) == turn['turn_id']:
+            from hostrun.desktop_services.knowledge_maintenance import maintenance_context
+            task = self.service.read_task(self.task_id, token=self.service_token)
+            scope = maintenance_context(task) or {}
+            if scope.get('initialization_authorized'):
+                count = sum(len(record['applied_knowledge_changes'])
+                            for record in task.get('automatic_knowledge_rounds', {}).values()
+                            if record.get('origin') == scope['origin'])
+                result += f'\n\n实际写入 {count} 项。[查看本会话知识库变更](#horizon-knowledge-history)'
         self.service.commit_turn({
             'schema_version': 1, 'operation_id': str(uuid.uuid5(uuid.UUID(self.task_id), turn['turn_id'] + ':complete')),
             'turn_id': turn['turn_id'], 'expected_version': turn['version'],
