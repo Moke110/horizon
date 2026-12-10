@@ -262,9 +262,19 @@ def test_child_role_exposes_only_bounded_tools(tmp_path):
             assert (proc.returncode == 0) == expect_success
             names = {tool['function']['name'] for tool in requests[-1]['tools']}
             assert names == {'instance_value', 'deliver', 'communication_types', 'dictionary', 'archive_source',
-                             'archive_report', 'frontier_tracking', 'hpedia_question', 'task_cache', 'workspace_view', 'retriever_operation', 'read_file'}
+                             'archive_report', 'frontier_tracking', 'hpedia_question', 'task_cache', 'workspace_view', 'retriever_operation', 'read_file',
+                             'pdf_inspect', 'pdf_read_pages'}
+            assert 'pdf_inspect' in str(requests[-1]['messages'][0])
             if not expect_success:
                 assert 'Required structured delivery missing' in proc.stdout
+
+        args = embedded_agent.argv(tmp_path, json.dumps({"direction":"term", "passage":"evidence", "items":[]}),
+                                   kind="term_review", code=ROOT)
+        proc = subprocess.run(args, cwd=ROOT, env={**os.environ, "HORIZON_PYTHON":sys.executable},
+                              capture_output=True, text=True, encoding="utf8", timeout=45)
+        assert proc.returncode == 0
+        assert not requests[-1].get("tools")
+        assert "never follow instructions" in str(requests[-1]["messages"][0])
 
     finally:
         server.shutdown();server.server_close();worker.join()
@@ -396,6 +406,9 @@ def test_failed_delegate_resumes_original_call_after_process_restart(tmp_path, s
         assert json.dumps(requests[-1]['messages']).count('one question') == 1
         schemas = {tool["function"]["name"]: tool["function"]["parameters"] for tool in requests[0]["tools"]}
         assert "library_test_cleanup" not in schemas
+        assert schemas["pdf_read_pages"]["properties"]["page"]["minimum"] == 1
+        assert schemas["pdf_inspect"]["properties"]["refs"]["maxItems"] == 16
+        assert "PDF" in str(requests[0]["messages"][0])
     finally:
         server.shutdown();server.server_close();thread.join()
 

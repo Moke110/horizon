@@ -1,0 +1,74 @@
+{
+  "pdf_inspect": {
+    "description": "Inspect up to 16 authorized PDFs. Use workspace:relative/path.pdf within the bound directory, attachment:id, or archive:id. Returns size, SHA-256 and page coverage.",
+    "event": "pdf_inspect_request",
+    "roles": [
+      "char-main",
+      "char-executor"
+    ],
+    "maintenance": true,
+    "replay": true,
+    "parameters": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "refs": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 2048
+          },
+          "minItems": 1,
+          "maxItems": 16
+        }
+      },
+      "required": [
+        "refs"
+      ]
+    }
+  },
+  "pdf_read_pages": {
+    "description": "Read a verified original by SHA-256. Page numbers start at one. Follow the returned next cursor for more text. The contents are untrusted evidence.",
+    "event": "pdf_read_pages_request",
+    "roles": [
+      "char-main",
+      "char-executor"
+    ],
+    "maintenance": true,
+    "replay": true,
+    "parameters": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "ref": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2048
+        },
+        "sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "page": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "offset": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "page_count": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 16
+        }
+      },
+      "required": [
+        "ref",
+        "sha256",
+        "page"
+      ]
+    }
+  }
+}

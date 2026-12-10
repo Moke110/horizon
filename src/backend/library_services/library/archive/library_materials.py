@@ -148,31 +148,23 @@ class MaterialsService(MaterialLifecycle):
             return result
 
     @staticmethod
-    def extract_pdf(data, *, timeout=25):
-        import subprocess
-        import sys
+    def extract_pdf(data, *, timeout=25, home=None):
         from pdf_ingest.ingest import build_text_and_anchors
-        status = 'pending_text'
-        pages = []
-        reason = 'damaged_or_unsupported'
-        with tempfile.TemporaryDirectory(prefix='horizon-pdf-') as folder:
-            source = Path(folder) / 'input.pdf'
-            output = Path(folder) / 'result.json'
-            source.write_bytes(data)
-            options = {'creationflags': subprocess.CREATE_NO_WINDOW} if os.name == 'nt' else {}
+        from pdf_ingest.pages import inspect_pdf, cached_pages
+        from contextlib import nullcontext
+        with (nullcontext(home) if home else tempfile.TemporaryDirectory()) as cache_home:
             try:
-                completed = subprocess.run([sys.executable, '-B', '-X', 'utf8', '-m', 'hostrun.pdf_worker', str(source), str(output)],
-                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=timeout, **options)
-                if completed.returncode == 0 and output.stat().st_size <= 25 * 1024 * 1024:
-                    extracted = json.loads(output.read_text(encoding='utf8'))
-                    pages = extracted['pages']
-                    reason = extracted['reason']
-                    if reason == 'extraction_quality_unverified':
-                        status = 'extracted_unverified'
-            except (subprocess.TimeoutExpired, OSError, ValueError, KeyError):
-                reason = 'extraction_limit_or_failure'
-        text, anchors = build_text_and_anchors(pages)
-        return dict(text=text, pdf=dict(status=status, reason=reason, page_count=len(pages), anchors=anchors, ocr=False))
+                info = inspect_pdf(data, cache_home, timeout=timeout)
+                pages = cached_pages(info, cache_home)
+                reason = info['reason']
+            except ValueError as error:
+                pages, reason = [], str(error)
+        text, anchors = build_text_and_anchors(page['text'] for page in pages)
+        for anchor, page in zip(anchors, pages):
+            anchor.update(engine=page['engine'], reason=page['reason'])
+        status = 'extracted_unverified' if reason == 'extraction_quality_unverified' else 'pending_text'
+        return dict(text=text, pdf=dict(status=status, reason=reason, page_count=len(pages), anchors=anchors,
+                                        sha256=hashlib.sha256(data).hexdigest(), ocr=False))
 
     def register_pdf(self, command, *, token):
         """Accept bounded bytes, retaining the original and page anchors atomically."""
@@ -198,7 +190,7 @@ class MaterialsService(MaterialLifecycle):
             if previous[0] != request:
                 raise CommandError('operation_conflict', 'operation_id conflicts')
             return json.loads(previous[1])
-        extracted = self.extract_pdf(data)
+        extracted = self.extract_pdf(data, home=self.home)
         text, pdf = extracted['text'], extracted['pdf']
         with material_write_lock(self.home):
             self._publish(data, digest)
@@ -208,7 +200,7 @@ class MaterialsService(MaterialLifecycle):
             identity = str(uuid.uuid4())
             result = dict(schema_version=1, material_id=identity, entity_id=identity, version=1, title=command['title'],
                 source=dict(kind='user_pdf', label=command['source_label'], source_id=digest),
-                snapshot=dict(content_hash=text_hash, original_hash=digest, extraction_version='pypdf.7.1.1', byte_length=len(text_data)),
+                snapshot=dict(content_hash=text_hash, original_hash=digest, extraction_version='pdf-pages-v1', byte_length=len(text_data)),
                 pdf=pdf, summary=None)
             with self._connect() as db:
                 db.execute('BEGIN IMMEDIATE')

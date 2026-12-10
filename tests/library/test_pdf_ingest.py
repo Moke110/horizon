@@ -207,3 +207,61 @@ def test_limit_only_processes_the_requested_prefix(kl_home, tmp_path):
     assert report["counts"]["total"] == 1
     assert report["counts"]["ingested"] == 1
     assert len(list((kl_home / "archive" / "raw").glob("*.json"))) == 1
+
+def test_partial_pdf_returns_page_reasons_and_bounded_continuation(tmp_path):
+    import hashlib
+    from pdf_ingest.pages import inspect_pdf, read_pages
+    paper = tmp_path / 'mixed.pdf'
+    _make_pdf(paper, ['anchored evidence', '', 'last page'])
+    raw = paper.read_bytes()
+    info = inspect_pdf(raw, tmp_path)
+    assert info['sha256'] == hashlib.sha256(raw).hexdigest()
+    assert info['page_count'] == 3
+    first = read_pages(info, tmp_path, start_page=1, page_count=2, budget=8)
+    assert first['pages'][0]['text'] == 'anchored'
+    assert first['next'] == {'page': 1, 'offset': 8}
+    remaining = read_pages(info, tmp_path, start_page=1, offset=8, page_count=3)
+    assert remaining['pages'][1]['reason'] == 'scan_or_empty_page'
+    assert remaining['pages'][2]['text'].strip() == 'last page'
+    assert remaining['next'] is None
+
+def test_pdf_tools_authorize_current_turn_attachment_and_pin_the_original(tmp_path):
+    import base64
+    from types import SimpleNamespace
+    from uuid import uuid4
+    from hostrun.desktop_worker import DesktopWorker
+    from hostrun.desktop_services.conversation_files import stage
+
+    paper = tmp_path / 'selected.pdf'
+    _make_pdf(paper, ['First page evidence.', 'Second page evidence.'])
+    identity = str(uuid4())
+    manifest = stage(tmp_path, [dict(path=str(paper), id=identity, mime='application/pdf',
+                                     data=base64.b64encode(paper.read_bytes()).decode())])
+    worker = DesktopWorker()
+    worker.home = tmp_path
+    worker.turn = {'attachments': manifest, 'turn_id': 'turn'}
+    worker.service = SimpleNamespace(home=tmp_path)
+    ref = 'attachment:' + identity
+    inspect = {'type': 'pdf_inspect_request', 'refs': [ref, 'attachment:other']}
+    info, unavailable = worker._role_result('char-main', inspect)['files']
+    assert info['page_count'] == 2 and unavailable['reason'] == 'unavailable_or_outside_scope'
+    paper.unlink()
+    event = {'type': 'pdf_read_pages_request', 'ref': ref, 'sha256': info['sha256'], 'page': 2}
+    assert worker._role_result('char-executor', event)['pages'][0]['text'].strip() == 'Second page evidence.'
+    assert worker._role_result('char-reviewer', event)['error_code'] == 'role_forbidden'
+    assert worker._role_result('char-main', dict(event, sha256='0'*64))['error_code'] == 'invalid_pdf_read'
+
+def test_parser_timeout_preserves_already_read_pages(tmp_path, monkeypatch):
+    import subprocess
+    from pdf_ingest.pages import inspect_pdf, read_pages
+
+    def timeout(argv, **options):
+        journal = Path(argv[-1]).with_suffix('.jsonl')
+        journal.write_text('3\n{"text":"page one","engine":"pymupdf","reason":null}\n{"te', encoding='utf8')
+        raise subprocess.TimeoutExpired(argv, options['timeout'])
+    monkeypatch.setattr(subprocess, 'run', timeout)
+    info = inspect_pdf(b'%PDF-fixture', tmp_path)
+    assert info['missing_count'] == 2
+    pages = read_pages(info, tmp_path, start_page=1)['pages']
+    assert pages[0]['text'] == 'page one'
+    assert [page['reason'] for page in pages[1:]] == ['extraction_limit_or_failure'] * 2
