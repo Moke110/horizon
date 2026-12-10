@@ -328,12 +328,17 @@ class DesktopWorker:
         scope = "、".join(item["name"] for item in pedias) or "没有已激活百科可供核对"
         return ("工作区已激活百科发生变更：" if changed else "工作区已激活百科：") + scope + "。"
 
-    def notify_pedia_scope(self, workspace):
+    def notify_pedia_scope(self, workspace, before):
         turn = getattr(self, "turn", None) or {}
         if turn.get("workspace") != workspace or not getattr(self, "busy", True):
             return
-        message = self.pedia_status(self.active_pedias(), changed=True)
+        pedias = self.active_pedias()
+        if pedias is None or {item["identity"] for item in pedias} == {item["identity"] for item in before}:
+            return
+        message = self.pedia_status(pedias, changed=True)
         self.events.put(("notice", message))
+        if getattr(self, "_maintenance_turn", None):
+            return
         with self._reply_lock:
             process = getattr(self, "process", None)
             if process is not None and process.poll() is None:
@@ -638,9 +643,6 @@ class DesktopWorker:
                         raise
                     for skill in chosen:
                         argv.extend(['--skill-file', str(skill)])
-                scope = self.pedia_status(self.active_pedias())
-                if scope and not self._maintenance_turn:
-                    env['HORIZON_PEDIA_SCOPE'] = scope
                 if turn.get('precision') == 'strict' and not self._maintenance_turn:
                     from hostrun.desktop_services.strict_delivery import StrictDelivery
                     delivery = StrictDelivery(self, turn)
@@ -657,9 +659,12 @@ class DesktopWorker:
                     {key: card[key] for key in ('id', 'name', 'enabled')}
                     for card in list_sources(self.home)
                 ], ensure_ascii=False)
-            self.process = subprocess.Popen(argv, cwd=self.resolved['code'], env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding='utf-8', creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
-            if turn and self.pedia_status(self.active_pedias()) != env.get('HORIZON_PEDIA_SCOPE', ''):
-                self.notify_pedia_scope(turn.get('workspace'))
+            with self._reply_lock:
+                if turn and not self._maintenance_turn:
+                    scope = self.pedia_status(self.active_pedias())
+                    if scope:
+                        env['HORIZON_PEDIA_SCOPE'] = scope
+                self.process = subprocess.Popen(argv, cwd=self.resolved['code'], env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding='utf-8', creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
             self.record_diagnostic('task_started', pid=getattr(self.process, 'pid', None), parent_pid=os.getpid())
             # Drain stderr without exposing provider credentials in UI logs.
             threading.Thread(target=lambda p=self.process: p.stderr.read(), daemon=True).start()

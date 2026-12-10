@@ -1141,3 +1141,52 @@ def test_uninspectable_pedia_registration_is_retained(tmp_path, monkeypatch, fai
     monkeypatch.setattr(Path, "stat", stat)
     assert locations.missing_pedia() is None
     assert locations.catalog() == [entry]
+
+def test_workspace_notices_follow_active_pedia_identities(tmp_path):
+    from library.locations import PediaLocations
+
+    app = worker(tmp_path / "data")
+    workspace = str(tmp_path / "workspace")
+    app.turn = {"workspace": workspace}
+    locations = app.library_locations = PediaLocations(tmp_path / "project", app.home)
+    pedia = locations.create_pedia("First", str(tmp_path / "first"), "private")
+
+    def set_active(value):
+        before = locations.active_pedias(workspace)
+        locations.set_pedia_active(workspace, pedia["identity"], value)
+        app.notify_pedia_scope(workspace, before)
+
+    for value in (False, True, True, False, False):
+        set_active(value)
+    assert list(app.events.queue) == [
+        ("notice", "工作区已激活百科发生变更：First。"),
+        ("notice", "工作区已激活百科发生变更：没有已激活百科可供核对。"),
+    ]
+
+
+def test_maintenance_process_starts_without_activation_notice(tmp_path, monkeypatch):
+    import sys
+    from hostrun import desktop_worker as module
+    from hostrun.agent_service import AgentService
+    from library.locations import PediaLocations
+
+    app = worker(tmp_path)
+    app.resolved["code"] = str(Path(__file__).resolve().parents[2])
+    app.service = AgentService(tmp_path, token="s")
+    app.service_token = "s"
+    app.version_provider = lambda: {}
+    task = app.service.create_task({"schema_version": 1, "operation_id": "create", "title": "Terms"}, token="s")
+    app.task_id = task["task_id"]
+    app.turn = app.service.begin_turn({"schema_version": 1, "operation_id": "init", "task_id": app.task_id,
+                                       "expected_version": task["version"], "text": "/init-term"}, token="s")
+    app.turn["workspace"] = str(tmp_path / "workspace")
+    app.library_locations = PediaLocations(tmp_path / "project", tmp_path)
+    probe = """import os
+assert os.environ['HORIZON_KNOWLEDGE_MAINTENANCE'] == '1'
+print('{"type":"final","text":"done"}')
+"""
+    monkeypatch.setattr(module.embedded_agent, "argv", lambda *args, **kwargs: [sys.executable, "-c", probe])
+    app.run_agent("/init-term")
+    events = list(app.events.queue)
+    assert ("agent", {"type": "final", "text": "done"}) in events
+    assert not any(kind == "notice" for kind, _ in events)
