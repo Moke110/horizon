@@ -275,7 +275,7 @@ def maintain_knowledge(worker, event):
         raise CommandError('invalid_pedia_target', '已固定的知识库不可用。')
     current_turn = getattr(worker, '_maintenance_attempt', None) or (
         getattr(worker, 'turn', None) or {}).get('turn_id', context['origin'])
-    if context.get('review_failure') and context.get('failed_turn') == current_turn:
+    if context.get('review_failure') and context.get('failed_turn') == current_turn and not context.get('skip_unknown_round'):
         return context['review_failure']
     context = {**context, 'owner': owner, 'directory': directory, 'formal': formal, 'reviewed': False}
     context.pop('review_failure', None)

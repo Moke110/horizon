@@ -698,3 +698,83 @@ def test_explicit_resume_defers_one_unknown_without_resending_and_stops_on_secon
     assert not _resume_unknown(db, {'failure':old, 'failed_file':'two'})
     assert list(db.execute('SELECT status,reason FROM batches ORDER BY id')) == [
         ('deferred','unknown_service_error'), ('pending',None)]
+def test_second_unknown_needs_explicit_skip_and_preserves_batch_identity():
+    import sqlite3
+    from hostrun.desktop_services.term_initialization import _resume_unknown
+    db = sqlite3.connect(':memory:')
+    db.executescript("""CREATE TABLE batches(id,path,status,reason);
+        CREATE TABLE calls(batch,model_calls,error);
+        INSERT INTO batches VALUES(1,'prev','deferred','unknown_service_error'),(2,'next','pending',NULL);
+        INSERT INTO calls VALUES(2,1,'ReviewerFailure');""")
+    previous = {'failed_file':'next','failure':{'stage':'execute','category':'permanent'}}
+    assert not _resume_unknown(db, previous)
+    assert _resume_unknown(db, previous, allow_skip=True)
+    assert db.execute('SELECT status FROM batches WHERE id=2').fetchone() == ('deferred',)
+def test_request_refusal_preserves_prior_block_and_never_sends_remaining_blocks(monkeypatch):
+    import sqlite3
+    from hostrun.desktop_services import term_initialization as init
+    db = sqlite3.connect(':memory:')
+    db.executescript("""CREATE TABLE run(terms,budget,started);
+        INSERT INTO run VALUES('[]',10000,0);""")
+    init._initialize(db,None,None,None,None,None,None)
+    db.execute("INSERT INTO files VALUES('p','digest','prepared',NULL,1)")
+    db.execute("INSERT INTO batches VALUES(4,'p','Alpha appears','[1]','pending',NULL)")
+    calls = []
+    def review(_, request):
+        calls.append(request)
+        if len(calls) == 1:
+            return {'findings':[dict(term='Alpha',item_id=None,quote='Alpha appears',reason='Evidence')]}
+        failure = init.term_review.ReviewerFailure('execute','rejected',False)
+        failure.details['provider'] = {'status':400,'code':'content_filter','scope':'request'}
+        raise failure
+    monkeypatch.setattr(init.term_review,'_check',review)
+    terms = [dict(card_id=str(i),title='Old'+str(i),content='a'*120) for i in range(3)]
+    init._review_batch(db,None,(4,'p','Alpha appears','[1]','digest','pending'),terms,220)
+    assert len(calls) == 2
+    assert db.execute('SELECT status FROM batches').fetchone() == ('partial',)
+    assert db.execute('SELECT COUNT(*) FROM findings').fetchone() == (1,)
+    assert 'p' in init._coverage(db)['partial']
+def test_desktop_question_skips_second_unknown_without_resending(tmp_path,monkeypatch):
+    from types import SimpleNamespace
+    from queue import Queue
+    from hostrun.agent_service import AgentService
+    from hostrun.desktop_services.knowledge_maintenance import maintain_knowledge
+    from hostrun.desktop_services import term_review
+    from library.locations import PediaLocations
+    workspace = tmp_path/'workspace'
+    (workspace/'materials').mkdir(parents=True)
+    for name in ['a','b','c']:
+        (workspace/'materials'/(name+'.txt')).write_text(name,encoding='utf8')
+    home = tmp_path/'home'
+    locations = PediaLocations(workspace,home)
+    locations.current('archive')
+    owner = locations.create_pedia('Test')['identity']
+    locations.set_pedia_active(str(workspace),owner,True)
+    service = AgentService(home,token='test')
+    turn = service.begin_turn(dict(schema_version=1,operation_id='start',text='/init-term',
+        workspace=str(workspace),draft=True,expected_version=1),token='test')
+    worker = SimpleNamespace(home=home,service=service,service_token='test',task_id=turn['task_id'],
+                             library_locations=locations,events=Queue())
+    calls = []
+    def review(_, request):
+        calls.append(request['passage'])
+        term_review.review_usage.get()['model_calls'] += 1
+        if request['passage'] in ('a','b'):
+            error = term_review.ReviewerFailure('execute','unknown',False)
+            error.details['category'] = 'permanent'
+            raise error
+        return {'findings':[]}
+    monkeypatch.setattr(term_review,'_check',review)
+    def run(attempt):
+        worker._maintenance_attempt = attempt
+        return maintain_knowledge(worker,dict(action='review',directory='materials',owner=owner,requestId=attempt))
+    assert run('first')['failed_file'].endswith('a.txt')
+    assert run('second')['failed_file'].endswith('b.txt')
+    assert run('choice')['status'] == 'waiting_for_confirmation'
+    assert calls == ['a','b']
+    service.commit_turn(dict(schema_version=1,operation_id='pause',turn_id=turn['turn_id'],expected_version=1,status='completed'),token='test')
+    service.change_questions(worker.task_id,'draft',dict(id='choice',index=0,collapsed=False,answers=[{'selected':[0]}]),token='test')
+    task = service.read_task(worker.task_id,token='test')
+    service.begin_turn(dict(schema_version=1,operation_id='confirm',task_id=worker.task_id,expected_version=task['version'],question_round_id='choice'),token='test')
+    assert run('after')['coverage']['complete'] == ['materials/c.txt']
+    assert calls == ['a','b','c']
