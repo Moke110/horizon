@@ -9,6 +9,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from hostrun import console, console_events, embedded_agent
 from hostrun.diagnostics import record_event
+from hostrun.desktop_services import pdf_tools
 
 LIBRARY_READS = {
     "term_request": {"list", "view"},
@@ -18,7 +19,7 @@ LIBRARY_READS = {
     "question_request": {"list", "view"},
     "test_cleanup_request": {"preview"},
 }
-MODULE_TOOL_EVENTS = {"assignment_context_request", "assignment_validate_request", "schedule_request", "conversation_question_request", "knowledge_maintenance_request", "strict_output_request", *LIBRARY_READS, "task_cache_request", "workspace_view_request", "retriever_operation_request"}
+MODULE_TOOL_EVENTS = {*pdf_tools.EVENTS, "assignment_context_request", "assignment_validate_request", "schedule_request", "conversation_question_request", "knowledge_maintenance_request", "strict_output_request", *LIBRARY_READS, "task_cache_request", "workspace_view_request", "retriever_operation_request"}
 
 
 def _stage_prompt(home, task):
@@ -132,6 +133,10 @@ class DesktopWorker:
         kind, action = event.get("type"), event.get("action")
         turn = getattr(self, 'turn', None) or {}
         maintenance = bool(turn.get('turn_id')) and getattr(self, '_maintenance_turn', None) == turn['turn_id']
+        if kind in pdf_tools.EVENTS:
+            if maintenance and not pdf_tools.EVENTS[kind]['maintenance']:
+                raise CommandError('role_forbidden', '本轮不可使用该工具')
+            return pdf_tools.pdf_request(self, role, event)
         if maintenance and kind not in ('knowledge_maintenance_request', 'conversation_question_request'):
             raise CommandError("role_forbidden", "知识维护只允许在固定范围内审核和提问。")
         strict = turn.get('precision') == 'strict' and not maintenance
@@ -917,7 +922,7 @@ class DesktopWorker:
                     research_read = ((item['type'] == 'retriever_operation_request' and item.get('action') in ('list', 'search')) or
                                      (item['type'] == 'task_cache_request' and item.get('action') == 'read' and
                                       item.get('cacheRef') in (research_sources or {})))
-                    audit_read = (research_read or item.get('action') in LIBRARY_READS.get(item['type'], ())
+                    audit_read = (research_read or item['type'] in pdf_tools.EVENTS or item.get('action') in LIBRARY_READS.get(item['type'], ())
                                   or (item['type'] == 'task_cache_request' and item.get('action') == 'read'))
                     if acceptance_only and not audit_read:
                         reply = {'status':'returned', 'error_code':'role_forbidden',

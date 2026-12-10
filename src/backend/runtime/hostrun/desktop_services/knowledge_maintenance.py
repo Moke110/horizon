@@ -35,24 +35,23 @@ def maintenance_commands(text):
     return list(commands.values())
 
 
-def _read_material(path):
+def _read_material(path, cache_home=None):
     if path.suffix.lower() == '.pdf':
         from library.archive.library_materials import MaterialsService
 
+        from pdf_ingest.pages import MAX_FILE
         with path.open('rb') as source:
-            data = source.read(10 * 1024 * 1024 + 1)
-        if len(data) > 10 * 1024 * 1024:
-            raise ValueError('PDF material is too large')
-        extracted = MaterialsService.extract_pdf(data)
-        if not extracted['text'].strip() or extracted['pdf']['reason'] != 'extraction_quality_unverified':
-            raise ValueError('missing page text')
+            data = source.read(MAX_FILE + 1)
+        extracted = MaterialsService.extract_pdf(data, home=cache_home)
+        if not extracted['text'].strip():
+            raise ValueError(extracted['pdf']['reason'])
         return extracted['text']
     if path.suffix.lower() not in TEXT_SUFFIXES:
         raise ValueError('unsupported material')
     return path.read_text(encoding='utf-8-sig')
 
 
-def scan_materials(workspace, directory, *, formal=False, private_roots=()):
+def scan_materials(workspace, directory, *, formal=False, private_roots=(), cache_home=None):
     workspace = Path(workspace).resolve()
     directory = (workspace / directory).resolve()
     private_roots = {Path(root).resolve() for root in private_roots}
@@ -82,7 +81,7 @@ def scan_materials(workspace, directory, *, formal=False, private_roots=()):
             try:
                 if path.resolve() != path:
                     raise ValueError('linked material')
-                materials.append({'path': relative, 'text': _read_material(path)})
+                materials.append({'path': relative, 'text': _read_material(path, cache_home)})
             except (OSError, RuntimeError, ValueError):
                 omitted.append(relative)
     return materials, sorted(omitted)
@@ -295,7 +294,7 @@ def maintain_knowledge(worker, event):
         _save_context(worker, {**context, 'cancelled': True})
         return {'status': 'cancelled'}
     private_roots = [worker.home, *(item['path'] for item in locations.catalog())]
-    materials, omitted = scan_materials(workspace, directory, formal=formal, private_roots=private_roots)
+    materials, omitted = scan_materials(workspace, directory, formal=formal, private_roots=private_roots, cache_home=worker.home)
     if omitted and (answer != [1] or context.get('omitted') != omitted):
         identity = event['requestId']
         _save_context(worker, {**context, 'omitted': omitted, 'omission_round': identity}, question={
