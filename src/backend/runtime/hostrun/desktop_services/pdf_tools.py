@@ -13,6 +13,11 @@ def _source(worker, ref):
     if not isinstance(ref, str) or len(ref) > 2048:
         raise ValueError('invalid_reference')
     kind, _, identity = ref.partition(':')
+    from hostrun.desktop_services.knowledge_maintenance import maintenance_context, excluded_material
+    task = worker.service.read_task(worker.task_id, token=worker.service_token) if getattr(worker, 'task_id', None) else None
+    context = (maintenance_context(task) or {}) if task else {}
+    if context.get('cancelled'):
+        raise ValueError('maintenance_cancelled')
     if kind == 'attachment' and worker.turn.get('attachments'):
         service = worker.service
         owner = (service.turn_home(worker.turn['turn_id'], token=worker.service_token)
@@ -21,11 +26,8 @@ def _source(worker, ref):
         for item in json.loads(manifest.read_text(encoding='utf8')):
             if item['id'] == identity and item.get('pdf'):
                 return item['pdf'], owner
-    if kind == 'workspace':
-        from hostrun.desktop_services.knowledge_maintenance import maintenance_context, CREDENTIAL_DIRECTORIES
+    if kind == 'workspace' and task:
         from hostrun.desktop_services.composer_references import _private_artifact_path
-        task = worker.service.read_task(worker.task_id, token=worker.service_token)
-        context = maintenance_context(task) or {}
         workspace = Path(task['workspace']).resolve()
         path = workspace / identity
         scope = (workspace / context.get('directory', '')).resolve()
@@ -33,8 +35,7 @@ def _source(worker, ref):
         if (context.get('directory') and scope.is_relative_to(workspace) and path.resolve() == path
                 and path.is_relative_to(scope) and path.suffix.lower() == '.pdf'
                 and not _private_artifact_path(path.relative_to(workspace))
-                and not any(path.is_relative_to(root.resolve()) for root in roots)
-                and not any(part.casefold() in CREDENTIAL_DIRECTORIES for part in path.relative_to(workspace).parts)):
+                and not excluded_material(path, workspace, context.get('formal'), [r.resolve() for r in roots])):
             with path.open('rb') as source:
                 return inspect_pdf(source.read(MAX_FILE + 1), worker.home), worker.home
     if kind == 'archive' and not getattr(worker, '_maintenance_turn', None):

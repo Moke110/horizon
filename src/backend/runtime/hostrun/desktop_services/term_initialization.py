@@ -43,6 +43,11 @@ def _initialize(db, worker, task, context, library, roots, model_context):
         CREATE TABLE IF NOT EXISTS calls (batch INTEGER, request TEXT, result TEXT, elapsed REAL, error TEXT, launches INTEGER, model_calls INTEGER);
     """)
     if db.execute('SELECT 1 FROM run').fetchone():
+        if not db.execute('PRAGMA user_version').fetchone()[0]:
+            with db:
+                db.execute("""UPDATE batches SET status='replay' WHERE status='failed'
+                    AND EXISTS (SELECT 1 FROM calls WHERE batch=batches.id AND result IS NOT NULL)""")
+                db.execute('PRAGMA user_version=1')
         return
     root = Path(task['workspace']).resolve()
     paths, denied = material_paths(root, context['directory'], formal=context['formal'], private_roots=roots)
@@ -53,6 +58,7 @@ def _initialize(db, worker, task, context, library, roots, model_context):
     # Leave space for its exact instructions, response reserve and JSON envelope.
     budget = max(512, min(18000, int(model_context) // 4 - 7000))
     with db:
+        db.execute('PRAGMA user_version=1')
         db.execute('INSERT INTO run VALUES (?,?,?)', (_json(terms), budget, time.time()))
         for name in paths:
             try:
@@ -71,9 +77,10 @@ def _segments(pages, budget):
             paragraph = paragraph.strip()
             if not paragraph:
                 continue
-            while paragraph:
-                piece = paragraph.encode('utf8')[:budget].decode('utf8', errors='ignore')
-                if len(piece) < len(paragraph):
+            cursor = 0
+            while cursor < len(paragraph):
+                piece = paragraph[cursor:cursor + budget].encode('utf8')[:budget].decode('utf8', errors='ignore')
+                if cursor + len(piece) < len(paragraph):
                     end = max(piece.rfind(ch) for ch in ('。', '.', ' ', '\n'))
                     if end > len(piece) // 2:
                         piece = piece[:end + 1]
@@ -84,7 +91,7 @@ def _segments(pages, budget):
                 parts.append(piece)
                 spans.append(page)
                 size += weight + 2
-                paragraph = paragraph[len(piece):]
+                cursor += len(piece)
     if parts:
         yield '\n\n'.join(parts), spans
 
@@ -115,13 +122,17 @@ def _prepare(db, worker, workspace, name, digest, budget):
 
 
 def _review_batch(db, worker, batch, terms, item_budget):
-    identity, name, text, raw_spans, digest = batch
+    identity, name, text, raw_spans, digest, state = batch
+    rejected = []
     def checked(request):
         key = hashlib.sha256(_json(request).encode()).hexdigest()
         saved = db.execute('SELECT result FROM calls WHERE batch=? AND request=? AND result IS NOT NULL',
                            (identity, key)).fetchone()
         if saved:
             return json.loads(saved[0])
+        if state == 'replay':
+            rejected.append('missing_review_receipt')
+            return {'findings': []}
         started = time.monotonic()
         with db:
             call = db.execute('INSERT INTO calls(batch,request) VALUES (?,?)', (identity, key)).lastrowid
@@ -145,7 +156,7 @@ def _review_batch(db, worker, batch, terms, item_budget):
         return response
     try:
         findings = review_batches(text.encode(), terms, [], checked, kinds=('term',),
-                                  passage_ready=True, item_budget=item_budget)
+                                  passage_ready=True, item_budget=item_budget, rejected=rejected)
     except term_review.ReviewerFailure:
         raise
     except term_review.ReviewRequired as error:
@@ -164,19 +175,29 @@ def _review_batch(db, worker, batch, terms, item_budget):
                     item['pages'] = [page]
                     break
             db.execute('INSERT INTO findings(batch,value) VALUES (?,?)', (identity, _json(item)))
-        db.execute("UPDATE batches SET status='done' WHERE id=?", (identity,))
+        status = 'partial' if rejected and findings else 'failed' if rejected else 'done'
+        reason = _json({'rejected': len(rejected), 'reasons': sorted(set(rejected))}) if rejected else None
+        db.execute("UPDATE batches SET status=?,reason=? WHERE id=?", (status, reason, identity))
 
 
 def _coverage(db):
     complete, partial, unread = [], {}, {}
     reviewed_pages = {}
+    rejection_counts = {}
     for name, status, reason, pages in db.execute('SELECT path,status,reason,pages FROM files ORDER BY path'):
         batches = db.execute('SELECT spans,status,reason FROM batches WHERE path=?', (name,)).fetchall()
-        covered = {p for spans,state,_ in batches if state == 'done' for p in json.loads(spans)}
-        unfinished = {p for spans,state,_ in batches if state != 'done' for p in json.loads(spans)}
+        covered = {p for spans,state,_ in batches if state in ('done', 'partial') for p in json.loads(spans)}
+        unfinished = {p for spans,state,_ in batches if state not in ('done','partial') for p in json.loads(spans)}
         reviewed_pages[name] = {'total': pages, 'reviewed': sorted(covered - unfinished)}
-        failures = [why for _,state,why in batches if state == 'failed']
-        if covered and (reason or unfinished):
+        failures = [why for _,state,why in batches if state in ('failed','partial')]
+        rejected_count = 0
+        for cause in failures:
+            if cause.startswith('{'):
+                receipt = json.loads(cause)
+                rejected_count += receipt.get('rejected', 0)
+        if rejected_count:
+            rejection_counts[name] = rejected_count
+        if covered and (reason or failures or unfinished):
             partial[name] = reason or (failures[0] if failures else 'pending')
         elif covered:
             complete.append(name)
@@ -185,6 +206,7 @@ def _coverage(db):
     count, duration, models = db.execute(
         'SELECT sum(coalesce(launches,1)),sum(elapsed),sum(model_calls) FROM calls').fetchone()
     return {'complete':complete, 'partial':partial, 'unread':unread, 'pages':reviewed_pages,
+            'rejected_findings':sum(rejection_counts.values()), 'rejected_by_file':rejection_counts,
             'reviewer_calls':count or 0, 'model_calls':models or 0, 'reviewer_seconds':round(duration or 0, 3),
             'elapsed_seconds':round(time.time()-db.execute('SELECT started FROM run').fetchone()[0], 3)}
 
@@ -224,8 +246,8 @@ def _advance(db, worker, context, task, attempt):
     passage_budget = budget - item_budget if terms else budget
     failure = None
     while not db.execute('SELECT 1 FROM findings WHERE id>?', (submitted + 1,)).fetchone():
-        batch = db.execute("""SELECT b.id,b.path,b.text,b.spans,f.digest FROM batches b JOIN files f ON f.path=b.path
-                              WHERE b.status='pending' ORDER BY b.id LIMIT 1""").fetchone()
+        batch = db.execute("""SELECT b.id,b.path,b.text,b.spans,f.digest,b.status FROM batches b JOIN files f ON f.path=b.path
+                              WHERE b.status IN ('pending','replay') ORDER BY b.id LIMIT 1""").fetchone()
         if batch:
             try:
                 _review_batch(db, worker, batch, terms, item_budget)
@@ -248,7 +270,7 @@ def _advance(db, worker, context, task, attempt):
         findings.append(dict(json.loads(value), evidence_id=number-1))
         size += len(value.encode())
     has_more = bool(db.execute("""SELECT 1 FROM files WHERE status='pending' UNION ALL
-        SELECT 1 FROM batches WHERE status='pending' UNION ALL SELECT 1 FROM findings WHERE id>? LIMIT 1""",
+        SELECT 1 FROM batches WHERE status IN ('pending','replay') UNION ALL SELECT 1 FROM findings WHERE id>? LIMIT 1""",
         ((findings[-1]['evidence_id'] if findings else submitted) + 1,)).fetchone())
     commit_failures = [failure for record in rounds for failure in record['result'].get('failed', [])]
     outcome = ('partial_success' if (omitted or coverage['partial'] or failure or commit_failures) and files else

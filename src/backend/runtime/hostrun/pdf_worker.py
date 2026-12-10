@@ -30,12 +30,14 @@ def main():
         import resource
         resource.setrlimit(resource.RLIMIT_AS, (512 * 1024 * 1024,) * 2)
         resource.setrlimit(resource.RLIMIT_CPU, (20, 20))
-    with Path(sys.argv[2]).with_suffix('.jsonl').open('w', encoding='utf8') as journal:
-        output = parse(Path(sys.argv[1]), journal)
-    Path(sys.argv[2]).write_text(json.dumps(output, ensure_ascii=False), encoding='utf8')
+    target = Path(sys.argv[-1])
+    previous = json.loads(Path(sys.argv[2]).read_text(encoding='utf8'))['pages'] if len(sys.argv) == 4 else []
+    with target.with_suffix('.jsonl').open('w', encoding='utf8') as journal:
+        output = parse(Path(sys.argv[1]), journal, previous)
+    target.write_text(json.dumps(output, ensure_ascii=False), encoding='utf8')
 
 
-def parse(source, journal):
+def parse(source, journal, previous):
     from contextlib import ExitStack
     import pymupdf
     from pypdf import PdfReader
@@ -62,6 +64,12 @@ def parse(source, journal):
         remaining = 8 * 1024 * 1024
         pages = []
         for index in range(count):
+            if len(previous) == count and previous[index]['reason'] != 'extraction_limit_or_failure':
+                page = previous[index]
+                remaining -= len(page['text'].encode('utf8'))
+                print(json.dumps(page, ensure_ascii=False), file=journal, flush=True)
+                pages.append(page)
+                continue
             text, engine, reason = '', None, 'scan_or_empty_page'
             for name, parser in (('pymupdf', primary), ('pypdf', fallback)):
                 if parser is None:

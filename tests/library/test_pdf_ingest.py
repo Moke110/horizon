@@ -265,3 +265,38 @@ def test_parser_timeout_preserves_already_read_pages(tmp_path, monkeypatch):
     pages = read_pages(info, tmp_path, start_page=1)['pages']
     assert pages[0]['text'] == 'page one'
     assert [page['reason'] for page in pages[1:]] == ['extraction_limit_or_failure'] * 2
+    def succeed(argv, **options):
+        assert len(argv) >= 8 and Path(argv[-2]).is_file()
+        Path(argv[-1]).write_text(json.dumps({'pages': [
+            {'text':'page one', 'engine':'pymupdf','reason':None},
+            {'text':'page two', 'engine':'pymupdf','reason':None},
+            {'text':'page three', 'engine':'pymupdf','reason':None}],
+            'reason':'extraction_quality_unverified'}), encoding='utf8')
+        return subprocess.CompletedProcess(argv, 0)
+    monkeypatch.setattr(subprocess, 'run', succeed)
+    retry = inspect_pdf(b'%PDF-fixture', tmp_path)
+    assert retry['missing_count'] == 0
+    assert [p['text'] for p in read_pages(retry,tmp_path,start_page=1)['pages']] == ['page one','page two','page three']
+
+
+def test_formal_pdf_scope_excludes_private_directories_and_cancelled_run(tmp_path):
+    from types import SimpleNamespace
+    from hostrun.desktop_worker import DesktopWorker
+    workspace=tmp_path/'workspace'
+    (workspace/'tmp').mkdir(parents=True)
+    _make_pdf(workspace/'tmp'/'hidden.pdf', ['Excluded page'])
+    _make_pdf(workspace/'public.pdf', ['Allowed page'])
+    task={'workspace':str(workspace),'messages':[{'role':'You','text':'/init-terms','turn_id':'turn'}],
+          'knowledge_maintenance':{'origin':'turn','directory':'.','formal':True}}
+    worker=DesktopWorker()
+    worker.task_id='task'
+    worker.turn={'turn_id':'turn'}
+    worker.home=tmp_path/'home'
+    worker.service_token='fixture'
+    worker.service=SimpleNamespace(read_task=lambda *a, **k: task)
+    worker.library_locations=SimpleNamespace(catalog=lambda:[])
+    request={'type':'pdf_inspect_request','refs':['workspace:tmp/hidden.pdf','workspace:public.pdf']}
+    hidden, visible=worker._role_result('char-main',request)['files']
+    assert 'sha256' not in hidden and visible['page_count'] == 1
+    task['knowledge_maintenance']['cancelled']=True
+    assert all('sha256' not in result for result in worker._role_result('char-main',request)['files'])
