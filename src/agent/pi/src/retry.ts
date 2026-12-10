@@ -21,7 +21,7 @@ export function retryDecision(message: string, attempt: number, retryAfter?: str
     delayMs: Math.max(1000 * 2 ** Math.max(0, attempt - 1), requested) };
 }
 
-export function boundedFetch(base: typeof fetch, notify: (event: object) => void): typeof fetch {
+export function boundedFetch(base: typeof fetch, notify: (event: object) => void, receipt?: (value: object) => void): typeof fetch {
   let retries = 0;
   return async (input, init) => {
     const signal = init?.signal ?? (input instanceof Request ? input.signal : undefined);
@@ -29,7 +29,15 @@ export function boundedFetch(base: typeof fetch, notify: (event: object) => void
       let response: Response | undefined;
       let failure: unknown;
       try { response = await base(input, init); } catch (error) { failure = error; }
+      receipt?.({});
       if (response?.ok) return response;
+      if (response && receipt) {
+        let code: unknown;
+        try { code = (await response.clone().json())?.error?.code; } catch { /* Non-JSON response */ }
+        const known = typeof code === 'string' && ['content_filter','content_policy_violation','invalid_api_key','insufficient_quota'].includes(code);
+        receipt({status: response.status, ...(known ? {code} : {})});
+        if (known && [400, 401, 403, 422].includes(response.status)) return response;
+      }
       const detail = response ? `${response.status} ${await response.clone().text()}` : String(failure);
       const decision = retryDecision(detail, retries + 1, response?.headers.get('retry-after') ?? undefined);
       // A context overflow needs a shorter resumed session. Repeating these HTTP bytes cannot help.

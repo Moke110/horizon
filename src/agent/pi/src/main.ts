@@ -16,6 +16,7 @@ import {
 
 let secret = "";
 let retryAttempts = 1;
+let providerReceipt: object | undefined;
 const failedDelegations = new Map<string, {assignment: string, message: string, details?: Record<string, unknown>}>();
 let closeOwnerInput: (() => void) | undefined;
 let delegateFailureDetails: Record<string, unknown> | undefined;
@@ -782,7 +783,7 @@ Ask Executor to prepare task artifacts and inspect the resulting evidence. Do no
     tools: judgement ? [] : reading ? ["read_file"] : availableTools.map(t => t.name),
     customTools: judgement ? [] : reading ? tools.filter(t => t.name === "read_file") : availableTools });
   const originalStream = session.agent.streamFunction;
-  const requestFetch = boundedFetch(globalThis.fetch, event => { retryAttempts = (event as { attempt: number }).attempt; emit(event); });
+  const requestFetch = boundedFetch(globalThis.fetch, event => { retryAttempts = (event as { attempt: number }).attempt; emit(event); }, termReview ? value => { providerReceipt = value; } : undefined);
   session.agent.streamFunction = (model, context, options) => originalStream(model, {
     ...context,
     messages: pediaScope ? context.messages.map((message, index) =>
@@ -939,5 +940,5 @@ Ask Executor to prepare task artifacts and inspect the resulting evidence. Do no
     emit({ type: "status", phase: "turn_end", reason: "completed" });
   } finally { streamText("", true); session.dispose(); inputReader?.close(); }
 }
-main().catch(error => { emit({ type: "error", ...retryDecision(String(error.message || error), 3), attempts: retryAttempts, ...delegateFailureDetails, message: String(error.message || error) }); process.exitCode = 1; })
+main().catch(error => { emit({ type: "error", ...retryDecision(String(error.message || error), 3), attempts: retryAttempts, ...delegateFailureDetails, ...(providerReceipt ? {providerReceipt} : {}), message: String(error.message || error) }); process.exitCode = 1; })
   .finally(() => closeOwnerInput?.());

@@ -679,3 +679,22 @@ def test_pending_control_text_resplits_with_original_pages_and_completed_ids():
         for piece, page in zip(text.split('\n\n'), json.loads(spans), strict=True):
             rebuilt[page] += piece
     assert list(rebuilt.values()) == parts
+def test_provider_receipt_requires_allowlisted_request_code_and_status():
+    from hostrun.desktop_services.term_review import _provider_receipt
+    assert _provider_receipt({'status':400,'code':'content_filter'}) == {'status':400,'code':'content_filter','scope':'request'}
+    assert _provider_receipt({'status':403,'code':'content_filter'})['scope'] == 'global'
+    assert _provider_receipt({'status':400,'code':'PRIVATE_BODY','message':'secret'}) == {'status':400,'scope':'unknown'}
+def test_explicit_resume_defers_one_unknown_without_resending_and_stops_on_second():
+    import sqlite3
+    from hostrun.desktop_services.term_initialization import _resume_unknown
+    db = sqlite3.connect(':memory:')
+    db.executescript("""CREATE TABLE batches(id,path,status,reason);
+        CREATE TABLE calls(batch,model_calls,error);
+        INSERT INTO batches VALUES(4,'one','pending',null),(5,'two','pending',null);
+        INSERT INTO calls VALUES(4,1,'ReviewerFailure');""")
+    old = {'stage':'execute','reason':'审核子进程退出 (1, permanent)'}
+    assert _resume_unknown(db, {'failure':old, 'failed_file':'one'})
+    db.execute("INSERT INTO calls VALUES(5,1,'ReviewerFailure')")
+    assert not _resume_unknown(db, {'failure':old, 'failed_file':'two'})
+    assert list(db.execute('SELECT status,reason FROM batches ORDER BY id')) == [
+        ('deferred','unknown_service_error'), ('pending',None)]

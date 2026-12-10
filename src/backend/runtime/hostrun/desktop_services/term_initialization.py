@@ -242,7 +242,7 @@ def _review_batch(db, worker, batch, terms, item_budget):
         except Exception as error:
             with db:
                 db.execute('UPDATE calls SET elapsed=?,error=? WHERE rowid=?',
-                           (time.monotonic()-started, type(error).__name__, call))
+                           (time.monotonic()-started, _json(error.details.get('provider', {})) if isinstance(error, term_review.ReviewerFailure) else type(error).__name__, call))
             raise
         finally:
             term_review.review_usage.reset(token)
@@ -256,8 +256,13 @@ def _review_batch(db, worker, batch, terms, item_budget):
     try:
         findings = review_batches(text.encode(), terms, [], checked, kinds=('term',),
                                   passage_ready=True, item_budget=item_budget, rejected=rejected)
-    except term_review.ReviewerFailure:
-        raise
+    except term_review.ReviewerFailure as error:
+        receipt = error.details.get('provider', {})
+        if receipt.get('scope') != 'request':
+            raise
+        with db:
+            db.execute("UPDATE batches SET status='failed',reason=? WHERE id=?", (_json(receipt), identity))
+        return
     except term_review.ReviewRequired as error:
         if getattr(worker, 'cancelled', None) and worker.cancelled.is_set():
             raise
@@ -288,7 +293,7 @@ def _coverage(db):
         covered = {p for spans,state,_ in batches if state in ('done', 'partial') for p in json.loads(spans)}
         unfinished = {p for spans,state,_ in batches if state not in ('done','partial') for p in json.loads(spans)}
         reviewed_pages[name] = {'total': pages, 'reviewed': sorted(covered - unfinished)}
-        failures = [why for _,state,why in batches if state in ('failed','partial')]
+        failures = [why for _,state,why in batches if state in ('failed','partial','deferred')]
         rejected_count = 0
         for cause in failures:
             if cause.startswith('{'):
@@ -308,6 +313,24 @@ def _coverage(db):
             'rejected_findings':sum(rejection_counts.values()), 'rejected_by_file':rejection_counts,
             'reviewer_calls':count or 0, 'model_calls':models or 0, 'reviewer_seconds':round(duration or 0, 3),
             'elapsed_seconds':round(time.time()-db.execute('SELECT started FROM run').fetchone()[0], 3)}
+
+
+def _resume_unknown(db, previous):
+    failure = previous.get('failure', {})
+    if failure.get('stage') != 'execute' or failure.get('provider', {}).get('scope', 'unknown') != 'unknown':
+        return True
+    if failure.get('category') not in ('unknown', 'permanent') and not re.fullmatch(
+            r'审核子进程退出 \(\d+, permanent\)', failure.get('reason', '')):
+        return True
+    row = db.execute("""SELECT b.id FROM batches b JOIN calls c ON c.batch=b.id
+        WHERE b.status='pending' AND b.path=? AND c.model_calls>0 AND c.error IS NOT NULL
+        ORDER BY c.rowid DESC LIMIT 1""", (previous.get('failed_file'),)).fetchone()
+    if row:
+        if db.execute("SELECT 1 FROM batches WHERE status='deferred'").fetchone():
+            return False
+        with db:
+            db.execute("UPDATE batches SET status='deferred',reason='unknown_service_error' WHERE id=?", row)
+    return True
 
 
 def review_initialization(worker, context, task, library, roots, attempt, event):
@@ -331,6 +354,9 @@ def review_initialization(worker, context, task, library, roots, attempt, event)
             context.pop('failed_turn', None)
         with closing(sqlite3.connect(run.with_suffix('.sqlite3'))) as db:
             _initialize(db, worker, task, context, library, roots, event.get('modelContext', 64000))
+            previous = current.get('review_failure', {})
+            if previous and not _resume_unknown(db, previous):
+                return previous
             return _advance(db, worker, context, task, attempt)
 
 

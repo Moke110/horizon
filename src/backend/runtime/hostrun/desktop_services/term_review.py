@@ -24,6 +24,21 @@ class ReviewerFailure(ReviewRequired):
                         'retryable': retryable}
 
 
+def _provider_receipt(raw):
+    raw = raw if isinstance(raw, dict) else {}
+    status, code = raw.get('status'), raw.get('code')
+    result = {'scope': 'unknown'}
+    if type(status) is int and 400 <= status <= 599:
+        result['status'] = status
+        if code in ('content_filter', 'content_policy_violation', 'invalid_api_key', 'insufficient_quota'):
+            result['code'] = code
+        if status in (401, 403, 429) or code in ('invalid_api_key', 'insufficient_quota'):
+            result['scope'] = 'global'
+        elif status in (400, 422) and code in ('content_filter', 'content_policy_violation'):
+            result['scope'] = 'request'
+    return result
+
+
 def _blocks(values, budget):
     block, size = [], 0
     for value in values:
@@ -129,11 +144,14 @@ def _review_response(worker, request):
             if meter is not None:
                 meter['model_calls'] += sum(m.get('type') in ('model_start', 'retry') for m in messages)
             if process.returncode:
-                category = next((m.get('category') for m in reversed(messages) if m.get('type') == 'error'), None)
+                event = next((m for m in reversed(messages) if m.get('type') == 'error'), {})
+                category = event.get('category')
                 if category not in ('authentication', 'configuration', 'quota', 'permanent', 'transient', 'cancelled'):
                     category = 'unknown'
-                raise ReviewerFailure('execute', f'审核子进程退出 ({process.returncode}, {category})',
+                failure = ReviewerFailure('execute', f'审核子进程退出 ({process.returncode}, {category})',
                                       category in ('transient', 'unknown'))
+                failure.details.update(category=category, provider=_provider_receipt(event.get('providerReceipt')))
+                raise failure
             finals = [message['text'] for message in messages if message.get('type') == 'final']
             if len(finals) != 1:
                 raise ReviewRequired('缺少完整的审核子代理结果')
