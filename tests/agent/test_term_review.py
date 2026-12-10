@@ -126,3 +126,26 @@ def test_review_dispatch_returns_only_checked_version_of_current_writer(monkeypa
     worker.task_id = 'other'
     with pytest.raises(ReviewRequired):
         term_review.review_writer_receipt(worker, 'w1')
+
+def test_reviewer_runs_with_desktop_home_and_returns_quoted_finding(tmp_path, monkeypatch):
+    import sys
+    import threading
+    from types import SimpleNamespace
+    from hostrun import embedded_agent
+    from hostrun.desktop_services.strict_delivery import review_batches
+    from hostrun.desktop_services.term_review import _check
+
+    script = """import json, os, sys
+assert os.environ['HORIZON_HOME'] == sys.argv[1]
+assert os.environ['HORIZON_RUNTIME'] == sys.argv[1]
+assert os.environ['HORIZON_PYTHON'] == sys.executable
+assert 'EXA_API_KEY' not in os.environ
+finding = {'item_id': None, 'term': 'Alpha', 'quote': 'Alpha', 'reason': 'Defined here'}
+print(json.dumps({'type':'final','text':json.dumps([False, {'findings':[finding]}])}))
+"""
+    monkeypatch.setenv('EXA_API_KEY', 'fixture')
+    monkeypatch.setattr(embedded_agent, 'argv', lambda home, *a, **kw: [sys.executable, '-c', script, str(home)])
+    worker = SimpleNamespace(home=tmp_path, resolved={'code': str(tmp_path)}, _child_lock=threading.Lock(),
+                             _children=set(), cancelled=threading.Event(), _children_cancelled=threading.Event())
+    finding, = review_batches(b'Alpha is a term.', [], [], lambda request: _check(worker, request), kinds=('term',))
+    assert finding['quote'] == 'Alpha'

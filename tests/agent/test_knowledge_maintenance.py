@@ -371,3 +371,42 @@ def test_frontier_update_previews_and_applies_only_to_active_owner(tmp_path):
                            token="fixture")
     with pytest.raises(CommandError):
         questions.start(turn["task_id"], "stale-command", [change])
+
+def test_review_launch_failure_preserves_completed_files_and_stops(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    from hostrun.agent_service import AgentService
+    from hostrun.desktop_services.knowledge_maintenance import maintain_knowledge
+    from hostrun.desktop_services import term_review
+    from library.locations import PediaLocations
+
+    workspace = tmp_path / 'workspace'
+    directory = workspace / 'materials'
+    directory.mkdir(parents=True)
+    for filename in ('a', 'b', 'c'):
+        (directory / (filename + '.txt')).write_text(filename, encoding='utf8')
+    home = tmp_path / 'data'
+    locations = PediaLocations(workspace, home)
+    locations.current('archive')
+    owner = locations.create_pedia('Review')["identity"]
+    locations.set_pedia_active(str(workspace), owner, True)
+    service = AgentService(home, token='test')
+    turn = service.begin_turn(dict(schema_version=1, operation_id='start', text='/init-term',
+        workspace=str(workspace), draft=True, expected_version=1), token='test')
+    worker = SimpleNamespace(home=home, service=service, service_token='test', task_id=turn['task_id'],
+                             library_locations=locations, resolved={'code': str(workspace)})
+    calls = []
+    def review(_, request):
+        calls.append(request['passage'])
+        if request['passage'] == 'a':
+            return {'findings': []}
+        raise FileNotFoundError('missing runtime')
+    monkeypatch.setattr(term_review, '_review_response', review)
+    event = dict(action='review', directory='materials', owner=owner, requestId='review')
+    result = maintain_knowledge(worker, event)
+    assert result['status'] == 'partial_success'
+    assert result['files'] == ['materials/a.txt']
+    assert result['failure']['stage'] == 'launch'
+    assert result['failure']['call_id'] and result['failure']['reason']
+    assert result['failure']['retryable'] is False
+    assert maintain_knowledge(worker, dict(event, requestId='repeat')) == result
+    assert calls == ['a', 'b']

@@ -678,7 +678,17 @@ class DesktopWorker:
                     continue
                 self._record_trace(event)
                 if event.get('type') in MODULE_TOOL_EVENTS:
-                    self._reply(event['requestId'], self._role_result('char-main', event))
+                    reply = self._role_result('char-main', event)
+                    if event['type'] == 'knowledge_maintenance_request' and reply.get('failure'):
+                        detail = reply['failure']
+                        message = (f"资料复核{'部分成功' if reply['files'] else '失败'}，"
+                                   f"已审 {len(reply['files'])} 份。{detail['reason']}（{detail['call_id']}）")
+                        failure = {'category': 'transient' if detail['retryable'] else 'configuration',
+                                   'retryable': detail['retryable'], 'attempts': 1, 'message': message}
+                        self.record_diagnostic('review_failed', call_id=detail['call_id'],
+                                               stage=detail['stage'], retryable=detail['retryable'])
+                        raise RuntimeError(message)
+                    self._reply(event['requestId'], reply)
                     continue
                 if event.get('type') in ('delegate_request','term_review_request'):
                     pool.submit(self._delegate_reply, event)
