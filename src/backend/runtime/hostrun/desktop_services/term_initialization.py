@@ -1,0 +1,276 @@
+"""Durable source manifest, page coverage and batch receipts for a confirmed term run."""
+from contextlib import closing
+import hashlib
+import json
+from pathlib import Path
+import re
+import sqlite3
+import time
+
+from common import file_lock
+from hostrun.agent_service import CommandError
+from hostrun.desktop_services.knowledge_maintenance import (
+    _save_context, maintenance_context, material_paths, TEXT_SUFFIXES,
+)
+from hostrun.desktop_services.strict_delivery import review_batches
+from hostrun.desktop_services import term_review
+from pdf_ingest.pages import MAX_FILE, cached_pages, inspect_pdf
+
+
+def _json(value):
+    return json.dumps(value, ensure_ascii=False, separators=(',', ':'))
+
+
+def _source_bytes(root, name):
+    path = root / name
+    if path.resolve() != path or not path.is_relative_to(root):
+        raise ValueError('linked_or_outside_scope')
+    if path.suffix.lower() not in TEXT_SUFFIXES | {'.pdf'}:
+        raise ValueError('unsupported_format')
+    with path.open('rb') as stream:
+        data = stream.read(MAX_FILE + 1)
+    if len(data) > MAX_FILE:
+        raise ValueError('file_size_limit')
+    return data
+
+
+def _initialize(db, worker, task, context, library, roots, model_context):
+    db.executescript("""
+        CREATE TABLE IF NOT EXISTS run (terms TEXT, budget INTEGER, started REAL);
+        CREATE TABLE IF NOT EXISTS files (path TEXT PRIMARY KEY, digest TEXT, status TEXT, reason TEXT, pages INTEGER);
+        CREATE TABLE IF NOT EXISTS batches (id INTEGER PRIMARY KEY, path TEXT, text TEXT, spans TEXT, status TEXT, reason TEXT);
+        CREATE TABLE IF NOT EXISTS findings (id INTEGER PRIMARY KEY, batch INTEGER, value TEXT);
+        CREATE TABLE IF NOT EXISTS calls (batch INTEGER, request TEXT, result TEXT, elapsed REAL, error TEXT, launches INTEGER, model_calls INTEGER);
+    """)
+    if db.execute('SELECT 1 FROM run').fetchone():
+        return
+    root = Path(task['workspace']).resolve()
+    paths, denied = material_paths(root, context['directory'], formal=context['formal'], private_roots=roots)
+    with worker.library_locations.read_pedia(context['owner']), library.connect() as library_db:
+        library_db.execute('BEGIN')
+        terms = library.query_all_in_transaction(library_db)
+    # Pi reserves one quarter of its model window and checks UTF-8 request bytes.
+    # Leave space for its exact instructions, response reserve and JSON envelope.
+    budget = max(512, min(18000, int(model_context) // 4 - 7000))
+    with db:
+        db.execute('INSERT INTO run VALUES (?,?,?)', (_json(terms), budget, time.time()))
+        for name in paths:
+            try:
+                digest = hashlib.sha256(_source_bytes(root, name)).hexdigest()
+                row = (name, digest, 'pending', None, 0)
+            except (ValueError, OSError) as error:
+                row = (name, None, 'unread', str(error) if isinstance(error, ValueError) else 'read_failed', 0)
+            db.execute('INSERT INTO files VALUES (?,?,?,?,?)', row)
+        db.executemany("INSERT INTO files VALUES (?,NULL,'unread','inaccessible',0)", [(p,) for p in denied])
+
+
+def _segments(pages, budget):
+    parts, spans, size = [], [], 0
+    for page, record in enumerate(pages, 1):
+        for paragraph in re.split(r'\n\s*\n', record['text']):
+            paragraph = paragraph.strip()
+            if not paragraph:
+                continue
+            while paragraph:
+                piece = paragraph.encode('utf8')[:budget].decode('utf8', errors='ignore')
+                if len(piece) < len(paragraph):
+                    end = max(piece.rfind(ch) for ch in ('。', '.', ' ', '\n'))
+                    if end > len(piece) // 2:
+                        piece = piece[:end + 1]
+                weight = len(piece.encode('utf8'))
+                if parts and size + weight + 2 > budget:
+                    yield '\n\n'.join(parts), spans
+                    parts, spans, size = [], [], 0
+                parts.append(piece)
+                spans.append(page)
+                size += weight + 2
+                paragraph = paragraph[len(piece):]
+    if parts:
+        yield '\n\n'.join(parts), spans
+
+
+def _prepare(db, worker, workspace, name, digest, budget):
+    try:
+        data = _source_bytes(workspace, name)
+        if hashlib.sha256(data).hexdigest() != digest:
+            raise ValueError('original_changed')
+        if name.lower().endswith('.pdf'):
+            info = inspect_pdf(data, worker.home)
+            pages = cached_pages(info, worker.home)
+            if not pages:
+                raise ValueError(info['reason'])
+        else:
+            pages = [{'text': data.decode('utf-8-sig'), 'reason': None}]
+        missing = {i:p.get('reason') or 'no_text' for i,p in enumerate(pages, 1) if not p['text'].strip()}
+        with db:
+            db.executemany("INSERT INTO batches(path,text,spans,status) VALUES (?,?,?,'pending')",
+                           ((name, text, _json(spans)) for text, spans in _segments(pages, budget)))
+            db.execute('UPDATE files SET status=?,reason=?,pages=? WHERE path=?',
+                       ('unread' if len(missing) == len(pages) else 'prepared',
+                        _json(missing) if missing else None, len(pages), name))
+    except (ValueError, OSError, RuntimeError) as error:
+        with db:
+            db.execute("UPDATE files SET status='unread',reason=? WHERE path=?",
+                       ('read_failed' if isinstance(error, OSError) else str(error), name))
+
+
+def _review_batch(db, worker, batch, terms, item_budget):
+    identity, name, text, raw_spans, digest = batch
+    def checked(request):
+        key = hashlib.sha256(_json(request).encode()).hexdigest()
+        saved = db.execute('SELECT result FROM calls WHERE batch=? AND request=? AND result IS NOT NULL',
+                           (identity, key)).fetchone()
+        if saved:
+            return json.loads(saved[0])
+        started = time.monotonic()
+        with db:
+            call = db.execute('INSERT INTO calls(batch,request) VALUES (?,?)', (identity, key)).lastrowid
+        meter = {'launches':0, 'model_calls':0}
+        token = term_review.review_usage.set(meter)
+        try:
+            response = term_review._check(worker, request)
+        except Exception as error:
+            with db:
+                db.execute('UPDATE calls SET elapsed=?,error=? WHERE rowid=?',
+                           (time.monotonic()-started, type(error).__name__, call))
+            raise
+        finally:
+            term_review.review_usage.reset(token)
+            with db:
+                db.execute('UPDATE calls SET launches=?,model_calls=? WHERE rowid=?',
+                           (meter['launches'] or 1, meter['model_calls'], call))
+        with db:
+            db.execute('UPDATE calls SET elapsed=?,result=? WHERE rowid=?',
+                       (time.monotonic()-started, _json(response), call))
+        return response
+    try:
+        findings = review_batches(text.encode(), terms, [], checked, kinds=('term',),
+                                  passage_ready=True, item_budget=item_budget)
+    except term_review.ReviewerFailure:
+        raise
+    except term_review.ReviewRequired as error:
+        if getattr(worker, 'cancelled', None) and worker.cancelled.is_set():
+            raise
+        with db:
+            db.execute("UPDATE batches SET status='failed',reason=? WHERE id=?", (str(error), identity))
+        return
+    spans = json.loads(raw_spans)
+    with db:
+        for item in findings:
+            item = dict(item, path=name, sha256=digest, batch_id=identity,
+                        pages=sorted(set(spans)))
+            for part, page in zip(text.split('\n\n'), spans):
+                if item['quote'] in part:
+                    item['pages'] = [page]
+                    break
+            db.execute('INSERT INTO findings(batch,value) VALUES (?,?)', (identity, _json(item)))
+        db.execute("UPDATE batches SET status='done' WHERE id=?", (identity,))
+
+
+def _coverage(db):
+    complete, partial, unread = [], {}, {}
+    reviewed_pages = {}
+    for name, status, reason, pages in db.execute('SELECT path,status,reason,pages FROM files ORDER BY path'):
+        batches = db.execute('SELECT spans,status,reason FROM batches WHERE path=?', (name,)).fetchall()
+        covered = {p for spans,state,_ in batches if state == 'done' for p in json.loads(spans)}
+        unfinished = {p for spans,state,_ in batches if state != 'done' for p in json.loads(spans)}
+        reviewed_pages[name] = {'total': pages, 'reviewed': sorted(covered - unfinished)}
+        failures = [why for _,state,why in batches if state == 'failed']
+        if covered and (reason or unfinished):
+            partial[name] = reason or (failures[0] if failures else 'pending')
+        elif covered:
+            complete.append(name)
+        else:
+            unread[name] = reason or (failures[0] if failures else 'pending')
+    count, duration, models = db.execute(
+        'SELECT sum(coalesce(launches,1)),sum(elapsed),sum(model_calls) FROM calls').fetchone()
+    return {'complete':complete, 'partial':partial, 'unread':unread, 'pages':reviewed_pages,
+            'reviewer_calls':count or 0, 'model_calls':models or 0, 'reviewer_seconds':round(duration or 0, 3),
+            'elapsed_seconds':round(time.time()-db.execute('SELECT started FROM run').fetchone()[0], 3)}
+
+
+def review_initialization(worker, context, task, library, roots, attempt, event):
+    locate = getattr(worker.service, 'locate', None)
+    owner = locate('task', worker.task_id, token=worker.service_token) if locate else worker.service
+    run = Path(owner.home) / 'agent/term-initialization' / hashlib.sha256(context['origin'].encode()).hexdigest()
+    with file_lock(run.with_suffix('.lock'), blocking=False) as acquired:
+        if not acquired:
+            raise CommandError('maintenance_busy', '当前初始化批次正在处理，请稍后读取进度。')
+        task = worker.service.read_task(worker.task_id, token=worker.service_token)
+        current = maintenance_context(task)
+        if not current or current['origin'] != context['origin']:
+            raise CommandError('session_changed', '初始化轮次已切换。')
+        if current.get('cancelled') or current.get('owner', context['owner']) != context['owner']:
+            raise CommandError('session_changed', '初始化目标已切换。')
+        if not current.get('initialization_authorized'):
+            _save_context(worker, context)
+        else:
+            context = current.copy()
+            context.pop('review_failure', None)
+            context.pop('failed_turn', None)
+        with closing(sqlite3.connect(run.with_suffix('.sqlite3'))) as db:
+            _initialize(db, worker, task, context, library, roots, event.get('modelContext', 64000))
+            return _advance(db, worker, context, task, attempt)
+
+
+def _advance(db, worker, context, task, attempt):
+    raw_terms, budget = db.execute('SELECT terms,budget FROM run').fetchone()
+    terms = json.loads(raw_terms)
+    rounds = [r for r in task.get('automatic_knowledge_rounds', {}).values() if r.get('origin') == context['origin']]
+    submitted = max((r.get('through_evidence', -1) for r in rounds), default=-1)
+    committed = sum(len(r['applied_knowledge_changes']) for r in rounds)
+    workspace = Path(task['workspace']).resolve()
+    item_budget = max(256, budget // 2)
+    passage_budget = budget - item_budget if terms else budget
+    failure = None
+    while not db.execute('SELECT 1 FROM findings WHERE id>?', (submitted + 1,)).fetchone():
+        batch = db.execute("""SELECT b.id,b.path,b.text,b.spans,f.digest FROM batches b JOIN files f ON f.path=b.path
+                              WHERE b.status='pending' ORDER BY b.id LIMIT 1""").fetchone()
+        if batch:
+            try:
+                _review_batch(db, worker, batch, terms, item_budget)
+            except term_review.ReviewerFailure as error:
+                failure = error.details
+                break
+        else:
+            pending = db.execute("SELECT path,digest FROM files WHERE status='pending' ORDER BY path LIMIT 1").fetchone()
+            if not pending:
+                break
+            _prepare(db, worker, workspace, *pending, passage_budget)
+    coverage = _coverage(db)
+    files = sorted(set(coverage['complete']) | set(coverage['partial']))
+    omitted = sorted(name for name,why in coverage['unread'].items() if why != 'pending')
+    findings = []
+    size = 0
+    for number, value in db.execute('SELECT id,value FROM findings WHERE id>? ORDER BY id', (submitted + 1,)):
+        if findings and (size + len(value.encode()) > 12000 or len(findings) >= 32):
+            break
+        findings.append(dict(json.loads(value), evidence_id=number-1))
+        size += len(value.encode())
+    has_more = bool(db.execute("""SELECT 1 FROM files WHERE status='pending' UNION ALL
+        SELECT 1 FROM batches WHERE status='pending' UNION ALL SELECT 1 FROM findings WHERE id>? LIMIT 1""",
+        ((findings[-1]['evidence_id'] if findings else submitted) + 1,)).fetchone())
+    commit_failures = [failure for record in rounds for failure in record['result'].get('failed', [])]
+    outcome = ('partial_success' if (omitted or coverage['partial'] or failure or commit_failures) and files else
+               'failed' if omitted or failure else 'findings' if findings else 'written' if committed else 'no_changes')
+    result = {'status': 'reviewed', 'review_outcome': outcome, 'has_more': has_more,
+              'owner':context['owner'], 'files': files, 'omitted': omitted, 'findings': findings,
+              'terms':[t for t in terms if t['card_id'] in {f['item_id'] for f in findings}],
+              'questions':[], 'frontiers':[], 'coverage':coverage, 'committed_count':committed,
+              'commit_failures':commit_failures, 'diff':'#horizon-knowledge-history'}
+    evidence = {str(f['evidence_id']):f for f in findings}
+    context.update(reviewed=True, review_outcome=outcome, has_more=has_more, versions={t['card_id']:t['version'] for t in terms},
+                   kinds=['term'], progress_versions={}, term_evidence=evidence,
+                   creation_evidence={i:f for i,f in evidence.items() if f['item_id'] is None},
+                   through_evidence=findings[-1]['evidence_id'] if findings else submitted, coverage=coverage)
+    if failure:
+        result.update(status=outcome, failure=failure, failed_file=batch[1])
+        context.update(review_failure=result, failed_turn=attempt)
+    _save_context(worker, context)
+    if has_more and len(coverage['pages']) > 32 and not failure:
+        # Keep repeated model tool replies small; the complete ledger stays in the task.
+        result['coverage'] = {key:len(coverage[key]) for key in ('complete', 'partial', 'unread')}
+        result['coverage'].update(reviewer_calls=coverage['reviewer_calls'], reviewer_seconds=coverage['reviewer_seconds'])
+        result['files'] = sorted({f['path'] for f in findings})
+        result.pop('omitted')
+    return result

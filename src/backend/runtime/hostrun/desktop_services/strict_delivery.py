@@ -87,7 +87,7 @@ def _review_text_values(value):
             yield from _review_text_values(item)
 
 
-def review_batches(data, terms, questions, check, *, term_only=False, kinds=None, frontiers=()):
+def review_batches(data, terms, questions, check, *, term_only=False, kinds=None, frontiers=(), passage_ready=False, item_budget=10000):
     text = data.decode("utf-8")
     if not text.strip() and kinds is None:
         raise ReviewRequired("候选交付物没有可审核正文。")
@@ -100,7 +100,7 @@ def review_batches(data, terms, questions, check, *, term_only=False, kinds=None
                    if term_id in by_id]}
         for row in questions
     ]
-    passages = [text[start:start + 1000] for start in range(0, len(text), 1000)] or [""]
+    passages = [text] if passage_ready else [text[start:start + 1000] for start in range(0, len(text), 1000)] or [""]
     known_terms = {name.casefold() for term in terms for name in (term["title"], *term.get("aliases", ()))}
     findings = {}
     records_by_kind = {"term": (terms, "card_id"), "qna": (questions, "question_id"),
@@ -110,7 +110,7 @@ def review_batches(data, terms, questions, check, *, term_only=False, kinds=None
         kinds = ("term",) if term_only else ("term", "qna")
     directions = [(kind, *records_by_kind[kind]) for kind in kinds]
     for direction, records, key in directions:
-        budget = 10000
+        budget = item_budget
         fragments = (fragment for entry in records for fragment in _review_fragments(entry, budget))
         blocks = list(_blocks(fragments, budget)) or [[]]
         for passage in passages:

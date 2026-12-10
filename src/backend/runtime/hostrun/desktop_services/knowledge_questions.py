@@ -153,6 +153,10 @@ class KnowledgeQuestions:
                     raise CommandError('invalid_questions', '提交标识已使用。')
                 return rounds[round_id]['result']
 
+            if 'through_evidence' in scope and changes and all(
+                    str(change.get('evidence_id')) not in scope.get('term_evidence', {}) for change in changes):
+                raise CommandError('stale_evidence', '这组证据已经处理，请读取当前批次。')
+
             # Connected proposals share a savepoint, including updates required by several additions.
             edges = [set() for change in changes]
             invalid = set()
@@ -205,7 +209,11 @@ class KnowledgeQuestions:
             result = {'status': 'partial_success' if failed and (prior or applied) else 'failed' if failed else 'applied',
                       'automatic_applied': len(applied), 'committed_count': len(prior) + len(applied),
                       'failed': failed, 'diff': '#horizon-knowledge-history'}
-            rounds[round_id] = {'id': round_id, 'origin': scope['origin'], 'proposal_request': changes,
+            result['has_more'] = scope.get('has_more', False)
+            result['coverage'] = {key:len(scope.get('coverage', {}).get(key, []))
+                                  for key in ('complete', 'partial', 'unread')}
+            rounds[round_id] = {'id': round_id, 'origin': scope['origin'],
+                                'through_evidence': scope.get('through_evidence', -1), 'proposal_request': changes,
                                 'result': result, 'applied_knowledge_changes': applied}
             self._save(db, task)
             return result

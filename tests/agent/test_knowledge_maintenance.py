@@ -450,6 +450,21 @@ def test_review_launch_failure_preserves_completed_files_and_stops(tmp_path, mon
     assert maintain_knowledge(worker, dict(event, requestId='repeat')) == result
     assert calls == ['a', 'b']
 
+    # A recovered execution uses the frozen file list and skips the completed batch.
+    (directory / 'd.txt').write_text('added after confirmation', encoding='utf8')
+    (directory / 'c.txt').write_text('replacement', encoding='utf8')
+    worker._maintenance_attempt = 'resumed'
+    def recovered(_, request):
+        calls.append(request['passage'])
+        return {'findings': []}
+    monkeypatch.setattr(term_review, '_review_response', recovered)
+    resumed = maintain_knowledge(worker, dict(event, requestId='resume'))
+    assert calls == ['a', 'b', 'b']
+    assert resumed['files'] == ['materials/a.txt', 'materials/b.txt']
+    assert resumed['coverage']['unread'] == {'materials/c.txt': 'original_changed'}
+    assert resumed['coverage']['reviewer_calls'] == 3
+    assert resumed['committed_count'] == 0
+
 
 @pytest.mark.parametrize(("current", "expected"), [(True, 1), (False, 2)])
 def test_term_scope_groups_only_missing_fields(tmp_path, current, expected):
@@ -486,3 +501,61 @@ def test_term_scope_groups_only_missing_fields(tmp_path, current, expected):
                             expected_version=task['version'], question_round_id='scope'), token='s')
     assert maintain_knowledge(worker, {'action': 'resolve', 'requestId': 'resume'}) == {
         'status': 'bound', 'owner': owner, 'directory': 'input', 'formal': False}
+
+def test_initialization_consumes_only_submitted_evidence_windows(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    from hostrun.agent_service import AgentService
+    from hostrun.desktop_services.knowledge_maintenance import maintain_knowledge, maintenance_context
+    from hostrun.desktop_services.knowledge_questions import KnowledgeQuestions
+    from library.locations import PediaLocations
+    from library.pedia.knowledge_cards import KnowledgeCardService
+    from tests.support.domain_fixture import DomainFixture
+
+    workspace, home = tmp_path / 'workspace', tmp_path / 'data'
+    source = workspace / 'input'
+    source.mkdir(parents=True)
+    for name in ('Alpha','Beta'):
+        (source / (name+'.txt')).write_text(name + ' is a test term.', encoding='utf8')
+    (source/'ignored.bin').write_bytes(b'broken')
+    locations = PediaLocations(workspace, home)
+    locations.current('archive')
+    owner = locations.create_pedia('Target')['identity']
+    locations.set_pedia_active(str(workspace), owner, True)
+    service = AgentService(home, token='fixture')
+    turn = service.begin_turn(dict(schema_version=1, operation_id='start', text='/init-terms',
+        workspace=str(workspace), draft=True, expected_version=1), token='fixture')
+    worker = SimpleNamespace(home=home, service=service, service_token='fixture',
+                             task_id=turn['task_id'], library_locations=locations)
+    library = DomainFixture(KnowledgeCardService(home, token='fixture', locations=locations),
+                            token='fixture', locations=locations).library
+    writes = KnowledgeQuestions(service, library, 'fixture')
+    calls = []
+    def review(_, request):
+        calls.append(request['passage'])
+        return {'findings':[{'item_id':None, 'term':request['passage'].split()[0],
+                             'quote':request['passage'], 'reason':'Defined in source'}]}
+    monkeypatch.setattr('hostrun.desktop_services.term_review._check', review)
+    event = dict(action='review', directory='input', owner=owner, requestId='review')
+    for i, name in enumerate(('Alpha','Beta')):
+        result = maintain_knowledge(worker, event)
+        assert result['findings'][0]['evidence_id'] == i
+        assert result['has_more'] == (i == 0)
+        assert result['committed_count'] == i
+        # A lost tool result or fresh model context sees the same pending evidence.
+        assert maintain_knowledge(worker, event)['findings'] == result['findings']
+        if i:
+            from hostrun.agent_service import CommandError
+            current = maintenance_context(service.read_task(worker.task_id, token='fixture'))
+            with pytest.raises(CommandError, match='已经处理'):
+                writes.start(worker.task_id, 'stale', [change], maintenance=current)
+            assert maintain_knowledge(worker, event)['findings'] == result['findings']
+        change = dict(action='create', kind='term', owner=owner, evidence_id=i,
+                      fields={'title':name,'content':name+' is a test term.'})
+        context = maintenance_context(service.read_task(worker.task_id, token='fixture'))
+        receipt = writes.start(worker.task_id, 'write'+str(i), [change], maintenance=context)
+        assert receipt['committed_count'] == i+1
+        assert writes.start(worker.task_id, 'write'+str(i), [change], maintenance=context) == receipt
+    end = maintain_knowledge(worker, event)
+    assert end['coverage']['reviewer_calls'] == len(calls) == 2
+    assert end['coverage']['unread'] == {'input/ignored.bin':'unsupported_format'}
+    assert end['committed_count'] == 2 and not end['has_more']

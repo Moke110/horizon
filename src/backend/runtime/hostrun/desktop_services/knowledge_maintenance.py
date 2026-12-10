@@ -51,7 +51,7 @@ def _read_material(path, cache_home=None):
     return path.read_text(encoding='utf-8-sig')
 
 
-def scan_materials(workspace, directory, *, formal=False, private_roots=(), cache_home=None):
+def material_paths(workspace, directory, *, formal=False, private_roots=()):
     workspace = Path(workspace).resolve()
     directory = (workspace / directory).resolve()
     private_roots = {Path(root).resolve() for root in private_roots}
@@ -81,10 +81,21 @@ def scan_materials(workspace, directory, *, formal=False, private_roots=(), cach
             try:
                 if path.resolve() != path:
                     raise ValueError('linked material')
-                materials.append({'path': relative, 'text': _read_material(path, cache_home)})
+                materials.append(relative)
             except (OSError, RuntimeError, ValueError):
                 omitted.append(relative)
     return materials, sorted(omitted)
+
+def scan_materials(workspace, directory, *, formal=False, private_roots=(), cache_home=None):
+    paths, omitted = material_paths(workspace, directory, formal=formal, private_roots=private_roots)
+    materials = []
+    for relative in paths:
+        try:
+            materials.append({'path': relative, 'text': _read_material(Path(workspace) / relative, cache_home)})
+        except (OSError, RuntimeError, ValueError):
+            omitted.append(relative)
+    return materials, sorted(omitted)
+
 
 def maintenance_context(task):
     """Keep the command across answers, until a new ordinary user message."""
@@ -255,7 +266,8 @@ def maintain_knowledge(worker, event):
         raise CommandError('invalid_pedia_target', '请选择一本已激活的知识库。')
     if owner not in {entry['identity'] for entry in locations.catalog()}:
         raise CommandError('invalid_pedia_target', '已固定的知识库不可用。')
-    current_turn = (getattr(worker, 'turn', None) or {}).get('turn_id', context['origin'])
+    current_turn = getattr(worker, '_maintenance_attempt', None) or (
+        getattr(worker, 'turn', None) or {}).get('turn_id', context['origin'])
     if context.get('review_failure') and context.get('failed_turn') == current_turn:
         return context['review_failure']
     context = {**context, 'owner': owner, 'directory': directory, 'formal': formal, 'reviewed': False}
@@ -289,6 +301,10 @@ def maintain_knowledge(worker, event):
                 worker.events.put(('plan_changed', worker.task_id))
                 return {'status': 'waiting_for_confirmation'}
         context['initialization_authorized'] = True
+    private_roots = [worker.home, *(item['path'] for item in locations.catalog())]
+    if command in ('init-terms', 'init-term'):
+        from hostrun.desktop_services.term_initialization import review_initialization
+        return review_initialization(worker, context, task, library, private_roots, current_turn, event)
     _save_context(worker, context)
     last = next((item for item in reversed(task.get('question_round_history', []))
                  if item['id'] == context.get('omission_round')), None)
@@ -296,7 +312,6 @@ def maintain_knowledge(worker, event):
     if answer == [2]:
         _save_context(worker, {**context, 'cancelled': True})
         return {'status': 'cancelled'}
-    private_roots = [worker.home, *(item['path'] for item in locations.catalog())]
     materials, omitted = scan_materials(workspace, directory, formal=formal, private_roots=private_roots, cache_home=worker.home)
     if omitted and not context.get('initialization_authorized') and (answer != [1] or context.get('omitted') != omitted):
         identity = event['requestId']

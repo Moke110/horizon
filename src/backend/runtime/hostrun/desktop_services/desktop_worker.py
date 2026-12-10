@@ -603,6 +603,7 @@ class DesktopWorker:
         committed = False
         compacted = False
         self._maintenance_turn = None
+        self._maintenance_attempt = str(uuid.uuid4())
         try:
             prompt_file = _stage_prompt(self.home, task) if turn and len(task) > 4000 else None
             argv = embedded_agent.argv(self.home, '会话' if prompt_file else task, kind='agent', code=Path(self.resolved['code']), session_id=session_id)
@@ -732,6 +733,18 @@ class DesktopWorker:
             if not code and compacted:
                 committed = True
             if not code and completed_text is not None and turn:
+                if self._maintenance_turn:
+                    from hostrun.desktop_services.knowledge_maintenance import maintenance_context
+                    task_state = self.service.read_task(self.task_id, token=self.service_token)
+                    scope = maintenance_context(task_state) or {}
+                    if scope.get('coverage') and scope.get('initialization_authorized'):
+                        rounds = [r for r in task_state.get('automatic_knowledge_rounds', {}).values()
+                                  if r.get('origin') == scope['origin']]
+                        submitted = max((r.get('through_evidence', -1) for r in rounds), default=-1)
+                        if scope.get('has_more') or submitted < scope.get('through_evidence', -1):
+                            failure = {'category':'transient', 'retryable':True, 'attempts':1,
+                                       'message':'术语初始化尚有未完成批次，进度已保存，可继续本轮。'}
+                            raise RuntimeError(failure['message'])
                 if turn.get('precision') == 'strict' and not self._maintenance_turn:
                     from hostrun.desktop_services.strict_delivery import StrictDelivery
                     delivery = StrictDelivery(self, turn)
