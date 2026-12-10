@@ -660,3 +660,22 @@ def test_completed_legacy_batch_excludes_old_entry_quotes_without_changing_histo
             {'evidence_id':0,'path':'paper.pdf','batch_id':1,'reason':'quote_absent_from_source',
              'entry_id':'t','operation_id':'op'}]
         assert task == before
+def test_pending_control_text_resplits_with_original_pages_and_completed_ids():
+    import json
+    import sqlite3
+    from hostrun.desktop_services import term_initialization as init
+    db = sqlite3.connect(':memory:')
+    db.execute('CREATE TABLE batches(id INTEGER PRIMARY KEY,path,text,spans,status,reason)')
+    parts = ['a' + chr(1) * 70, '"' * 80]
+    source = '\n\n'.join(parts)
+    db.execute("INSERT INTO batches VALUES (8,'p','old','[2]','done',NULL)")
+    db.execute("INSERT INTO batches VALUES (9,'p',?,'[5,7]','pending',NULL)", (source,))
+    batch = (9, 'p', source, '[5,7]', 'digest', 'pending')
+    assert init._split_pending(db, batch, 128)
+    assert db.execute('SELECT id,text,status FROM batches WHERE id=8').fetchone() == (8,'old','done')
+    rebuilt = {5:'', 7:''}
+    for text, spans in db.execute('SELECT text,spans FROM batches WHERE id>=9 ORDER BY id'):
+        assert len(json.dumps(text, ensure_ascii=False).encode()) - 2 <= 128
+        for piece, page in zip(text.split('\n\n'), json.loads(spans), strict=True):
+            rebuilt[page] += piece
+    assert list(rebuilt.values()) == parts
