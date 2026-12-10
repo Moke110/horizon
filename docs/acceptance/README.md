@@ -4,6 +4,18 @@
 
 Windows Electron submitted `/init-terms` to an isolated collection containing one term. After one confirmation, the real Reviewer cited `input/source.txt`, and the host revised 相位锁定 and created 锁相环. The report identified the unreadable binary and recorded two committed changes. Both Diff entries retained the source quotation and current-session attribution. [Controlled desktop acceptance](https://github.com/Moke110/horizon/issues/531)
 
+In a separate Windows Electron run, `/update-terms` proposed a sourced revision, showed an empty conversation Diff before approval and recorded one change after approval. Activating a second collection twice and deactivating it twice during the run produced exactly two membership notices. A controlled empty-collection run reopened after its first reviewed batch, resumed the same turn with a new host and Pi process, reused the first receipt once, completed ten batches and saved four changes. [Desktop acceptance](https://github.com/Moke110/horizon/issues/534)
+
+### Original 109-paper run
+
+Windows Electron finished the historical 109-paper manifest in a fresh collection. All 1,759 pages yielded text. The host recorded 1,744 reviewed pages, 16 complete papers and 93 partially reviewed papers. The report opened 966 committed term Diffs, all with source quotations. Elapsed time was 7,521 seconds including staged restarts and diagnosis. The ledger counted 1,254 Reviewer launches and 1,253 Reviewer model calls. The main Agent trace recorded 746 model starts.
+
+The same turn resumed after a controlled process interruption and after a truncated model response. The first restart preserved 408 successful Reviewer response hashes, 109 finding IDs and 38 committed Diffs. Rechecking 93 failed batches against the stored responses yielded 485 additional verified findings and 177 committed Diffs with no repeat request for a previously successful response. [Historical manifest acceptance](https://github.com/Moke110/horizon/issues/534)
+
+### Full 162-paper run
+
+The second Windows Electron run remains open. Local extraction found text on 2,981 of 3,046 pages. At interruption, 13 papers had complete coverage, 95 had partial coverage and 54 had no reviewed pages. The independent collection contained 1,224 committed Diffs across 1,892 reviewed pages. When the desktop resumed the original turn, the main Agent received HTTP 402 `insufficient_balance_error`. Batch 1,345 still has exactly one Reviewer call and an unknown service error. The original turn is available for recovery after the account balance is restored. Full coverage, the final report and the accounting for the 53 previously omitted papers are pending. [Full manifest acceptance](https://github.com/Moke110/horizon/issues/534#issuecomment-7592768401)
+
 ## 2026-12-09 Spec 46 desktop selectors
 
 Windows Electron opened settings from the unconfigured model button and displayed the model selector in the configured state. The composer selectors had visible indicators and zero-width borders. At a 640 CSS-pixel viewport, the settings selector retained its border and indicator. Its short option measured 135 px under a 400 px trigger. A 480-character test name wrapped to 187 px high within a 631 px option without horizontal overflow. [Selection controls](https://github.com/Moke110/horizon/issues/525)
