@@ -16,7 +16,8 @@ def test_retry_policy_classifies_and_bounds_delays():
       retryDecision('401 invalid API key', 1),
       retryDecision('429 insufficient_quota', 1),
       retryDecision('aborted', 1),
-      retryDecision('400 bad request', 1)
+      retryDecision('400 bad request', 1),
+      retryDecision('402 insufficient_balance_error', 1)
     ]));
     """
     result = subprocess.run(['node', '--input-type=module', '-e', script], cwd=ROOT, capture_output=True, text=True)
@@ -25,7 +26,7 @@ def test_retry_policy_classifies_and_bounds_delays():
     assert values[0] == {'category': 'transient', 'retryable': True, 'delayMs': 3000}
     assert values[1]['delayMs'] == 2000
     assert values[2]['retryable'] is False
-    assert [v['category'] for v in values[3:]] == ['authentication', 'quota', 'cancelled', 'permanent']
+    assert [v['category'] for v in values[3:]] == ['authentication', 'quota', 'cancelled', 'permanent', 'quota']
     assert all(not v['retryable'] for v in values[3:])
 
 

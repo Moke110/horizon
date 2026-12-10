@@ -6,7 +6,7 @@ function contextLengthLimit(message: string) {
 export function retryDecision(message: string, attempt: number, retryAfter?: string, now = Date.now()) {
   const contextLimit = contextLengthLimit(message);
   const category = contextLimit ? 'transient' : /abort|cancel/i.test(message) ? 'cancelled'
-    : /insufficient.quota|quota.exceed|budget|billing|credit/i.test(message) ? 'quota'
+    : /\b402\b|insufficient_balance_error|insufficient.quota|quota.exceed|budget|billing|credit/i.test(message) ? 'quota'
     : /401|403|api.key|unauthoriz|authentication/i.test(message) ? 'authentication'
     : /configure|configuration|missing|unknown model/i.test(message) ? 'configuration'
     : /429|\b50[0234]\b|timeout|timed.out|ECONNRESET|ECONNREFUSED|fetch failed|network/i.test(message) ? 'transient'
@@ -34,9 +34,9 @@ export function boundedFetch(base: typeof fetch, notify: (event: object) => void
       if (response && receipt) {
         let code: unknown;
         try { code = (await response.clone().json())?.error?.code; } catch { /* Non-JSON response */ }
-        const known = typeof code === 'string' && ['content_filter','content_policy_violation','invalid_api_key','insufficient_quota'].includes(code);
+        const known = typeof code === 'string' && ['content_filter','content_policy_violation','invalid_api_key','insufficient_quota','insufficient_balance_error'].includes(code);
         receipt({status: response.status, ...(known ? {code} : {})});
-        if (known && [400, 401, 403, 422].includes(response.status)) return response;
+        if (known && [400, 401, 402, 403, 422].includes(response.status)) return response;
       }
       const detail = response ? `${response.status} ${await response.clone().text()}` : String(failure);
       const decision = retryDecision(detail, retries + 1, response?.headers.get('retry-after') ?? undefined);
