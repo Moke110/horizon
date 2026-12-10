@@ -12,7 +12,7 @@ from hostrun.agent_service import CommandError
 from hostrun.desktop_services.knowledge_maintenance import (
     _save_context, maintenance_context, material_paths, TEXT_SUFFIXES,
 )
-from hostrun.desktop_services.strict_delivery import review_batches
+from hostrun.desktop_services.strict_delivery import _source_quote, review_batches
 from hostrun.desktop_services import term_review
 from pdf_ingest.pages import MAX_FILE, cached_pages, inspect_pdf
 
@@ -34,20 +34,95 @@ def _source_bytes(root, name):
     return data
 
 
+def _ledger(home, origin):
+    return Path(home) / 'agent/term-initialization' / hashlib.sha256(origin.encode()).hexdigest()
+
+
+def _verified_source(value, text, raw_spans):
+    actual = _source_quote(value.get('quote'), text)
+    if actual is None:
+        return None
+    spans = json.loads(raw_spans)
+    pages = next(([page] for part, page in zip(text.split('\n\n'), spans) if actual in part),
+                 sorted(set(spans)))
+    return dict(value, quote=actual, pages=pages)
+
+
+def verified_commit_evidence(home, origin, evidence):
+    # A resumed model can submit a previously published window before calling review again.
+    if 'batch_id' not in evidence:
+        return evidence
+    path = _ledger(home, origin).with_suffix('.sqlite3')
+    try:
+        with closing(sqlite3.connect(path.as_uri() + '?mode=ro', uri=True)) as db:
+            row = db.execute("""SELECT f.value,b.text,b.spans FROM findings f JOIN batches b ON b.id=f.batch
+                WHERE f.id=? AND b.id=?""", (evidence['evidence_id'] + 1, evidence['batch_id'])).fetchone()
+    except sqlite3.Error as error:
+        raise CommandError('invalid_maintenance_evidence', '无法读取冻结的复核证据。') from error
+    if row:
+        verified = _verified_source(json.loads(row[0]), row[1], row[2])
+        if verified is not None:
+            return dict(verified, evidence_id=evidence['evidence_id'])
+    raise CommandError('invalid_maintenance_evidence', '引文无法定位到本批原文。')
+
+
+def _audit_completed_findings(db):
+    changed = {}
+    for number, batch, value, text, spans in db.execute("""
+            SELECT f.id,b.id,f.value,b.text,b.spans FROM findings f JOIN batches b ON b.id=f.batch
+            WHERE b.status IN ('done','partial') ORDER BY f.id"""):
+        evidence = json.loads(value)
+        verified = _verified_source(evidence, text, spans)
+        if verified is None:
+            db.execute('INSERT INTO excluded_findings VALUES (?,?)', (number, 'quote_absent_from_source'))
+            changed[batch] = changed.get(batch, 0) + 1
+        elif verified != evidence:
+            db.execute('UPDATE findings SET value=? WHERE id=?', (_json(verified), number))
+    for batch, count in changed.items():
+        old = db.execute('SELECT reason FROM batches WHERE id=?', (batch,)).fetchone()[0]
+        receipt = json.loads(old) if old and old.startswith('{') else {}
+        receipt['rejected'] = receipt.get('rejected', 0) + count
+        receipt['reasons'] = sorted(set(receipt.get('reasons', [])) | {'quote_absent_from_source'})
+        valid = db.execute('SELECT 1 FROM eligible_findings WHERE batch=? LIMIT 1', (batch,)).fetchone()
+        db.execute('UPDATE batches SET status=?,reason=? WHERE id=?',
+                   ('partial' if valid else 'failed', _json(receipt), batch))
+
+
+def _history_exceptions(db, rounds):
+    excluded = {number - 1:(batch, path, reason) for number, batch, path, reason in db.execute("""
+        SELECT f.id,b.id,b.path,x.reason FROM excluded_findings x JOIN findings f ON x.id=f.id
+        JOIN batches b ON b.id=f.batch""")}
+    exceptions = []
+    for receipt in rounds:
+        for applied in receipt['applied_knowledge_changes']:
+            number = applied.get('evidence', {}).get('evidence_id')
+            if number in excluded:
+                batch, path, reason = excluded[number]
+                exceptions.append(dict(evidence_id=number, path=path, batch_id=batch, reason=reason,
+                                       entry_id=applied['id'], operation_id=applied.get('operation_id')))
+    return exceptions
+
+
 def _initialize(db, worker, task, context, library, roots, model_context):
     db.executescript("""
         CREATE TABLE IF NOT EXISTS run (terms TEXT, budget INTEGER, started REAL);
         CREATE TABLE IF NOT EXISTS files (path TEXT PRIMARY KEY, digest TEXT, status TEXT, reason TEXT, pages INTEGER);
         CREATE TABLE IF NOT EXISTS batches (id INTEGER PRIMARY KEY, path TEXT, text TEXT, spans TEXT, status TEXT, reason TEXT);
         CREATE TABLE IF NOT EXISTS findings (id INTEGER PRIMARY KEY, batch INTEGER, value TEXT);
+        CREATE TABLE IF NOT EXISTS excluded_findings (id INTEGER PRIMARY KEY, reason TEXT NOT NULL);
+        CREATE VIEW IF NOT EXISTS eligible_findings AS SELECT id,batch,value FROM findings
+            WHERE id NOT IN (SELECT id FROM excluded_findings);
         CREATE TABLE IF NOT EXISTS calls (batch INTEGER, request TEXT, result TEXT, elapsed REAL, error TEXT, launches INTEGER, model_calls INTEGER);
     """)
     if db.execute('SELECT 1 FROM run').fetchone():
-        if not db.execute('PRAGMA user_version').fetchone()[0]:
+        version = db.execute('PRAGMA user_version').fetchone()[0]
+        if version < 2:
             with db:
-                db.execute("""UPDATE batches SET status='replay' WHERE status='failed'
-                    AND EXISTS (SELECT 1 FROM calls WHERE batch=batches.id AND result IS NOT NULL)""")
-                db.execute('PRAGMA user_version=1')
+                if version == 0:
+                    db.execute("""UPDATE batches SET status='replay' WHERE status='failed'
+                        AND EXISTS (SELECT 1 FROM calls WHERE batch=batches.id AND result IS NOT NULL)""")
+                _audit_completed_findings(db)
+                db.execute('PRAGMA user_version=2')
         return
     root = Path(task['workspace']).resolve()
     paths, denied = material_paths(root, context['directory'], formal=context['formal'], private_roots=roots)
@@ -58,7 +133,7 @@ def _initialize(db, worker, task, context, library, roots, model_context):
     # Leave space for its exact instructions, response reserve and JSON envelope.
     budget = max(512, min(18000, int(model_context) // 4 - 7000))
     with db:
-        db.execute('PRAGMA user_version=1')
+        db.execute('PRAGMA user_version=2')
         db.execute('INSERT INTO run VALUES (?,?,?)', (_json(terms), budget, time.time()))
         for name in paths:
             try:
@@ -214,7 +289,7 @@ def _coverage(db):
 def review_initialization(worker, context, task, library, roots, attempt, event):
     locate = getattr(worker.service, 'locate', None)
     owner = locate('task', worker.task_id, token=worker.service_token) if locate else worker.service
-    run = Path(owner.home) / 'agent/term-initialization' / hashlib.sha256(context['origin'].encode()).hexdigest()
+    run = _ledger(owner.home, context['origin'])
     with file_lock(run.with_suffix('.lock'), blocking=False) as acquired:
         if not acquired:
             raise CommandError('maintenance_busy', '当前初始化批次正在处理，请稍后读取进度。')
@@ -245,7 +320,7 @@ def _advance(db, worker, context, task, attempt):
     item_budget = max(256, budget // 2)
     passage_budget = budget - item_budget if terms else budget
     failure = None
-    while not db.execute('SELECT 1 FROM findings WHERE id>?', (submitted + 1,)).fetchone():
+    while not db.execute('SELECT 1 FROM eligible_findings WHERE id>?', (submitted + 1,)).fetchone():
         batch = db.execute("""SELECT b.id,b.path,b.text,b.spans,f.digest,b.status FROM batches b JOIN files f ON f.path=b.path
                               WHERE b.status IN ('pending','replay') ORDER BY b.id LIMIT 1""").fetchone()
         if batch:
@@ -260,17 +335,18 @@ def _advance(db, worker, context, task, attempt):
                 break
             _prepare(db, worker, workspace, *pending, passage_budget)
     coverage = _coverage(db)
+    coverage['historical_commit_exceptions'] = _history_exceptions(db, rounds)
     files = sorted(set(coverage['complete']) | set(coverage['partial']))
     omitted = sorted(name for name,why in coverage['unread'].items() if why != 'pending')
     findings = []
     size = 0
-    for number, value in db.execute('SELECT id,value FROM findings WHERE id>? ORDER BY id', (submitted + 1,)):
+    for number, value in db.execute('SELECT id,value FROM eligible_findings WHERE id>? ORDER BY id', (submitted + 1,)):
         if findings and (size + len(value.encode()) > 12000 or len(findings) >= 32):
             break
         findings.append(dict(json.loads(value), evidence_id=number-1))
         size += len(value.encode())
     has_more = bool(db.execute("""SELECT 1 FROM files WHERE status='pending' UNION ALL
-        SELECT 1 FROM batches WHERE status IN ('pending','replay') UNION ALL SELECT 1 FROM findings WHERE id>? LIMIT 1""",
+        SELECT 1 FROM batches WHERE status IN ('pending','replay') UNION ALL SELECT 1 FROM eligible_findings WHERE id>? LIMIT 1""",
         ((findings[-1]['evidence_id'] if findings else submitted) + 1,)).fetchone())
     commit_failures = [failure for record in rounds for failure in record['result'].get('failed', [])]
     outcome = ('partial_success' if (omitted or coverage['partial'] or failure or commit_failures) and files else
@@ -292,7 +368,8 @@ def _advance(db, worker, context, task, attempt):
     if has_more and len(coverage['pages']) > 32 and not failure:
         # Keep repeated model tool replies small; the complete ledger stays in the task.
         result['coverage'] = {key:len(coverage[key]) for key in ('complete', 'partial', 'unread')}
-        result['coverage'].update(reviewer_calls=coverage['reviewer_calls'], reviewer_seconds=coverage['reviewer_seconds'])
+        result['coverage'].update(reviewer_calls=coverage['reviewer_calls'], reviewer_seconds=coverage['reviewer_seconds'],
+                                  historical_commit_exception_count=len(coverage['historical_commit_exceptions']))
         result['files'] = sorted({f['path'] for f in findings})
         result.pop('omitted')
     return result

@@ -616,3 +616,47 @@ def test_legacy_failed_batch_recovers_cached_findings_without_reviewer_or_renumb
     assert init._coverage(db)['rejected_by_file'] == {'paper.pdf':1}
     assert init._coverage(db)['partial'].keys() == {'paper.pdf'}
     db.close()
+
+@pytest.mark.parametrize("old_version", [0,1])
+def test_completed_legacy_batch_excludes_old_entry_quotes_without_changing_history(tmp_path, old_version):
+    import copy
+    import json
+    import sqlite3
+    from hostrun.agent_service import CommandError
+    from hostrun.desktop_services import term_initialization as init
+
+    ledger = init._ledger(tmp_path, 'origin').with_suffix('.sqlite3')
+    ledger.parent.mkdir(parents=True)
+    with sqlite3.connect(ledger) as db:
+        db.executescript("""
+            CREATE TABLE run(terms TEXT,budget INTEGER,started REAL);
+            INSERT INTO run VALUES ('[]',8000,0);
+            CREATE TABLE files(path TEXT PRIMARY KEY,digest TEXT,status TEXT,reason TEXT,pages INTEGER);
+            INSERT INTO files VALUES ('paper.pdf','digest','prepared',NULL,1);
+            CREATE TABLE batches(id INTEGER PRIMARY KEY,path TEXT,text TEXT,spans TEXT,status TEXT,reason TEXT);
+            INSERT INTO batches VALUES (1,'paper.pdf','Real   evidence.','[1]','done',NULL);
+            CREATE TABLE findings(id INTEGER PRIMARY KEY,batch INTEGER,value TEXT);
+        """)
+        db.execute(f'PRAGMA user_version={old_version}')
+        for identity, quote in [(1,'Old entry only.'),(2,'Another old entry.'),(3,'Real evidence.')]:
+            db.execute('INSERT INTO findings VALUES (?,1,?)', (identity, json.dumps({
+                'quote':quote,'path':'paper.pdf','direction':'term','item_id':'t','batch_id':1,'pages':[1]})))
+        task={'workspace':str(tmp_path),'automatic_knowledge_rounds':{'r':{
+            'origin':'origin','through_evidence':0,'result':{},'applied_knowledge_changes':[
+            {'id':'t','operation_id':'op','evidence':{'evidence_id':0,'quote':'Old entry only.'}}]}}}
+        db.commit()
+        # Before migration a persisted, unsubmitted model tool call still revalidates its original.
+        with pytest.raises(CommandError, match='原文'):
+            init.verified_commit_evidence(tmp_path,'origin',{'batch_id':1, 'evidence_id':1})
+        assert init.verified_commit_evidence(tmp_path,'origin',{'batch_id':1, 'evidence_id':2})['quote'] == 'Real   evidence.'
+        before=copy.deepcopy(task)
+        for _ in range(2):
+            init._initialize(db,None,task,{'origin':'origin'},None,None,None)
+        assert [row[0] for row in db.execute('SELECT id FROM findings ORDER BY id')] == [1,2,3]
+        assert [row[0] for row in db.execute('SELECT id FROM eligible_findings')] == [3]
+        assert json.loads(db.execute('SELECT value FROM eligible_findings').fetchone()[0])['quote'] == 'Real   evidence.'
+        assert init._coverage(db)['rejected_findings'] == 2
+        assert init._history_exceptions(db,list(task['automatic_knowledge_rounds'].values())) == [
+            {'evidence_id':0,'path':'paper.pdf','batch_id':1,'reason':'quote_absent_from_source',
+             'entry_id':'t','operation_id':'op'}]
+        assert task == before
