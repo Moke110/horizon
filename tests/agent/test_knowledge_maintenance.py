@@ -8,6 +8,7 @@ def test_maintenance_commands_match_only_at_token_boundaries():
     assert maintenance_commands('/update-term /update-term-old https://example.test/update-term') == ['update-term']
     assert maintenance_commands('/update-term /update-term') == ['update-term']
     assert maintenance_commands('/update-qna /update-term') == ['update-qna', 'update-term']
+    assert maintenance_commands('/init-terms /init-term /update-terms') == ['init-terms', 'update-terms']
     assert maintenance_commands('ordinary text') == []
 
 
@@ -23,9 +24,9 @@ def test_workspace_scan_reads_nested_material_and_excludes_private_directories(t
     assert omitted == ['incoming/broken.txt']
 
 
-@pytest.mark.parametrize("command", ["update-term", "init-term"])
+@pytest.mark.parametrize(("command", "cancel"), [("update-term", False), ("init-term", False), ("init-terms", True)])
 @pytest.mark.parametrize("workspace_store", [False, True])
-def test_maintenance_reviews_bound_collection_after_activation_changes(tmp_path, monkeypatch, command, workspace_store):
+def test_maintenance_reviews_bound_collection_after_activation_changes(tmp_path, monkeypatch, command, cancel, workspace_store):
     from queue import Queue
     from types import SimpleNamespace
 
@@ -70,13 +71,31 @@ def test_maintenance_reviews_bound_collection_after_activation_changes(tmp_path,
              for title in ('Independent', 'Dependent')] if command == 'init-term' else [])}
 
     monkeypatch.setattr('hostrun.desktop_services.term_review._check', review)
-    result = maintain_knowledge(worker, {'action': 'review', 'owner': owners['Alpha'], 'directory': 'input', 'requestId': 'materials'})
+    review_request = {'action': 'review', 'owner': owners['Alpha'], 'directory': 'input', 'requestId': 'materials'}
+    if command.startswith('init-term'):
+        assert maintain_knowledge(worker, review_request)['status'] == 'waiting_for_confirmation'
+        assert maintain_knowledge(worker, {**review_request, 'requestId': 'repeat'})['status'] == 'waiting_for_confirmation'
+        assert not seen
+        service.commit_turn(dict(schema_version=1, operation_id='pause', turn_id=turn['turn_id'],
+                                 expected_version=1, status='completed'), token='test')
+        service.change_questions(worker.task_id, 'draft', {'id': 'materials', 'index': 0, 'collapsed': False,
+                                 'answers': [{'selected': [int(cancel)]}]}, token='test')
+        task = service.read_task(worker.task_id, token='test')
+        turn = service.begin_turn(dict(schema_version=1, operation_id='confirm', task_id=worker.task_id,
+                                      expected_version=task['version'], question_round_id='materials'), token='test')
+    if cancel:
+        assert maintain_knowledge(worker, review_request)['status'] == 'cancelled'
+        assert not seen
+        with locations.read_pedia(owners['Alpha']):
+            assert cards.view(entries['Alpha']['card_id'], token='test')['content'] == 'Original'
+        return
+    result = maintain_knowledge(worker, review_request)
     assert result['status'] == 'reviewed'
     assert result['files'] == ['input/source.txt']
     assert {item['title'] for request in seen for item in request['items']} == {'Alpha'}
     assert {request['direction'] for request in seen} == {'term'}
     service.commit_turn(dict(schema_version=1, operation_id='finish', turn_id=turn['turn_id'],
-                             expected_version=1, status='completed'), token='test')
+                             expected_version=turn['version'], status='completed'), token='test')
 
     library = DomainFixture(cards, token='test', locations=locations).library
     task = service.read_task(worker.task_id, token='test')
@@ -410,3 +429,40 @@ def test_review_launch_failure_preserves_completed_files_and_stops(tmp_path, mon
     assert result['failure']['retryable'] is False
     assert maintain_knowledge(worker, dict(event, requestId='repeat')) == result
     assert calls == ['a', 'b']
+
+
+@pytest.mark.parametrize(("current", "expected"), [(True, 1), (False, 2)])
+def test_term_scope_groups_only_missing_fields(tmp_path, current, expected):
+    from queue import Queue
+    from types import SimpleNamespace
+    from hostrun.agent_service import AgentService
+    from hostrun.desktop_services.knowledge_maintenance import maintain_knowledge
+    from library.locations import PediaLocations
+
+    home, workspace = tmp_path / 'data', tmp_path / 'workspace'
+    workspace.mkdir()
+    locations = PediaLocations(workspace, home)
+    owner = locations.create_pedia('Alpha', str(tmp_path / 'Alpha'), 'private')['identity']
+    locations.set_pedia_active(str(workspace), owner, True)
+    service = AgentService(home, token='s')
+    turn = service.begin_turn(dict(schema_version=1, operation_id='start', text='/init-terms',
+                                  workspace=str(workspace), draft=True, expected_version=1), token='s')
+    worker = SimpleNamespace(home=home, service=service, service_token='s', task_id=turn['task_id'],
+                             library_locations=locations, events=Queue())
+    request = {'action': 'resolve', 'current': current, 'requestId': 'scope'}
+    assert maintain_knowledge(worker, request)['status'] == 'waiting_for_scope'
+    questions = service.question_round(worker.task_id, token='s')['questions']
+    assert len(questions) == expected
+    assert '目录' in questions[-1]['text']
+    scope = maintain_knowledge(worker, {'action': 'scope'})
+    assert scope['bound_owner'] == (owner if current else None)
+    service.commit_turn(dict(schema_version=1, operation_id='pause', turn_id=turn['turn_id'],
+                             expected_version=turn['version'], status='completed'), token='s')
+    answers = ([] if current else [{'selected': [0]}]) + [{'custom': 'input'}]
+    service.change_questions(worker.task_id, 'draft', {'id': 'scope', 'index': expected - 1, 'collapsed': False,
+                             'answers': answers}, token='s')
+    task = service.read_task(worker.task_id, token='s')
+    service.begin_turn(dict(schema_version=1, operation_id='answer', task_id=worker.task_id,
+                            expected_version=task['version'], question_round_id='scope'), token='s')
+    assert maintain_knowledge(worker, {'action': 'resolve', 'requestId': 'resume'}) == {
+        'status': 'bound', 'owner': owner, 'directory': 'input', 'formal': False}

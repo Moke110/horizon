@@ -9,13 +9,15 @@ from hostrun.managed_database import database_connection
 
 
 COMMAND_PATTERN = re.compile(
-    r'(?<!\S)/(update-(?:knowledge|term|qna|frontier)|init-(?:term|qna|frontier))(?!\S)'
+    r'(?<!\S)/(update-(?:knowledge|terms?|qna|frontier)|init-(?:terms?|qna|frontier))(?!\S)'
 )
 MAINTENANCE_KINDS = {
+    'update-terms': ('term',),
     'update-term': ('term',),
     'update-qna': ('qna',),
     'update-frontier': ('frontier',),
     'update-knowledge': ('term', 'qna', 'frontier'),
+    'init-terms': ('term',),
     'init-term': ('term',),
     'init-qna': ('qna',),
     'init-frontier': ('frontier',),
@@ -26,7 +28,11 @@ TEXT_SUFFIXES = {'.txt', '.md', '.csv', '.json', '.yaml', '.yml', '.html', '.htm
 
 
 def maintenance_commands(text):
-    return list(dict.fromkeys(COMMAND_PATTERN.findall(text)))
+    commands = {}
+    for name in COMMAND_PATTERN.findall(text):
+        canonical = {'init-term': 'init-terms', 'update-term': 'update-terms'}.get(name, name)
+        commands.setdefault(canonical, name)
+    return list(commands.values())
 
 
 def _read_material(path):
@@ -122,6 +128,57 @@ def _save_context(worker, context, *, question=None):
                    (json.dumps(task), worker.task_id))
 
 
+def _resolve_term_scope(worker, task, context, event):
+    active = worker.library_locations.active_pedias(task['workspace'])
+    active_ids = [entry['identity'] for entry in active]
+    owner, directory = context.get('owner'), context.get('directory')
+    pending = context.get('scope_question')
+    if pending:
+        response = next((item for item in task.get('question_round_history', []) if item['id'] == pending['id']), None)
+        if response is None:
+            return {'status': 'waiting_for_scope'}
+        if response['status'] != 'answered':
+            _save_context(worker, {**context, 'cancelled': True})
+            return {'status': 'cancelled'}
+        for field, answer in zip(pending['fields'], response['answers'], strict=True):
+            value = answer.get('custom', '').strip()
+            if field == 'directory':
+                directory = value
+            elif answer.get('selected'):
+                owner = pending['owners'][answer['selected'][0]]
+            else:
+                matches = [item['identity'] for item in active if value in (item['identity'], item['name'])]
+                owner = matches[0] if len(matches) == 1 else None
+        context.pop('scope_question')
+    else:
+        if not owner:
+            owner = active_ids[0] if event.get('current') and len(active_ids) == 1 else event.get('owner')
+        directory = directory or event.get('directory')
+
+    questions, fields = [], []
+    if not context.get('owner') and owner not in active_ids:
+        options = [f"{item['name']} ({item['identity']})" for item in active]
+        questions.append({'text': '请选择目标知识库。', 'kind': 'single', 'options': options} if options
+                         else {'text': '请先激活目标知识库，再输入库名。', 'kind': 'text'})
+        fields.append('owner')
+    else:
+        context['owner'] = owner
+    if isinstance(directory, str) and directory.strip():
+        context['directory'] = directory.strip()
+        context['formal'] = context['directory'] == '.'
+    else:
+        questions.append({'text': '请输入工作区内的资料目录。使用工作区正式目录请输入 .', 'kind': 'text'})
+        fields.append('directory')
+    if questions:
+        identity = event['requestId']
+        context['scope_question'] = {'id': identity, 'fields': fields, 'owners': active_ids}
+        _save_context(worker, context, question={'id': identity, 'questions': questions})
+        worker.events.put(('plan_changed', worker.task_id))
+        return {'status': 'waiting_for_scope'}
+    _save_context(worker, context)
+    return {'status': 'bound', 'owner': owner, 'directory': context['directory'], 'formal': context['formal']}
+
+
 def maintain_knowledge(worker, event):
     from hostrun.desktop_services.strict_delivery import review_batches
     from hostrun.desktop_services.term_review import ReviewRequired, ReviewerFailure, _check
@@ -161,11 +218,15 @@ def maintain_knowledge(worker, event):
                 'command': command, 'kinds': list(kinds),
                 'quantity_required': command in QUANTITY_COMMANDS, 'quantity': context.get('quantity'),
                 **({'accepted_changes': shortage['changes']} if selection == [0] else {})}
+    if event['action'] == 'resolve' and command in ('init-term', 'init-terms', 'update-term', 'update-terms'):
+        return _resolve_term_scope(worker, task, context, event)
     if event['action'] == 'cancel':
         _save_context(worker, {**context, 'cancelled': True})
         return {'status': 'cancelled'}
     if event['action'] not in ('bind', 'review') or context.get('cancelled'):
         raise CommandError('invalid_maintenance', '知识维护已经取消或指令不可用。')
+    if context.get('scope_question'):
+        return {'status': 'waiting_for_scope'}
     owner = event.get('owner')
     if event['action'] == 'bind':
         active = {entry['identity'] for entry in locations.active_pedias(workspace)}
@@ -199,6 +260,33 @@ def maintain_knowledge(worker, event):
     context.pop('review_failure', None)
     context.pop('failed_turn', None)
     context.pop('shortage', None)
+    cards = KnowledgeCardService(worker.home, token=worker.service_token, locations=locations)
+    library = KnowledgeOperations(cards, token=worker.service_token, locations=locations).library
+    if command in ('init-term', 'init-terms') and not context.get('initialization_authorized'):
+        round_id = context.get('confirmation_round')
+        if round_id:
+            answer = next((item for item in task.get('question_round_history', []) if item['id'] == round_id), None)
+            if answer is None:
+                return {'status': 'waiting_for_confirmation'}
+            if answer['status'] != 'answered' or answer['answers'][0].get('selected') != [0]:
+                _save_context(worker, {**context, 'cancelled': True})
+                return {'status': 'cancelled'}
+        else:
+            with locations.read_pedia(owner), library.connect() as db:
+                db.execute('BEGIN')
+                populated = (library.query_all_in_transaction(db) or hpedia.list_questions(db)
+                             or any(item['status'] != 'deleted' for item in library.query_frontiers_in_transaction(db)))
+            if populated:
+                identity = event['requestId']
+                name = next(entry['name'] for entry in locations.catalog() if entry['identity'] == owner)
+                _save_context(worker, {**context, 'confirmation_round': identity}, question={
+                    'id': identity, 'questions': [{'kind': 'single',
+                        'text': f'知识库「{name}」已有条目。是否使用目录「{directory}」初始化并自动写入术语？',
+                        'options': ['确认开始', '取消']}],
+                })
+                worker.events.put(('plan_changed', worker.task_id))
+                return {'status': 'waiting_for_confirmation'}
+        context['initialization_authorized'] = True
     _save_context(worker, context)
     last = next((item for item in reversed(task.get('question_round_history', []))
                  if item['id'] == context.get('omission_round')), None)
@@ -217,8 +305,6 @@ def maintain_knowledge(worker, event):
         })
         worker.events.put(('plan_changed', worker.task_id))
         return {'status': 'waiting_for_material_answer', 'omitted': omitted}
-    cards = KnowledgeCardService(worker.home, token=worker.service_token, locations=locations)
-    library = KnowledgeOperations(cards, token=worker.service_token, locations=locations).library
     with locations.read_pedia(owner), library.connect() as db:
         db.execute('BEGIN')
         terms = library.query_all_in_transaction(db) if 'term' in kinds or 'qna' in kinds else []
