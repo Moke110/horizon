@@ -146,29 +146,53 @@ def _initialize(db, worker, task, context, library, roots, model_context):
 
 
 def _segments(pages, budget):
+    paragraphs = ((page, part.strip()) for page, record in enumerate(pages, 1)
+                  for part in re.split(r'\n\s*\n', record['text']))
+    yield from _pack_paragraphs(paragraphs, budget)
+
+
+def _escaped_size(text):
+    return len(_json(text).encode()) - 2
+
+
+def _pack_paragraphs(paragraphs, budget):
     parts, spans, size = [], [], 0
-    for page, record in enumerate(pages, 1):
-        for paragraph in re.split(r'\n\s*\n', record['text']):
-            paragraph = paragraph.strip()
-            if not paragraph:
-                continue
-            cursor = 0
-            while cursor < len(paragraph):
-                piece = paragraph[cursor:cursor + budget].encode('utf8')[:budget].decode('utf8', errors='ignore')
-                if cursor + len(piece) < len(paragraph):
-                    end = max(piece.rfind(ch) for ch in ('。', '.', ' ', '\n'))
-                    if end > len(piece) // 2:
-                        piece = piece[:end + 1]
-                weight = len(piece.encode('utf8'))
-                if parts and size + weight + 2 > budget:
-                    yield '\n\n'.join(parts), spans
-                    parts, spans, size = [], [], 0
-                parts.append(piece)
-                spans.append(page)
-                size += weight + 2
-                cursor += len(piece)
+    for page, paragraph in paragraphs:
+        cursor = 0
+        while cursor < len(paragraph):
+            piece = paragraph[cursor:cursor + budget]
+            weight = _escaped_size(piece)
+            while weight > budget:
+                piece = piece[:max(1, len(piece) * budget // weight)]
+                weight = _escaped_size(piece)
+            if cursor + len(piece) < len(paragraph):
+                end = max(piece.rfind(ch) for ch in ('。', '.', ' ', '\n'))
+                if end > len(piece) // 2:
+                    piece = piece[:end + 1]
+            weight = _escaped_size(piece)
+            if parts and size + weight + 4 > budget:
+                yield '\n\n'.join(parts), spans
+                parts, spans, size = [], [], 0
+            parts.append(piece)
+            spans.append(page)
+            size += weight + (4 if len(parts) > 1 else 0)
+            cursor += len(piece)
     if parts:
         yield '\n\n'.join(parts), spans
+
+
+def _split_pending(db, batch, budget):
+    identity, name, text, raw_spans, _, state = batch
+    if state != 'pending' or _escaped_size(text) <= budget:
+        return False
+    paragraphs = zip(json.loads(raw_spans), text.split('\n\n'), strict=True)
+    chunks = _pack_paragraphs(paragraphs, budget)
+    with db:
+        first, spans = next(chunks)
+        db.execute('UPDATE batches SET text=?,spans=? WHERE id=?', (first, _json(spans), identity))
+        db.executemany("INSERT INTO batches(path,text,spans,status) VALUES (?,?,?,'pending')",
+                       ((name, piece, _json(pages)) for piece, pages in chunks))
+    return True
 
 
 def _prepare(db, worker, workspace, name, digest, budget):
@@ -324,6 +348,8 @@ def _advance(db, worker, context, task, attempt):
         batch = db.execute("""SELECT b.id,b.path,b.text,b.spans,f.digest,b.status FROM batches b JOIN files f ON f.path=b.path
                               WHERE b.status IN ('pending','replay') ORDER BY b.id LIMIT 1""").fetchone()
         if batch:
+            if _split_pending(db, batch, passage_budget):
+                continue
             try:
                 _review_batch(db, worker, batch, terms, item_budget)
             except term_review.ReviewerFailure as error:
