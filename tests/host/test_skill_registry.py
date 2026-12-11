@@ -64,6 +64,8 @@ def test_switching_root_revalidates_bundled_and_requires_new_registration(tmp_pa
         registry.invocations("/update-frontier")
 
 EXPECTED_MAINTENANCE = {
+    "update-terms": ["term"],
+    "init-terms": ["term"],
     "update-term": ["term"],
     "update-qna": ["qna"],
     "update-frontier": ["frontier"],

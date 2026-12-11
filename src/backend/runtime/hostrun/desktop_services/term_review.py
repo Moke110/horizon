@@ -1,12 +1,42 @@
 """Compare every passage of an immutable Writer submission to every full term block."""
 import json
 import re
+import subprocess
+import uuid
+from contextvars import ContextVar
+
+from hostrun.base import HostRunError
+
+
+review_usage = ContextVar('review_usage', default=None)
 
 
 class ReviewRequired(ValueError):
     def __init__(self, message, *, unknown=()):
         super().__init__(message)
         self.unknown = tuple(unknown)
+
+
+class ReviewerFailure(ReviewRequired):
+    def __init__(self, stage, reason, retryable):
+        super().__init__(reason)
+        self.details = {'call_id': str(uuid.uuid4()), 'stage': stage, 'reason': reason,
+                        'retryable': retryable}
+
+
+def _provider_receipt(raw):
+    raw = raw if isinstance(raw, dict) else {}
+    status, code = raw.get('status'), raw.get('code')
+    result = {'scope': 'unknown'}
+    if type(status) is int and 400 <= status <= 599:
+        result['status'] = status
+        if code in ('content_filter', 'content_policy_violation', 'invalid_api_key', 'insufficient_quota', 'insufficient_balance_error'):
+            result['code'] = code
+        if status in (401, 402, 403, 429) or code in ('invalid_api_key', 'insufficient_quota', 'insufficient_balance_error'):
+            result['scope'] = 'global'
+        elif status in (400, 422) and code in ('content_filter', 'content_policy_violation'):
+            result['scope'] = 'request'
+    return result
 
 
 def _blocks(values, budget):
@@ -71,8 +101,17 @@ def review_article(text, terms, check, progress):
 
 def _check(worker, request):
     for attempt in range(2):
+        meter = review_usage.get()
+        if meter is not None:
+            meter['launches'] += 1
         try:
             return _review_response(worker, request)
+        except (OSError, HostRunError) as error:
+            reason = (str(error) if isinstance(error, HostRunError)
+                      else f'无法启动审核子进程 ({type(error).__name__}, {error.errno})')
+            raise ReviewerFailure('launch', reason, False) from error
+        except subprocess.TimeoutExpired as error:
+            raise ReviewerFailure('execute', '审核子进程超时', True) from error
         except json.JSONDecodeError as error:
             if attempt:
                 raise ReviewRequired('审核子代理未返回有效结果，请重试') from error
@@ -85,7 +124,7 @@ def _review_response(worker, request):
     from hostrun.desktop_worker import _agent_environment
     argv = embedded_agent.argv(worker.home, json.dumps(request, ensure_ascii=False), kind='term_review',
                                code=Path(worker.resolved['code']))
-    with subprocess.Popen(argv, cwd=worker.resolved['code'], env=_agent_environment(), stdin=subprocess.DEVNULL,
+    with subprocess.Popen(argv, cwd=worker.resolved['code'], env=_agent_environment(worker.home), stdin=subprocess.DEVNULL,
                           stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, encoding='utf8',
                           creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0)) as process:
         with worker._child_lock:
@@ -94,9 +133,25 @@ def _review_response(worker, request):
             if worker.cancelled.is_set() or worker._children_cancelled.is_set():
                 raise ReviewRequired('术语审核已停止')
             raw, _ = process.communicate(timeout=180)
+            messages = []
+            for line in raw.splitlines():
+                try:
+                    messages.append(json.loads(line))
+                except json.JSONDecodeError:
+                    if not process.returncode:
+                        raise
+            meter = review_usage.get()
+            if meter is not None:
+                meter['model_calls'] += sum(m.get('type') in ('model_start', 'retry') for m in messages)
             if process.returncode:
-                raise ReviewRequired('审核子代理未完成，请重试')
-            messages = [json.loads(line) for line in raw.splitlines()]
+                event = next((m for m in reversed(messages) if m.get('type') == 'error'), {})
+                category = event.get('category')
+                if category not in ('authentication', 'configuration', 'quota', 'permanent', 'transient', 'cancelled'):
+                    category = 'unknown'
+                failure = ReviewerFailure('execute', f'审核子进程退出 ({process.returncode}, {category})',
+                                      category in ('transient', 'unknown'))
+                failure.details.update(category=category, provider=_provider_receipt(event.get('providerReceipt')))
+                raise failure
             finals = [message['text'] for message in messages if message.get('type') == 'final']
             if len(finals) != 1:
                 raise ReviewRequired('缺少完整的审核子代理结果')

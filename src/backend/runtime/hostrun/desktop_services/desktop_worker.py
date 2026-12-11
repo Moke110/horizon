@@ -9,6 +9,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from hostrun import console, console_events, embedded_agent
 from hostrun.diagnostics import record_event
+from hostrun.desktop_services import pdf_tools
 
 LIBRARY_READS = {
     "term_request": {"list", "view"},
@@ -18,7 +19,7 @@ LIBRARY_READS = {
     "question_request": {"list", "view"},
     "test_cleanup_request": {"preview"},
 }
-MODULE_TOOL_EVENTS = {"assignment_context_request", "assignment_validate_request", "schedule_request", "conversation_question_request", "knowledge_maintenance_request", "strict_output_request", *LIBRARY_READS, "task_cache_request", "workspace_view_request", "retriever_operation_request"}
+MODULE_TOOL_EVENTS = {*pdf_tools.EVENTS, "assignment_context_request", "assignment_validate_request", "schedule_request", "conversation_question_request", "knowledge_maintenance_request", "strict_output_request", *LIBRARY_READS, "task_cache_request", "workspace_view_request", "retriever_operation_request"}
 
 
 def _stage_prompt(home, task):
@@ -132,6 +133,10 @@ class DesktopWorker:
         kind, action = event.get("type"), event.get("action")
         turn = getattr(self, 'turn', None) or {}
         maintenance = bool(turn.get('turn_id')) and getattr(self, '_maintenance_turn', None) == turn['turn_id']
+        if kind in pdf_tools.EVENTS:
+            if maintenance and not pdf_tools.EVENTS[kind]['maintenance']:
+                raise CommandError('role_forbidden', '本轮不可使用该工具')
+            return pdf_tools.pdf_request(self, role, event)
         if maintenance and kind not in ('knowledge_maintenance_request', 'conversation_question_request'):
             raise CommandError("role_forbidden", "知识维护只允许在固定范围内审核和提问。")
         strict = turn.get('precision') == 'strict' and not maintenance
@@ -171,6 +176,11 @@ class DesktopWorker:
         if kind == "conversation_question_request":
             if role != "char-main" or action not in ("start", "withdraw", "propose_knowledge", "clarify"):
                 raise CommandError("role_forbidden", "Only the main agent can ask or withdraw questions")
+            if maintenance and action in ('start', 'clarify'):
+                from hostrun.desktop_services.knowledge_maintenance import maintenance_context
+                scope = maintenance_context(self.service.read_task(self.task_id, token=self.service_token)) or {}
+                if scope.get('initialization_authorized'):
+                    raise CommandError('invalid_maintenance', '初始化已获确认，请继续处理已绑定的资料。')
             if action == "propose_knowledge":
                 from hostrun.desktop_services.knowledge_questions import KnowledgeQuestions
                 from hostrun.domain_operations import KnowledgeOperations
@@ -328,12 +338,17 @@ class DesktopWorker:
         scope = "、".join(item["name"] for item in pedias) or "没有已激活百科可供核对"
         return ("工作区已激活百科发生变更：" if changed else "工作区已激活百科：") + scope + "。"
 
-    def notify_pedia_scope(self, workspace):
+    def notify_pedia_scope(self, workspace, before):
         turn = getattr(self, "turn", None) or {}
         if turn.get("workspace") != workspace or not getattr(self, "busy", True):
             return
-        message = self.pedia_status(self.active_pedias(), changed=True)
+        pedias = self.active_pedias()
+        if pedias is None or {item["identity"] for item in pedias} == {item["identity"] for item in before}:
+            return
+        message = self.pedia_status(pedias, changed=True)
         self.events.put(("notice", message))
+        if getattr(self, "_maintenance_turn", None):
+            return
         with self._reply_lock:
             process = getattr(self, "process", None)
             if process is not None and process.poll() is None:
@@ -588,6 +603,7 @@ class DesktopWorker:
         committed = False
         compacted = False
         self._maintenance_turn = None
+        self._maintenance_attempt = str(uuid.uuid4())
         try:
             prompt_file = _stage_prompt(self.home, task) if turn and len(task) > 4000 else None
             argv = embedded_agent.argv(self.home, '会话' if prompt_file else task, kind='agent', code=Path(self.resolved['code']), session_id=session_id)
@@ -612,6 +628,7 @@ class DesktopWorker:
                 argv.append('--history-stdin')
             env = _agent_environment(self.home)
             env['HORIZON_SESSION_HOME'] = str(state_home)
+            env.pop('HORIZON_TERM_CHECKPOINT', None)
             if turn:
                 env['HORIZON_TASK_PRECISION'] = turn.get('precision', 'serious')
                 from hostrun.desktop_services.knowledge_maintenance import maintenance_context, selected_maintenance_command
@@ -624,6 +641,14 @@ class DesktopWorker:
                 if maintenance:
                     env['HORIZON_KNOWLEDGE_MAINTENANCE'] = '1'
                     self._maintenance_turn = turn['turn_id']
+                    if (maintenance.get('initialization_authorized') and not maintenance.get('cancelled')
+                            and maintenance.get('command') in ('init-term', 'init-terms')):
+                        applied = sum(len(r['applied_knowledge_changes'])
+                                      for r in conversation.get('automatic_knowledge_rounds', {}).values()
+                                      if r.get('origin') == maintenance['origin'])
+                        env['HORIZON_TERM_CHECKPOINT'] = json.dumps({
+                            'turn_id':turn['turn_id'], 'owner':maintenance['owner'], 'directory':maintenance['directory'],
+                            'formal':maintenance['formal'], 'committed_count':applied}, ensure_ascii=False)
                 else:
                     env.pop('HORIZON_KNOWLEDGE_MAINTENANCE', None)
                 if not compact:
@@ -638,9 +663,6 @@ class DesktopWorker:
                         raise
                     for skill in chosen:
                         argv.extend(['--skill-file', str(skill)])
-                scope = self.pedia_status(self.active_pedias())
-                if scope and not self._maintenance_turn:
-                    env['HORIZON_PEDIA_SCOPE'] = scope
                 if turn.get('precision') == 'strict' and not self._maintenance_turn:
                     from hostrun.desktop_services.strict_delivery import StrictDelivery
                     delivery = StrictDelivery(self, turn)
@@ -657,9 +679,12 @@ class DesktopWorker:
                     {key: card[key] for key in ('id', 'name', 'enabled')}
                     for card in list_sources(self.home)
                 ], ensure_ascii=False)
-            self.process = subprocess.Popen(argv, cwd=self.resolved['code'], env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding='utf-8', creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
-            if turn and self.pedia_status(self.active_pedias()) != env.get('HORIZON_PEDIA_SCOPE', ''):
-                self.notify_pedia_scope(turn.get('workspace'))
+            with self._reply_lock:
+                if turn and not self._maintenance_turn:
+                    scope = self.pedia_status(self.active_pedias())
+                    if scope:
+                        env['HORIZON_PEDIA_SCOPE'] = scope
+                self.process = subprocess.Popen(argv, cwd=self.resolved['code'], env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding='utf-8', creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
             self.record_diagnostic('task_started', pid=getattr(self.process, 'pid', None), parent_pid=os.getpid())
             # Drain stderr without exposing provider credentials in UI logs.
             threading.Thread(target=lambda p=self.process: p.stderr.read(), daemon=True).start()
@@ -678,7 +703,17 @@ class DesktopWorker:
                     continue
                 self._record_trace(event)
                 if event.get('type') in MODULE_TOOL_EVENTS:
-                    self._reply(event['requestId'], self._role_result('char-main', event))
+                    reply = self._role_result('char-main', event)
+                    if event['type'] == 'knowledge_maintenance_request' and reply.get('failure'):
+                        detail = reply['failure']
+                        message = (f"资料复核{'部分成功' if reply['files'] else '失败'}，"
+                                   f"已审 {len(reply['files'])} 份。{detail['reason']}（{detail['call_id']}）")
+                        failure = {'category': 'transient' if detail['retryable'] else 'configuration',
+                                   'retryable': detail['retryable'], 'attempts': 1, 'message': message}
+                        self.record_diagnostic('review_failed', call_id=detail['call_id'],
+                                               stage=detail['stage'], retryable=detail['retryable'])
+                        raise RuntimeError(message)
+                    self._reply(event['requestId'], reply)
                     continue
                 if event.get('type') in ('delegate_request','term_review_request'):
                     pool.submit(self._delegate_reply, event)
@@ -707,6 +742,18 @@ class DesktopWorker:
             if not code and compacted:
                 committed = True
             if not code and completed_text is not None and turn:
+                if self._maintenance_turn:
+                    from hostrun.desktop_services.knowledge_maintenance import maintenance_context
+                    task_state = self.service.read_task(self.task_id, token=self.service_token)
+                    scope = maintenance_context(task_state) or {}
+                    if scope.get('coverage') and scope.get('initialization_authorized'):
+                        rounds = [r for r in task_state.get('automatic_knowledge_rounds', {}).values()
+                                  if r.get('origin') == scope['origin']]
+                        submitted = max((r.get('through_evidence', -1) for r in rounds), default=-1)
+                        if scope.get('has_more') or submitted < scope.get('through_evidence', -1):
+                            failure = {'category':'transient', 'retryable':True, 'attempts':1,
+                                       'message':'术语初始化尚有未完成批次，进度已保存，可继续本轮。'}
+                            raise RuntimeError(failure['message'])
                 if turn.get('precision') == 'strict' and not self._maintenance_turn:
                     from hostrun.desktop_services.strict_delivery import StrictDelivery
                     delivery = StrictDelivery(self, turn)
@@ -774,6 +821,15 @@ class DesktopWorker:
         }, token=self.service_token)
 
     def _commit_result(self, turn, result, *, pedia_updates=None):
+        if getattr(self, '_maintenance_turn', None) == turn['turn_id']:
+            from hostrun.desktop_services.knowledge_maintenance import maintenance_context
+            task = self.service.read_task(self.task_id, token=self.service_token)
+            scope = maintenance_context(task) or {}
+            if scope.get('initialization_authorized'):
+                count = sum(len(record['applied_knowledge_changes'])
+                            for record in task.get('automatic_knowledge_rounds', {}).values()
+                            if record.get('origin') == scope['origin'])
+                result += f'\n\n实际写入 {count} 项。[查看本会话知识库变更](#horizon-knowledge-history)'
         self.service.commit_turn({
             'schema_version': 1, 'operation_id': str(uuid.uuid5(uuid.UUID(self.task_id), turn['turn_id'] + ':complete')),
             'turn_id': turn['turn_id'], 'expected_version': turn['version'],
@@ -902,7 +958,7 @@ class DesktopWorker:
                     research_read = ((item['type'] == 'retriever_operation_request' and item.get('action') in ('list', 'search')) or
                                      (item['type'] == 'task_cache_request' and item.get('action') == 'read' and
                                       item.get('cacheRef') in (research_sources or {})))
-                    audit_read = (research_read or item.get('action') in LIBRARY_READS.get(item['type'], ())
+                    audit_read = (research_read or item['type'] in pdf_tools.EVENTS or item.get('action') in LIBRARY_READS.get(item['type'], ())
                                   or (item['type'] == 'task_cache_request' and item.get('action') == 'read'))
                     if acceptance_only and not audit_read:
                         reply = {'status':'returned', 'error_code':'role_forbidden',

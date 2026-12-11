@@ -43,11 +43,19 @@ Run `python scripts/download_installers.py` with an authenticated GitHub CLI to 
 | --- | --- | --- |
 | 1. Configure the model | In Options, choose a provider and enter its API key. For a custom OpenAI-compatible service, enter its endpoint. Refresh the list and select a model. | In Options, choose a provider and enter its API key. For a custom OpenAI-compatible service, enter its endpoint. Refresh the list and select a model. |
 | 2. Create a workspace | Select your existing literature folder and choose to create a knowledge base for it. | Select your project directory and choose the same option. |
-| 3. Initialize terms | Send `/init-term`. Confirm the target collection and the papers to use. | Send `/init-term`. Confirm the collection and the code and documentation to use. |
+| 3. Initialize terms | Send `/init-terms` with the papers directory and target collection. | Send `/init-terms` with the documentation directory and target collection. |
 | 4. Check a term | Open the knowledge base. Compare a familiar definition and its scope with the paper. | Pick a module or function and check its stated responsibility against the code. |
 | 5. Ask a grounded question | Start a new chat in this workspace in Serious or Strict mode. Reference the term with `@` and ask “Do these papers use the same definition?” | In a new Serious or Strict chat, reference a term with `@` and ask “Show me a call site that illustrates its role.” |
 | 6. Read something unfamiliar | Attach an outside paper that uses a different method with the **+** button. In Strict mode, ask Horizon to read, analyze and explain it. | Attach an unfamiliar external component design and make the same request in Strict mode. In either case, look for background research on unfamiliar terms and proposed updates to related entries. |
 | 7. Schedule follow-up | In the scheduled tasks panel, bind a weekly task to this workspace to find and explain recent reports in your field, with sources. | Bind a daily task to this workspace to find new pull requests, summarize their purpose and analyze affected modules. Supply the repository URL and check access to its PRs. |
+
+## Initialize or review terms
+
+For example, send `/init-terms Use the papers/ directory and the current collection`. If one active collection matches, Horizon binds it to the run. It asks for missing or ambiguous scope details together. An empty collection can start immediately. If the collection already contains terms, Q&A entries or frontiers, confirm once before initialization.
+
+Horizon reads the available text on each PDF page and reviews the sources in batches. It saves supported additions and revisions automatically. To resume an interrupted run, continue the same conversation using its recovery control. The report lists coverage, skipped material and the number of changes actually saved. Select the report’s change link to see each term’s before-and-after Diff and source quotation. Scanned pages without extractable text require a text version.
+
+Use `/update-terms` to review existing terms and approve proposed changes individually. The singular commands `/init-term` and `/update-term` remain available.
 
 ## What Horizon doesn't do
 

@@ -845,9 +845,6 @@ def serve(resolved):
                         registry.update(proposed)
                         chats, current = restore_view()
                         draft_precision = 'serious'
-                        app.notify_pedia_scope(workspace)
-                        for worker, _ in list(scheduler.workers.values()):
-                            worker.notify_pedia_scope(workspace)
                         state()
                         emit('workspace_created', cmd.get('operation_id'))
                         continue
@@ -910,10 +907,9 @@ def serve(resolved):
                                        if item['identity'] not in known and
                                        not any(entry['identity'] == item['identity'] for entry in locations.catalog())]
                             update_workspace(local, pedias=[*active, *missing])
-                        if locations.active_pedias(workspace) != before:
-                            app.notify_pedia_scope(workspace)
-                            for worker, _ in list(scheduler.workers.values()):
-                                worker.notify_pedia_scope(workspace)
+                        app.notify_pedia_scope(workspace, before)
+                        for worker, _ in list(scheduler.workers.values()):
+                            worker.notify_pedia_scope(workspace, before)
                         state()
                     elif action in ('pedia_root_get', 'pedia_root_preview', 'pedia_root_migrate', 'pedia_root_connect'):
                         try:
@@ -1079,6 +1075,7 @@ def serve(resolved):
                         state()
                     elif action in ('pedia_delete', 'pedia_forget_missing'):
                         owner = cmd.get('owner')
+                        before = {path: locations.active_pedias(path) for path in registry['views']}
                         if action == 'pedia_forget_missing':
                             locations.forget_missing_pedia(owner)
                         else:
@@ -1090,9 +1087,9 @@ def serve(resolved):
                                 if local:
                                     update_workspace(local, pedias=[item for item in data['pedias']
                                                                     if item['identity'] != owner])
-                                app.notify_pedia_scope(directory)
-                                for worker, _ in list(scheduler.workers.values()):
-                                    worker.notify_pedia_scope(directory)
+                            app.notify_pedia_scope(directory, before[directory])
+                            for worker, _ in list(scheduler.workers.values()):
+                                worker.notify_pedia_scope(directory, before[directory])
                         state()
                         if action == 'pedia_forget_missing':
                             emit('pedia_forgotten', owner)

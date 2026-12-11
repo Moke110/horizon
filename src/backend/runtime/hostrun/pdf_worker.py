@@ -30,28 +30,69 @@ def main():
         import resource
         resource.setrlimit(resource.RLIMIT_AS, (512 * 1024 * 1024,) * 2)
         resource.setrlimit(resource.RLIMIT_CPU, (20, 20))
+    target = Path(sys.argv[-1])
+    previous = json.loads(Path(sys.argv[2]).read_text(encoding='utf8'))['pages'] if len(sys.argv) == 4 else []
+    with target.with_suffix('.jsonl').open('w', encoding='utf8') as journal:
+        output = parse(Path(sys.argv[1]), journal, previous)
+    target.write_text(json.dumps(output, ensure_ascii=False), encoding='utf8')
+
+
+def parse(source, journal, previous):
+    from contextlib import ExitStack
+    import pymupdf
     from pypdf import PdfReader
-    result = {'pages': [], 'reason': 'damaged_or_unsupported'}
-    try:
-        with Path(sys.argv[1]).open('rb') as stream:
-            reader = PdfReader(stream, strict=True)
-            if reader.is_encrypted:
-                result['reason'] = 'encrypted'
-            elif len(reader.pages) > 2000:
-                result['reason'] = 'page_limit'
-            else:
-                total = 0
-                pages = []
-                for page in reader.pages:
-                    text = page.extract_text() or ''
-                    total += len(text.encode('utf8'))
-                    if total > 4 * 1024 * 1024:
-                        raise ValueError('text_limit')
-                    pages.append(text)
-                result = {'pages': pages, 'reason': 'extraction_quality_unverified' if pages and all(text.strip() for text in pages) else 'scan_or_empty_page'}
-    except Exception:
-        pass
-    Path(sys.argv[2]).write_text(json.dumps(result), encoding='utf8')
+    with ExitStack() as stack:
+        primary = fallback = None
+        try:
+            primary = stack.enter_context(pymupdf.open(source, filetype='pdf'))
+            if primary.needs_pass:
+                return {'pages': [], 'reason': 'encrypted'}
+        except (ValueError, RuntimeError):
+            pass
+        try:
+            fallback = PdfReader(stack.enter_context(source.open('rb')), strict=False)
+            if fallback.is_encrypted:
+                return {'pages': [], 'reason': 'encrypted'}
+        except Exception:
+            pass
+        if primary is None and fallback is None:
+            return {'pages': [], 'reason': 'damaged_or_unsupported'}
+        count = len(primary) if primary is not None else len(fallback.pages)
+        if count > 2000:
+            return {'pages': [], 'reason': 'page_limit'}
+        print(count, file=journal, flush=True)
+        remaining = 8 * 1024 * 1024
+        pages = []
+        for index in range(count):
+            if len(previous) == count and previous[index]['reason'] != 'extraction_limit_or_failure':
+                page = previous[index]
+                remaining -= len(page['text'].encode('utf8'))
+                print(json.dumps(page, ensure_ascii=False), file=journal, flush=True)
+                pages.append(page)
+                continue
+            text, engine, reason = '', None, 'scan_or_empty_page'
+            for name, parser in (('pymupdf', primary), ('pypdf', fallback)):
+                if parser is None:
+                    continue
+                try:
+                    value = (parser[index].get_text() if name == 'pymupdf' else parser.pages[index].extract_text()) or ''
+                    if value.strip():
+                        size = len(value.encode('utf8'))
+                        if size > remaining:
+                            reason = 'text_budget'
+                            break
+                        remaining -= size
+                        text, engine, reason = value, name, None
+                        break
+                except Exception:
+                    reason = 'page_extraction_failed'
+            page = {'text': text, 'engine': engine, 'reason': reason}
+            print(json.dumps(page, ensure_ascii=False), file=journal, flush=True)
+            pages.append(page)
+        complete = pages and all(p['text'] for p in pages)
+        partial = any(p['text'] for p in pages)
+        return {'pages': pages, 'reason': 'extraction_quality_unverified' if complete else
+                'partial' if partial else 'scan_or_empty_page'}
 
 
 if __name__ == '__main__':

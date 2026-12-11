@@ -136,8 +136,129 @@ class KnowledgeQuestions:
                         matches.add((owner, fid))
         return matches.pop() if len(matches) == 1 else None
 
+    def _commit_terms(self, task_id, round_id, changes, maintenance):
+        if not isinstance(changes, list) or any(not isinstance(change, dict) for change in changes):
+            raise CommandError('invalid_questions', '术语变更必须为列表。')
+        owner = maintenance.get('owner')
+        with self._transaction([owner]) as (db, aliases):
+            self._target(db, aliases, owner)
+            task = self.service.read_task_in_transaction(db, task_id)
+            scope = maintenance_context(task)
+            if (not scope or scope['origin'] != maintenance['origin'] or scope.get('owner') != owner
+                    or scope.get('cancelled') or not scope.get('initialization_authorized') or not scope.get('reviewed')):
+                raise CommandError('invalid_maintenance', '本轮尚未完成授权和复核。')
+            rounds = task.setdefault('automatic_knowledge_rounds', {})
+            if round_id in rounds:
+                if rounds[round_id]['proposal_request'] != changes:
+                    raise CommandError('invalid_questions', '提交标识已使用。')
+                return rounds[round_id]['result']
+
+            if 'through_evidence' in scope and changes and all(
+                    str(change.get('evidence_id')) not in scope.get('term_evidence', {}) for change in changes):
+                raise CommandError('stale_evidence', '这组证据已经处理，请读取当前批次。')
+
+            # Connected proposals share a savepoint, including updates required by several additions.
+            edges = [set() for change in changes]
+            invalid = set()
+            for index, change in enumerate(changes):
+                dependencies = change.get('depends_on', [])
+                if not isinstance(dependencies, list):
+                    invalid.add(index)
+                    continue
+                for dep in dependencies:
+                    if type(dep) is int and 0 <= dep < len(changes):
+                        edges[index].add(dep)
+                        edges[dep].add(index)
+                        if change.get('action') == 'create' and changes[dep].get('action') == 'update':
+                            continue
+                    invalid.add(index)
+
+            remaining = set(range(len(changes)))
+            applied, failed = [], []
+            prior = [entry for record in rounds.values() if record.get('origin') == scope['origin']
+                     for entry in record['applied_knowledge_changes']]
+            seen = {entry['commit_key'] for entry in prior}
+            for index in range(len(changes)):
+                if index not in remaining:
+                    continue
+                group, pending = [], [index]
+                while pending:
+                    member = pending.pop()
+                    if member in remaining:
+                        remaining.remove(member)
+                        group.append(member)
+                        pending.extend(edges[member])
+                db.execute('SAVEPOINT term_group')
+                staged = []
+                try:
+                    if invalid.intersection(group):
+                        raise CommandError('invalid_dependency', '术语依赖无效。')
+                    for member in sorted(group, key=lambda i: changes[i].get('action') != 'update'):
+                        entry = self._commit_term(db, task_id, changes[member], scope, seen)
+                        if entry:
+                            staged.append(entry)
+                            seen.add(entry['commit_key'])
+                except (CommandError, sqlite3.IntegrityError) as error:
+                    db.execute('ROLLBACK TO term_group')
+                    seen.difference_update(entry['commit_key'] for entry in staged)
+                    failed.append({'indices': sorted(group), 'reason': str(error)})
+                else:
+                    applied.extend(staged)
+                finally:
+                    db.execute('RELEASE term_group')
+            result = {'status': 'partial_success' if failed and (prior or applied) else 'failed' if failed else 'applied',
+                      'automatic_applied': len(applied), 'committed_count': len(prior) + len(applied),
+                      'failed': failed, 'diff': '#horizon-knowledge-history'}
+            result['has_more'] = scope.get('has_more', False)
+            result['coverage'] = {key:len(scope.get('coverage', {}).get(key, []))
+                                  for key in ('complete', 'partial', 'unread')}
+            rounds[round_id] = {'id': round_id, 'origin': scope['origin'],
+                                'through_evidence': scope.get('through_evidence', -1), 'proposal_request': changes,
+                                'result': result, 'applied_knowledge_changes': applied}
+            self._save(db, task)
+            return result
+
+    def _commit_term(self, db, task_id, change, scope, seen):
+        action, fields = change.get('action'), change.get('fields')
+        evidence = scope.get('term_evidence', {}).get(str(change.get('evidence_id')))
+        identity = change.get('id')
+        if (change.get('owner') != scope['owner'] or change.get('kind') != 'term' or action not in ('create', 'update')
+                or not isinstance(fields, dict) or not fields or fields.keys() - ENTRY_FIELDS['term'][2]
+                or not evidence or type(change.get('evidence_id')) is not int):
+            raise CommandError('invalid_maintenance_evidence', '需要本轮已复核的术语证据。')
+        from hostrun.desktop_services.term_initialization import verified_commit_evidence
+        evidence = verified_commit_evidence(self.service.home, scope['origin'], evidence)
+        if action == 'create':
+            title = fields.get('title')
+            if (not isinstance(title, str) or evidence.get('item_id') is not None
+                    or title.strip().casefold() != evidence.get('term', '').strip().casefold()):
+                raise CommandError('invalid_maintenance_evidence', '新增术语名称与证据不符。')
+            key = 'create:' + ' '.join(title.casefold().split())
+        else:
+            if not isinstance(identity, str) or identity != evidence.get('item_id'):
+                raise CommandError('invalid_maintenance_evidence', '修订目标与证据不符。')
+            key = f"update:{identity}:{scope['versions'].get(identity)}"
+        if key in seen:
+            return None
+        operation = uuid5(NAMESPACE_URL, f"horizon-term/{task_id}/{scope['origin']}/{key}")
+        if action == 'create':
+            existing = self.library.query_all_in_transaction(db)
+            if any(' '.join(item['title'].casefold().split()) == key.removeprefix('create:') for item in existing):
+                raise CommandError('knowledge_conflict', '同名术语已存在，请重新复核。')
+            identity = f't-{operation.hex}'
+        before = self._read(db, 'term', identity)
+        if action == 'update' and (not before or before['version'] != scope['versions'].get(identity)):
+            raise CommandError('knowledge_conflict', '复核后条目已变更。')
+        entry = dict(owner=scope['owner'], id=identity, kind='term', action=action, fields=fields,
+                     operation_id=str(operation), before=before)
+        after = self._apply(db, entry)
+        return dict(owner=scope['owner'], kind='term', id=identity, before=before, after=after,
+                    commit_key=key, evidence=evidence)
+
     def start(self, task_id, round_id, changes, *, review=None, maintenance=None):
         self.library.authorize(self.token)
+        if maintenance and maintenance.get('command') in ('init-term', 'init-terms'):
+            return self._commit_terms(task_id, round_id, changes, maintenance)
         initiating = maintenance is not None and maintenance.get('command', '').startswith('init-')
         quantified = initiating and maintenance['command'] in QUANTITY_COMMANDS
         if (not isinstance(changes, list) or (not changes and not quantified)

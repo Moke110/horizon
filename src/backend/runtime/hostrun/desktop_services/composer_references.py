@@ -93,9 +93,9 @@ def reference_prompt(archive, themes, text, owners, *, token):
                     if data:
                         media = package.get('document', {}).get('media_type', 'application/pdf')
                         if media == 'application/pdf':
-                            import fitz
-                            with fitz.open(stream=data, filetype='pdf') as document:
-                                entry['text'] = '\n'.join(page.get_text() for page in document)
+                            entry['content'] = {k: v for k, v in package.items() if k not in ('original_text', 'text', 'pdf')}
+                            entry['pdf_ref'] = 'archive:' + identity
+                            entry['instruction'] = 'Use pdf_inspect and pdf_read_pages for this PDF.'
                         elif media.startswith('text/'):
                             entry['text'] = data.decode('utf-8-sig', errors='replace')
             except (CommandError, OSError, ValueError, RuntimeError):

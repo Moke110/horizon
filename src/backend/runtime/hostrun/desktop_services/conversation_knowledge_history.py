@@ -36,6 +36,8 @@ def conversation_history(tasks, selected_task_id):
                 step = {'source': 'session' if same_session else 'other_session',
                         'before': change['before'], 'after': change['after'],
                         'round_id': round_record['id']}
+                if change.get('evidence'):
+                    step['evidence'] = change['evidence']
                 if not same_session:
                     step['source_title'] = task.get('title') or task['task_id']
                 groups[key].append((_version(change), step))
