@@ -16,6 +16,7 @@ import {
 
 let secret = "";
 let retryAttempts = 1;
+let providerReceipt: object | undefined;
 const failedDelegations = new Map<string, {assignment: string, message: string, details?: Record<string, unknown>}>();
 let closeOwnerInput: (() => void) | undefined;
 let delegateFailureDetails: Record<string, unknown> | undefined;
@@ -88,6 +89,10 @@ async function main() {
   if (childRole === "char-main") throw Error("Main role cannot be delegated");
   const role = childRole ?? "char-main";
   const profile = Object.hasOwn(communication.roles, role) ? communication.roles[role] : undefined;
+  type PdfTool = {description:string; event:string; roles:string[]; parameters:ReturnType<typeof Type.Object>; maintenance:boolean; replay:boolean};
+  const pdfTools: Record<string,PdfTool> = JSON.parse(await readFile(join(code,"contracts","pdf-tools.json"),"utf8"));
+  const pdfRole = !termReview && Object.values(pdfTools).some(tool => tool.roles.includes(role));
+  const pdfSkill = pdfRole ? await readFile(join(skillsRoot, "read-pdf", "SKILL.md"), "utf8") : "";
   const roleSkill = profile ? (await Promise.all(profile.skills.map((file:string) =>
     readFile(join(horizonSkill, file), "utf8")))).join("\n") : "";
   const assignment = childRole && profile ? JSON.parse(values.task) : undefined;
@@ -155,8 +160,8 @@ async function main() {
   const retrievalInstructions = "Delegate searches to char-executor. Preserve named source choices. Without a named source, use enabled sources. Report missing evidence and failed downloads.";
   const loader = new DefaultResourceLoader({ cwd: code, agentDir, settingsManager: settings,
     noExtensions: true, noSkills: true, noPromptTemplates: true, noThemes: true, noContextFiles: true,
-    systemPrompt: childRole && profile ? (assignedProfile?.prompt ?? profile.prompt) + "\n" + roleSkill + (role === "char-executor" && precision ? "\n" + pediaInstruction : "") + "\nReturn a JSON array [boolean, result]. Use true only for a user-facing or workspace delivery candidate. Reviewer always uses false." + (role === "char-executor" ? deliveryInstruction + auditInstruction + acceptanceInstructions : "") : termReview ? reviewInstructions : judgement ? "Return only the requested intent JSON. You have no tools and must perform no actions."
-      : `${profile?.prompt ?? ""}\n${roleSkill}\nYou are Horizon's built-in research agent. Complete the current bounded task using Horizon business tools.
+    systemPrompt: childRole && profile ? (assignedProfile?.prompt ?? profile.prompt) + "\n" + roleSkill + (assignedProfile ? "" : "\n" + pdfSkill) + (role === "char-executor" && precision ? "\n" + pediaInstruction : "") + "\nReturn a JSON array [boolean, result]. Use true only for a user-facing or workspace delivery candidate. Reviewer always uses false." + (role === "char-executor" ? deliveryInstruction + auditInstruction + acceptanceInstructions : "") : termReview ? reviewInstructions : judgement ? "Return only the requested intent JSON. You have no tools and must perform no actions."
+      : `${profile?.prompt ?? ""}\n${roleSkill}\n${pdfSkill}\nYou are Horizon's built-in research agent. Complete the current bounded task using Horizon business tools.
 In a desktop session, directly answer clarifications, plan explanations and questions about existing results. For new investigation, actions, creation or verification, only coordinate and review. Create one task per planning round using update_plan create_task with a goal and at least one sub-task. Give each a description, named Executor and acceptance criteria. Dispatch ready sub-tasks with delegate, role char-executor and itemId. A work receipt may contain its own acceptance when the runtime measures at most 25% context. If work is still in-progress after a report, delegate independently with accept:true, itemId, role char-executor and a named executorName. Record failed work with its reason and append repair tasks if needed. Use edit_item or remove_subtask for unstarted items. Wait for running items to finish if the goal is already satisfied, or stop work and retain the failure reason. When all sub-tasks are terminal, always use delegate accept:true on the goal for a fresh independent Executor. Reviewer only checks Knowledge compliance, never task acceptance. Use summaries to recall past results.
 In Strict mode, submit each separate final file or dependent file group with strict_output files, sharing only the exact released receipt. Send substantive stage conclusions with strict_output conclusion. If review returns a conflict, correct the reported content and resubmit the revised version. Use conversation_questions propose_knowledge for Knowledge edits. For a legacy Strict term_review_required receipt, create an independent Reviewer item depending on the completed draft item and dispatch with reviewOf set to that item id. The runtime reviews the same cached candidate in both directions. On differences, delegate a fresh independent Executor using verifyCandidate set to the candidate child ID. The runtime supplies every finding and the original goal. On rebuild, dispatch a new candidate with supersedes and preserve every original requirement, avoiding the verified conflicts. On user_action, stop and return the goal, repeated conflict and previous attempts. On requires_confirmation or automatic, preserve the pending candidate for the runtime's decision workflow. Approval causes the runtime to display or write the cached candidate verbatim. If the draft needs substantive changes, delegate a new Executor version with supersedes set to the old candidate child ID, then review it again. Explicit encyclopedia edits do not need a delivery candidate. For mixed tasks complete requested edits first, then produce and review the separately requested work.
 Read the workflow references before performing a workflow. Existing Python commands in references map to horizon_cli(module, args).
@@ -525,12 +530,14 @@ Ask Executor to prepare task artifacts and inspect the resulting evidence. Do no
     description: "Discover active collections, run the scoped Reviewer assignments, or cancel maintenance.",
     parameters: Type.Union([
       Type.Object({action: Type.Literal("scope")}),
+      Type.Object({action: Type.Literal("resolve"), current: Type.Optional(Type.Boolean()),
+        owner: Type.Optional(Type.String()), directory: Type.Optional(Type.String())}),
       Type.Object({action: Type.Literal("cancel")}),
       Type.Object({action: Type.Literal("bind"), owner: Type.String()}),
       Type.Object({action: Type.Literal("review"), owner: Type.String(), directory: Type.String(),
         formal: Type.Optional(Type.Boolean()), quantity: Type.Optional(Type.Integer({minimum: 1}))}),
     ]),
-    execute: (id, params, signal) => requestHost(id, {type: "knowledge_maintenance_request", ...params}, signal),
+    execute: (id, params, signal) => requestHost(id, {type: "knowledge_maintenance_request", ...params, modelContext:model.contextWindow}, signal),
   }));
   const taskFields = Type.Object({
     id:Type.String(), text:Type.String(), executor:Type.String(), acceptance:Type.String(),
@@ -656,10 +663,19 @@ Ask Executor to prepare task artifacts and inspect the resulting evidence. Do no
     parameters:Type.Object({index:Type.Integer(),path:Type.Array(Type.Union([Type.String(),Type.Integer()])),targetType:Type.String()}),
     execute:async (_id,p) => result(JSON.stringify(originalValue(p.index,p.path,p.targetType))) }));
   if (profile && (childRole || values["turn-id"])) tools.push(retrieverOperations);
+  const pdfNames = new Set<string>();
+  if (!termReview && !assignedProfile && (values["turn-id"] || childRole)) {
+    for (const [name,spec] of Object.entries(pdfTools)) {
+      if (!spec.roles.includes(role) || maintenance && !spec.maintenance) continue;
+      pdfNames.add(name);
+      tools.push(defineTool({name, label:name, description:spec.description, parameters:spec.parameters,
+        execute:(id,params,signal)=>requestHost(id,{...params,type:spec.event},signal)}));
+    }
+  }
   const childTools = assignedProfile?.tools ?? profile.tools;
-  const allowedTools = childRole && profile ? tools.filter(t => childTools.includes(t.name) ||
+  const allowedTools = childRole && profile ? tools.filter(t => pdfNames.has(t.name) || childTools.includes(t.name) ||
     (role === "char-executor" && precision && ["dictionary", "hpedia_question"].includes(t.name))) :
-    values["turn-id"] ? tools.filter(t => profile.tools.includes(t.name)) : tools;
+    values["turn-id"] ? tools.filter(t => pdfNames.has(t.name) || profile.tools.includes(t.name)) : tools;
   let sessionManager = SessionManager.inMemory();
   const sessionId = values["session-id"];
   if (sessionId) {
@@ -689,26 +705,40 @@ Ask Executor to prepare task artifacts and inspect the resulting evidence. Do no
     }
   }
   let recoveredMessages: any[] = [];
+  let termResume = "";
   if (values["turn-id"]) {
     const marker = sessionManager.getEntries().find((entry: any) => entry.type === "custom" && entry.customType === "horizon.turn" && entry.data?.turnId === values["turn-id"]) as any;
     if (marker) {
       const branch = sessionManager.getBranch();
       const index = branch.findIndex(entry => entry.id === marker.id);
       if (index < 0) throw new Error("Turn marker is not on active session branch");
-      // A failed model response is persisted as an assistant message. Pi's
-      // continue() requires a user/tool-result tail. Keep failure history on
-      // its original branch, resuming from the last committed input instead.
-      let tail = branch.length - 1;
-      while (tail > index) {
-        const entry: any = branch[tail];
-        if (entry.type !== "message") { tail--; continue; }
-        if (entry.message.role !== "assistant" || !["error", "aborted"].includes(entry.message.stopReason)) break;
-        tail--;
+      const checkpoint = maintenance && process.env.HORIZON_TERM_CHECKPOINT
+        ? JSON.parse(process.env.HORIZON_TERM_CHECKPOINT) : undefined;
+      if (!values.compact && checkpoint?.turn_id === values["turn-id"]) {
+        // Keep the append-only history and turn marker, but omit old tool traffic from
+        // the model input. The host grants the same scope and reopens the ledger cursor.
+        termResume = "Resume the confirmed term initialization from the host ledger. "
+          + "Call knowledge_maintenance review with the bound owner, directory and formal flag below. "
+          + "Submit only evidence returned by that call. Never repeat a historical proposal. "
+          + "Continue until the host reports no remaining batches. Checkpoint data: " + JSON.stringify(checkpoint);
+        sessionManager.appendCompaction("Confirmed term initialization. The host owns progress and committed changes.",
+          null, 0, {turnId:values["turn-id"], reason:"term_checkpoint"});
+      } else {
+        // A failed model response is persisted as an assistant message. Pi's
+        // continue() requires a user/tool-result tail. Keep failure history on
+        // its original branch, resuming from the last committed input instead.
+        let tail = branch.length - 1;
+        while (tail > index) {
+          const entry: any = branch[tail];
+          if (entry.type !== "message") { tail--; continue; }
+          if (entry.message.role !== "assistant" || !["error", "aborted", "length"].includes(entry.message.stopReason)) break;
+          tail--;
+        }
+        if (tail < branch.length - 1 && branch.slice(tail + 1).some((entry: any) => entry.type === "message")) {
+          sessionManager.branch(branch[tail].id);
+        }
+        recoveredMessages = sessionManager.getBranch().slice(index + 1).filter((entry: any) => entry.type === "message").map((entry: any) => entry.message);
       }
-      if (tail < branch.length - 1 && branch.slice(tail + 1).some((entry: any) => entry.type === "message")) {
-        sessionManager.branch(branch[tail].id);
-      }
-      recoveredMessages = sessionManager.getBranch().slice(index + 1).filter((entry: any) => entry.type === "message").map((entry: any) => entry.message);
     }
     else {
       if (sessionId && !childRole) {
@@ -746,14 +776,14 @@ Ask Executor to prepare task artifacts and inspect the resulting evidence. Do no
     }
   }
   const availableTools = maintenance
-    ? allowedTools.filter(tool => ["knowledge_maintenance", "conversation_questions"].includes(tool.name))
+    ? allowedTools.filter(tool => pdfNames.has(tool.name) || ["knowledge_maintenance", "conversation_questions"].includes(tool.name))
     : allowedTools;
   const { session } = await createAgentSession({ cwd: code, agentDir, modelRuntime: models, model,
     settingsManager: settings, resourceLoader: loader, sessionManager, ...(termReview ? {thinkingLevel:"off" as const} : {}),
     tools: judgement ? [] : reading ? ["read_file"] : availableTools.map(t => t.name),
     customTools: judgement ? [] : reading ? tools.filter(t => t.name === "read_file") : availableTools });
   const originalStream = session.agent.streamFunction;
-  const requestFetch = boundedFetch(globalThis.fetch, event => { retryAttempts = (event as { attempt: number }).attempt; emit(event); });
+  const requestFetch = boundedFetch(globalThis.fetch, event => { retryAttempts = (event as { attempt: number }).attempt; emit(event); }, termReview ? value => { providerReceipt = value; } : undefined);
   session.agent.streamFunction = (model, context, options) => originalStream(model, {
     ...context,
     messages: pediaScope ? context.messages.map((message, index) =>
@@ -782,7 +812,8 @@ Ask Executor to prepare task artifacts and inspect the resulting evidence. Do no
   // Tool-capable providers can send narration before disclosing tool calls.
   const streamFinalDeltas = judgement || (!reading && allowedTools.length === 0);
   let modelStep = "";
-  let nextModelInput = values.task || "";
+  let lastModelStop = "";
+  let nextModelInput = termResume || values.task || "";
   session.subscribe(event => {
     if (event.type === "message_start" && event.message.role === "assistant") {
       modelStep = crypto.randomUUID();
@@ -790,6 +821,7 @@ Ask Executor to prepare task artifacts and inspect the resulting evidence. Do no
       nextModelInput = "";
     }
     if (event.type === "message_end" && event.message.role === "assistant") {
+      lastModelStop = event.message.stopReason;
       const output = event.message.content.filter(part => part.type === "text").map(part => part.text).join("");
       emit({type:"model_end", toolCallId:modelStep, name:event.message.model, output,
         isError:["error","aborted"].includes(event.message.stopReason), ...(termReview && !output ? {reason:event.message.stopReason,parts:event.message.content.map(part=>part.type),tokens:event.message.usage.output}: {})});
@@ -827,6 +859,8 @@ Ask Executor to prepare task artifacts and inspect the resulting evidence. Do no
         + "请建立新核查事项并用 verifyCandidate 指向 writer_child_id。仅使用下面的新审核发现。"
         + refreshedReviews);
       await session.prompt(recovery.join("\n"));
+    } else if (termResume) {
+      await session.prompt(termResume);
     } else if (recoveredMessages.length) {
       const lastAssistant = recoveredMessages.findLast(message => message.role === "assistant");
       const calls = lastAssistant?.content.filter((part: any) => part.type === "toolCall") || [];
@@ -847,7 +881,7 @@ Ask Executor to prepare task artifacts and inspect the resulting evidence. Do no
               // Older saved turns may contain a pending call to a retired main-agent search tool.
               output = result(JSON.stringify({error_code:"tool_retired",message:"Delegate retrieval to char-executor."}));
             } else {
-              if (!tool || !["read_file", "schedule_task", "conversation_questions", "knowledge_maintenance", "strict_output", "update_plan", "communication_types", "instance_value", "delegate", "retriever_operation", "workspace_view", "task_cache", "dictionary", "archive_source", "archive_report", "frontier_tracking", "hpedia_question", "test_data_cleanup"].includes(recoveredName)) throw new Error("Unsafe pending tool cannot be recovered");
+              if (!tool || !(pdfTools[recoveredName]?.replay || ["read_file", "schedule_task", "conversation_questions", "knowledge_maintenance", "strict_output", "update_plan", "communication_types", "instance_value", "delegate", "retriever_operation", "workspace_view", "task_cache", "dictionary", "archive_source", "archive_report", "frontier_tracking", "hpedia_question", "test_data_cleanup"].includes(recoveredName))) throw new Error("Unsafe pending tool cannot be recovered");
               output = await tool.execute(call.id, call.arguments, undefined);
             }
             sessionManager.appendMessage({ role: "toolResult", toolCallId: call.id, toolName: call.name, content: output.content, details: JSON.parse(JSON.stringify(output.details ?? {})), isError: false, timestamp: Date.now() });
@@ -877,6 +911,7 @@ Ask Executor to prepare task artifacts and inspect the resulting evidence. Do no
       throw new Error(failed.message);
     }
     if (failure) throw new Error(failure);
+    if (lastModelStop === "length") throw new Error("Model output length limit reached; resume the interrupted turn.");
     if ((assignedProfile || assignment?.requiredTypes?.length) && !delivered) throw Error("Required structured delivery missing");
     let lastText = session.getLastAssistantText() || "";
     if (!maintenance && !childRole && precision === "strict" && values["turn-id"]) {
@@ -905,5 +940,5 @@ Ask Executor to prepare task artifacts and inspect the resulting evidence. Do no
     emit({ type: "status", phase: "turn_end", reason: "completed" });
   } finally { streamText("", true); session.dispose(); inputReader?.close(); }
 }
-main().catch(error => { emit({ type: "error", ...retryDecision(String(error.message || error), 3), attempts: retryAttempts, ...delegateFailureDetails, message: String(error.message || error) }); process.exitCode = 1; })
+main().catch(error => { emit({ type: "error", ...retryDecision(String(error.message || error), 3), attempts: retryAttempts, ...delegateFailureDetails, ...(providerReceipt ? {providerReceipt} : {}), message: String(error.message || error) }); process.exitCode = 1; })
   .finally(() => closeOwnerInput?.());

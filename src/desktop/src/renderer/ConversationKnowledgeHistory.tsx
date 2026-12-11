@@ -31,6 +31,7 @@ export function ConversationKnowledgeHistory({entries, collections, highlightedE
         {!item.before && !item.after ? <p>本会话新建后删除了此条目。</p>
           : sameKnowledgeContent(item.before,item.after) ? <p>本会话曾修改此条目，最终内容无净差异。</p> : null}
         {external.length > 0 && <p className="knowledge-history-note">中性标记来源 · {external.join('、')}</p>}
+        {item.steps.map((step,i)=>step.evidence && <p key={i}>{sourceLabel(step)} · {step.evidence.path} · <q>{step.evidence.quote}</q></p>)}
         <KnowledgeQuestionComparison comparison={item} steps={item.steps}/>
       </article>;
     })}

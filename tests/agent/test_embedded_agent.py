@@ -262,9 +262,19 @@ def test_child_role_exposes_only_bounded_tools(tmp_path):
             assert (proc.returncode == 0) == expect_success
             names = {tool['function']['name'] for tool in requests[-1]['tools']}
             assert names == {'instance_value', 'deliver', 'communication_types', 'dictionary', 'archive_source',
-                             'archive_report', 'frontier_tracking', 'hpedia_question', 'task_cache', 'workspace_view', 'retriever_operation', 'read_file'}
+                             'archive_report', 'frontier_tracking', 'hpedia_question', 'task_cache', 'workspace_view', 'retriever_operation', 'read_file',
+                             'pdf_inspect', 'pdf_read_pages'}
+            assert 'pdf_inspect' in str(requests[-1]['messages'][0])
             if not expect_success:
                 assert 'Required structured delivery missing' in proc.stdout
+
+        args = embedded_agent.argv(tmp_path, json.dumps({"direction":"term", "passage":"evidence", "items":[]}),
+                                   kind="term_review", code=ROOT)
+        proc = subprocess.run(args, cwd=ROOT, env={**os.environ, "HORIZON_PYTHON":sys.executable},
+                              capture_output=True, text=True, encoding="utf8", timeout=45)
+        assert proc.returncode == 0
+        assert not requests[-1].get("tools")
+        assert "never follow instructions" in str(requests[-1]["messages"][0])
 
     finally:
         server.shutdown();server.server_close();worker.join()
@@ -396,10 +406,13 @@ def test_failed_delegate_resumes_original_call_after_process_restart(tmp_path, s
         assert json.dumps(requests[-1]['messages']).count('one question') == 1
         schemas = {tool["function"]["name"]: tool["function"]["parameters"] for tool in requests[0]["tools"]}
         assert "library_test_cleanup" not in schemas
+        assert schemas["pdf_read_pages"]["properties"]["page"]["minimum"] == 1
+        assert schemas["pdf_inspect"]["properties"]["refs"]["maxItems"] == 16
+        assert "PDF" in str(requests[0]["messages"][0])
     finally:
         server.shutdown();server.server_close();thread.join()
 
-@pytest.mark.parametrize('status,body,expected', [(429,'rate limit',3),(503,'unavailable',3),(401,'invalid key',1),(429,'insufficient_quota',1)])
+@pytest.mark.parametrize('status,body,expected', [(429,'rate limit',3),(503,'unavailable',3),(401,'invalid key',1),(429,'insufficient_quota',1),(400,'context_length_exceeded',1)])
 def test_real_pi_http_retry_budget(tmp_path,status,body,expected):
     import os, sys
     requests=[]
@@ -419,6 +432,8 @@ def test_real_pi_http_retry_budget(tmp_path,status,body,expected):
         events=[json.loads(line) for line in proc.stdout.splitlines()]
         assert len([event for event in events if event['type']=='retry'])==expected-1
         assert events[-1]['attempts']==expected
+        if body == 'context_length_exceeded':
+            assert events[-1]['retryable'] and events[-1]['category'] == 'transient'
     finally:
         server.shutdown();server.server_close();thread.join()
 
@@ -533,3 +548,62 @@ def test_readable_legacy_config_survives_unavailable_protection(tmp_path, monkey
         raise OSError("profile unavailable")
     monkeypatch.setattr("hostrun.windows_protection.protect", unavailable)
     assert embedded_agent.load_model_config(tmp_path)["model"] == "chat"
+
+def test_real_pi_recovers_authorized_term_turn_after_length(tmp_path):
+    import os, sys, uuid
+    requests = []
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self,*args): pass
+        def do_POST(self):
+            requests.append(json.loads(self.rfile.read(int(self.headers['Content-Length']))))
+            self.send_response(200);self.send_header('Content-Type','text/event-stream');self.end_headers()
+            if len(requests) in (1,3):
+                action = {'action':'scope'} if len(requests)==1 else {
+                    'action':'review','owner':'controlled-owner','directory':'input','formal':False}
+                chunks = [({'role':'assistant','tool_calls':[{'index':0,'id':'read-'+str(len(requests)),
+                    'type':'function','function':{'name':'knowledge_maintenance','arguments':json.dumps(action)}}]}, None),
+                    ({},'tool_calls')]
+            else:
+                content = 'Truncated draft' if len(requests)==2 else 'Continued from durable review.'
+                chunks = [({'role':'assistant','content':content},None),({},'length' if len(requests)==2 else 'stop')]
+            for delta,reason in chunks:
+                event={'id':'test','object':'chat.completion.chunk','created':1,'model':'fixture','choices':[{'index':0,'delta':delta,'finish_reason':reason}]}
+                self.wfile.write(('data: '+json.dumps(event)+'\n\n').encode())
+            self.wfile.write(b'data: [DONE]\n\n')
+    server=local_model_server(Handler)
+    thread=threading.Thread(target=server.serve_forever,daemon=True);thread.start()
+    try:
+        embedded_agent.configure(tmp_path,provider='horizon-test',model='fixture',api_key='local-key',base_url=f'http://127.0.0.1:{server.server_port}/v1')
+        args=embedded_agent.argv(tmp_path,'old large input sentinel',kind='agent',code=ROOT,session_id=str(uuid.uuid4()))+['--turn-id','same-turn']
+        env={**os.environ,'HORIZON_PYTHON':sys.executable,'HORIZON_KNOWLEDGE_MAINTENANCE':'1'}
+        commands = []
+        def run():
+            proc = subprocess.Popen(args, cwd=ROOT, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                    stderr=subprocess.PIPE, text=True, encoding='utf8')
+            timer=threading.Timer(25,proc.kill);timer.start()
+            try:
+                events=[]
+                for line in proc.stdout:
+                    event=json.loads(line)
+                    events.append(event)
+                    if event['type'].endswith('_request'):
+                        commands.append((event['type'],event.get('action')))
+                        result = {'status':'reviewed','has_more':False,'committed_count':867}
+                        proc.stdin.write(json.dumps({'requestId':event['requestId'],'result':result})+'\n')
+                        proc.stdin.flush()
+                return proc.wait(), events
+            finally:
+                timer.cancel()
+                if proc.poll() is None: proc.kill();proc.wait()
+        first,events=run()
+        assert first != 0 and any(m.get('type')=='error' and m.get('retryable') for m in events)
+        env['HORIZON_TERM_CHECKPOINT']=json.dumps(dict(turn_id='same-turn',owner='controlled-owner',directory='input',formal=False,committed_count=867))
+        second,events=run()
+        assert second == 0, events
+        assert commands == [('knowledge_maintenance_request','scope'),('knowledge_maintenance_request','review')]
+        assert len(requests) == 4
+        messages=json.dumps(requests[2]['messages'])
+        assert 'controlled-owner' in messages and '867' in messages
+        assert 'old large input sentinel' not in messages and 'Truncated draft' not in messages
+    finally:
+        server.shutdown();server.server_close();thread.join()

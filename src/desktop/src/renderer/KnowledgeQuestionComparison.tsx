@@ -2,7 +2,7 @@ import {attributedSpans,type EditOrigin} from './knowledgeTextDiff';
 
 type Snapshot = Record<string,unknown> | null;
 export type KnowledgeComparison = {before:Snapshot; after:Snapshot};
-export type KnowledgeStep = KnowledgeComparison & EditOrigin;
+export type KnowledgeStep = KnowledgeComparison & EditOrigin & {evidence?: {path:string; quote:string}};
 
 const internalFields = new Set(['schema_version','operation_id','version','created_at','updated_at','resolved_at']);
 const labels: Record<string, string> = {

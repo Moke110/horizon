@@ -24,12 +24,12 @@ def stage(home, files):
         if entry["mime"].startswith("image/"):
             entry["data"] = file["data"]
         elif entry["mime"] == "application/pdf":
-            import fitz
+            from pdf_ingest.pages import inspect_pdf
             try:
-                with fitz.open(stream=data,filetype="pdf") as doc:
-                    entry["text"] = "\n".join(page.get_text() for page in doc)
-            except (RuntimeError, ValueError) as error:
-                raise CommandError("invalid_attachment", "无法读取 PDF，请移除或重新选择文件") from error
+                entry['pdf'] = inspect_pdf(data, home)
+            except ValueError as error:
+                raise CommandError("invalid_attachment", str(error)) from error
+            entry['text'] = f"PDF attachment:{entry['id']} ({entry['name']}); use pdf_inspect and pdf_read_pages."
         else:
             entry["text"] = data.decode("utf-8-sig",errors="replace")
         result.append(entry)
