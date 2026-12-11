@@ -14,7 +14,9 @@ The same turn resumed after a controlled process interruption and after a trunca
 
 ### Full 162-paper run
 
-The second Windows Electron run remains open. Local extraction found text on 2,981 of 3,046 pages. At interruption, 13 papers had complete coverage, 95 had partial coverage and 54 had no reviewed pages. The independent collection contained 1,224 committed Diffs across 1,892 reviewed pages. When the desktop resumed the original turn, the main Agent received HTTP 402 `insufficient_balance_error`. Batch 1,345 still has exactly one Reviewer call and an unknown service error. The original turn is available for recovery after the account balance is restored. Full coverage, the final report and the accounting for the 53 previously omitted papers are pending. [Full manifest acceptance](https://github.com/Moke110/horizon/issues/534#issuecomment-7592768401)
+Windows Electron completed the original turn in the second independent collection. The report opened 1,984 committed Diffs with quotations. Every quotation matched its recorded source and physical PDF pages. The run reviewed 2,949 of 3,046 pages. Text extraction covered 2,981 pages. Fourteen papers had complete coverage and 148 had partial coverage. The ledger recorded 2,139 Reviewer launches, 2,122 Reviewer model calls and 5,439 Reviewer seconds. The main Agent recorded 1,236 model starts. Elapsed time was 47,084 seconds including interruptions and the wait for account credit.
+
+After the balance was restored, recovery preserved 1,335 successful receipts, 2,386 finding IDs and 1,224 committed Diffs. Batch 1,345 retained its single call and unknown service error. Of the 53 previously omitted papers, one had complete coverage and 52 had partial coverage. The host reviewed 1,208 of their 1,287 pages and committed 795 Diffs. The per-file accounting is available locally at `tmp/tests/s534/issue-evidence.md`. [Final desktop evidence](https://github.com/Moke110/horizon/issues/534#issuecomment-7608216090)
 
 ## 2026-12-09 Spec 46 desktop selectors
 
