@@ -16,6 +16,8 @@
 | Workspace | 工作区 | A local directory to which conversations belong. Each conversation has one workspace, which scopes local file search and holds its temporary files. |
 | Cache | 缓存区 | Temporary files grouped by conversation within a workspace, including candidate deliveries. Clearing the cache preserves archived materials. |
 | To-do list | 待办清单 | A conversation’s plan and required checks. The Explorer can follow their progress. |
+| Engineering mode | 工程模式 | A conversation setting in which the main agent clarifies and coordinates work and subagents execute and independently accept confirmed tasks. |
+| Reasoning effort | 推理强度 | The level of reasoning requested from a selected model service for a particular model. |
 | Pedia diff | 百科更新预览 | A proposed change to one Pedia entry that the Explorer can inspect and confirm in the conversation. A proposal for a newly encountered Term starts with Open certainty. |
 | Hpedia entry | 百科条目 | A Term, QnA or Frontier with its own identity in Hpedia |
 | Hpedia ID | 百科 ID | The permanent identifier of an Hpedia entry, with a type prefix and a hexadecimal body. References use the same ID across workspaces. |

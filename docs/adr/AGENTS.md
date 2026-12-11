@@ -21,6 +21,7 @@
 | [0017-knowledge-writing-skills.md](0017-knowledge-writing-skills.md) | 技能登记与三类知识条目的写作规范 |
 | [0018-pedia-merge.md](0018-pedia-merge.md) | 知识库选项、逐对合并与新会话推荐范围 |
 | [0019-term-initialization.md](0019-term-initialization.md) | 术语初始化与资料复核 |
+| [0020-engineering-mode.md](0020-engineering-mode.md) | 会话工程模式的权限、任务确认与独立验收 |
 
 ## Verification
 
